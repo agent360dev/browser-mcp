@@ -53,6 +53,14 @@ the message. When `browser_fill`'s fallback comes back with no result at all, th
 candidates and their text does not count in the elements around them - the rule `browser_wait` follows since 1.33 - so the
 answer is "Element not found". The `<title>` inside an SVG still counts, as in `browser_wait`.
 
+**`browser_get_new_tab` returns the tab your click opened (#89).** It looked up the most recent tab anywhere in Chrome, with no
+link to the agent's input. When a page opened its tab a moment after the click, the agent got an older tab with fields that
+looked like success, or "Tab no longer exists" if that older tab had closed. Now only a tab that one of the session's own tabs
+opened since its last click, key press, script or list choice counts. If none has opened yet, the call waits up to `wait_ms`
+(default 3 s, at most 10 s) and answers `no-new-tab-yet`, listing the session's earlier new tabs in `earlier_new_tabs`; `tab_id`
+takes one of them. A tab the user opened, or another session's, is never an answer - so there is no `not-ours` answer naming
+someone else's tab any more. Thanks to [@arasmileska](https://github.com/arasmileska) for the report and the direction of the fix.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.
