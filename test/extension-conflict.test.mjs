@@ -521,3 +521,31 @@ test('stderr-advarslen nulstilles ved en lukning, naar der ikke laengere er dubl
   const luk = kilde.slice(kilde.indexOf("afvisVentende('the extension disconnected');"), kilde.indexOf("afvisVentende('the extension disconnected');") + 700);
   assert.match(luk, /if \(!forbindelsesAdvarsel\(bane\)\) bane\.sidsteProfilAdvarsel = '';/);
 });
+
+// ── Chrome Web Store: spaerren er Chromes, overdragelsen er vores ────────────
+// MAALT 4/11 i Gustavs eget Chrome: paa butikkens sider OG paa udviklerkonsollen svarer Chrome
+// ordret «The extensions gallery cannot be scripted.» - og de fem ord loeb raat igennem til
+// agenten. Det kostede uger: i stedet for at overdrage siden byggede vi en hel ekstra Chrome-
+// profil med fejlfinder-port, som til sidst aabnede sine vinduer paa en SLUKKET skaerm.
+// Fejlen skal baere vejen videre: naviger her, overdrag siden til et skrivebords-vaerktoej, og
+// find vinduet paa fanegruppens navn, som staar i vinduestitlen.
+test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => {
+  const f = bygForklaring(null);
+  const svar = f('The extensions gallery cannot be scripted.');
+  assert.match(svar, /Chrome's own rule/, 'siger ikke at det er Chromes regel');
+  assert.match(svar, /not a permission you can grant/, 'agenten kan tro at brugeren kan give lov');
+  assert.match(svar, /browser_navigate, browser_list_tabs and browser_switch_tab/,
+    'siger ikke hvad der STADIG virker - saa opgiver agenten hele fanen');
+  assert.match(svar, /HAND OVER to a desktop-level tool/, 'overdragelsen mangler - det er hele pointen');
+  assert.match(svar, /"session" field that browser_list_tabs returns/,
+    'siger ikke hvordan det andet vaerktoej finder NETOP denne fane');
+  assert.match(svar, /behind another one/, 'advarer ikke om at siden er usynlig bag et andet vindue');
+  assert.match(svar, /Do not build a second Chrome profile/,
+    'advarer ikke mod netop den omvej vi selv byggede i uger');
+});
+
+test('raadet naevner konsollen, ikke kun butikken', () => {
+  // Spaerren daekker BEGGE domaener (maalt 4/11; indtil da stod konsollen som umaalt).
+  assert.match(bygForklaring(null)('The extensions gallery cannot be scripted.'),
+    /chrome\.google\.com\/webstore\/devconsole/, 'konsollen naevnes ikke, saa den fejl skal findes forfra');
+});

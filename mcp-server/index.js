@@ -1859,6 +1859,36 @@ const ERSTATNINGER = {
 };
 
 function forklarSkaevhed(besked) {
+  // MAALT 4/11 i Gustavs eget Chrome: paa Chrome Web Store og paa udviklerkonsollen svarer Chrome
+  // ordret «The extensions gallery cannot be scripted.» - og foer i dag loeb de fem ord igennem
+  // raat. En agent der laeser dem, konkluderer at siden ikke kan automatiseres, og bygger en omvej.
+  // Det kostede os uger: en hel ekstra Chrome-profil med fejlfinder-port, som til sidst viste sig
+  // at aabne sine vinduer paa en SLUKKET skaerm. Spaerren er Chromes egen og kan ikke slaas fra -
+  // men den gaelder kun UDVIDELSEN. Et vaerktoej paa skrivebordsniveau (computer-mcp, som ikke er en
+  // udvidelse) kan laese og trykke paa netop den side. Fejlen skal derfor baere overdragelsen, ikke
+  // bare afvisningen - og den skal sige HVORDAN det andet vaerktoej finder den rigtige fane.
+  if (/extensions gallery cannot be scripted/i.test(besked || '')) {
+    return `Error: ${besked}\n\n` +
+      'This is Chrome\'s own rule, not a bug and not a permission you can grant: NO extension may ' +
+      'script a Chrome Web Store page, the developer console (chrome.google.com/webstore/devconsole) ' +
+      'included. Reloading, retrying or asking the user to allow it will not change it.\n\n' +
+      'What still works from here: browser_navigate, browser_list_tabs and browser_switch_tab. Only ' +
+      'reading and acting INSIDE the page is blocked. So navigate here with this server, then hand ' +
+      'the page over.\n\n' +
+      'HAND OVER to a desktop-level tool (computer-mcp or the like - it is not an extension, so the ' +
+      'rule does not apply to it):\n' +
+      '1. Find the window by its title. This session\'s tabs sit in their own Chrome tab group, and ' +
+      'the group\'s name is part of the window title ("... - part of the Claude N group - ..."), so it ' +
+      'picks out the right window even with several Chrome windows open. Read the name from the ' +
+      '"session" field that browser_list_tabs returns - that field IS the link between the two tools.\n' +
+      '2. Chrome does NOT expose a page\'s content to the accessibility layer while its window is ' +
+      'behind another one (measured 4/11: a link that is in the HTML gave zero matches). Bring that ' +
+      'window to the front first - and tell the person why, because it takes their screen.\n' +
+      '3. If the accessibility tree still has no page content, take ONE screenshot of that display ' +
+      'and work from coordinates.\n\n' +
+      'Do not build a second Chrome profile with a debugging port to get around this. It does not ' +
+      'help: the store blocks the extension, not the browser, and the user is already signed in here.';
+  }
   // MAALT 17/9 mod Stripe Dashboard: en time med "Debugger attach failed ... ghost".
   // Aarsagen var kendt - to udvidelser slaas om fejlfinderen, og Chrome tillader kun én
   // pr. fane - men fejlteksten naevnte den ikke. Den pegede paa siden, saa den der laeste
