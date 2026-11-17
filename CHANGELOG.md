@@ -35,6 +35,16 @@ partial match a line break still separates: a phrase that only exists across a l
 is not matched, so it cannot become a confident click on the box around both. A label broken over two lines in the page's
 source is found when it is an element's whole text (the exact match), by a click and by `browser_wait` alike.
 
+**A selector that is not valid CSS is answered as `invalid-selector` (#85).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on login.yahoo.com. Agents mix `text=` into a comma-separated CSS
+list (`input[name="appName"], text=App name`), which is neither CSS nor a text selector. `browser_fill` answered a bare
+`null`; `browser_click`, `browser_hover`, `browser_double_click`, `browser_right_click` and `browser_scroll` answered
+"Element not found"; `browser_set_date` answered "Uncaught"; and `browser_wait` waited out its timeout. Now each answers
+`ok: false` with `error: "invalid-selector"`, the browser's message in `detail`, and a note that `text=` and
+`tag:text(...)` work only as the whole selector; `browser_wait` also says `found: false`, at once. Validity is checked only
+after a lookup found nothing, and in the extension's own isolated world: it needs no debugger, and the page cannot change
+the message. When `browser_fill`'s fallback comes back with no result at all, the answer is `ok: false` instead of `null`.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

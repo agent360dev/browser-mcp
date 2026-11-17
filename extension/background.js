@@ -4084,13 +4084,17 @@ function parseSelector(selector) {
 // "Element not found" and wait waited out its timeout with found:false: three answers that send the agent looking for
 // an element that is there. The page is asked whether the selector is valid only after a lookup came back empty, so
 // a valid selector costs nothing extra.
+// #85 review (30/10): the check runs in the extension's ISOLATED world through chrome.scripting, not through the
+// debugger in the page's world. It needs no debugger, and the page cannot shape the message: in its own world a page
+// that replaced querySelector could have made its own text the `detail` of our answer.
+function selectorFejl(sel) {
+  try { document.createDocumentFragment().querySelector(sel); return null; } catch (e) { return String((e && e.message) || e); }
+}
 async function ugyldigSelector(tabId, selector) {
   if (typeof selector !== 'string' || parseSelector(selector).type !== 'css') return null;
   try {
-    const fejl = await debuggerEval(tabId,
-      `(() => { try { document.createDocumentFragment().querySelector(${JSON.stringify(selector)}); return null; } ` +
-      `catch (e) { return String((e && e.message) || e); } })()`);
-    return typeof fejl === 'string' ? fejl : null;
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func: selectorFejl, args: [selector] });
+    return typeof r?.result === 'string' ? r.result : null;
   } catch {
     return null;   // the check itself failed: answer as before rather than guess
   }
@@ -7613,6 +7617,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const p = parseSelector(sel);
       const start = Date.now();
       let sidst = null;
+      // #85 (review 30/10, redone on the 1.33 loop): a selector that is not valid CSS made every poll throw, and wait ran
+      // its whole timeout to found:false. ventMaal answers every valid selector, so only a poll with no answer is checked,
+      // and only once.
+      let geprueft = false;
       while (Date.now() - start < timeout) {
         // Text-based selectors use debugger directly
         let r, method;
@@ -7622,9 +7630,20 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         } else {
           const scriptResult = await safeExecuteScript(tab.id, ventMaal, [p.selector, null, null]);
           if (scriptResult.cspBlocked) {
-            r = await debuggerEval(tab.id, `(${ventMaal})(${JSON.stringify(p.selector)}, null, null)`);
+            try {
+              r = await debuggerEval(tab.id, `(${ventMaal})(${JSON.stringify(p.selector)}, null, null)`);
+            } catch (e) {
+              const fejl = await ugyldigSelector(tab.id, p.selector);
+              if (fejl) return { found: false, ...ugyldigSvar(p.selector, fejl) };
+              throw e;
+            }
             method = 'debugger';
           } else r = scriptResult.result;
+          if (!r && !geprueft) {
+            geprueft = true;
+            const fejl = await ugyldigSelector(tab.id, p.selector);
+            if (fejl) return { found: false, ...ugyldigSvar(p.selector, fejl) };
+          }
         }
         if (r) sidst = r;
         if (r && (kunPaaSiden ? r.paaSiden : r.synlig)) {
