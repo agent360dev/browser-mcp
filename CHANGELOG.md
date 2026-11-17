@@ -51,7 +51,7 @@ the message. When `browser_fill`'s fallback comes back with no result at all, th
 (Next.js ships its page data there) was "found" in the script, and `browser_click` answered "Element found but not visible
 (0x0)" with `tag: "SCRIPT"`, which sends an agent after an element that does not exist. Now those elements are no
 candidates and their text does not count in the elements around them - the rule `browser_wait` follows since 1.33 - so the
-answer is "Element not found". An SVG `<title>` that names an icon still counts, as in `browser_wait`.
+answer is "Element not found". The `<title>` inside an SVG still counts, as in `browser_wait`.
 
 ## 1.33.0 (not released yet)
 
