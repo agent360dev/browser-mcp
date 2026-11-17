@@ -465,10 +465,13 @@ for (const kilde of ['extension/background.js', 'mcp-server/extension/background
         assert.equal(await Promise.race([k.kald.then(() => 'svar'), vent(90).then(() => 'venter')]), 'venter');
         k.slut({ ok: true, tag: 'BUTTON', landed });
         const r = await inden(k.kald);
-        assert.equal(r.ok, landed);
-        assert.equal(r.landed, landed);
+        // #88: a background script click with no visible effect is the third outcome - ok:true, landed:null,
+        // maybe_landed:true - not ok:false, which makes the agent click again (click-background-maybe-landed.test.mjs).
+        assert.equal(r.ok, true);
+        assert.equal(r.landed, landed ? true : null);
         assert.equal(r.dialog_open, undefined);
         assert.equal(r.maybe_landed, landed ? undefined : true);
+        assert.equal(r.error, undefined);
       } finally { k.slut(); await k.kald.catch(() => {}); }
     }
     await nyDialog(s);
