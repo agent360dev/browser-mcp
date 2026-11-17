@@ -23,6 +23,7 @@ export function lavKlikDom() {
       this.children = [];
       this.parentNode = null;
       this.egenTekst = o.tekst || '';
+      this.svg = !!o.svg;
       this.rect = o.rect || null;          // [x, y, b, h]
       this.lag = o.lag || 0;               // z-index
       this.ingenPeg = !!o.ingenPeg;        // pointer-events: none
@@ -34,6 +35,8 @@ export function lavKlikDom() {
       this.shadowRoot = null;
     }
     get textContent() { return this.egenTekst + this.children.map((c) => c.textContent).join(''); }
+    // As in a browser: an HTML element's nodeName is its tag in capitals, an SVG element's keeps its case (o.svg).
+    get nodeName() { return this.svg ? this.tagName.toLowerCase() : this.tagName; }
     getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
     matches(sel) { return sel.split(',').some((s) => matchEn(this, s.trim())); }
     closest(sel) { for (let n = this; n && n.tagName; n = n.parentNode) if (n.matches(sel)) return n; return null; }

@@ -55,3 +55,37 @@ test('a button with a <script> inside it is found by its visible text', () => {
   d.el('script', { tekst: "log('rendered')" }, knap);
   assert.equal(elementFor(d, 'Save')?.id, 'save', 'the script inside the button hid its own label');
 });
+
+// Review of #87 (30/10): "add <title> (which wait also skips) and the cheap textContent pre-check wait uses".
+test('a label that is only in the page <title> is not found (browser_wait skips it too)', () => {
+  // In a page the <title> sits in <head>; this model has no <head>, and a <title> in <body> is valid HTML too.
+  const d = lavKlikDom();
+  d.el('title', { tekst: 'Delete account - Settings' });
+  d.el('p', { tekst: 'Account settings', rect: [20, 20, 200, 20] });
+  const el = elementFor(d, 'Delete account');
+  assert.equal(el, null, `text= matched the page title: ${navn(el)}`);
+});
+
+test('an icon button named by an SVG <title> is still found: only the HTML <title> is skipped, as in wait', () => {
+  const d = lavKlikDom();
+  const knap = d.el('button', { id: 'luk', rect: [20, 20, 30, 30] });
+  const svg = d.el('svg', { svg: true, rect: [25, 25, 20, 20] }, knap);
+  d.el('title', { svg: true, tekst: 'Close' }, svg);
+  assert.equal(elementFor(d, 'Close')?.id, 'luk', 'the SVG <title> that names the icon button was skipped');
+});
+
+test('the walk over text nodes runs only where textContent holds the label (the pre-check wait uses)', () => {
+  const d = lavKlikDom();
+  let gange = 0;
+  const walker = d.document.createTreeWalker;
+  d.document.createTreeWalker = (...a) => { gange++; return walker.apply(d.document, a); };
+  const box = d.el('div', { id: 'box', rect: [0, 0, 600, 400] });
+  d.el('p', { tekst: 'Account settings', rect: [20, 20, 200, 20] }, box);
+  d.el('script', { tekst: "track('page')" }, box);
+  assert.equal(elementFor(d, 'Delete account'), null);
+  assert.equal(gange, 0, `the text-node walk ran ${gange} times for a label that is in no element's textContent`);
+  // Where the label is, the walk still runs and still leaves the script out.
+  d.el('button', { id: 'del', tekst: 'Delete account', rect: [20, 60, 160, 30] }, box);
+  assert.equal(elementFor(d, 'Delete account')?.id, 'del');
+  assert.ok(gange > 0, 'the walk never ran where the label is');
+});

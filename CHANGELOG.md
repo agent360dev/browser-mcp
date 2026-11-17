@@ -45,6 +45,14 @@ list (`input[name="appName"], text=App name`), which is neither CSS nor a text s
 after a lookup found nothing, and in the extension's own isolated world: it needs no debugger, and the page cannot change
 the message. When `browser_fill`'s fallback comes back with no result at all, the answer is `ok: false` instead of `null`.
 
+**`text=` and `tag:text()` no longer match the page's source (#87).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who found it on nextjs.org. The text inside `<script>`, `<style>`,
+`<noscript>`, `<template>` and the page's `<title>` counted as text on the page. A label that was only in an inline script
+(Next.js ships its page data there) was "found" in the script, and `browser_click` answered "Element found but not visible
+(0x0)" with `tag: "SCRIPT"`, which sends an agent after an element that does not exist. Now those elements are no
+candidates and their text does not count in the elements around them - the rule `browser_wait` follows since 1.33 - so the
+answer is "Element not found". An SVG `<title>` that names an icon still counts, as in `browser_wait`.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

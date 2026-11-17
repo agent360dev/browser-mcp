@@ -3592,12 +3592,19 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
     // "Element found but not visible (0x0)" with tag SCRIPT, when the honest answer was "not found". Such an element is
     // no candidate, and its source does not count in the text of the elements around it either.
     const IKKE_TEKST = 'script,style,noscript,template';
+    // #87 review (30/10): and the HTML <title> - the tab's name, never drawn on the page - which browser_wait skips too. By
+    // nodeName, as wait does: an SVG <title> (nodeName "title") names an icon and stays text. An HTML <title> holds only text.
+    const ikkeTekst = (el) => el.nodeName === 'TITLE' || !!(el.matches && el.matches(IKKE_TEKST));
+    // #87 review: the cheap textContent pre-check browser_wait uses. An element whose textContent does not hold the label
+    // cannot show it, so the walk over its text nodes below runs only where the label can be.
+    const kanHolde = (el) => enRum(el.textContent || '').includes(soeg);
     const tekstAf = (el) => {
-      if (!el.querySelector || !el.querySelector(IKKE_TEKST)) return el.textContent || '';
+      if (!el.querySelector || !el.querySelector(IKKE_TEKST + ',title')) return el.textContent || '';
       let ud = '';
       const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let n = w.nextNode(); n; n = w.nextNode()) {
-        if (!n.parentElement || !n.parentElement.closest(IKKE_TEKST)) ud += n.data;
+        const p = n.parentElement;
+        if (!p || !(p.closest(IKKE_TEKST) || p.nodeName === 'TITLE')) ud += n.data;
       }
       return ud;
     };
@@ -3624,8 +3631,7 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
     };
     function pick(kandidater, test, kunSynlige) {
-      const matches = kandidater.filter((el) => tagOk(el) && !(el.matches && el.matches(IKKE_TEKST)) &&
-        test(tekstAf(el).trim()));
+      const matches = kandidater.filter((el) => tagOk(el) && !ikkeTekst(el) && kanHolde(el) && test(tekstAf(el).trim()));
       if (!matches.length) return null;
       // Prefer the INNERMOST matches (an element that is not an ancestor of another match).
       const inner = matches.filter((el) => !matches.some((o) => o !== el && el.contains && el.contains(o)));
