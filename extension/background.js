@@ -3451,17 +3451,23 @@ function ventMaal(sel, tekst, wantTag) {
     return ud;
   };
   if (tekst != null) {
+    // #84 (review 30/10): a no-break space, a tab or a double space counts as one space, in the page's text and in the
+    // selector - the rule text= follows when it clicks. A line break is not a space here: this match is partial only,
+    // and a phrase split across two blocks would otherwise be found.
+    const enLinje = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, (m) => (/[\n\r\u2028\u2029]/.test(m) ? '\n' : ' ')) : s);
+    const soeg = enLinje(String(tekst));
+    const harTekst = (s) => enLinje(s).includes(soeg);
     const tag = wantTag ? String(wantTag).toUpperCase() : null;
     const alle = collectAll(document, []);
     const m = alle.filter((el) => (!tag || el.tagName === tag) && !IKKE_VIST.has(el.tagName)
-      && (el.textContent || '').includes(tekst) && vistTekst(el).includes(tekst));
+      && harTekst(el.textContent || '') && harTekst(vistTekst(el)));
     // Uden tag: den synlige tekst i dokumentet og i hver shadow root (tekst over en skyggegraense laeses ikke som én).
     // Med tag: den synlige tekst i hvert element af den slags. R174 (Astra): her filtreredes foerst paa den raa textContent,
     // saa «Sa<span skjult>X</span>ved» blev fundet som text=Saved, men overset som button:text(Saved).
     const roedder = [document, ...alle.filter((el) => el.shadowRoot).map((el) => el.shadowRoot)];
     const synlig = tag
-      ? alle.some((el) => el.tagName === tag && synligTekst(el).includes(tekst))
-      : roedder.some((rod) => synligTekst(rod).includes(tekst));
+      ? alle.some((el) => el.tagName === tag && harTekst(synligTekst(el)))
+      : roedder.some((rod) => harTekst(synligTekst(rod)));
     // Det, der kan ses, findes ogsaa paa siden (R174, Astra: tekst direkte i en shadow root gav synlig:true, paaSiden:false).
     return { synlig, paaSiden: m.length > 0 || synlig };
   }
@@ -3569,7 +3575,13 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
     // Any run of whitespace - no-break spaces, tabs, line breaks, double spaces - now counts as one space, on both
     // sides. The test before the replace keeps the common case (plain single spaces) from copying every element's text.
     const enRum = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, ' ') : s);
+    // #84 review (30/10): in the PARTIAL match a line break is not a space. In textContent, a line break from the source
+    // nearly always stands between two blocks (<h3>Delete</h3>\n<p>account settings are kept</p>), and a phrase that only
+    // exists across it would make the block around both a confident click. The exact match still counts it as a space,
+    // so a label broken over two source lines inside one control is found.
+    const enLinje = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, (m) => (/[\n\r\u2028\u2029]/.test(m) ? '\n' : ' ')) : s);
     const soeg = enRum(String(tekst).trim());
+    const soegDelvis = enLinje(String(tekst).trim());
     // Map a matched element to the ACTIONABLE control: itself if clickable, else the
     // nearest clickable ancestor (only if its own text isn't much larger than the match,
     // so we don't grab a whole toolbar), else a clickable descendant.
@@ -3593,7 +3605,7 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
     };
     function pick(kandidater, test, kunSynlige) {
-      const matches = kandidater.filter((el) => tagOk(el) && test(enRum((el.textContent || '').trim())));
+      const matches = kandidater.filter((el) => tagOk(el) && test((el.textContent || '').trim()));
       if (!matches.length) return null;
       // Prefer the INNERMOST matches (an element that is not an ancestor of another match).
       const inner = matches.filter((el) => !matches.some((o) => o !== el && el.contains && el.contains(o)));
@@ -3607,8 +3619,8 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       // overskriften med ok:true. Foerste gennemgang tager derfor kun synlige KLIKBARE maal; ellers som foer.
       return kunSynlige ? null : toClickable(pool[0]);
     }
-    const eksakt = (t) => t === soeg;
-    const delvis = (t) => t && t.includes(soeg);
+    const eksakt = (t) => enRum(t) === soeg;
+    const delvis = (t) => t && enLinje(t).includes(soegDelvis);
     const dlg = aabenDialog(all);
     const iDlg = dlg ? all.filter((el) => inde(el, dlg)) : null;
     const kaede = (s) => dlg

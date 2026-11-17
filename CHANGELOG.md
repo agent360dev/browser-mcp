@@ -26,6 +26,16 @@ and a changed style off itself. A page that keeps making the card inert, or keep
 more than 20 times in 2 seconds ends the question with `removed_by_page`, as a page that keeps removing the card already
 did. Known limit: a page that stops every click on `window` before it reaches the card still swallows the click on Done.
 
+**`text=` and `tag:text()`: a no-break space, a tab or a double space counts as one space (#84).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who measured it on login.yahoo.com. Sites put a no-break space between the
+last two words of a label so the last word never wraps alone. It looks like a space, and `text=Create app password` answered
+"Element not found" with the button on screen. Now any run of whitespace counts as one space, in the page's text and in the
+selector, for every tool that takes a text selector and in `browser_wait`, which has its own matcher since 1.33. In a
+partial match a line break still separates: a phrase that only exists across a line break between two blocks of the page
+is not matched, so it cannot become a confident click on the box around both. A label broken over two lines in the page's
+source is found when it is the control's whole text (the exact match); `browser_wait`, whose match is partial only, does
+not find it, as before.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

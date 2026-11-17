@@ -165,6 +165,25 @@ test('2.1: manglende tekst og CSS-vejen', () => {
   assert.deepEqual(v('#c2', null), { synlig: false, paaSiden: true }, 'CSS-vejen svarede foer ja til display:none');
 });
 
+// #84 (review 30/10): browser_wait has its own matcher since 1.33, and follows the rule text= follows when it clicks. MEASURED
+// by the contributor on login.yahoo.com: labels with a no-break space before the last word ("Create app\u00a0password").
+test('#84: a no-break space, a tab or a double space, on the page or in the selector, counts as one space', () => {
+  const v = side((b, El) => {
+    b.add(new El('button').add('Create app\u00a0password'));
+    b.add(new El('p').add('Open\tfile'));
+  });
+  assert.equal(v(null, 'Create app password').synlig, true, 'text=Create app password was not seen: the label has a no-break space');
+  assert.equal(v(null, 'Create app password', 'button').synlig, true, 'button:text(Create app password) was not seen');
+  assert.equal(v(null, 'Open  file').synlig, true, 'a double space in the selector did not match a tab on the page');
+});
+
+// The match here is partial only, so a line break stays a line break: a phrase split across two blocks is not found.
+test('#84: a phrase split across two blocks by a line break is not found', () => {
+  const v = side((b, El) => b.add(new El('h3').add('Delete'), '\n      ', new El('p').add('account settings are kept')));
+  assert.deepEqual(v(null, 'Delete account'), { synlig: false, paaSiden: false }, 'text=Delete account was found across the line break between two blocks');
+  assert.equal(v(null, 'Delete').synlig, true);
+});
+
 test('2.1: en tag-begraensning gaelder (button:text(...))', () => {
   const v = side((b, El) => b.add(new El('p').add('Gem')));
   assert.equal(v(null, 'Gem', 'p').synlig, true);

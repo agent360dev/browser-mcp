@@ -59,3 +59,23 @@ test('what is not whitespace is not touched: zero-width space, letter case', () 
   assert.equal(elementFor(d, 'Sign in'), null, 'a zero-width space was taken as a space');
   assert.equal(elementFor(d, 'submit'), null, 'text= became case-insensitive');
 });
+
+// Review of #84 (30/10): in the PARTIAL match a line break is not a space. In textContent a line break from the source
+// nearly always stands between two blocks, and a phrase that only exists across it made the block around both a
+// confident click. The exact match still counts it as a space (the label broken over two source lines above).
+test('a phrase that only exists across a line break between two blocks is no partial match', () => {
+  const d = lavKlikDom();
+  const kort = d.el('div', { id: 'kort', attrs: { onclick: '' }, tekst: '\n      ', rect: [20, 20, 400, 120] });
+  d.el('h3', { tekst: 'Delete', rect: [30, 30, 100, 20] }, kort);
+  d.el('p', { tekst: '\n      account settings are kept\n    ', rect: [30, 60, 300, 20] }, kort);
+  const el = elementFor(d, 'Delete account');
+  assert.equal(el, null, `text=Delete account matched across the line break and picked ${el?.id}`);
+});
+
+test('the partial match still counts a no-break space, a tab and a double space as one space', () => {
+  const d = lavKlikDom();
+  d.el('button', { id: 'create', tekst: 'Create app password now', rect: [20, 20, 220, 30] });
+  d.el('button', { id: 'open', tekst: 'Open\tfile  here', rect: [20, 80, 160, 30] });
+  assert.equal(elementFor(d, 'Create app password')?.id, 'create', 'a no-break space broke the partial match');
+  assert.equal(elementFor(d, 'Open file')?.id, 'open', 'a tab broke the partial match');
+});
