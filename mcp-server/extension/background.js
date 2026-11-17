@@ -4702,8 +4702,11 @@ function renderAskPrompt(spec, replay) {
   card.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter') answer('done'); });
   // The last modal dialog the page has open, in document order. Nested modals are nearly always
   // opened later and placed later; when they are not, the prompt lands in one that is blocked.
+  // :modal is Chrome 105+. Where the selector is unknown it throws, and an unguarded query would stop the
+  // prompt from being drawn at all - so no page modal is the answer there.
   const blockingModal = () => {
-    const open = document.querySelectorAll('dialog:modal');
+    let open;
+    try { open = document.querySelectorAll('dialog:modal'); } catch { return null; }
     return open.length ? open[open.length - 1] : null;
   };
   // Showing the popover again puts it last in the top layer, above whatever the page opened since.
@@ -4723,8 +4726,24 @@ function renderAskPrompt(spec, replay) {
     raise();
   };
   mount();
+  // A page that answers every raise by raising its own element again (or a second script doing what this one
+  // does) would make the two loop. Like the two guards below: after 20 re-raises in 2 s the prompt gives up,
+  // and the background is told.
+  let raises = [];
+  const reraise = () => {
+    if (closed) return;
+    const nu = Date.now();
+    raises = raises.filter((t) => nu - t < 2000);
+    raises.push(nu);
+    if (raises.length > 20) {
+      close();
+      send({ type: 'ask_user_lost' });
+      return;
+    }
+    mount();
+  };
   // The page opened or closed a dialog or a popover. Our own toggles (raise) are not news.
-  onTopLayerChange = (e) => { if (!closed && e.target !== host) mount(); };
+  onTopLayerChange = (e) => { if (!closed && e.target !== host) reraise(); };
   window.addEventListener('toggle', onTopLayerChange, true);
   window.addEventListener('close', onTopLayerChange, true);
   // Take back what a modal does to the rest of the page: inert, and - where inert is missing -
@@ -4761,7 +4780,7 @@ function renderAskPrompt(spec, replay) {
     if (closed) return;
     if (host.isConnected) {
       // A dialog's open attribute changed. Chrome before 132 fires no toggle event for a dialog.
-      if (records.some((r) => r.type === 'attributes')) mount();
+      if (records.some((r) => r.type === 'attributes')) reraise();
       return;
     }
     const nu = Date.now();

@@ -16,6 +16,16 @@ unknown whether it worked, to check the page before clicking again, and to call 
 if nothing happened. A page that ignores script clicks gets the same answer, where it got `ok: false`. A click whose effect is
 seen at once is unchanged.
 
+**`browser_ask_user`: Done can be clicked while the page has a modal open (#83).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on Yahoo's app-password page and measured why. A page could shut
+the card out without touching it: a dialog that marks the rest of the page inert (Yahoo's Ariakit dialog marked the card
+too), a native `<dialog>` opened with `showModal()`, or a page popover in the top layer, which no z-index covers. Done could
+not be clicked, and the call ran to its timeout. Now the card is in the top layer and is raised again when the page opens or
+closes a dialog or a popover, moves inside the page's open modal dialog while it is open, and takes `inert`, `aria-hidden`
+and a changed style off itself. A page that keeps making the card inert, or keeps opening and closing dialogs or popovers,
+more than 20 times in 2 seconds ends the question with `removed_by_page`, as a page that keeps removing the card already
+did. Known limit: a page that stops every click on `window` before it reaches the card still swallows the click on Done.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

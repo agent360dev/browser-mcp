@@ -107,3 +107,55 @@ test('a page that keeps making the prompt inert: at most 20 times, and the backg
   assert.ok(gentaget <= 21, `the prompt took inert off ${gentaget} times`);
   assert.deepEqual(dom.beskeder, [{ type: 'ask_user_lost', askId: 'ask-1' }], 'the background was not told, so the agent waits for the timeout');
 });
+
+// Review of #83 (30/10), first addition: the re-raise had no cap. A page that answers the prompt's raise by raising
+// its own element again - or a second script doing what the prompt does - makes the two take turns on top for as long
+// as the prompt lives. Like the put-back guard and the inert guard: at most 20 in 2 s, then the prompt gives up and
+// the background is told.
+test('a page that keeps raising its own popover over the prompt: at most 20 re-raises, and the background is told', async () => {
+  const { dom, vaert } = tegn();
+  // In Chrome, showing a popover queues a toggle event that capture listeners on window see. The test DOM does not.
+  let loeft = 0;
+  const vis = vaert.showPopover;
+  vaert.showPopover = function () { loeft++; vis.call(this); setTimeout(() => dom.fyrVindue('toggle', vaert)); };
+  const banner = dom.document.createElement('div');
+  banner.popover = 'manual';
+  dom.document.body.appendChild(banner);
+  let stop = false;
+  const sidenLoefter = () => { banner.hidePopover(); banner.showPopover(); setTimeout(() => dom.fyrVindue('toggle', banner)); };
+  dom.window.addEventListener('toggle', (e) => { if (!stop && e.target === vaert) sidenLoefter(); });
+  sidenLoefter();
+  for (let i = 0; i < 300 && !dom.beskeder.length; i++) await vent(1);
+  stop = true;
+  assert.ok(loeft <= 21, `the prompt and the page took turns on top without end: the prompt raised itself ${loeft} times`);
+  assert.deepEqual(dom.beskeder, [{ type: 'ask_user_lost', askId: 'ask-1' }], 'the background was not told, so the agent waits for the timeout');
+  assert.equal(vaert.isConnected, false, 'the prompt gave up but stayed on the page');
+});
+
+// Second addition: :modal is Chrome 105+. Where the selector is unknown, querySelectorAll throws - and an unguarded
+// query stopped the prompt from being drawn at all, so ask_user ran to its timeout with nothing on screen.
+test('a Chrome that does not know dialog:modal still draws the prompt, and Done still answers', async () => {
+  const dom = lavDom();
+  dom.document.querySelectorAll = (sel) => {
+    throw new SyntaxError(`Failed to execute 'querySelectorAll' on 'Document': '${sel}' is not a valid selector.`);
+  };
+  const { vaert, knap } = tegn(dom);
+  assert.ok(vaert && vaert.isConnected, 'the prompt was not drawn');
+  const banner = dom.document.createElement('div');
+  banner.popover = 'manual';
+  dom.document.body.appendChild(banner);
+  banner.showPopover();
+  assert.doesNotThrow(() => dom.fyrVindue('toggle', banner), 'a page popover made the prompt throw');
+  await vent();
+  knap('Done').fyr('click');
+  assert.deepEqual(dom.beskeder, [{ type: 'ask_user_answer', action: 'done', values: {}, askId: 'ask-1' }]);
+});
+
+// Third addition: since #83 the prompt also gives up when the page keeps making it inert or keeps covering it, not only
+// when the page keeps removing it - and the tool description is where an agent reads what removed_by_page means.
+test('the tool description says removed_by_page is a page removing or disabling the prompt', () => {
+  const tools = readFileSync(join(ROD, 'mcp-server/tools.js'), 'utf8');
+  const ask = tools.slice(tools.indexOf("name: 'browser_ask_user'"), tools.indexOf('inputSchema', tools.indexOf("name: 'browser_ask_user'")));
+  assert.match(ask, /removed_by_page when the page keeps removing or disabling the prompt/,
+    'removed_by_page is still described as removal only');
+});
