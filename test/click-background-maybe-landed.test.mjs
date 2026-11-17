@@ -64,3 +64,16 @@ test('background tab: a script click with a visible effect is still plain succes
   assert.equal(svar.landed, true);
   assert.notEqual(svar.maybe_landed, true);
 });
+
+// Review of #88 (30/10): the note said "so it may well have worked". No change at the moment of the click is no proof
+// either way, so the note must not lean towards success - the agent would read it as a yes and skip checking the page.
+// It now says what the debugger-blocked branch says for the same unproven click: it is unknown whether it worked.
+test('background tab: the note on an unproven click does not lean towards success', async () => {
+  const u = sele({ skriptKlik: { ok: true, tag: 'INPUT', landed: false, detached: false } });
+  const svar = await u.hent('dispatch')(9876, 'click', { selector: '#contactForm_saveButton' });
+  const note = svar.note.replace(/\s+/g, ' ');
+  assert.doesNotMatch(note, /may well have worked|probably worked|likely worked|most likely/i,
+    `the note leans towards success: ${note}`);
+  assert.match(note, /it is unknown whether it worked/i, `the note does not say the outcome is unknown: ${note}`);
+  assert.match(note, /may need a real click/i, 'the note no longer names the other possibility');
+});

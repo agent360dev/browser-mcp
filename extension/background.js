@@ -7107,8 +7107,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
               ok: true, method: 'scripting-fallback', tag: r.tag, landed: null, maybe_landed: true,
               note: 'The tab was in the background, so mouse events did not arrive and the click was sent with a script. ' +
                     'The page showed no change at the moment of the click - which is also what a page that reacts a moment ' +
-                    'later looks like (a form that starts a request, a framework that renders after the event), so it may ' +
-                    'well have worked. Check the page before clicking again: a second click can submit twice. If nothing ' +
+                    'later looks like (a form that starts a request, a framework that renders after the event), so it is ' +
+                    'unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing ' +
                     'happened, the page may need a real click - call browser_switch_tab and click once more.',
             };
           }

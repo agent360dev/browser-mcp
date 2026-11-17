@@ -4,6 +4,18 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/Agent360dk/browser-mcp/releases).
 
 
+## 1.34.0 (not released yet)
+
+**A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is
+not in front, `browser_click` falls back to a script click and judges it in the same instant as the click, so a page that
+reacts a moment later (a form that starts a request, a framework that renders after the event) looked unchanged. The answer
+was `ok: false` with an error saying to try again, and clicking again sent the form twice. Now that click answers like the
+fallback for a blocked debugger: `ok: true`, `landed: null`, `maybe_landed: true` and no `error`, with a note that it is
+unknown whether it worked, to check the page before clicking again, and to call `browser_switch_tab` and click once more only
+if nothing happened. A page that ignores script clicks gets the same answer, where it got `ok: false`. A click whose effect is
+seen at once is unchanged.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.
