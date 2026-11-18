@@ -69,6 +69,15 @@ opened since its last click, key press, script or list choice counts. If none ha
 also one left on a port another chat used before - is never an answer, so there is no `not-ours` answer naming someone else's
 tab any more. Thanks to [@arasmileska](https://github.com/arasmileska) for the report and the direction of the fix.
 
+**The 4-hour idle exit is a setting: `BROWSER_MCP_IDLE_TIMEOUT_HOURS` (#99).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who read the code, measured that most of their disconnects were this timer,
+and proposed the setting. The server exits on its own after 4 hours without a browser call, and a chat left running overnight
+came back with no browser tools until someone typed `/mcp`. Unset, the limit is still 4 hours. A number sets the hours (`24`;
+`12.5` works too), and `0` turns the idle exit off: the server then leaves only when the chat that owns it does (its stdin
+closes, or a process in its parent chain exits; on Windows only the nearest parent is watched). Anything under 2 hours, or
+anything that is not a plain number (`24h`, `-1`, `0x0`), is refused with a line on stderr, and the default is used, so a typo
+never turns the exit off or makes it short. The port is still released when the last tab closes.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

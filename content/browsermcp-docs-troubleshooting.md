@@ -154,6 +154,14 @@ So v1.25.0 does both: `fill` now sends one `Input.insertText`, verifies the fiel
 
 **Verified on MUI (React-controlled inputs):** an email with `@` and `.` lands exactly and floats the Material label - which only happens when React's own state registers the input, not merely the DOM value; a pre-filled field is replaced cleanly with no leftover text; and a 55-character value now produces **one** `input` event instead of 55.
 
+## I left a chat running overnight and the browser tools were gone
+
+**Symptom:** the chat is still open the next morning, but every browser call fails, and typing `/mcp` (or restarting the client) brings the tools back. One user found this behind roughly 85% of their disconnects (#99).
+
+**Cause:** the server exits on its own after 4 hours without a browser call. That exit is a backstop, not the real watchdog: the server also leaves when its stdin closes or a process in its parent chain exits, which is how it notices that the chat that owns it is gone. Only a browser call resets the 4 hours, so a chat that spends the night on builds or tests counts as idle.
+
+**Status: a setting in 1.34.** `BROWSER_MCP_IDLE_TIMEOUT_HOURS=24` in the server's environment gives it 24 hours; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does. A value under 2 hours, or one that is not a number, is refused with a line on stderr, and the default 4 is used. The port is still released when the last tab closes. The exit stays on by default because on Windows there is no process list to walk: there, besides stdin, only the nearest parent and this limit are left. On 1.33 and earlier, any browser call resets the clock: an agent busy with other work can call `browser_about` more often than every 4 hours.
+
 ## `execute_script` fails on strict-CSP sites
 
 **Symptom:** raw script execution returns errors (or nothing) on hardened sites - Google properties, Stripe-class dashboards.

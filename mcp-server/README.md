@@ -222,13 +222,14 @@ down: see [#19](https://github.com/Agent360dk/browser-mcp/issues/19).
 
 ### Environment variables
 
-All four are optional. None is needed for normal use.
+All five are optional. None is needed for normal use.
 
 | Variable | Effect |
 |---|---|
 | `BROWSER_MCP_CHECK_NPM=1` | Makes `browser_provide_feedback` also compare this server against the latest version published on npm. Off by default, so the call stays fast and works offline. |
 | `BROWSER_MCP_EXTENSION_ID=<32-char id>` | Pins the server to one specific Chrome extension. Use it when more than one copy of Browser MCP is loaded and you want a given session to always talk to the same one. It cannot tell Chrome profiles apart: the Chrome Web Store extension has the same id in every profile. `BROWSER_MCP_PROFILE` does that. |
 | `BROWSER_MCP_PROFILE=<name>` | From 1.31: drive the Chrome profile whose extension popup carries this name ("This Chrome profile"). Letters, digits, dot, dash and underscore, up to 32. Works together with `BROWSER_MCP_EXTENSION_ID` (both must match). An invalid value is not ignored: every browser call answers `profile-invalid`. See [Several Chrome profiles](#several-chrome-profiles). |
+| `BROWSER_MCP_IDLE_TIMEOUT_HOURS=<hours>` | From 1.34: how many hours the server may go without a browser call before it exits on its own. Unset, it is 4. A longer limit (`24`) suits a chat you leave running overnight; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does (its stdin closes, or its parent process exits; on Windows only the nearest parent is watched). A value under 2, or one that is not a number, is refused with a line on stderr, and 4 is used. The port is released when the last tab closes either way. |
 | `BROWSER_MCP_TOKEN` | **Withdrawn in 1.30.1 and ignored** - the server says so when it starts. Pairing shipped in 1.30.0 but kept nobody out, so it was taken back rather than left as false protection. It will return redesigned. |
 
 ## 42 Tools
@@ -493,7 +494,7 @@ Browser MCP has two parts, and they update independently - how the **extension**
 
 **Stale processes**
 - Processes auto-exit when Claude Code closes (stdin detection)
-- Idle timeout: 4 hours without commands → auto-exit
+- Idle timeout: 4 hours without commands → auto-exit. From 1.34, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit (`24`), or `0` turns it off (see [Environment variables](#environment-variables))
 - Manual cleanup: `lsof -i :9876-9895 | grep LISTEN`
 
 ## 💡 Help Shape Browser MCP

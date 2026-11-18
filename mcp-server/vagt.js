@@ -55,3 +55,58 @@ export function forfaedreKaede(start, laesPpid) {
   }
   return kaede;
 }
+
+// ── Tomgangs-graensen er en kontakt (#99, lovet paa GitHub 14/11-2026) ───────────
+//
+// Serveren gik selv efter 4 timer uden et vaerktoejskald. Det er en BAGSTOPPER, ikke den
+// primaere vagt - den aegte vagt er foraeldre-kaeden ovenfor og stdin. Dens eneste gevinst
+// paa macOS/Linux er de ~35 MB en browser-inaktiv server holder. Prisen betales af en chat
+// der lever natten over: naar den fyrer, er browser-vaerktoejerne vaek til nogen skriver /mcp.
+//
+// Lovet ordret 14/11: «Unset keeps 4 hours, a number sets the hours (`24`), and `0` turns the
+// idle exit off ... Anything under 2 hours, or not a number, is refused with a line on stderr,
+// and the default is used.»
+//
+//   (ikke sat / tom)     standarden, 4 timer, uden en linje
+//   0                    slaaet fra - serveren gaar kun, naar chatten der ejer den gaar
+//   >= 2                 det antal timer (ogsaa decimaler: 12.5)
+//   alt andet            standarden, med en linje paa stderr: under 2 (1, 0.5), og alt der
+//                        ikke er et decimaltal (24h, -3, 0x0, 1e2, Infinity)
+//
+// Kun cifre med et valgfrit decimalpunktum taeller som et tal. Number() alene ville tage
+// «0x0» og «-0» som 0 og slaa vagten fra paa en slaafejl; her falder de tilbage paa
+// standarden, aldrig paa «fra» og aldrig paa en kort graense.
+export const TOMGANG_STANDARD_TIMER = 4;
+export const TOMGANG_MINDST_TIMER = 2;
+
+/**
+ * @param raa    vaerdien af BROWSER_MCP_IDLE_TIMEOUT_HOURS (eller undefined)
+ * @param advar  injicerbar; kaldes med én engelsk linje til brugerens log
+ * @returns millisekunder, eller 0 naar tomgangen er slaaet fra
+ */
+export function tomgangMs(raa, advar = () => {}) {
+  const time = 60 * 60 * 1000;
+  const standard = TOMGANG_STANDARD_TIMER * time;
+  if (raa === undefined || raa === null) return standard;
+  const t = String(raa).trim();
+  if (t === '') return standard;
+  const vist = JSON.stringify(t.length > 40 ? t.slice(0, 40) + '...' : t);
+  if (!/^\d+(\.\d+)?$/.test(t)) {
+    advar(`BROWSER_MCP_IDLE_TIMEOUT_HOURS=${vist} is not a number of hours, so it was refused. ` +
+      `Using the default, ${TOMGANG_STANDARD_TIMER} hours. Use a number like 24, or 0 to turn the idle exit off.`);
+    return standard;
+  }
+  const n = Number(t);
+  if (n === 0) {
+    advar('BROWSER_MCP_IDLE_TIMEOUT_HOURS=0: the idle exit is off. This server leaves only when the chat that owns it ' +
+      'does: its stdin closes or a process in its parent chain exits (on Windows only the nearest parent is watched).');
+    return 0;
+  }
+  if (n < TOMGANG_MINDST_TIMER) {
+    advar(`BROWSER_MCP_IDLE_TIMEOUT_HOURS=${vist} is under ${TOMGANG_MINDST_TIMER} hours, so it was refused: a short limit ` +
+      `would let an open chat lose its browser tools. Using the default, ${TOMGANG_STANDARD_TIMER} hours. Use 0 to turn ` +
+      'the idle exit off.');
+    return standard;
+  }
+  return Math.round(n * time);
+}

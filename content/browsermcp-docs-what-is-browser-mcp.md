@@ -26,7 +26,7 @@ An AI agent connected to it can navigate pages, read and fill forms, click by CS
 3. The Chrome extension's offscreen document polls that port range every ~2 seconds and opens a WebSocket connection once it finds a live server.
 4. From then on, tool calls flow: **your AI client → MCP server → Chrome extension → Chrome's extension/debugger APIs → the page.**
 5. Each conversation gets its own color-coded Chrome tab group and can only see and act on tabs it opened - so several agent sessions can run against the same Chrome instance without stepping on each other (up to 20 concurrent sessions).
-6. The server process exits on its own when the client disconnects (stdin-close detection) or after a 4-hour idle timeout - there's no daemon left running in the background.
+6. The server process exits on its own when the client disconnects (stdin-close detection) or after 4 hours without a browser call (the default; from 1.34, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns that exit off) - there's no daemon left running in the background.
 
 ## What it looks like in practice
 

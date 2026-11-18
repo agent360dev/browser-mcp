@@ -11,7 +11,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
@@ -532,13 +532,19 @@ let tomgangsvagt = null;
 // proces der ALDRIG binder (en chat der ikke roerer browseren) heller aldrig faar
 // sin tomgang tjekket. Det var den eneste vej hvor en browser-inaktiv server gav sine
 // ~35 MB tilbage; med mange samtidige chats er det maalbart. Nu koerer vagten altid.
-// Graensen staar som literal, ikke bag en konstant: `vagter.test.mjs` laeser tallet
-// direkte ud af kilden for at haandhaeve at den aldrig bliver kort. En kort graense
-// ville lade en aaben chat miste browseren permanent - vaerre end en port der staar
-// optaget lidt for laenge.
-tomgangsvagt = setInterval(() => {
-  if (Date.now() - lastActivity > 4 * 60 * 60 * 1000) gracefulShutdown('Idle timeout (4h)');
-}, 60000);
+//
+// 1.34 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Den kan saettes LAENGERE
+// eller helt FRA (0), aldrig under 2 timer: en kort graense ville lade en aaben chat miste
+// browseren permanent - vaerre end en port der staar optaget lidt for laenge. Reglerne staar i
+// `tomgangMs` i vagt.js, som `vagter.test.mjs` koerer direkte; her bor kun timeren, og den
+// saettes slet ikke op, naar tomgangen er slaaet fra (ellers ville 0 betyde «gaa straks»).
+const TOMGANG_MS = tomgangMs(process.env.BROWSER_MCP_IDLE_TIMEOUT_HOURS, (m) => process.stderr.write(`[MCP] ${m}\n`));
+function tomgangTjek() {
+  if (TOMGANG_MS > 0 && Date.now() - lastActivity > TOMGANG_MS) {
+    gracefulShutdown(`Idle timeout (${TOMGANG_MS / 3600000}h)`);
+  }
+}
+if (TOMGANG_MS > 0) tomgangsvagt = setInterval(tomgangTjek, 60000);
 
 // ── WebSocket Server ───────────────────────────────────────────────────────
 
@@ -830,7 +836,7 @@ function createWSS(bane, port = BASE_PORT) {
     loesPortLoefte(bane, true);
   });
 
-  // Heartbeat + idle timeout (4 hours) - hoisted to module scope so gracefulShutdown can clear it
+  // Heartbeat (the idle exit lives at module scope, see tomgangTjek) - on the bane so gracefulShutdown can clear it
   // Ryddes foerst: porten kan bindes flere gange i samme proces (se sikrePort), og uden
   // det her ville hver ny binding efterlade en ekstra timer der aldrig blev stoppet.
   if (bane.heartbeat) clearInterval(bane.heartbeat);
@@ -2263,8 +2269,10 @@ try {
   if (k.length) vagtKaede = k;
 } catch {}
 if (!vagtKaede.length) {
-  process.stderr.write('[MCP] ingen brugbar foraelder-kaede (ppid=' + parentPid +
-    ') - falling back on the idle limit alone\n');
+  // 1.34 (#99): med tomgangen slaaet fra er der ingen idle-graense at falde tilbage paa - saa siger linjen det.
+  process.stderr.write('[MCP] ingen brugbar foraelder-kaede (ppid=' + parentPid + ') - ' +
+    (TOMGANG_MS > 0 ? 'falling back on the idle limit alone\n'
+      : 'and the idle exit is off (BROWSER_MCP_IDLE_TIMEOUT_HOURS=0), so only stdin closing ends this server\n'));
 }
 process.stderr.write(`[MCP] vagt-kaede: ${vagtKaede.join(' → ')}\n`);
 

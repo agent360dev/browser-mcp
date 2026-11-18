@@ -214,7 +214,7 @@ Full source: [github.com/Agent360dk/browser-mcp](https://github.com/Agent360dk/b
 
 ### Multi-session support
 
-Each running MCP server - whether spawned by VS Code, Claude Code, or Cursor - binds to its own port in the 9876-9895 range, and the Chrome extension keeps every session's tabs in a separate, color-coded tab group, so one session can't see or click another's tabs. Up to 20 concurrent sessions are supported; idle ones auto-exit after 4 hours without commands. That means a VS Code window and a Claude Code conversation can drive Chrome side by side without colliding.
+Each running MCP server - whether spawned by VS Code, Claude Code, or Cursor - binds to its own port in the 9876-9895 range, and the Chrome extension keeps every session's tabs in a separate, color-coded tab group, so one session can't see or click another's tabs. Up to 20 concurrent sessions are supported; idle ones auto-exit after 4 hours without commands (from 1.34, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns the idle exit off). That means a VS Code window and a Claude Code conversation can drive Chrome side by side without colliding.
 
 ---
 

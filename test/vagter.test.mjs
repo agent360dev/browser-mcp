@@ -251,13 +251,58 @@ test('SIKKERHED: npm-tjekket starter paa Windows aldrig «npm» fra arbejdsmappe
   assert.equal(await lav('darwin', () => true, '1.31.0-beta.1\n').fn(), '1.31.0-beta.1', 'en forhaandsudgave er stadig et versionsnummer');
 });
 
-test('idle-graensen er en bagstopper, ikke den primaere vagt', () => {
-  const m = srv.match(/lastActivity > (\d+) \* 60 \* 60 \* 1000/);
-  assert.ok(m, 'der skal findes en idle-graense');
-  assert.ok(Number(m[1]) >= 2,
-    `idle-graensen er ${m[1]} timer - for kort. En aaben chat der ikke bruger browseren ` +
+test('idle-graensen er en bagstopper, ikke den primaere vagt', async () => {
+  // 1.34 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Tidligere laeste proeven en literal ud af
+  // index.js; nu koeres reglen selv (tomgangMs i vagt.js), og index.js maa ikke have en haardkodet graense tilbage.
+  const { tomgangMs, TOMGANG_STANDARD_TIMER, TOMGANG_MINDST_TIMER } = await import('../mcp-server/vagt.js');
+  const T = 60 * 60 * 1000;
+  assert.equal(TOMGANG_STANDARD_TIMER, 4, 'lovet 14/11: «Unset keeps 4 hours»');
+  assert.ok(TOMGANG_MINDST_TIMER >= 2,
+    `gulvet er ${TOMGANG_MINDST_TIMER} timer - for kort. En aaben chat der ikke bruger browseren ` +
     'i et stykke tid ville miste vaerktoejerne permanent, og det er en vaerre fejl end ' +
     'en port der staar optaget lidt for laenge. Den aegte vagt er foraeldre-kaeden.');
+  assert.equal(tomgangMs(undefined), 4 * T, 'uden kontakten gaelder standarden');
+  assert.equal(tomgangMs(''), 4 * T, 'en tom kontakt er ikke 0 timer');
+  assert.equal(tomgangMs('   '), 4 * T, 'mellemrum alene er ikke 0 timer');
+
+  // Laengere og helt fra er tilladt - det var hele anmodningen.
+  assert.equal(tomgangMs('24'), 24 * T, 'en laengere graense skal gaelde');
+  assert.equal(tomgangMs('2'), 2 * T, 'gulvet selv er tilladt');
+  assert.equal(tomgangMs(' 12.5 '), 12.5 * T, 'mellemrum og decimaler skal gaelde');
+  assert.equal(tomgangMs('0'), 0, '0 slaar tomgangen fra');
+  assert.equal(tomgangMs('0.0'), 0, '0.0 er ogsaa 0');
+
+  // ... men KORTERE maa aldrig slippe igennem, og en slaafejl maa aldrig slaa vagten fra.
+  for (const d of ['1', '1.99', '0.5', '-3', '-0', '0x0', '0x18', '1e2', 'nat', '24h', 'Infinity', 'NaN', '+24', '.5']) {
+    assert.equal(tomgangMs(d), 4 * T,
+      `"${d}" gav en anden graense end standarden - en for kort tomgang lader en aaben chat miste browseren, ` +
+      'og en slaafejl der slaar vagten fra, er ikke det brugeren bad om');
+  }
+
+  // Lovet: «refused with a line on stderr» - en tavs nedgradering er en loegn.
+  for (const d of ['1', 'nat', '-0', '0x0', '0']) {
+    const sagt = [];
+    tomgangMs(d, (m) => sagt.push(m));
+    assert.equal(sagt.length, 1, `"${d}" sagde ingenting til brugeren`);
+    assert.match(sagt[0], /BROWSER_MCP_IDLE_TIMEOUT_HOURS/, 'linjen skal naevne kontakten ved navn');
+    if (d !== '0') assert.match(sagt[0], /refused[\s\S]*default, 4 hours/, `"${d}": linjen skal sige afvist og at standarden bruges`);
+  }
+  for (const d of [undefined, '', '24', '2']) {
+    const sagt = [];
+    tomgangMs(d, (m) => sagt.push(m));
+    assert.equal(sagt.length, 0, `"${d}" blev brugt som den var og skal ikke advare`);
+  }
+  // En lang vaerdi gentages ikke i sin fulde laengde i loggen.
+  const lang = [];
+  tomgangMs('x'.repeat(500), (m) => lang.push(m));
+  assert.ok(lang[0].length < 400, 'en lang vaerdi blev skrevet i fuld laengde');
+
+  // Timeren i index.js skal bruge den beregnede graense, ikke sin egen literal.
+  assert.match(srv, /tomgangMs\(process\.env\.BROWSER_MCP_IDLE_TIMEOUT_HOURS/, 'index.js skal laese kontakten gennem tomgangMs');
+  assert.ok(!/lastActivity > \d/.test(srv), 'der maa ikke staa en haardkodet graense tilbage i index.js');
+  // Uden foraelder-kaede og med tomgangen slaaet fra maa opstartslinjen ikke love en idle-graense.
+  assert.match(srv, /TOMGANG_MS > 0 \? 'falling back on the idle limit alone/,
+    'linjen om den manglende kaede siger «idle limit», ogsaa naar der ingen er');
 });
 
 // ── Et skema der lover en parameter handleren kasserer, er en tavs loegn ────────
