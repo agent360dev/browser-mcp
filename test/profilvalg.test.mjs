@@ -273,22 +273,138 @@ test('samme instans tilbage paa en ny forbindelse: kaldet fortsaetter uden fejl'
 });
 
 test('uden vaelger: dagens foerste valg, én note ved flere installationer, og laasen holder ved afbrydelse', async () => {
+  // 1.34 (#58): to NAVNGIVNE installationer uden vaelger afvises nu (profile-not-chosen, se proeverne nedenfor). Lovet 17/11:
+  // «With one installation, or none named, nothing changes» - saa her koeres 1.31-reglen med ingen navngivne og med én.
+  for (const [hvad, profilA] of [['ingen af dem navngivet', null], ['kun én navngivet', 'arbejde']]) {
+    const m = await bro({});
+    try {
+      const p = await port(m);
+      const a = await installation(p, 'A', { instance: I1, profile: profilA, version: '1.31.0' });
+      const b = await installation(p, 'B', { instance: I2, profile: null, version: '1.31.1' });
+      assert.ok(await hilst(m, 2));
+      assert.deepEqual((await kald(m)).ok, { fra: 'B' }, `${hvad}: dagens regel (nyeste version) skal gaelde foerste valg`);
+      const note = () => m.k("medForbindelsesNote({ content: [] })").content.map((c) => c.text).join('');
+      assert.match(note(), /2 Browser MCP installations are connected to this chat .* It now drives instance 2222222222222222 \(no profile name\) and stays with it/, hvad);
+      assert.equal(note(), '', 'noten gentages');
+      b.luk();
+      assert.ok(await hilst(m, 1));
+      const r1 = await kald(m);
+      assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
+      assert.equal(a.kom.length, 0, 'uden vaelger gik kommandoen stille til den anden profil');
+      assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    } finally { m.luk(); }
+  }
+});
+
+// ── 1.34 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke selv ─────────────────────────────
+// Lovet paa GitHub 17/11-2026: «With no profile set and more than one named installation connected, the first call is refused,
+// lists the connected names, and sends nothing. So a chat never acts in a profile it didn't choose. With one installation, or
+// none named, nothing changes.» I 1.33 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
+test('#58: to navngivne installationer uden vaelger - kaldet afvises med navnene, intet sendes, intet laases', async () => {
   const m = await bro({});
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
     const b = await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.1' });
     assert.ok(await hilst(m, 2));
-    assert.deepEqual((await kald(m)).ok, { fra: 'B' }, 'dagens regel (nyeste version) skal gaelde foerste valg');
-    const note = () => m.k("medForbindelsesNote({ content: [] })").content.map((c) => c.text).join('');
-    assert.match(note(), /2 Browser MCP installations are connected to this chat .* It now drives profile "hjem" \(instance 2222222222222222\) and stays with it/);
-    assert.equal(note(), '', 'noten gentages');
+    for (const nr of [1, 2]) {   // ogsaa naeste kald: intet er valgt, saa det er stadig chattens «foerste»
+      const r = await kald(m);
+      assert.equal(r.svar?.error, 'profile-not-chosen', `kald ${nr}: ${JSON.stringify(r)}`);
+      assert.equal(r.svar.sent, false);
+      assert.deepEqual(r.svar.profiles, ['arbejde', 'hjem'], 'svaret skal liste de forbundne navne');
+      assert.deepEqual(r.svar.connected.map((c) => c.profile).sort(), ['arbejde', 'hjem']);
+      assert.ok(r.svar.connected.every((c) => c.driven === false), 'en af dem staar som styret, selv om intet er valgt');
+      assert.match(r.svar.note, /"arbejde", "hjem"/);
+      assert.match(r.svar.note, /Nothing was sent/);
+      assert.match(r.svar.note, /BROWSER_MCP_PROFILE/);
+      assert.match(r.svar.note, /browser_partition/);
+    }
+    assert.equal(a.kom.length + b.kom.length, 0, 'en kommando naaede en af profilerne');
+    assert.equal(m.k('standardBane.laas'), null, 'banen blev laast til en installation, ingen valgte');
+    assert.equal(m.k("medForbindelsesNote({ content: [] })").content.length, 0, 'en note om et valg, der ikke blev truffet');
+    // Diagnosen siger det samme (browser_provide_feedback bygger paa den).
+    assert.equal(m.k('profilDiagnose(standardBane, activeConnection(standardBane))?.error'), 'profile-not-chosen');
+    // Gaar den ene, er der én installation: saa vaelger serveren som foer - og uden note.
     b.luk();
     assert.ok(await hilst(m, 1));
+    assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    assert.equal(b.kom.length, 0);
+  } finally { m.luk(); }
+});
+
+test('#58: en sen anden navngiven installation inden foerste valg ses ogsaa - og kaldet afvises (ingen stille valg)', async () => {
+  const m = await bro({}, { foersteValgMs: 600 });
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    const svar = kald(m);
+    await vent(350);
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    const r = await svar;
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.equal(a.kom.length + b.kom.length, 0);
+  } finally { m.luk(); }
+});
+
+test('#58: med BROWSER_MCP_PROFILE, eller naar chatten allerede er laast, aendres intet', async () => {
+  // Med en vaelger: kaldet gaar til den navngivne, ogsaa med flere navngivne forbundet.
+  const m1 = await bro({ BROWSER_MCP_PROFILE: 'hjem' });
+  try {
+    const p = await port(m1);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    assert.ok(await hilst(m1, 2));
+    assert.deepEqual((await kald(m1)).ok, { fra: 'B' });
+    assert.equal(a.kom.length, 0);
+  } finally { m1.luk(); }
+  // Laast med én installation forbundet; en anden navngiven, der kommer senere, aendrer intet - chatten bliver hvor den er.
+  const m2 = await bro({});
+  try {
+    const p = await port(m2);
+    await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    assert.ok(await hilst(m2, 1));
+    assert.deepEqual((await kald(m2)).ok, { fra: 'A' });
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem', version: '9.9.9' });
+    assert.ok(await hilst(m2, 2));
+    assert.deepEqual((await kald(m2)).ok, { fra: 'A' }, 'en laast chat blev afvist eller flyttet, fordi en anden profil kom til');
+    assert.equal(b.kom.length, 0);
+  } finally { m2.luk(); }
+});
+
+test('#58: efter profile-disconnected vaelger serveren ikke selv blandt flere navngivne - kaldet derefter afvises', async () => {
+  const m = await bro({});
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    assert.ok(await hilst(m, 1));
+    assert.deepEqual((await kald(m)).ok, { fra: 'A' });   // laast til A
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    const c = await installation(p, 'C', { instance: I3, profile: 'kunde' });
+    assert.ok(await hilst(m, 3));
+    a.luk();
+    assert.ok(await hilst(m, 2));
     const r1 = await kald(m);
     assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
-    assert.equal(a.kom.length, 0, 'uden vaelger gik kommandoen stille til den anden profil');
-    assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    assert.match(r1.svar.note, /answers profile-not-chosen instead/, 'noten lover et nyt valg, der ikke kommer');
+    const r2 = await kald(m);
+    assert.equal(r2.svar?.error, 'profile-not-chosen', JSON.stringify(r2));
+    assert.deepEqual(r2.svar.profiles, ['hjem', 'kunde']);
+    assert.equal(b.kom.length + c.kom.length, 0, 'efter afbrydelsen gik kommandoen stille til en anden profil');
+  } finally { m.luk(); }
+});
+
+test('#58: to installationer med samme navn og ingen vaelger afvises ogsaa, og svaret siger at navnet er delt', async () => {
+  const m = await bro({});
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
+    assert.ok(await hilst(m, 2));
+    const r = await kald(m);
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.deepEqual(r.svar.profiles, ['arbejde']);
+    assert.match(r.svar.note, /share a name/);
+    assert.equal(a.kom.length + b.kom.length, 0);
   } finally { m.luk(); }
 });
 
@@ -432,10 +548,11 @@ test('R115 Opus 1: uden vaelger ses en sen anden installation ogsaa - noten om f
   const m = await bro({}, { foersteValgMs: 600 });
   try {
     const p = await port(m);
+    // 1.34 (#58): to NAVNGIVNE afvises nu (se «#58: en sen anden navngiven ...»); noten gaelder, naar hoejst én har et navn.
     await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
     const svar = kald(m);
     await vent(350);
-    await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.0' });
+    await installation(p, 'B', { instance: I2, profile: null, version: '1.31.0' });
     const r = await svar;
     assert.ok(r.ok, JSON.stringify(r));
     assert.match(m.k('medForbindelsesNote({ content: [] })').content.map((c) => c.text).join(''), /2 Browser MCP installations are connected/);
@@ -615,10 +732,12 @@ test('R115: foer foerste kommando kommer en nyere udvidelse, der forbinder bagef
   const m = await bro({});
   try {
     const p = await port(m);
-    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
+    // 1.34 (#58): uden navne - med to navngivne og ingen vaelger afvises kaldet nu, og den foreloebige laas er saa ikke det,
+    // proeven maaler.
+    const a = await installation(p, 'A', { instance: I1, profile: null, version: '1.31.0' });
     assert.ok(await hilst(m, 1));
     assert.equal(m.k('activeConnection(standardBane).instance'), I1);   // fx et diagnoseopslag, foer noget er sendt
-    await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.1' });
+    await installation(p, 'B', { instance: I2, profile: null, version: '1.31.1' });
     assert.ok(await hilst(m, 2));
     assert.deepEqual((await kald(m)).ok, { fra: 'B' }, 'den foreloebige laas fra foer foerste kommando holdt den nyere ude');
     assert.equal(a.kom.length, 0);

@@ -48,6 +48,9 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
     udtraek('activeConnection'), udtraek('distinctExtensions'), udtraek('forbindelsesAdvarsel'),
     // 1.31 (R117): diagnosen af profilvalget koerer, saa snart der er forbindelser.
     udtraek('profilDiagnose'), udtraek('profilKandidater'), udtraek('beskrivInstallation'),
+    // 1.34 (#58): diagnosen bruger samme opgoerelse som kaldets afvisning (profile-not-chosen).
+    udtraek('vaelgerIkkeSelv'), udtraek('navngivneInstallationer'),
+    kilde.match(/^const MAKS_VISTE_INSTALLATIONER = \d+;$/m)[0],
     udtraek('skaerTegn'), udtraek('rensFritekst'), udtraek('fingeraftryk'), udtraek('afkortUrl'), udtraek('skrivTilLogbog'),
     udtraek('handleProvideFeedback'),
   ].join('\n\n');
@@ -98,6 +101,22 @@ test('frisk installation → current, ingen fix-skridt', async () => {
   assert.deepEqual(r.fix_steps, []);
   assert.deepEqual(r.findings, []);
   assert.match(r.instruction, /genuine gap or bug/, 'ved frisk installation skal fejlen tages alvorligt som fejl');
+});
+
+// 1.34 (#58, lovet 17/11): uden BROWSER_MCP_PROFILE og med flere navngivne installationer svarer hvert browserkald
+// profile-not-chosen. Diagnosen maa ikke kalde det en frisk installation og bede om en fejlrapport.
+const navngiven = (instance, profile) => ({ ...ext('1.34.0', 'a'), harHilst: true, instance, profile });
+test('flere navngivne installationer uden profil → conflict, med navnene og vejen ud - ikke en fejlrapport', async () => {
+  const r = await byg({ serverVersion: '1.34.0', npmLatest: '1.34.0',
+    udvidelser: [navngiven('1111111111111111', 'arbejde'), navngiven('2222222222222222', 'hjem')] })({ what_happened: 'list_tabs fejlede' });
+  assert.equal(r.verdict, 'conflict', JSON.stringify(r));
+  assert.ok(r.findings.some((f) => /profile-not-chosen/.test(f) && /"arbejde", "hjem"/.test(f)), JSON.stringify(r.findings));
+  assert.ok(r.fix_steps.some((s) => /BROWSER_MCP_PROFILE/.test(s) && /browser_partition/.test(s)), JSON.stringify(r.fix_steps));
+  assert.doesNotMatch(r.instruction, /genuine gap or bug/, 'en opsaetning der mangler et valg er ikke en fejl i Browser MCP');
+  // Med én navngiven (og én uden navn) aendres intet: serveren vaelger, og diagnosen er sund.
+  const r1 = await byg({ serverVersion: '1.34.0', npmLatest: '1.34.0',
+    udvidelser: [navngiven('1111111111111111', 'arbejde'), navngiven('2222222222222222', null)] })({ what_happened: 'x' });
+  assert.equal(r1.verdict, 'current', JSON.stringify(r1));
 });
 
 test('gammel server → outdated, og der peges paa genstart i stedet for en bug-rapport', async () => {

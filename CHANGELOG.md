@@ -78,6 +78,17 @@ closes, or a process in its parent chain exits; on Windows only the nearest pare
 anything that is not a plain number (`24h`, `-1`, `0x0`), is refused with a line on stderr, and the default is used, so a typo
 never turns the exit off or makes it short. The port is still released when the last tab closes.
 
+**Without a profile set, the server no longer picks one of several named Chrome profiles (#58).** Thanks to
+[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.33, a
+chat without `BROWSER_MCP_PROFILE` and with several installations connected ran its first command in the one the server
+picked, and a note in the answer said which afterwards. Now, when more than one connected installation has a name, that call
+answers `profile-not-chosen` with the names in `profiles` and the installations in `connected`, sends nothing and chooses
+nothing, so a chat never acts in a profile it did not choose. The same holds for every call that would choose, also the one
+after `profile-disconnected`. The answer says how to choose: set `BROWSER_MCP_PROFILE` and restart the client, or open a
+partition with `browser_partition` and `profile`. `browser_provide_feedback` reports it with verdict `conflict`. With one
+installation, or none named, nothing changes, and a chat that already drives an installation keeps it when another named one
+connects later. A partition created without `profile` still chooses as in 1.33.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

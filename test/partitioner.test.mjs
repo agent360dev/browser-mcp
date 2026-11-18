@@ -254,7 +254,9 @@ test('fremmede svar begge veje: standardbanens sokkel kan ikke besvare et partit
 });
 
 test('inaktiv terminate paa partitionen ignoreres; den aktive slipper kun partitionens port, og partitionen bliver aaben', async () => {
-  const m = await bro();
+  // 1.34 (#58): standardbanens kald nedenfor skal have en profil - med to navngivne installationer og ingen vaelger svarer det
+  // nu profile-not-chosen. Partitionen vaelger selv med profile: 'arbejde', som foer.
+  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' });
   const a = installation(m, 'A');
   const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
   try {
