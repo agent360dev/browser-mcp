@@ -3452,11 +3452,16 @@ function ventMaal(sel, tekst, wantTag) {
   };
   if (tekst != null) {
     // #84 (review 30/10): a no-break space, a tab or a double space counts as one space, in the page's text and in the
-    // selector - the rule text= follows when it clicks. A line break is not a space here: this match is partial only,
-    // and a phrase split across two blocks would otherwise be found.
+    // selector - the rule text= follows when it clicks. Like text=, there are two matches. Partial: a line break is not a
+    // space, so a phrase split across two blocks is not found. Exact (18/11, «the same rule there»): an element whose
+    // whole text, with every run of whitespace as one space, is the phrase - so a label broken over two source lines
+    // inside one control is found, as text= finds it when it clicks.
     const enLinje = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, (m) => (/[\n\r\u2028\u2029]/.test(m) ? '\n' : ' ')) : s);
+    const enRum = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, ' ') : s);
     const soeg = enLinje(String(tekst));
-    const harTekst = (s) => enLinje(s).includes(soeg);
+    const soegHel = enRum(String(tekst).trim());
+    const hel = (s) => enRum(s.trim()) === soegHel;
+    const harTekst = (s) => enLinje(s).includes(soeg) || hel(s);
     const tag = wantTag ? String(wantTag).toUpperCase() : null;
     const alle = collectAll(document, []);
     const m = alle.filter((el) => (!tag || el.tagName === tag) && !IKKE_VIST.has(el.tagName)
@@ -3467,7 +3472,7 @@ function ventMaal(sel, tekst, wantTag) {
     const roedder = [document, ...alle.filter((el) => el.shadowRoot).map((el) => el.shadowRoot)];
     const synlig = tag
       ? alle.some((el) => el.tagName === tag && harTekst(synligTekst(el)))
-      : roedder.some((rod) => harTekst(synligTekst(rod)));
+      : roedder.some((rod) => harTekst(synligTekst(rod))) || m.some((el) => hel(synligTekst(el)));
     // Det, der kan ses, findes ogsaa paa siden (R174, Astra: tekst direkte i en shadow root gav synlig:true, paaSiden:false).
     return { synlig, paaSiden: m.length > 0 || synlig };
   }

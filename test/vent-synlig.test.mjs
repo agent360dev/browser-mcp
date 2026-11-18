@@ -184,6 +184,21 @@ test('#84: a phrase split across two blocks by a line break is not found', () =>
   assert.equal(v(null, 'Delete').synlig, true);
 });
 
+// #84, the same rule as text= (18/11): an element whose WHOLE text is the phrase, with every run of whitespace as one space,
+// is found - a label broken over two source lines inside one control, as text= finds it when it clicks.
+test('#84: a label broken over two source lines inside one element is found, as text= finds it', () => {
+  // Other text on the page, so the document's whole text is not the phrase: the element itself must match.
+  const v = side((b, El) => { b.add(new El('h2').add('Settings')); b.add(new El('button').add('Delete\n        account')); });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'text=Delete account was not found in a button whose label is broken over two lines');
+  assert.equal(v(null, 'Delete account', 'button').synlig, true, 'button:text(Delete account) was not found');
+});
+
+// The exact match is the WHOLE text: a line break in a longer text is still no partial match.
+test('#84: a line break inside a longer text is still no partial match', () => {
+  const v = side((b, El) => b.add(new El('p').add('Delete\n account settings are kept')));
+  assert.deepEqual(v(null, 'Delete account'), { synlig: false, paaSiden: false }, 'the exact rule leaked into the partial match');
+});
+
 test('2.1: en tag-begraensning gaelder (button:text(...))', () => {
   const v = side((b, El) => b.add(new El('p').add('Gem')));
   assert.equal(v(null, 'Gem', 'p').synlig, true);

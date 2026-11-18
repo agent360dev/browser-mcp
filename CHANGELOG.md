@@ -33,8 +33,7 @@ last two words of a label so the last word never wraps alone. It looks like a sp
 selector, for every tool that takes a text selector and in `browser_wait`, which has its own matcher since 1.33. In a
 partial match a line break still separates: a phrase that only exists across a line break between two blocks of the page
 is not matched, so it cannot become a confident click on the box around both. A label broken over two lines in the page's
-source is found when it is the control's whole text (the exact match); `browser_wait`, whose match is partial only, does
-not find it, as before.
+source is found when it is an element's whole text (the exact match), by a click and by `browser_wait` alike.
 
 ## 1.33.0 (not released yet)
 
