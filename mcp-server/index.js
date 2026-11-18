@@ -383,8 +383,8 @@ function profilFejl(bane, error, felter, note) {
 // lists the connected names, and sends nothing. So a chat never acts in a profile it didn't choose. With one installation, or
 // none named, nothing changes.» I 1.31-1.33 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
 // Reglen gaelder hvert kald, der ellers ville VAELGE paa chattens egen bane: foerste kald, og kaldet efter et
-// profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. En partition uden `profile`
-// vaelger som i 1.33 (aabent spoergsmaal, se 1.34-rapporten); derfor kun standardbanen.
+// profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. Gaelder ogsaa en partition
+// uden `profile` (Gustav 18/11: «a chat never acts in a profile it didn't choose» - ogsaa dens underagenter).
 // Én post pr. INSTALLATION (instans) med et navn; en kopieret profil (samme instans to gange) er én.
 function navngivneInstallationer(bane) {
   const prInstans = new Map();
@@ -394,7 +394,7 @@ function navngivneInstallationer(bane) {
   return [...prInstans.values()];
 }
 function vaelgerIkkeSelv(bane) {
-  return bane === standardBane && !bane.laas && !bane.vaelger && navngivneInstallationer(bane).length > 1;
+  return !bane.laas && !bane.vaelger && navngivneInstallationer(bane).length > 1;
 }
 function ikkeValgtFejl(bane) {
   const navne = navngivneInstallationer(bane);
@@ -445,7 +445,7 @@ function profilDiagnose(bane, aktiv = null) {
   if (bane.laas) {
     return { error: 'profile-disconnected', finding: `The installation this chat was driving (${beskrivInstallation(bane.laas.instans ? bane.laas.conn : null)}) is not connected; ${live.length} other connection(s) are open, and the server does not move to them on its own.`,
       fix: 'Reopen that Chrome profile, or call a browser tool again: after one profile-disconnected answer the next call picks an installation anew' +
-        (!bane.vaelger && bane === standardBane ? ' (or answers profile-not-chosen, when more than one installation with a profile name is connected and BROWSER_MCP_PROFILE is not set).' : '.') };
+        (!bane.vaelger ? ' (or answers profile-not-chosen, when more than one installation with a profile name is connected and BROWSER_MCP_PROFILE is not set).' : '.') };
   }
   if (bane.vaelger) {
     const k = profilKandidater(bane);

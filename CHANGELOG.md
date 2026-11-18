@@ -87,7 +87,8 @@ nothing, so a chat never acts in a profile it did not choose. The same holds for
 after `profile-disconnected`. The answer says how to choose: set `BROWSER_MCP_PROFILE` and restart the client, or open a
 partition with `browser_partition` and `profile`. `browser_provide_feedback` reports it with verdict `conflict`. With one
 installation, or none named, nothing changes, and a chat that already drives an installation keeps it when another named one
-connects later. A partition created without `profile` still chooses as in 1.33.
+connects later. `browser_partition` with `action: "new"` and no `profile` follows the same rule: with more than one named
+installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is created.
 
 ## 1.33.0 (not released yet)
 

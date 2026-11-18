@@ -429,14 +429,32 @@ test('en partition, der er brugt, men hvis forbindelse er vaek, kan ikke melde t
   } finally { a.luk(); m.luk(); }
 });
 
+// 1.34 (#58): med to NAVNGIVNE installationer afvises new uden profil (prøven nedenfor). Valget og noten gælder stadig
+// installationer uden navn, så denne prøve bruger dem.
 test('new uden profil med to installationer: svaret siger hvilken partitionen nu styrer (ikke foerst ved naeste kald)', async () => {
   const m = await bro();
-  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
-  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  const a = installation(m, 'A', { instance: I1, profile: null });
+  const b = installation(m, 'B', { instance: I2, profile: null });
   try {
     const r = await ny(m);
     assert.match(r.ok?.note || '', /2 Browser MCP installations are connected to this chat/, JSON.stringify(r));
     assert.equal(m.k('partitioner.get("p1").bane.valgNote'), '', 'noten blev staaende til naeste kald ogsaa');
+  } finally { a.luk(); b.luk(); m.luk(); }
+});
+
+// 1.34 (#58, Gustav 18/11): «a chat never acts in a profile it didn't choose» gælder også en partition. Uden profile i kaldet
+// og uden BROWSER_MCP_PROFILE, med to installationer med navn, vælger new ikke selv: profile-not-chosen, ingen partition, intet sendt.
+test('1.34 (#58): new uden profil med to NAVNGIVNE installationer afvises - profile-not-chosen, ingen partition, intet sendt', async () => {
+  const m = await bro();
+  m.k('FOERSTE_VALG_MS = 3000');
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  try {
+    const r = await ny(m);
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.equal(r.svar.partition_created, false);
+    assert.deepEqual([...(r.svar.profiles || [])].sort(), ['arbejde', 'hjem']);
+    assert.equal(a.kommandoer('list_tabs').length + b.kommandoer('list_tabs').length, 0, 'new sendte til en profil, den ikke havde valgt');
   } finally { a.luk(); b.luk(); m.luk(); }
 });
 
@@ -623,8 +641,9 @@ test('close i ventetiden foer foerste valg: kaldet afbrydes og sendes ikke, selv
 test('new uden profil: ved samme version og samme since vaelges den senest forbundne (hoejeste seq) (R122)', async () => {
   const m = await bro();
   m.k('FOERSTE_VALG_MS = 3000');                    // begge naar at forbinde, foer valget
-  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
-  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  // 1.34 (#58): uden navn, så valget stadig sker (to navngivne afvises nu).
+  const a = installation(m, 'A', { instance: I1, profile: null });
+  const b = installation(m, 'B', { instance: I2, profile: null });
   try {
     const nyt = ny(m);
     assert.ok(await venteTil(() => m.k('partitioner.get("p1") ? liveConnections(partitioner.get("p1").bane).filter((c) => c.harHilst).length : 0') === 2));
