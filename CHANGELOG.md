@@ -22,9 +22,10 @@ the card out without touching it: a dialog that marks the rest of the page inert
 too), a native `<dialog>` opened with `showModal()`, or a page popover in the top layer, which no z-index covers. Done could
 not be clicked, and the call ran to its timeout. Now the card is in the top layer and is raised again when the page opens or
 closes a dialog or a popover, moves inside the page's open modal dialog while it is open, and takes `inert`, `aria-hidden`
-and a changed style off itself. A page that keeps making the card inert, or keeps opening and closing dialogs or popovers,
-more than 20 times in 2 seconds ends the question with `removed_by_page`, as a page that keeps removing the card already
-did. Known limit: a page that stops every click on `window` before it reaches the card still swallows the click on Done.
+and a changed style off itself. A page that keeps making the card inert, or keeps opening and closing dialogs or opening
+popovers, more than 20 times in 2 seconds ends the question with `removed_by_page`, as a page that keeps removing the card
+already did. A `<details>` that opens or closes, and a popover that closes (a tooltip after a hover), do not count: they
+cannot cover the card. Known limit: a page that stops every click on `window` before it reaches the card still swallows the click on Done.
 
 **`text=` and `tag:text()`: a no-break space, a tab or a double space counts as one space (#84).** Thanks to
 [@a0972199950](https://github.com/a0972199950), who measured it on login.yahoo.com. Sites put a no-break space between the

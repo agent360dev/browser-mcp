@@ -14,14 +14,29 @@ let observatoerer = [];
 let leveringer = 0;
 const LOEBSK = 5000;   // en loekke mellem to observatoerer standses her, saa en mutant fejler i stedet for at haenge
 
-function mutation() {
+// R2 (1.34-review F2, 19/11): observatoeren faar nu attribut-posterne, som browseren leverer dem - kun de attributter, den
+// observerer (attributeFilter), paa sit maal eller (subtree) under det. Foer fik den altid en tom liste, saa promptens
+// vej «en dialogs open-attribut aendrede sig» (Chrome foer 132) aldrig blev koert, heller ikke for <details>. Hver mutation
+// vaekker stadig alle observatoerer (en overmaengde af browserens), saa de eksisterende proever opfoerer sig som foer.
+function passer(o, post) {
+  const opt = o.opt || {};
+  if (post.type !== 'attributes' || !(opt.attributes || opt.attributeFilter)) return false;
+  if (opt.attributeFilter && !opt.attributeFilter.includes(post.attributeName)) return false;
+  if (post.target === o.maal) return true;
+  if (!opt.subtree) return false;
+  for (let n = post.target.parent; n; n = n.parent) if (n === o.maal) return true;
+  return false;
+}
+function mutation(post = null) {
   for (const o of observatoerer) {
+    if (post && passer(o, post)) o.koe.push(post);
     if (o.planlagt) continue;
     o.planlagt = true;
     queueMicrotask(() => {
       o.planlagt = false;
       if (!o.aktiv || ++leveringer > LOEBSK) return;
-      o.cb([], o);
+      const poster = o.koe; o.koe = [];
+      o.cb(poster, o);
     });
   }
 }
@@ -41,11 +56,12 @@ class Node {
     this.popover = null;
   }
   get parentNode() { return this.parent; }
+  get nodeName() { return this.tagName; }   // R2: som browseren, store bogstaver for et HTML-element
   // Attributes, inert and the top layer: what a page's modal does to the rest of the page (2026-10-22).
-  setAttribute(navn, v) { this.attrs.set(navn, String(v)); if (this.isConnected) mutation(); }
+  setAttribute(navn, v) { this.attrs.set(navn, String(v)); if (this.isConnected) mutation({ type: 'attributes', target: this, attributeName: navn }); }
   getAttribute(navn) { return this.attrs.has(navn) ? this.attrs.get(navn) : null; }
   hasAttribute(navn) { return this.attrs.has(navn); }
-  removeAttribute(navn) { if (this.attrs.delete(navn) && this.isConnected) mutation(); }
+  removeAttribute(navn) { if (this.attrs.delete(navn) && this.isConnected) mutation({ type: 'attributes', target: this, attributeName: navn }); }
   get inert() { return this.attrs.has('inert'); }
   set inert(v) { if (v) this.setAttribute('inert', ''); else this.removeAttribute('inert'); }
   showPopover() {
@@ -171,8 +187,8 @@ export function lavDom({ origin = 'https://bank.example', href = origin + '/side
   };
   const erISkygge = (n) => { for (let p = n.parent; p; p = p.parent) if (p.tagName === '#SHADOW-ROOT') return true; return false; };
   class MutationObserver {
-    constructor(cb) { this.cb = cb; this.aktiv = false; this.planlagt = false; }
-    observe() { this.aktiv = true; observatoerer.push(this); }
+    constructor(cb) { this.cb = cb; this.aktiv = false; this.planlagt = false; this.koe = []; }
+    observe(maal, opt) { this.aktiv = true; this.maal = maal; this.opt = opt; observatoerer.push(this); }
     disconnect() { this.aktiv = false; observatoerer = observatoerer.filter((o) => o !== this); }
   }
   const beskeder = [];
@@ -184,7 +200,13 @@ export function lavDom({ origin = 'https://bank.example', href = origin + '/side
     removeEventListener: (type, fn) => vindueLyttere.set(type, (vindueLyttere.get(type) || []).filter((f) => f !== fn)),
   };
   // A toggle or close event from the page reaches capture listeners on window, as in the browser.
-  dom.fyrVindue = (type, target) => { for (const fn of vindueLyttere.get(type) || []) fn({ type, target }); };
+  // R2: a toggle carries newState, as Chrome's ToggleEvent does. Unless the test says otherwise, it is the state the element is
+  // in when the event fires: 'open' for a popover or dialog in the top layer, else 'closed' (a <details> passes its own).
+  dom.fyrVindue = (type, target, init = {}) => {
+    const e = { type, target, ...init };
+    if (type === 'toggle' && e.newState === undefined) e.newState = document.topLayer.includes(target) ? 'open' : 'closed';
+    for (const fn of vindueLyttere.get(type) || []) fn(e);
+  };
   Object.assign(dom, { document, window, chrome, MutationObserver, HTMLButtonElement, HTMLInputElement,
     beskeder, global: {}, leveringer: () => leveringer, LOEBSK, Date,
     location: { origin, href, protocol: new URL(href).protocol, host: new URL(href).host, pathname: new URL(href).pathname } });

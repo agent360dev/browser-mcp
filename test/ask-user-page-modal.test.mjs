@@ -159,3 +159,50 @@ test('the tool description says removed_by_page is a page removing or disabling 
   assert.match(ask, /removed_by_page when the page keeps removing or disabling the prompt/,
     'removed_by_page is still described as removal only');
 });
+
+// R2 (1.34-review F2, 19/11): the re-raise cap (#83) counted every <details> open and close - the toggle event is caught on
+// window and the open attribute was watched in the whole document, so each one counted twice - and every popover that
+// CLOSED. A <details> never covers the card, and a closing popover uncovers it. On a page with an "Expand all" button or
+// tooltip popovers, about ten hovers or details in 2 s ended the question with removed_by_page while the user was answering.
+// Now <details> is not counted, and of the popover toggles only one that opens counts (it may cover the card).
+test('R2: a page that opens and closes 30 <details> one by one (Expand all, Collapse all) does not end the question', async () => {
+  const { dom, vaert, knap } = tegn();
+  const alle = [];
+  for (let i = 0; i < 30; i++) { const d = dom.document.createElement('details'); dom.document.body.appendChild(d); alle.push(d); }
+  await vent();
+  for (const d of alle) { d.setAttribute('open', ''); dom.fyrVindue('toggle', d, { newState: 'open' }); await vent(); }
+  for (const d of alle) { d.removeAttribute('open'); dom.fyrVindue('toggle', d, { newState: 'closed' }); await vent(); }
+  assert.deepEqual(dom.beskeder, [], 'the question was ended because the page opened and closed <details>');
+  assert.equal(vaert.isConnected, true, 'the prompt left the page');
+  knap('Done').fyr('click');
+  assert.deepEqual(dom.beskeder, [{ type: 'ask_user_answer', action: 'done', values: {}, askId: 'ask-1' }]);
+});
+
+test('R2: 15 tooltip popovers shown and hidden in 2 s do not end the question - and the prompt is on top after each', async () => {
+  const { dom, vaert, knap } = tegn();
+  const tip = dom.document.createElement('div');
+  tip.popover = 'manual';
+  dom.document.body.appendChild(tip);
+  for (let i = 0; i < 15; i++) {
+    tip.showPopover(); dom.fyrVindue('toggle', tip);   // newState 'open'
+    assert.equal(dom.document.topLayer.at(-1), vaert, `hover ${i + 1}: the tooltip covers the prompt`);
+    await vent();
+    tip.hidePopover(); dom.fyrVindue('toggle', tip);   // newState 'closed'
+    await vent();
+  }
+  assert.deepEqual(dom.beskeder, [], 'the question was ended by tooltips while the user was answering');
+  knap('Done').fyr('click');
+  assert.deepEqual(dom.beskeder, [{ type: 'ask_user_answer', action: 'done', values: {}, askId: 'ask-1' }]);
+});
+
+test('R2: Chrome before 132 (no toggle event for a dialog): a modal opened after the prompt still takes it in', async () => {
+  const { dom, vaert } = tegn();
+  const dialog = sideDialog(dom);
+  // What showModal does, without the toggle event that Chrome before 132 does not fire.
+  dialog.modal = true;
+  dom.document.topLayer.push(dialog);
+  dialog.setAttribute('open', '');
+  await vent();
+  assert.equal(vaert.parentNode, dialog, 'the dialog\'s open attribute no longer moves the prompt in');
+  assert.equal(dom.document.topLayer.at(-1), vaert, 'the modal is drawn over the prompt');
+});

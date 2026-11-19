@@ -4837,8 +4837,17 @@ function renderAskPrompt(spec, replay) {
     }
     mount();
   };
-  // The page opened or closed a dialog or a popover. Our own toggles (raise) are not news.
-  onTopLayerChange = (e) => { if (!closed && e.target !== host) reraise(); };
+  // The page opened or closed a dialog or a popover. Our own toggles (raise) are not news. Neither is a <details> opening or
+  // closing (it fires toggle too, and never covers the card), nor a popover closing: it uncovers the card. Only a popover
+  // that opens can cover it, and a dialog that opens or closes moves the card in or out. Counting the rest ended the
+  // question with removed_by_page on pages with tooltip popovers or an "Expand all" (1.34 review, 19/11).
+  onTopLayerChange = (e) => {
+    if (closed || e.target === host) return;
+    const t = e.target;
+    if (t && t.nodeName === 'DETAILS') return;
+    if (e.type === 'toggle' && !(t && t.nodeName === 'DIALOG') && e.newState !== 'open') return;
+    reraise();
+  };
   window.addEventListener('toggle', onTopLayerChange, true);
   window.addEventListener('close', onTopLayerChange, true);
   // Take back what a modal does to the rest of the page: inert, and - where inert is missing -
@@ -4874,8 +4883,9 @@ function renderAskPrompt(spec, replay) {
   observer = new MutationObserver((records) => {
     if (closed) return;
     if (host.isConnected) {
-      // A dialog's open attribute changed. Chrome before 132 fires no toggle event for a dialog.
-      if (records.some((r) => r.type === 'attributes')) reraise();
+      // A dialog's open attribute changed. Chrome before 132 fires no toggle event for a dialog. A <details> has an open
+      // attribute too, and does not count (see onTopLayerChange).
+      if (records.some((r) => r.type === 'attributes' && r.target && r.target.nodeName === 'DIALOG')) reraise();
       return;
     }
     const nu = Date.now();
