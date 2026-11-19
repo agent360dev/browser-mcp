@@ -90,9 +90,15 @@ partition with `browser_partition` and `profile`. `browser_provide_feedback` rep
 installation, or none named, nothing changes, and a chat that already drives an installation keeps it when another named one
 connects later. With exactly one named and one or more unnamed, the server also still chooses as in 1.33 (the newest
 version, then the one that connected last), and that can be an unnamed one; the README's table says so, and naming every
-profile gives `profile-not-chosen` instead. `browser_partition` with `action: "new"` and no `profile` follows the same rule: with more than one named
-installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is created. In a
-partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new choice.
+profile gives `profile-not-chosen` instead. A partition without `profile` (`browser_partition` with `action: "new"`) and
+without `BROWSER_MCP_PROFILE` now drives the installation the chat already drives, so a sub-agent no longer lands in another
+Chrome profile than the agent that started it (up to 1.33 it chose by itself, and with two profiles it could pick the other
+account). If that installation does not connect to the partition's port, `new` answers `profile-not-connected` with
+`follows` and `partition_created: false`; if it goes away later, the partition answers `profile-disconnected` and waits for
+it instead of choosing anew. When the chat drives no installation yet, the partition follows the rule above: with more than
+one named installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is
+created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
+choice.
 
 ## 1.33.0 (not released yet)
 

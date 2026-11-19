@@ -126,6 +126,10 @@ function lavBane(navn, medPid = true) {
     vaelgerUgyldig: false,
     laas: null,
     valgNote: '',
+    // R2 (1.33-review F4): en partition uden `profile` og uden BROWSER_MCP_PROFILE foelger den installation, chatten (standard-
+    // banen) er laast til - se foelgChatten. `fulgte` er den installation, banen sidst blev sat til at foelge.
+    foelger: false,
+    fulgte: null,
     // R115 (Astra 1): hver gang en laast installation erklaeres mistet, taelles generationen op. Et kald, der allerede
     // ventede, da det skete, faar samme fejl - det maa ikke vaelge en ny installation, foer klienten har set fejlen.
     laasGen: 0,
@@ -396,6 +400,29 @@ function navngivneInstallationer(bane) {
 function vaelgerIkkeSelv(bane) {
   return !bane.laas && !bane.vaelger && navngivneInstallationer(bane).length > 1;
 }
+
+// ── R2 (1.33-review F4, 19/11): en partition uden profil foelger chattens installation ───────────────────────────────────────
+// En partition uden `profile` arvede kun klientens BROWSER_MCP_PROFILE (vaelgeren), ikke den installation, chatten faktisk er
+// laast til. Uden BROWSER_MCP_PROFILE valgte den selv (nyeste version, sidst forbundne): med to profiler kunne en underagent
+// arbejde i en anden konto end hovedagenten. Nu laases en saadan partition til chattens installation (samme instans paa
+// partitionens egen port), foer den vaelger noget - ogsaa naar flere navngivne er forbundet: chatten HAR valgt (1.34-reglen
+// lader en laast chat beholde sin installation), saa det er ikke et valg, ingen traf. Er installationen ikke paa porten, er
+// svaret en fejl, aldrig en anden installation (activeConnection med laas). Styrer chatten intet endnu, gaelder reglerne for
+// banen selv (vaelgerIkkeSelv). Er chatten laast til en udvidelse fra foer 1.31 (ingen instans), kan den ikke genkendes paa en
+// anden port: med flere installationer paa partitionens port er svaret en fejl (gammelFoelgeFejl), ikke et gaet.
+function foelgChatten(bane) {
+  if (!bane.foelger || bane.laas || bane.vaelger || bane === standardBane) return;
+  const l = standardBane.laas;
+  if (!l || !l.instans) return;
+  // conn er chattens forbindelse, kun til beskrivelsen (profilnavnet): med en instans afgoer activeConnection forbindelsen
+  // paa banens egen port og skriver den i laas.conn.
+  bane.laas = { instans: l.instans, conn: l.conn };
+  bane.fulgte = { instance: l.instans, profile: l.conn?.profile ?? null };
+}
+function gammelFoelgeFejl(bane) {
+  return bane.foelger && !bane.laas && !bane.vaelger && standardBane.laas && standardBane.laas.instans === null &&
+    antalInstallationer(bane) > 1;
+}
 function ikkeValgtFejl(bane) {
   const navne = navngivneInstallationer(bane);
   const unikke = [...new Set(navne)].sort().slice(0, MAKS_VISTE_INSTALLATIONER);
@@ -534,12 +561,15 @@ function mistetFejl(bane) {
     'connected: its Chrome profile or Chrome may have closed, or the extension reloaded. Nothing was sent, and the server ' +
     'did not move to another installation on its own. ' +
     (laas.instans === null ? 'An extension from before 1.31 cannot be recognised when it reconnects. ' : '') +
-    'Calling again picks an installation anew' + (bane.vaelger ? ` by BROWSER_MCP_PROFILE ("${bane.vaelger}")` : '') +
+    // R2: en partition, der foelger chattens installation, leder efter den igen - den vaelger ikke en anden.
+    (bane.foelger && standardBane.laas?.instans
+      ? 'Calling again looks for the installation this chat drives again (this partition follows it, and does not pick another one)'
+      : 'Calling again picks an installation anew' + (bane.vaelger ? ` by BROWSER_MCP_PROFILE ("${bane.vaelger}")` : '') +
     // 1.34 (#58): uden profil vaelger serveren kun selv, naar hoejst én navngiven installation er forbundet - paa enhver bane,
     // ogsaa en partition uden profile (141a8b8; R2: noten betingede stadig paa standardbanen og lovede et nyt valg).
     (!bane.vaelger
       ? ' (with more than one installation with a profile name connected, it answers profile-not-chosen instead and sends nothing)'
-      : '') +
+      : '')) +
     '; tabs opened before are not in another installation. connected lists what is connected now.');
   bane.sidsteMistet = fejl.svar;
   return fejl;
@@ -1045,6 +1075,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   // Er en laast installation erklaeret mistet, siden kaldet begyndte, faar det samme fejl - ogsaa selv om et andet kalds
   // fejlsvar allerede har sluppet laasen.
   if (gen !== bane.laasGen && bane.sidsteMistet) throw new ProfilFejl(bane.sidsteMistet);
+  // R2: en partition uden profil foelger chattens installation, foer den selv vaelger (og saa er der intet valg at vente paa).
+  foelgChatten(bane);
   // R115 (Opus 1): foerste valg venter, til alle profiler har kunnet naa at forbinde til den nye port.
   if (!bane.laas && bane.portBundetTid) {
     const rest = bane.portBundetTid + FOERSTE_VALG_MS - Date.now();
@@ -1067,6 +1099,16 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   if (conn && vaelgerIkkeSelv(bane)) {
     bane.laastForbindelse = null;   // intet er valgt - browser_about maa ikke vise en af dem som styret
     throw ikkeValgtFejl(bane);
+  }
+  // R2: chatten styrer en udvidelse fra foer 1.31, og flere installationer er paa partitionens port - hvilken er chattens, kan
+  // ikke ses. Intet sendes, intet laases.
+  if (conn && gammelFoelgeFejl(bane)) {
+    bane.laastForbindelse = null;
+    throw profilFejl(bane, 'profile-not-chosen', { profiles: navngivneInstallationer(bane).sort().slice(0, MAKS_VISTE_INSTALLATIONER) },
+      `This chat drives an extension from before 1.31, which reports no installation id, and ${antalInstallationer(bane)} ` +
+      'installations are connected to this partition, so the server cannot tell which of them is the one this chat drives, ' +
+      'and does not pick one. Nothing was sent. Pass profile (the name in the extension popup) to choose one, or update the ' +
+      'extension so it reports its installation.');
   }
   // 1.31 (S3): uden forbindelse kan valget selv vaere svaret - flere kandidater, eller en laast installation der er vaek.
   const valg = conn ? null : valgUdenForbindelse(bane);
@@ -1281,6 +1323,8 @@ async function nyPartition({ profile, label } = {}) {
   const bane = lavBane(id, false);
   bane.vaelger = vaelger;
   bane.vaelgerUgyldig = ugyldig;
+  // R2: hverken profile eller BROWSER_MCP_PROFILE - partitionen foelger chattens installation (foelgChatten).
+  bane.foelger = !vaelger && !ugyldig;
   const p = { id, label: navn, profil: vaelger, bane, lukket: false, brugt: false, klar: false };
   partitioner.set(id, p);
   baner.add(bane);
@@ -1316,6 +1360,16 @@ async function nyPartition({ profile, label } = {}) {
   } catch (e) {
     if (p.lukket) throw lukketUndervejs();
     opgiv();
+    // R2: partitionen fulgte chattens installation, og den forbandt ikke til partitionens port. Fejlen siges som det, den er -
+    // ikke «picks an installation anew» om en partition, der ikke blev til.
+    if (e && e.svar && e.svar.error === 'profile-disconnected' && bane.fulgte) {
+      throw new ProfilFejl({ ok: false, error: 'profile-not-connected', sent: false, partition_created: false,
+        follows: bane.fulgte, connected: e.svar.connected,
+        note: `This partition follows the installation this chat drives (${beskrivInstallation(bane.fulgte)}), and it did ` +
+          'not connect to the partition\'s port. Nothing was sent, and the server did not pick another installation. No ' +
+          'partition was created, and its port was released. Check that Chrome is still open in that profile, or pass profile ' +
+          'to open the partition in another one.' });
+    }
     if (e && e.svar) {
       throw new ProfilFejl({ ...e.svar, partition_created: false,
         note: `${e.svar.note} No partition was created, and its port was released.` });
@@ -1337,7 +1391,9 @@ async function nyPartition({ profile, label } = {}) {
     installation: inst ? { profile: inst.profile ?? null, instance: inst.instance ?? null } : null,
     note: `Pass partition: "${id}" to every browser tool this agent calls; calls without it go to the default partition. ` +
       `The partition has its own tab group and its own active tab. Close it with browser_partition (action "close") when ` +
-      'the agent is done: that closes its tabs and gives its port back.' + (valgt ? ` ${valgt}` : ''),
+      'the agent is done: that closes its tabs and gives its port back.' + (valgt ? ` ${valgt}` : '') +
+      (bane.fulgte && inst ? ` It drives the same installation as this chat (${beskrivInstallation(inst)}), because neither ` +
+        'profile nor BROWSER_MCP_PROFILE is set; pass profile to open a partition in another Chrome profile.' : ''),
   };
 }
 
