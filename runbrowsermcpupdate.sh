@@ -12,6 +12,8 @@
 #                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link
 #   2. Pack check    → npm pack → unpack → start the packed server and talk to it
 #   3. Chrome Web Store → scripts/publish-cws.sh (Google review queue, 1-3 days)
+#   3b. Store first    → STOPS here until the store's own update URL serves this version (rule 10, scripts/butik-foerst.sh);
+#                        then resume with --npm-efter-butik. GitHub release, npm and the MCP registry never go out before it.
 #   4. GitHub        → commit, tag vX.Y.Z, push, gh release create + zip asset
 #   5. npm           → npm publish  ← LAST irreversible step
 #   5c. Cold check   → npx the PUBLISHED package from the registry and talk to it (3 tries, 15s apart)
@@ -34,6 +36,8 @@
 #   --skip-github     Don't commit/tag/push/release on GitHub
 #   --skip-local      Don't refresh ~/.browser-mcp/extension/
 #   --cws-draft       Upload to CWS but leave as draft (no auto-submit for review)
+#   --npm-efter-butik Resume after the store approved: needs the tag on HEAD and the store's update URL serving this
+#                     version (measured, not the console); skips the store step, then GitHub, npm and the registry
 #   --allow-dirty     Proceed even if the working tree has unrelated changes
 #
 # One-time setup for the publish channels: noter/CWS_PUBLISH_SETUP.md  +  `npm login`
@@ -48,6 +52,8 @@ cd "$REPO_ROOT"
 # Én vagt, to udgivelses-veje - se scripts/flow-daekning.sh for hvorfor.
 . "$(dirname "$0")/scripts/flow-daekning.sh"
 flow_nulstil_arv
+# Regel 10 (butikken foerst): maalingen af hvad Chrome Web Store udleverer - trin 3b og --npm-efter-butik.
+. "$(dirname "$0")/scripts/butik-foerst.sh"
 
 # ── colours ──────────────────────────────────────────────────────────────────
 if [[ -t 1 ]]; then
@@ -76,13 +82,15 @@ NEW_VERSION=""
 SHIP=0
 SKIP_NPM=0; SKIP_CWS=0; SKIP_GITHUB=0; SKIP_LOCAL=0; SKIP_REGISTRY=0; SKIP_FLOW=0; SKIP_AERLIGHED=0
 SKIP_TESTS=0; SKIP_PACK=0; SKIP_COLD=0; REGISTRY_EGET_JOB=0
-PREPARE=0; GENOPTAG=0
+PREPARE=0; GENOPTAG=0; NPM_EFTER_BUTIK=0
 CWS_DRAFT=0; ALLOW_DIRTY=0
 for arg in "$@"; do
   case "$arg" in
     --ship)        SHIP=1 ;;
     --prepare)     PREPARE=1 ;;
     --genoptag)    GENOPTAG=1; SKIP_CWS=1 ;;
+    # R2 (scripts-review F3, 19/11): genoptagelsen efter «indsendt, ikke godkendt endnu» i trin 3b.
+    --npm-efter-butik) NPM_EFTER_BUTIK=1; GENOPTAG=1; SKIP_CWS=1 ;;
     --skip-npm)    SKIP_NPM=1 ;;
     --skip-registry) SKIP_REGISTRY=1 ;;
     --skip-cws)    SKIP_CWS=1 ;;
@@ -255,6 +263,16 @@ sys.exit(1)' "$v"
 if [[ "$GENOPTAG" == 1 ]]; then
   [[ "$SHIP" == 1 ]] || die "--genoptag bruges kun med --ship"
   genoptag_tjek "$NEW_VERSION" || die "--genoptag kraever tagget v$NEW_VERSION paa HEAD. Tagget skubbes foer butikken, saa uden det er butikken aldrig blevet kontaktet. Koer uden genoptag"
+  if [[ "${NPM_EFTER_BUTIK:-0}" == 1 ]]; then
+    # R2 (regel 10): genoptagelsen efter trin 3b. Beviset er hvad butikkens opdateringsadresse UDLEVERER (det brugerne faar),
+    # ikke konsollens status - en indsendelse i PENDING_REVIEW er ikke godkendt. Ingen noegler behoeves.
+    if butik_foerst "$NEW_VERSION"; then BUTIK_RC=0; else BUTIK_RC=$?; fi
+    case "$BUTIK_RC" in
+      0) ok "Chrome Web Store udleverer v$NEW_VERSION (maalt paa opdateringsadressen), og tagget peger paa HEAD - genoptager efter butikstrinnet" ;;
+      1) die "--npm-efter-butik: Chrome Web Store udleverer stadig v${BUTIK_SVAR}, ikke v$NEW_VERSION - ikke godkendt endnu. Koer igen, naar butikken udleverer v$NEW_VERSION (en afvisning: ret, send ind igen samme dag)" ;;
+      *) die "--npm-efter-butik: butikkens opdateringsadresse kunne ikke maales (intet svar, eller et svar der ikke kan laeses) - det er ikke et ja. Proev igen" ;;
+    esac
+  else
   # `if`, ikke `kald; svar=$?`: med set -e doede scriptet paa kaldet, og forklaringerne naaedes aldrig.
   if cws_har_version "$NEW_VERSION"; then CWS_SVAR=0; else CWS_SVAR=$?; fi
   case "$CWS_SVAR" in
@@ -262,6 +280,7 @@ if [[ "$GENOPTAG" == 1 ]]; then
     2) die "--genoptag kan ikke spoerge butikken (noeglerne mangler) - koer i miljoeet 'udgivelse'" ;;
     *) die "--genoptag: butikken har ikke v$NEW_VERSION - butikstrinnet blev aldrig gennemfoert. Koer uden genoptag" ;;
   esac
+  fi
 fi
 
 # Every path this release touches/stages. Anything dirty OUTSIDE this set is a
@@ -854,6 +873,29 @@ else
   run ./scripts/publish-cws.sh ${CWS_ARGS[@]+"${CWS_ARGS[@]}"}
 fi
 
+# ── 3b. Butikken foerst (regel 10) ───────────────────────────────────────────
+# R2 (scripts-review F3, 19/11): regel 10 fandtes kun i 1.33-scriptet uden for repoet. Repoets egen vej (udgivelse.yml ->
+# --ship) indsendte til butikken i trin 3 og udgav GitHub, npm og registret i samme koersel - 1.31-moenstret: npm samme dag
+# som indsendelsen, butikken afviste, og i 20 dage lovede npm og siden en udvidelse, butikken ikke udleverede.
+# Nu stopper koerslen her, til butikkens opdateringsadresse udleverer praecis denne version. Indsendelsen (trin 3) er sket;
+# genoptagelsen er --npm-efter-butik (i workflowet: feltet genoptag). Et svar, der ikke kom, er aldrig et ja.
+step "3b. Butikken foerst: udleverer Chrome Web Store v${NEW_VERSION}?"
+if [[ "$SKIP_GITHUB" == 1 && "$SKIP_NPM" == 1 && ( "$SKIP_REGISTRY" == 1 || "$REGISTRY_EGET_JOB" == 1 ) ]]; then
+  warn "intet at vogte: GitHub, npm og registret er sprunget over i denne koersel"
+else
+  if butik_foerst "$NEW_VERSION"; then BUTIK_RC=0; else BUTIK_RC=$?; fi
+  if [[ "$BUTIK_RC" == 0 ]]; then
+    ok "Chrome Web Store udleverer v$NEW_VERSION (maalt paa opdateringsadressen) - GitHub, npm og registret maa gaa ud"
+  elif [[ "$SHIP" != 1 ]]; then
+    if [[ -n "$BUTIK_SVAR" ]]; then BUTIK_LINJE="udleverer v$BUTIK_SVAR"; else BUTIK_LINJE="kunne ikke maales"; fi
+    warn "proevekoersel: Chrome Web Store ${BUTIK_LINJE}. En rigtig udgivelse stopper her efter indsendelsen, til butikken udleverer v$NEW_VERSION, og genoptages med --npm-efter-butik"
+  elif [[ "$BUTIK_RC" == 1 ]]; then
+    die "Chrome Web Store udleverer v${BUTIK_SVAR}, ikke v$NEW_VERSION: indsendt, ikke godkendt endnu. GitHub-udgivelsen, npm og MCP-registret gaar foerst ud, naar butikken udleverer v$NEW_VERSION - koer saa: ./runbrowsermcpupdate.sh $NEW_VERSION --ship --npm-efter-butik (i workflowet: ship + genoptag). Afviser butikken den: ret og send ind igen samme dag"
+  else
+    die "Chrome Web Stores opdateringsadresse kunne ikke maales (intet svar, eller et svar der ikke kan laeses) - det er ikke et ja. Intet er udgivet efter indsendelsen. Koer ./runbrowsermcpupdate.sh $NEW_VERSION --ship --npm-efter-butik, naar butikken udleverer v$NEW_VERSION"
+  fi
+fi
+
 # ── 4. GitHub: release ────────────────────────────────────────────────────────
 step "4. GitHub: release"
 if [[ "$SKIP_GITHUB" == 1 ]]; then warn "skipped (--skip-github)"
@@ -1115,7 +1157,7 @@ if [[ "$SHIP" == 1 ]]; then
     ok "${B}Released v${NEW_VERSION}${Z} across all enabled channels."
   fi
   echo "   • npm: live next \`npx ...@latest\` run"
-  echo "   • CWS: in review queue (1-3 days; email on approval)"
+  echo "   • CWS: serves v${NEW_VERSION} (measured on its update URL in step 3b, before GitHub, npm and the registry)"
   echo "   • GitHub: tag + release pushed"
   echo "   • local: reload chrome://extensions to pick it up"
 else

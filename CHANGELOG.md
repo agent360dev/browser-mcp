@@ -100,6 +100,11 @@ one named installation connected, it answers `profile-not-chosen` with `partitio
 created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
 choice.
 
+**Releases: the Chrome Web Store goes first.** The release script now stops after submitting the extension until the
+store's own update address serves the same version; only then do the GitHub release, npm and the MCP registry go out
+(`--npm-efter-butik` resumes). An answer that did not come is never taken as a yes. So `npx @agent360/browser-mcp@latest`
+no longer gets a server whose extension the store does not hand out yet, as happened with 1.31 for 20 days.
+
 ## 1.33.0 (not released yet)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

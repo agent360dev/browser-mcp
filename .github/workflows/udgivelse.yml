@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       genoptag:
-        description: 'Genoptag efter en fejl EFTER butikstrinnet: springer Chrome Web Store over (butikken afviser samme version to gange).'
+        description: 'Genoptag efter butikstrinnet - ogsaa efter «indsendt, ikke godkendt endnu»: kraever at butikken UDLEVERER versionen, springer Chrome Web Store over (den afviser samme version to gange).'
         type: boolean
         default: false
 
@@ -165,9 +165,11 @@ jobs:
           if [[ "$SHIP" == "true" ]]; then
             flag=(--ship "${flag[@]}")
             if [[ "$GENOPTAG" == "true" ]]; then
-              # --genoptag kraever tagget paa HEAD og at butikken selv svarer at den har versionen.
-              echo "::notice::Genoptagelse: scriptet tjekker tag og butik foer det springer butikstrinnet over."
-              flag+=(--genoptag)
+              # R2 (regel 10, butikken foerst): --npm-efter-butik kraever tagget paa HEAD og at butikkens opdateringsadresse
+              # UDLEVERER versionen (det brugerne faar - ikke konsollens status). Foerste koersel stopper i trin 3b efter
+              # indsendelsen; denne genoptagelse udgiver GitHub, npm og (jobbet «registry») registret, naar butikken har godkendt.
+              echo "::notice::Genoptagelse: scriptet tjekker tag og at butikken udleverer versionen, foer det springer butikstrinnet over."
+              flag+=(--npm-efter-butik)
             fi
           else
             echo "::notice::Proevekoersel: intet sendes ud. Butikkens noegler findes kun i miljoeet «udgivelse», saa butikstrinnet springes over."

@@ -1206,11 +1206,16 @@ print(_fast_dato('index.html'))`], { encoding: 'utf8' }).trim();
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
-test('udgivelses-workflowet installerer med npm ci og genoptager med --genoptag', () => {
+// R2 (regel 10, 19/11): workflowets genoptagelse bruger --npm-efter-butik. Det er scriptets --genoptag-vagter (GENOPTAG=1,
+// SKIP_CWS=1, tagget paa HEAD) plus beviset fra butikkens opdateringsadresse i stedet for konsollens status - se
+// test/butik-foerst.test.mjs. Kravet her er det samme: genoptagelsen gaar gennem scriptets vagter, ikke et blindt --skip-cws.
+test('udgivelses-workflowet installerer med npm ci og genoptager med scriptets genoptagelse (--npm-efter-butik)', () => {
   const wf = readFileSync(join(rod, '.github/workflows/udgivelse.yml'), 'utf8');
   assert.match(wf, /run: npm ci --prefix mcp-server/, 'npm install omskriver lockfilen, og ship doer paa et beskidt traee');
   assert.doesNotMatch(wf, /run: npm install --prefix mcp-server/);
-  assert.match(wf, /flag\+=\(--genoptag\)/, 'genoptag bruger ikke scriptets --genoptag-vagter');
+  assert.match(wf, /flag\+=\(--npm-efter-butik\)/, 'genoptag bruger ikke scriptets genoptagelses-vagter');
+  assert.match(readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8'), /--npm-efter-butik\) NPM_EFTER_BUTIK=1; GENOPTAG=1; SKIP_CWS=1 ;;/,
+    '--npm-efter-butik gaar ikke gennem --genoptag-vagterne');
   assert.doesNotMatch(wf, /GENOPTAG[\s\S]{0,200}flag\+=\(--skip-cws\)/, 'genoptag springer stadig blindt butikken over');
 });
 
