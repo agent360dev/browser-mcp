@@ -88,7 +88,8 @@ after `profile-disconnected`. The answer says how to choose: set `BROWSER_MCP_PR
 partition with `browser_partition` and `profile`. `browser_provide_feedback` reports it with verdict `conflict`. With one
 installation, or none named, nothing changes, and a chat that already drives an installation keeps it when another named one
 connects later. `browser_partition` with `action: "new"` and no `profile` follows the same rule: with more than one named
-installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is created.
+installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is created. In a
+partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new choice.
 
 ## 1.33.0 (not released yet)
 

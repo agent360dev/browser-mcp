@@ -535,8 +535,9 @@ function mistetFejl(bane) {
     'did not move to another installation on its own. ' +
     (laas.instans === null ? 'An extension from before 1.31 cannot be recognised when it reconnects. ' : '') +
     'Calling again picks an installation anew' + (bane.vaelger ? ` by BROWSER_MCP_PROFILE ("${bane.vaelger}")` : '') +
-    // 1.34 (#58): uden profil vaelger serveren kun selv, naar hoejst én navngiven installation er forbundet.
-    (!bane.vaelger && bane === standardBane
+    // 1.34 (#58): uden profil vaelger serveren kun selv, naar hoejst én navngiven installation er forbundet - paa enhver bane,
+    // ogsaa en partition uden profile (141a8b8; R2: noten betingede stadig paa standardbanen og lovede et nyt valg).
+    (!bane.vaelger
       ? ' (with more than one installation with a profile name connected, it answers profile-not-chosen instead and sends nothing)'
       : '') +
     '; tabs opened before are not in another installation. connected lists what is connected now.');

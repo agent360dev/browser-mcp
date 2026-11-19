@@ -342,6 +342,35 @@ test('fejl én gang ved afbrydelse: partitionens installation forsvinder - igang
   } finally { m.luk(); }
 });
 
+// R2 (1.34-review F4, 19/11): noten efter profile-disconnected paa en PARTITION uden profil lovede «Calling again picks an
+// installation anew» uden forbeholdet - mens naeste kald svarer profile-not-chosen, naar flere navngivne installationer er
+// forbundet (141a8b8 lod reglen gaelde partitioner, men noten betingede stadig paa standardbanen).
+test('R2: partition uden profil - noten efter profile-disconnected lover ikke et nyt valg, naar naeste kald svarer profile-not-chosen', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  let b = null, c = null;
+  try {
+    const p1 = (await ny(m)).ok;
+    assert.ok(p1, 'new uden profil med én navngiven installation skulle vaelge den');
+    a.stum = true;
+    const ventende = paa(m, 'p1');
+    assert.ok(await venteTil(() => a.kom.filter((k) => k.port === p1.port).length === 2));
+    a.stop = true; a.luk();
+    await ventende;
+    b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+    c = installation(m, 'C', { instance: '3333333333333333', profile: 'privat' });
+    assert.ok(await venteTil(() => b.forbindelser.get(p1.port) && c.forbindelser.get(p1.port)));
+    assert.ok(await venteTil(() => m.k('liveConnections(partitioner.get("p1").bane).filter((x) => x.harHilst && x.profile).length') === 2));
+    const r1 = await paa(m, 'p1');
+    assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
+    assert.match(r1.svar.note, /answers profile-not-chosen instead/, `noten lover et nyt valg, der ikke kommer: ${r1.svar.note}`);
+    const r2 = await paa(m, 'p1');
+    assert.equal(r2.svar?.error, 'profile-not-chosen', JSON.stringify(r2));
+    assert.equal(b.kommandoer().filter((k) => k.port === p1.port).length + c.kommandoer().filter((k) => k.port === p1.port).length, 0,
+      'partitionen sendte til en profil, ingen havde valgt');
+  } finally { b?.luk(); c?.luk(); m.luk(); }
+});
+
 // ── lukning ────────────────────────────────────────────────────────────────────
 
 test('close: fanerne lukkes gennem partitionens forbindelse (tabs_closed: true), porten slippes, ventende kald afvises', async () => {
