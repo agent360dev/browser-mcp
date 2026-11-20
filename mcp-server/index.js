@@ -178,6 +178,10 @@ function cmpVersion(a, b) {
 // R189: foerste udvidelse, der selv afviser en accept af «Leave site?» uden leave_page og loefter armeringen til 30 s.
 // R190: den melder det i hilsenen (dialog_leave_page: true); nummeret er kun reserve for en udvidelse, der ikke melder.
 const DIALOG_VAERN_FRA = '1.33.0';
+// 1.33-F13 (19/11): samme skel for browser_wait. En udvidelse fra foer 1.33 (v1.30.3:background.js:6191-6212, v1.31.0:6421)
+// svarer found:true, saa snart selektoren matcher noget - ogsaa display:none - og kender ikke state. 1.33's vaerktoejstekst
+// lover kun synlige. dialog_leave_page i hilsenen er 1.33-udvidelsens kendetegn (R190: grenens 1.33 hedder 1.31.0 til --prepare).
+function foer133(conn) { return !conn.dialogVaern && (!conn.version || cmpVersion(conn.version, DIALOG_VAERN_FRA) < 0); }
 
 // #58 (1.30.2): Web Store-udvidelsen har SAMME id i alle Chrome-profiler og browsere. distinctExtensions() grupperer paa id,
 // saa tre profiler talte som én, og ingen advarsel kom - mens kommandoerne gik til én af dem, og hvilken profil det var,
@@ -1187,7 +1191,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   // armering 60 s - ogsaa hen over et sideskift (v1.30.3:background.js:6846-6849). Butikken er dage bagud, npm minutter,
   // saa serveren holder vaerktoejstekstens loefte, til udvidelsen kan: accept uden leave_page:true sendes ikke, og
   // armeringen er hoejst 30 s. test/dialog-gammel-udvidelse.test.mjs
-  if (method === 'handle_dialog' && !conn.dialogVaern && (!conn.version || cmpVersion(conn.version, DIALOG_VAERN_FRA) < 0)) {
+  if (method === 'handle_dialog' && foer133(conn)) {
     params = params || {};
     if (params.action !== 'dismiss' && params.leave_page !== true) {
       throw new ProfilFejl({ ok: false, error: 'extension-too-old-for-leave-page', sent: false,
@@ -1199,7 +1203,13 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     }
     params = { ...params, timeout: Math.min(Number(params.timeout) > 0 ? Number(params.timeout) : 30000, 30000) };
   }
-  return new Promise((resolve, reject) => {
+  const gammelVent = method === 'wait' && foer133(conn);
+  if (gammelVent && params?.state != null && params.state !== 'visible' && params.state !== 'attached') {
+    // Samme svar som 1.33-udvidelsen giver; den gamle ville stille have behandlet fx 'hidden' som «findes» (R173).
+    throw new Error(`state must be "visible" or "attached", not ${JSON.stringify(params.state)}. browser_wait waits for ` +
+      'something to appear; to wait for something to go away, poll browser_get_page_content or browser_execute_script.');
+  }
+  const svar = new Promise((resolve, reject) => {
     const id = ++cmdId;
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -1236,6 +1246,13 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     }
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? process.ppid : null }));
   });
+  if (!gammelVent || params?.state === 'attached') return svar;
+  return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,
+    extension_version: conn.version || null, needs: DIALOG_VAERN_FRA,
+    note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) only checks that the selector ` +
+      'matches something on the page, not that it can be seen: the match may be display:none, hidden or outside the page. ' +
+      'Check it before acting on it (browser_get_page_content or browser_screenshot). The extension\'s update to ' +
+      `${DIALOG_VAERN_FRA} (Chrome Web Store) checks visibility itself.` } : r));
 }
 
 // ── 1.32 (S5, #20): partitioner ─────────────────────────────────────────────
@@ -1522,7 +1539,7 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 - Click doesn't work on SPA → debugger mouse events are used automatically
 - A click, hover or key press answers "CDP did not respond within … ms" → the tab is in the background, and Chrome does not deliver mouse or key input to a tab that is not active. Call browser_switch_tab to that tab, then try again (browser_click on a CSS selector already falls back to a script click). If it still does not land, Chrome itself is probably not in front: browser_switch_tab no longer brings it forward, so ask the user (browser_ask_user) and only then call browser_switch_tab with bring_to_front: true
 - An answer with maybe_landed: true means the action was sent but its effect could not be confirmed. Check the page first (browser_get_page_content or browser_screenshot) and do not repeat it blindly: a second click can submit twice. landed: false means the page showed no visible reaction to the click. landed: null with unknown: true means something on the page changed when the mouse went down, but not from the click itself - it may be a ripple effect, and it may be a menu that opens on mousedown. Read the page before clicking again: a second click closes a menu that is already open. landed: null with unverified: true means the mouse button was sent but the page could not be read afterwards - same rule: read the page before repeating. browser_scroll uses unknown with its own meaning - there it means the scroll was sent but the movement could not be seen, and the answer carries ok:true, a note and the measured position
-- Since 1.29.2 the tools that send mouse, keyboard or file input measure whether the page actually received it. An error of key-not-delivered, hover-not-delivered, double-click-not-delivered, right-click-not-delivered, field-is-empty, search-text-not-delivered or file-not-attached is a measurement, not a guess: nothing reached the page. Almost always the tab is in the background - call browser_switch_tab to it and repeat the one action. If it still fails, ask the user before browser_switch_tab with bring_to_front: true, which puts Chrome in front of them. browser_upload_file and browser_drop_file also report attached (the file names actually on the field) and differs: true when the field took fewer files than you sent.
+- Since 1.29.2 the tools that send mouse, keyboard or file input measure whether the page actually received it. An error of key-not-delivered, hover-not-delivered, double-click-not-delivered, right-click-not-delivered, field-is-empty, search-text-not-delivered or file-not-attached is a measurement, not a guess: nothing reached the page. Almost always the tab is in the background - call browser_switch_tab to it and repeat the one action. One exception: field-is-empty with keys_delivered: null means it could not be measured whether the keys arrived - the page may have taken the text (a tag or chip input turns it into a tag and clears the field) - so read the page before typing it again, or it may be added twice. If it still fails, ask the user before browser_switch_tab with bring_to_front: true, which puts Chrome in front of them. browser_upload_file and browser_drop_file also report attached (the file names actually on the field) and differs: true when the field took fewer files than you sent.
 - browser_fill with differs: true means the field shows something other than what you typed; read actual. unchanged: true means the field showed the same before and after, either because the value was already there in the page's own format or because the page refused it. Check actual before moving on
 - CAPTCHA blocks page → use browser_ask_user, let human solve it
 - An error profile-not-connected, profile-ambiguous, profile-disconnected, profile-routing-unsupported, profile-invalid or profile-not-chosen → nothing was sent to Chrome (sent: false). It is about which Chrome profile this chat drives (BROWSER_MCP_PROFILE, the name in the extension popup); read note and tell the user. After profile-disconnected the next call picks a profile anew (or answers profile-not-chosen) - in a partition that follows this chat's installation it looks for that same installation again - so check with browser_about which one before acting on logged-in pages. profile-not-chosen means several named profiles are connected and none is set for this chat: ask the user which one, never pick one yourself
