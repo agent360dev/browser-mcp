@@ -253,6 +253,34 @@ test('F3: an exact match in a shadow root, and in an element the page walk does 
   assert.deepEqual(liste(null, 'Delete account'), { synlig: true, paaSiden: true }, 'an option outside the page walk was no longer checked on its own');
 });
 
+// Astra 21/11 (review of c3f2dae, MEASURED in this model): the first F3 fix called a separate function per element, one more
+// call per level of the page, so a page 2,000 boxes deep overflowed the stack (RangeError) where 1.33 answered found:true.
+// A fixed depth is no test here: where the stack runs out depends on the JIT and the platform (this model handled 2,560 levels
+// warm, and failed 2,000 cold). So this counts the walk's own calls on the stack at the innermost text, per level: 1.33 = 2.
+test('F3: the visible-text walk adds at most two calls per level of the page, so a deep page does not overflow sooner', () => {
+  const tael = (d, tag) => {
+    const s = lavSide();
+    let n = s.body;
+    for (let i = 0; i < d; i++) { const x = new s.El('div'); n.add(x); n = x; }
+    n.add('Present');
+    let max = 0;
+    Object.defineProperty(n.kids[0], 'data', { get() {
+      const kald = new Error().stack.split('\n').filter((l) => /at (element|gaa|bidrag) /.test(l)).length;
+      if (kald > max) max = kald;
+      return 'Present';
+    } });
+    const gem = Error.stackTraceLimit;
+    Error.stackTraceLimit = Infinity;
+    try { assert.deepEqual(s.koer(KILDE, null, 'Present', tag), { synlig: true, paaSiden: true }); } finally { Error.stackTraceLimit = gem; }
+    return max;
+  };
+  for (const tag of [null, 'body']) {
+    const a = tael(20, tag), b = tael(60, tag);
+    assert.ok(a >= 20, `the walk was not seen on the stack (${a} calls at depth 20, tag ${tag}) - were element/gaa renamed?`);
+    assert.ok((b - a) / 40 <= 2, `the walk adds ${(b - a) / 40} calls per level of the page (tag ${tag}; 1.33: 2), so a deep page overflows the stack sooner`);
+  }
+});
+
 test('2.1: en tag-begraensning gaelder (button:text(...))', () => {
   const v = side((b, El) => b.add(new El('p').add('Gem')));
   assert.equal(v(null, 'Gem', 'p').synlig, true);

@@ -3440,26 +3440,24 @@ function ventMaal(sel, tekst, wantTag) {
     };
     // Et element bidrager efter samme regler, hvad enten det er roden eller et barn. R176 (Astra, MAALT i modellen): en
     // <option label> som SOEGEROD (option:text(...)) fik sin tekst talt - kun et barn fik label-reglen.
+    // 1.34-review F3, Astra 21/11 (MAALT i modellen): et separat bidrag-kald gav ét funktionsniveau mere pr. DOM-niveau, saa et
+    // traee 2.000 bokse dybt sprængte stakken (RangeError), hvor 0f3a248 svarede found:true. Derfor ét niveau: element -> gaa.
     const element = (c) => {
       const fra = ud.length;
-      bidrag(c);
-      if (spor && spor.has(c)) spor.set(c, { hold, fra, til: ud.length });
-    };
-    const bidrag = (c) => {
-      if (IKKE_VIST.has(c.nodeName)) return;
-      if (c.nodeName === 'SELECT' && !c.multiple && !(c.size > 1)) {
+      if (IKKE_VIST.has(c.nodeName)) {
+        // intet bidrag
+      } else if (c.nodeName === 'SELECT' && !c.multiple && !(c.size > 1)) {
         // En lukket <select> viser den valgte options etiket - en ikke-tom label, ellers optionens tekst (HTML-standarden).
         const o = c.options && c.options[c.selectedIndex];
         const vist = o ? ((o.getAttribute && o.getAttribute('label')) || o.textContent || '') : '';
         if (vist && vises(c)) ud += '\n' + vist + '\n';
-        return;
-      }
-      if (c.nodeName === 'OPTION' && c.getAttribute && c.getAttribute('label')) {
+      } else if (c.nodeName === 'OPTION' && c.getAttribute && c.getAttribute('label')) {
         // R174 (Astra): i en aaben liste viser en option med label sin label, ikke sin tekst.
         if (vises(c)) ud += '\n' + c.getAttribute('label') + '\n';
-        return;
+      } else {
+        gaa(c, c);
       }
-      gaa(c, c);
+      if (spor && spor.has(c)) spor.set(c, { hold, fra, til: ud.length });
     };
     const gaa = (n, ejer) => {
       for (const c of n.childNodes || []) {
