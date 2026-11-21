@@ -256,7 +256,9 @@ test('F3: an exact match in a shadow root, and in an element the page walk does 
 // Astra 21/11 (review of c3f2dae, MEASURED in this model): the first F3 fix called a separate function per element, one more
 // call per level of the page, so a page 2,000 boxes deep overflowed the stack (RangeError) where 1.33 answered found:true.
 // A fixed depth is no test here: where the stack runs out depends on the JIT and the platform (this model handled 2,560 levels
-// warm, and failed 2,000 cold). So this counts the walk's own calls on the stack at the innermost text, per level: 1.33 = 2.
+// warm, and failed 2,000 cold). So this counts the calls of the evaluated matcher on the stack at the innermost text, per level
+// of the page: 1.33 = 2. Every frame from the matcher's own source counts, whatever its name (Astra R2: a helper under a new
+// name must not slip past), so the count is of the code, not of three function names.
 test('F3: the visible-text walk adds at most two calls per level of the page, so a deep page does not overflow sooner', () => {
   const tael = (d, tag) => {
     const s = lavSide();
@@ -265,7 +267,7 @@ test('F3: the visible-text walk adds at most two calls per level of the page, so
     n.add('Present');
     let max = 0;
     Object.defineProperty(n.kids[0], 'data', { get() {
-      const kald = new Error().stack.split('\n').filter((l) => /at (element|gaa|bidrag) /.test(l)).length;
+      const kald = new Error().stack.split('\n').filter((l) => l.includes('(eval at koer ')).length;
       if (kald > max) max = kald;
       return 'Present';
     } });
@@ -276,7 +278,7 @@ test('F3: the visible-text walk adds at most two calls per level of the page, so
   };
   for (const tag of [null, 'body']) {
     const a = tael(20, tag), b = tael(60, tag);
-    assert.ok(a >= 20, `the walk was not seen on the stack (${a} calls at depth 20, tag ${tag}) - were element/gaa renamed?`);
+    assert.ok(a >= 2 * 20, `the walk was not seen on the stack (${a} matcher calls at depth 20, tag ${tag}) - does koer still run the source with new Function?`);
     assert.ok((b - a) / 40 <= 2, `the walk adds ${(b - a) / 40} calls per level of the page (tag ${tag}; 1.33: 2), so a deep page overflows the stack sooner`);
   }
 });
