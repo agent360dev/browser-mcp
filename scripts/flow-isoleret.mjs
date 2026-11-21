@@ -176,14 +176,21 @@ async function main() {
   ], { stdio: 'ignore' });
 
   let server = null;
+  // ⛔ MAALT 21/11-2026: en koersel, der fik SIGTERM (jobportens noedbremse sender den via killpg), efterlod Chrome og dens
+  // crashpad-handlere i timer med en hel kerne i brug. 'exit' koerer ikke ved SIGTERM, og crashpad ligger i egne procesgrupper,
+  // saa hverken chrome.kill() eller killpg rammer dem. Nu: SIGTERM/SIGHUP rydder ogsaa op, og alt, hvis kommandolinje rummer
+  // den unikke profilmappe (browser og crashpad), draebes, FOER mappen slettes. Gengivet med samme spawn: foer 4 tilbage, nu 0.
   const ryd = () => {
     if (server) { try { server.kill(); } catch {} }
     if (!BEHOLD) {
       try { chrome.kill(); } catch {}
+      if (process.platform !== 'win32') { try { spawnSync('pkill', ['-KILL', '-f', d]); } catch {} }
       try { rmSync(d, { recursive: true, force: true }); } catch {}
     }
   };
   process.on('exit', ryd);
+  process.on('SIGTERM', () => { ryd(); process.exit(143); });
+  process.on('SIGHUP', () => { ryd(); process.exit(129); });
 
   // ⛔ MAALT 24/9 inde i udgivelses-scriptets proevekoersel: browserens fejlfindings-port svarede
   // ikke paa 10 s, fordi hele proevesuiten lige havde koert og maskinen var presset. Den fejl
