@@ -199,6 +199,60 @@ test('#84: a line break inside a longer text is still no partial match', () => {
   assert.deepEqual(v(null, 'Delete account'), { synlig: false, paaSiden: false }, 'the exact rule leaked into the partial match');
 });
 
+// 1.34-review F3 (19/11): the exact match walked the page once per candidate. When the phrase is on the page but hidden - the
+// usual state while browser_wait waits - every element around it (html, body, each wrapper) is a candidate, and each had its
+// whole subtree walked again for its visible text: depth x page per poll, in the page's main thread, instead of 1 x page.
+// Counted here as the number of elements the visible-text walk enters (each reads its childNodes once per walk).
+test('F3: a hidden phrase deep in a large page - the visible text is walked once, not once per element around it', () => {
+  const s = lavSide();
+  let besoeg = 0;
+  Object.defineProperty(s.El.prototype, 'childNodes', { get() { besoeg++; return this.kids; } });
+  let n = s.body;
+  for (let i = 0; i < 30; i++) {
+    for (let j = 0; j < 20; j++) n.add(new s.El('p').add(`Line ${i}.${j}`));
+    const d = new s.El('div'); n.add(d); n = d;
+  }
+  n.add(new s.El('p', { stil: { display: 'none' } }).add('Delete account'));
+  const elementer = s.body.querySelectorAll('*').length + 2;   // and html and body
+  assert.deepEqual(s.koer(KILDE, null, 'Delete account'), { synlig: false, paaSiden: true });
+  assert.ok(besoeg <= 2 * elementer, `the visible-text walk entered ${besoeg} elements on a page of ${elementer}: it ran again for each element around the hidden text`);
+});
+
+// The walk once per page gives each candidate its own visible text: the part of the page's visible text it contributed. These
+// pin that it is the same text the walk of that element alone gave (1.33-1.34), so the answers do not change.
+test('F3: the exact match still uses the element\'s own visible text - a hidden copy inside it does not count', () => {
+  // The label's raw text contains the phrase on one line (in the hidden span), so it is a candidate; what can be seen is the
+  // phrase broken over two lines, so only the exact match on the label's visible text finds it.
+  const v = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('label').add(new El('span', { stil: { display: 'none' } }).add('Delete account'), 'Delete\n        account'));
+  });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'the label whose visible text is the phrase was not found');
+  const skjult = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('label').add(new El('span', { stil: { display: 'none' } }).add('Delete account'), 'Delete\n        account', new El('i').add(' now')));
+  });
+  assert.deepEqual(skjult(null, 'Delete account'), { synlig: false, paaSiden: true }, 'a visible text longer than the phrase was taken as an exact match');
+});
+
+test('F3: an exact match in a shadow root, and in an element the page walk does not enter, is found as before', () => {
+  const v = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    const vaert = new El('div'); b.add(vaert);
+    vaert.attachShadow().add(new El('p').add('Other'), new El('button').add('Delete\n        account'));
+  });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'the broken label in a shadow root was not found');
+  // A closed <select> shows only its chosen option, so the page walk does not enter the others. An option that can be seen
+  // anyway (here: one with a box of its own, as in a select whose list is open) is checked on its own, as it was.
+  const liste = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('select', { rect: [10, 10, 200, 30] }).add(
+      new El('option', { rect: [0, 0, 0, 0], selected: true }).add('Keep'),
+      new El('option', { rect: [10, 40, 200, 20] }).add('Delete\n        account')));
+  });
+  assert.deepEqual(liste(null, 'Delete account'), { synlig: true, paaSiden: true }, 'an option outside the page walk was no longer checked on its own');
+});
+
 test('2.1: en tag-begraensning gaelder (button:text(...))', () => {
   const v = side((b, El) => b.add(new El('p').add('Gem')));
   assert.equal(v(null, 'Gem', 'p').synlig, true);

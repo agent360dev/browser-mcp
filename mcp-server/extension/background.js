@@ -3420,8 +3420,13 @@ function ventMaal(sel, tekst, wantTag) {
   // afgoer den SYNLIGE tekst: tekstnoder, hvis eget element kan ses, i dokumentets raekkefoelge.
   const kendt = new Map();
   const vises = (el) => { if (!kendt.has(el)) kendt.set(el, synligt(el)); return kendt.get(el); };
-  const synligTekst = (rod) => {
+  // 1.34-review F3 (19/11): `spor` (valgfrit) er et kort, hvis noegler er de elementer, hvis EGEN synlige tekst skal bruges
+  // bagefter. Gaas en rod igennem med det, faar hvert af dem sin plads i rodens tekst ({ hold, fra, til }). Et elements bidrag
+  // til rodens tekst er det, synligTekst(element) giver alene: samme gennemgang, samme cache (vises), og intet afhaenger af
+  // teksten foer det. Saa er udsnittet den samme tekst, uden at elementets undertrae gaas igennem igen.
+  const synligTekst = (rod, spor) => {
     let ud = '';
+    const hold = spor ? { tekst: '' } : null;
     // R175 (Astra, MAALT i modellen): en TreeWalker over tekst lagde en <select>s etiket EFTER al den oevrige tekst, saa
     // «Sa<select>…</select>ved» blev til «Saved». Traeet gaas nu igennem i tegnet raekkefoelge, og en lukket <select>
     // bidrager paa sin egen plads med det, den viser - adskilt fra naboerne.
@@ -3436,6 +3441,11 @@ function ventMaal(sel, tekst, wantTag) {
     // Et element bidrager efter samme regler, hvad enten det er roden eller et barn. R176 (Astra, MAALT i modellen): en
     // <option label> som SOEGEROD (option:text(...)) fik sin tekst talt - kun et barn fik label-reglen.
     const element = (c) => {
+      const fra = ud.length;
+      bidrag(c);
+      if (spor && spor.has(c)) spor.set(c, { hold, fra, til: ud.length });
+    };
+    const bidrag = (c) => {
       if (IKKE_VIST.has(c.nodeName)) return;
       if (c.nodeName === 'SELECT' && !c.multiple && !(c.size > 1)) {
         // En lukket <select> viser den valgte options etiket - en ikke-tom label, ellers optionens tekst (HTML-standarden).
@@ -3460,6 +3470,7 @@ function ventMaal(sel, tekst, wantTag) {
     // Tekst direkte i en shadow root tegnes i vaertens boks.
     if (rod.nodeType === 1) element(rod);
     else gaa(rod, rod.host || null);
+    if (hold) hold.tekst = ud;
     return ud;
   };
   if (tekst != null) {
@@ -3482,9 +3493,19 @@ function ventMaal(sel, tekst, wantTag) {
     // Med tag: den synlige tekst i hvert element af den slags. R174 (Astra): her filtreredes foerst paa den raa textContent,
     // saa «Sa<span skjult>X</span>ved» blev fundet som text=Saved, men overset som button:text(Saved).
     const roedder = [document, ...alle.filter((el) => el.shadowRoot).map((el) => el.shadowRoot)];
+    // 1.34-review F3 (19/11): den eksakte match gik hver kandidats undertrae igennem igen. Er frasen paa siden men skjult - det
+    // typiske, mens der ventes - er html, body og hver omsluttende boks kandidater, og prisen pr. poll var dybde x side i stedet
+    // for 1 x side. Nu laeses kandidaternes egen synlige tekst ud af roedderne, som alligevel gaas igennem foerst (naar m.some
+    // naas, er de alle gaaet igennem). Et element, rodgennemgangen ikke gaar ind i (optionerne i en lukket <select>, indhold i et
+    // IKKE_VIST-element), gaas igennem alene som foer.
+    const spor = new Map(tag ? [] : m.map((el) => [el, null]));
+    const egenSynligTekst = (el) => {
+      const s = spor.get(el);
+      return s ? s.hold.tekst.slice(s.fra, s.til) : synligTekst(el);
+    };
     const synlig = tag
       ? alle.some((el) => el.tagName === tag && harTekst(synligTekst(el)))
-      : roedder.some((rod) => harTekst(synligTekst(rod))) || m.some((el) => hel(synligTekst(el)));
+      : roedder.some((rod) => harTekst(synligTekst(rod, spor))) || m.some((el) => hel(egenSynligTekst(el)));
     // Det, der kan ses, findes ogsaa paa siden (R174, Astra: tekst direkte i en shadow root gav synlig:true, paaSiden:false).
     return { synlig, paaSiden: m.length > 0 || synlig };
   }
