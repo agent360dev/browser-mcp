@@ -130,10 +130,12 @@ async function vorosServiceWorker() {
 }
 
 // pkill uses an unanchored POSIX ERE over the command line. Match the literal
-// directory and its children, never a sibling with the same prefix.
+// directory followed by '/', never a sibling with the same prefix. Chrome only ever gets paths
+// UNDER it (d/profil, d/ext, d/profil/Crashpad), so the slash is required: a sibling that starts
+// with a space ("d backup/profil") must not match either (Codex R2, 22/11).
 function profilProcesMonster(sti) {
   const bogstavelig = sti.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return '(^|[=[:space:]])' + bogstavelig + '(/|[[:space:]]|$)';
+  return '(^|[=[:space:]])' + bogstavelig + '/';
 }
 
 async function main() {
