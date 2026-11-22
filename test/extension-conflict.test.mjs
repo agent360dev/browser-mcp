@@ -546,6 +546,19 @@ test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => 
     'advarer ikke mod netop den omvej vi selv byggede i uger');
 });
 
+test('butiks-raadet kun ved Chromes egen fejl, og trin 1 lover ikke gruppenavnet (Codex F2/F3, 22/11)', () => {
+  const f = bygForklaring(null);
+  // F2: en lokal skrivefejl, hvis sti tilfaeldigvis rummer saetningen, er stadig en skrivefejl.
+  const sti = f("EACCES: permission denied, mkdir 'The extensions gallery cannot be scripted./screenshots'");
+  assert.doesNotMatch(sti, /HAND OVER/, 'en filsti med saetningen gav butiksraadet - substring-match er tilbage');
+  // Udvidelsens egen indpakning af debuggerAttach skal stadig genkendes.
+  const indpakket = f('Debugger attach failed after 3 attempts (tab 12). Last: The extensions gallery cannot be scripted.. If persistent: reload the tab');
+  assert.match(indpakket, /HAND OVER/, 'udvidelsens debugger-indpakning genkendes ikke laengere');
+  // F3: en fane aabnet med eget_vindue har ingen gruppe, saa gruppenavnet alene finder ikke vinduet.
+  assert.match(f('The extensions gallery cannot be scripted.'), /the group label alone does not identify the window/,
+    'trin 1 lover stadig, at gruppenavnet udpeger vinduet');
+});
+
 test('raadet naevner konsollen, ikke kun butikken', () => {
   // Spaerren daekker BEGGE domaener (maalt 4/11; indtil da stod konsollen som umaalt).
   assert.match(bygForklaring(null)('The extensions gallery cannot be scripted.'),

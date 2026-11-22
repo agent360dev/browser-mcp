@@ -1870,7 +1870,11 @@ function forklarSkaevhed(besked) {
   // men den gaelder kun UDVIDELSEN. Et vaerktoej paa skrivebordsniveau (computer-mcp, som ikke er en
   // udvidelse) kan laese og trykke paa netop den side. Fejlen skal derfor baere overdragelsen, ikke
   // bare afvisningen - og den skal sige HVORDAN det andet vaerktoej finder den rigtige fane.
-  if (/extensions gallery cannot be scripted/i.test(besked || '')) {
+  // Unwrap only the debuggerAttach wrapper emitted by this extension. A path or
+  // another error that merely quotes the diagnostic must keep its own meaning.
+  const butikBesked = String(besked || '').replace(
+    /^Debugger attach failed after 3 attempts \(tab \d+\)\. Last: (.*?)\. If persistent: [\s\S]*$/, '$1');
+  if (/^(?:Debugger attach failed:\s*)?The extensions gallery cannot be scripted\.?$/i.test(butikBesked)) {
     return `Error: ${besked}\n\n` +
       'This is Chrome\'s own rule, not a bug and not a permission you can grant: NO extension may ' +
       'script a Chrome Web Store page, the developer console (chrome.google.com/webstore/devconsole) ' +
@@ -1880,10 +1884,13 @@ function forklarSkaevhed(besked) {
       'the page over.\n\n' +
       'HAND OVER to a desktop-level tool (computer-mcp or the like - it is not an extension, so the ' +
       'rule does not apply to it):\n' +
-      '1. Find the window by its title. This session\'s tabs sit in their own Chrome tab group, and ' +
-      'the group\'s name is part of the window title ("... - part of the Claude N group - ..."), so it ' +
-      'picks out the right window even with several Chrome windows open. Read the name from the ' +
-      '"session" field that browser_list_tabs returns - that field IS the link between the two tools.\n' +
+      '1. Identify the target tab by its id from the preceding browser call, and check its title ' +
+      'and URL in browser_list_tabs. If it is not the visible tab, browser_switch_tab with that id ' +
+      'makes it visible in its window; leave bring_to_front false. Read the ' +
+      '"session" field that browser_list_tabs returns as an extra hint: a grouped tab may show ' +
+      'that label in the window title. A tab opened with eget_vindue is ungrouped, and custom ' +
+      'group labels can repeat. Verify the target title and URL in the desktop tool before acting; ' +
+      'the group label alone does not identify the window.\n' +
       '2. Chrome builds a page\'s accessibility tree only after a tool switches it on, and the first ' +
       'read can come back without page content while it builds (measured 5/11: 3-15 seconds). Read ' +
       'again. Do not bring the window to the front for this: the page was read with its window ' +
