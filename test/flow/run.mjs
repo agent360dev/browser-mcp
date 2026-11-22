@@ -414,6 +414,13 @@ try {
   await proev('browser_scroll', 'scroller ned ad siden', async () => {
     await kald('browser_scroll', { selector: '#bund' });
     skalVaere(Number((await kald('browser_execute_script', { script: 'window.scrollY' })).tekst.replace(/\D/g, '')) > 200, 'siden scrollede ikke');
+    // MAALT 21/11 (funktionsdaekning): tidligere skridt kan have rullet siden, saa «scrollY > 200» kan vaere sandt foer kaldet.
+    // Her rulles op foerst, og bagefter skal #bund staa i vinduet.
+    await kald('browser_execute_script', { script: 'String(scrollTo(0, 0))' });
+    await kald('browser_scroll', { selector: '#bund' });
+    const iVinduet = (await kald('browser_execute_script', {
+      script: '(r => r.top >= 0 && r.bottom <= innerHeight)(document.getElementById("bund").getBoundingClientRect())' })).data?.result;
+    skalVaere(iVinduet === true, '#bund kom ikke ind i vinduet - siden rullede ikke til elementet');
   });
   await proev('browser_wait', 'venter paa et element der findes', async () => {
     await kald('browser_wait', { selector: '#titel' });
@@ -448,6 +455,23 @@ try {
     const r = await kald('browser_get_new_tab', {});
     nyFane = r.data?.id ?? r.data?.tab?.id ?? null;
     skalVaere(nyFane != null || /\d/.test(r.tekst), 'ingen ny fane rapporteret');
+    // MAALT 21/11 (funktionsdaekning): fanen herover aabnes af navigate, uden opener, og svaret er «not-ours» - som bestaar paa
+    // sit tal. Den aegte brug er en fane SIDEN aabner (OAuth-popup, target=_blank). Den skal findes OG blive sessionens, ellers
+    // afviser browser_switch_tab den bagefter.
+    await kald('browser_execute_script', { script: '(() => { const a = document.createElement("a"); a.id = "popuplink"; ' +
+      'a.href = "/#popup"; a.target = "_blank"; a.textContent = "popup"; document.body.prepend(a); return "ok"; })()' });
+    await kald('browser_click', { selector: '#popuplink' });
+    let p = null;
+    for (let i = 0; i < 10 && !String(p?.data?.url || '').includes('#popup'); i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      p = await kald('browser_get_new_tab', {});
+    }
+    skalVaere(String(p?.data?.url || '').includes('#popup'),
+      `get_new_tab fandt ikke fanen, siden aabnede: ${String(p?.tekst).replace(/\s+/g, ' ').slice(0, 160)}`);
+    const egne = (await kald('browser_list_tabs', {})).data?.tabs || [];
+    skalVaere(egne.some(t => t.id === p.data.id), 'den nye fane blev fundet, men ikke lagt i sessionen - browser_switch_tab afviser den');
+    await kald('browser_close_tab', { tab_id: p.data.id });
+    await kald('browser_execute_script', { script: 'String(document.getElementById("popuplink")?.remove())' });
   });
   await proev('browser_switch_tab', 'skifter til en anden fane', async () => {
     const t = (await kald('browser_list_tabs', {})).data?.tabs || [];
@@ -458,6 +482,10 @@ try {
     await kald('browser_navigate', { url: BASE });
     const r = await kald('browser_list_frames', {});
     skalVaere(/\d/.test(r.tekst), 'ingen rammer rapporteret');
+    // MAALT 21/11 (funktionsdaekning): «/\d/» bestaar paa hovedrammen alene (index 0, frame_id 0). Siden har en iframe, og den
+    // skal staa i listen.
+    skalVaere((r.data?.frames || []).some(f => f.parent_frame_id !== -1),
+      `iframen staar ikke i listen: ${r.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
   });
   await proev('browser_select_frame', 'koerer JS inde i iframen', async () => {
     const r = await kald('browser_select_frame', { frame_index: 1, code: 'document.getElementById("iramme")?.textContent' });
@@ -481,7 +509,12 @@ try {
     const r = await kald('browser_get_cookies', { domain: new URL(BASE).hostname });
     skalVaere(r.tekst.includes('flow'), 'cookien kom ikke tilbage');
   });
-  await proev('browser_set_local_storage', 'skriver til localStorage', () => kald('browser_set_local_storage', { key: 'flow', value: 'ja' }));
+  await proev('browser_set_local_storage', 'skriver til localStorage', async () => {
+    await kald('browser_set_local_storage', { key: 'flow', value: 'ja' });
+    // MAALT 21/11 (funktionsdaekning): «kastede ikke» var hele kontrollen. Vaerdien skal kunne laeses af siden selv.
+    const v = (await kald('browser_execute_script', { script: 'localStorage.getItem("flow")' })).data?.result;
+    skalVaere(v === 'ja', `localStorage["flow"] er ${JSON.stringify(v)} paa siden`);
+  });
   await proev('browser_get_local_storage', 'laeser localStorage tilbage', async () => {
     const r = await kald('browser_get_local_storage', { key: 'flow' });
     skalVaere(r.tekst.includes('ja'), 'vaerdien kom ikke tilbage');
