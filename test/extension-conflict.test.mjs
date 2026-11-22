@@ -539,7 +539,9 @@ test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => 
   assert.match(svar, /HAND OVER to a desktop-level tool/, 'overdragelsen mangler - det er hele pointen');
   assert.match(svar, /"session" field that browser_list_tabs returns/,
     'siger ikke hvordan det andet vaerktoej finder NETOP denne fane');
-  assert.match(svar, /behind another one/, 'advarer ikke om at siden er usynlig bag et andet vindue');
+  assert.match(svar, /Read again/, 'beder ikke agenten laese igen, mens Chrome bygger traeet (3-15 s, maalt 5/11)');
+  assert.doesNotMatch(svar, /to the front first/, 'beder stadig agenten tage skaermen - fejldiagnosen fra 4/11');
+  assert.match(svar, /hand the step to the person/, 'gaetter stadig koordinater i stedet for at give trinnet til personen');
   assert.match(svar, /Do not build a second Chrome profile/,
     'advarer ikke mod netop den omvej vi selv byggede i uger');
 });

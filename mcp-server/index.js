@@ -1860,6 +1860,9 @@ const ERSTATNINGER = {
 
 function forklarSkaevhed(besked) {
   // MAALT 4/11 i Gustavs eget Chrome: paa Chrome Web Store og paa udviklerkonsollen svarer Chrome
+  // (Trin 2 rettet 22/11: «usynlig bag et andet vindue» var en fejldiagnose. Maalt 5/11: Chrome viser
+  // siden, naar dens skaermlaeser-kontakt AXEnhancedUserInterface er taendt - ogsaa bagved og paa en
+  // slukket skaerm - og traeet bygges 3-15 s efter kontakten.)
   // ordret «The extensions gallery cannot be scripted.» - og foer i dag loeb de fem ord igennem
   // raat. En agent der laeser dem, konkluderer at siden ikke kan automatiseres, og bygger en omvej.
   // Det kostede os uger: en hel ekstra Chrome-profil med fejlfinder-port, som til sidst viste sig
@@ -1881,11 +1884,12 @@ function forklarSkaevhed(besked) {
       'the group\'s name is part of the window title ("... - part of the Claude N group - ..."), so it ' +
       'picks out the right window even with several Chrome windows open. Read the name from the ' +
       '"session" field that browser_list_tabs returns - that field IS the link between the two tools.\n' +
-      '2. Chrome does NOT expose a page\'s content to the accessibility layer while its window is ' +
-      'behind another one (measured 4/11: a link that is in the HTML gave zero matches). Bring that ' +
-      'window to the front first - and tell the person why, because it takes their screen.\n' +
-      '3. If the accessibility tree still has no page content, take ONE screenshot of that display ' +
-      'and work from coordinates.\n\n' +
+      '2. Chrome builds a page\'s accessibility tree only after a tool switches it on, and the first ' +
+      'read can come back without page content while it builds (measured 5/11: 3-15 seconds). Read ' +
+      'again. Do not bring the window to the front for this: the page was read with its window ' +
+      'behind others, and even on a display that was off.\n' +
+      '3. If the tree still has no page content after that, take ONE screenshot of that window, ' +
+      'describe what you see, and hand the step to the person - do not guess coordinates.\n\n' +
       'Do not build a second Chrome profile with a debugging port to get around this. It does not ' +
       'help: the store blocks the extension, not the browser, and the user is already signed in here.';
   }
