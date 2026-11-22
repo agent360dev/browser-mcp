@@ -484,7 +484,8 @@ try {
     skalVaere(/\d/.test(r.tekst), 'ingen rammer rapporteret');
     // MAALT 21/11 (funktionsdaekning): «/\d/» bestaar paa hovedrammen alene (index 0, frame_id 0). Siden har en iframe, og den
     // skal staa i listen.
-    skalVaere((r.data?.frames || []).some(f => f.parent_frame_id !== -1),
+    skalVaere((r.data?.frames || []).some(f => Number.isInteger(f.frame_id) && f.frame_id > 0
+      && f.parent_frame_id === 0 && f.url === 'about:srcdoc'),
       `iframen staar ikke i listen: ${r.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
   });
   await proev('browser_select_frame', 'koerer JS inde i iframen', async () => {

@@ -129,6 +129,13 @@ async function vorosServiceWorker() {
   return null;
 }
 
+// pkill uses an unanchored POSIX ERE over the command line. Match the literal
+// directory and its children, never a sibling with the same prefix.
+function profilProcesMonster(sti) {
+  const bogstavelig = sti.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return '(^|[=[:space:]])' + bogstavelig + '(/|[[:space:]]|$)';
+}
+
 async function main() {
   const browser = findBrowser();
   const d = mkdtempSync(join(tmpdir(), 'bmcp-isoleret-'));
@@ -184,7 +191,7 @@ async function main() {
     if (server) { try { server.kill(); } catch {} }
     if (!BEHOLD) {
       try { chrome.kill(); } catch {}
-      if (process.platform !== 'win32') { try { spawnSync('pkill', ['-KILL', '-f', d]); } catch {} }
+      if (process.platform !== 'win32') { try { spawnSync('pkill', ['-KILL', '-f', profilProcesMonster(d)]); } catch {} }
       try { rmSync(d, { recursive: true, force: true }); } catch {}
     }
   };
