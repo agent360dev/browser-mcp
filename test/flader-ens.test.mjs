@@ -141,6 +141,7 @@ test('flader-ens: hele scriptet med simulerede HTTP-svar', () => {
   const kode = `
 import io, json, re, runpy, sys, time, urllib.request, urllib.error, datetime as d, email.message
 S = json.loads(sys.argv[1]); forside = open(sys.argv[2], encoding='utf-8').read()
+TAL = re.findall(r'\\b(\\d+) tools\\b', forside)[0]   # forsidens eget tal; npm-README'en har samme, medmindre scenariet siger andet
 nu = d.datetime.now(d.timezone.utc); iso = lambda t: (nu - d.timedelta(hours=t)).isoformat().replace('+00:00', 'Z')
 npm_kald = [0]; sov = []
 class Svar(io.BytesIO):
@@ -154,7 +155,8 @@ def falsk(req, timeout=None):
     u = req.full_url
     if 'npmjs' in u:
         n = S['npm'][min(npm_kald[0], len(S['npm']) - 1)]; npm_kald[0] += 1
-        return Svar(json.dumps({'dist-tags': n['tags'], 'time': {k: iso(v) for k, v in n['tid'].items()}}).encode())
+        return Svar(json.dumps({'dist-tags': n['tags'], 'time': {k: iso(v) for k, v in n['tid'].items()},
+                                'readme': n.get('readme', TAL + ' tools, MIT, runs on your machine. ' + TAL + ' tools')}).encode())
     if 'modelcontextprotocol' in u:
         return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register']]}).encode())
     if 'api.github.com' in u:
@@ -200,6 +202,10 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
   assert.match(s4.tekst, /browsermcp\.dev kunne ikke laeses\s*\n\s*aarsag: HTTP 503/);
   assert.match(s4.tekst, /GitHub release kunne ikke laeses\s*\n\s*aarsag: HTTP 429/);
   assert.ok(s4.sov.includes(7), 'Retry-After skal respekteres: ' + JSON.stringify(s4.sov));
+  // 5 (26/11): forsiden lover sit tal, npm latest's README (udgivet for 20 dage siden) har et andet - alle versioner ens
+  const s5 = koer({ npm: [{ ...gammel, readme: '3 tools, MIT' }], register: [[VOR, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s5.exit, 1, s5.tekst);
+  assert.match(s5.tekst, /✗ vaerktoejstal paa browsermcp\.dev viser \d+ tools \(npm latest har 3\)/);
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {
@@ -212,4 +218,18 @@ test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny b
   assert.notEqual(a, b, 'aarsagen skal staa i koerslens tekst (ellers maaler proeven intet)');
   assert.match(a, /aarsag: HTTP 503/);
   assert.equal(filter(a), filter(b), 'fundet efter arbejdsgangens filter skal vaere ens, ellers kommer en ny besked hver morgen');
+});
+
+// 26/11-2026: siden lovede 41 tools (1.33), npm og butikken havde 40 (1.31.0), og vagten var groen, fordi sidens
+// softwareVersion stadig sagde 1.31.0. Vaerktoejstallet paa siden holdes nu op mod tallet i npm latest's README.
+test('flader-ens: sidens vaerktoejstal skal vaere npm latest\'s, ellers roed efter 1 dag', () => {
+  assert.equal(py(`print(f.vaerktoejstal('41 tools, MIT. ... 41 tools'))`), '41');
+  assert.equal(py(`print(f.vaerktoejstal('40 tools og 41 tools'))`), 'None', 'to forskellige tal er ukendt, ikke et valg');
+  assert.equal(py(`print(f.tal_flade(41, 41, '1.33.0'))`), '1.33.0');
+  const siden41 = `{**${alle("'1.31.0'")}, f.TAL_NAVN: f.tal_flade(41, 40, '1.31.0')}`;
+  assert.equal(py(`print(f.dom('1.31.0', ${tid('2026-10-29T12:00:00+00:00')}, ${siden41}, ${NU})[0])`), 'True');
+  assert.equal(py(`print(f.dom('1.33.0', ${tid('2026-11-20T09:00:00+00:00')}, {**${alle("'1.33.0'")}, f.TAL_NAVN: f.tal_flade(41, 40, '1.33.0')}, ${NU})[0])`), 'False', 'under udgivelsen (3 timer)');
+  assert.equal(py(`print(f.dom('1.31.0', ${tid('2026-10-29T12:00:00+00:00')}, {**${alle("'1.31.0'")}, f.TAL_NAVN: f.tal_flade(None, 40, '1.31.0')}, ${NU})[0])`), 'True', 'ukendt tal er roedt');
+  const kilde = readFileSync(SKRIPT, 'utf8');
+  assert.match(kilde, /def hent_flader\(\):[\s\S]*?TAL_NAVN: tal\}/, 'hent_flader skal maale vaerktoejstallet');
 });
