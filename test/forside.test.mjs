@@ -596,6 +596,21 @@ test('hele filmen: spiller kun paa tryk, har knapper og undertekster, og henter 
   assert.equal((html.match(/<video[\s>]/g) || []).length, 2, 'forsiden har to film: loopet og hele filmen');
 });
 
+test('hele filmen: en stor knap midt paa plakaten starter den og forsvinder, naar filmen spiller', () => {
+  // Chrome starter ikke en film med preload="none" ved et klik paa selve billedet, kun paa den lille knap i bjaelken (maalt i
+  // Chrome 25/11-2026 med film-tjek.mjs). Knappen er skjult uden script, saa siden uden script er som foer.
+  assert.match(fuldFigur, /<\/video>\s*<button type="button" class="spil" id="spilfilm" aria-label="Play the film" hidden><\/button>/, 'knappen skal staa lige efter filmen, skjult indtil scriptet viser den');
+  const regel = (html.match(/\.hero \.film \.spil\{[^}]*\}/) || [''])[0];
+  assert.ok(regel, 'stilen for knappen mangler');
+  assert.doesNotMatch(regel, /display\s*:/, 'en display-regel slaar hidden-attributten ud, saa knappen aldrig forsvinder og daekker filmen');
+  assert.match(regel, /padding:0 0 calc\(62\.5% - 4\.5rem\)/, 'knappen skal daekke billedet over browserens bjaelke, ikke bjaelken');
+  const kode = (html.match(/var ff = document\.getElementById\('fuldfilm'\), fk = document\.getElementById\('spilfilm'\);[\s\S]*?\n\}\n/) || [''])[0];
+  assert.ok(kode, 'scriptet for knappen mangler');
+  assert.match(kode, /fk\.hidden = false;/, 'scriptet skal vise knappen');
+  assert.match(kode, /fk\.addEventListener\('click', function \(\) \{[^\n]*ff\.play\(\)/, 'et tryk paa knappen skal starte filmen');
+  assert.match(kode, /ff\.addEventListener\('play', function \(\) \{ fk\.hidden = true; \}\);/, 'knappen skal forsvinde, naar filmen spiller');
+});
+
 test('hele filmen: oplysningen om AI-stemmen staar under filmen, og kun dér', () => {
   const tekst = synlig((fuldFigur.match(/<figcaption>[\s\S]*?<\/figcaption>/) || [''])[0]);
   assert.ok(tekst.includes('The voice is AI-generated.'), 'oplysningen mangler under filmen');

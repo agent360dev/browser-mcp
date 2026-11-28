@@ -365,6 +365,15 @@ td code{word-break:normal;overflow-wrap:anywhere}
 @media (max-width:37.5rem){.hero .film video{aspect-ratio:4/5}}
 .hero .film.fuld{margin-top:clamp(1.25rem,3vw,2rem)}
 @media (max-width:37.5rem){.hero .film.fuld video{aspect-ratio:16/10}}
+/* 25/11: stor afspilknap midt paa plakaten. Chrome starter ikke en film med preload="none" ved et klik paa billedet, kun paa
+   den lille knap i bjaelken (maalt). Knappen daekker billedet over bjaelken (62,5 % af bredden = 16:10) og forsvinder, naar
+   filmen spiller (bundscriptet). Ingen display-regel her, saa hidden-attributten skjuler den uden script og efter start. */
+.hero .film .spil{position:absolute;left:0;top:0;width:100%;height:0;box-sizing:content-box;padding:0 0 calc(62.5% - 4.5rem);margin:0;background:none;border:0;border-radius:16px 16px 0 0;cursor:pointer}
+.hero .film .spil::before{content:"";position:absolute;left:50%;top:calc(50% + 2.25rem);width:4.5rem;height:4.5rem;transform:translate(-50%,-50%);border-radius:50%;background:rgba(11,13,16,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='%23fff'/%3E%3C/svg%3E") 55% 50%/46% no-repeat;box-shadow:0 0 0 1px rgba(255,255,255,.22),0 12px 32px -8px rgba(0,0,0,.6);transition:transform .15s ease}
+.hero .film .spil:hover::before{transform:translate(-50%,-50%) scale(1.06)}
+.hero .film .spil:focus-visible{outline:none}.hero .film .spil:focus-visible::before{outline:3px solid #8AB4F8;outline-offset:3px}
+@media (max-width:37.5rem){.hero .film .spil::before{width:3.5rem;height:3.5rem}}
+@media (prefers-reduced-motion:reduce){.hero .film .spil::before{transition:none}}
 /* 9/10 (Gustav: «forstå direkte hvad det er», flest installationer): begge trin paa foerste skaerm; paa en telefon,
    der ikke kan installere udvidelser, i stedet «send linket til din computer» og GitHub-stjernen */
 .inst{width:100%;max-width:60rem;display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.5fr);gap:1rem 2rem;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:1.4rem 1.5rem}
@@ -440,6 +449,7 @@ html:not(.js) #pauselbl{display:none}
 
     <figure class="film fuld" id="full-film">
       <video id="fuldfilm" src="/film/browser-mcp-film-en.mp4" poster="/film/browser-mcp-film-en.jpg" width="1280" height="800" controls playsinline preload="none" aria-label="An illustration of Browser MCP, 1 minute 53 seconds, with sound and English captions: seven tasks an agent does in your own Chrome, and up to twenty agents side by side."><track kind="captions" src="/film/browser-mcp-film-en.vtt" srclang="en" label="English" default></video>
+      <button type="button" class="spil" id="spilfilm" aria-label="Play the film" hidden></button>
       <figcaption><span>Illustration, 1 min 53 s, with sound and captions. The voice is AI-generated.</span></figcaption>
     </figure>
 
@@ -657,6 +667,14 @@ document.querySelectorAll('.sendlink').forEach(function (send) { send.hidden = f
 // Kortet med 20 grupper: tones ind én gang, naar det kommer frem, og bliver staaende.
 var g20 = document.querySelector ? document.querySelector('.g20') : null;
 if (g20) { try { var o20 = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { g20.classList.add('in'); o20.disconnect(); } }, { threshold: 0.5 }); o20.observe(g20); } catch (e) { g20.classList.add('in'); } }
+// Hele filmen: den store knap midt paa plakaten starter den (Chrome starter ikke en film med preload="none" ved et klik paa
+// selve billedet). Knappen forsvinder, saa snart filmen spiller, ogsaa naar den er startet med browserens egen knap.
+var ff = document.getElementById('fuldfilm'), fk = document.getElementById('spilfilm');
+if (ff && fk) {
+  fk.hidden = false;
+  fk.addEventListener('click', function () { try { var p = ff.play(); if (p && p.catch) p.catch(function () {}); ff.focus({ preventScroll: true }); } catch (e) {} });
+  ff.addEventListener('play', function () { fk.hidden = true; });
+}
 // Filmen: spiller kun uden «reduceret bevægelse». Pause-knappen styrer den; afspilningsfejl (fx en browser der
 // nægter autoplay) giver blot plakatbilledet og knappen «Play».
 var film = document.getElementById('filmv'), pz = document.getElementById('pause'), pl = document.getElementById('pauselbl');
