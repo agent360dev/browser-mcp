@@ -37,5 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          printf 'spaerre: %s - %s\n' '${{ needs.spaerre.result }}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/fund.txt"
+          # Kun resultatet: koerslens link staar allerede i issuen (vagt-besked.sh), og et link i fundet giver et nyt aftryk
+          # og dermed en ny kommentar og mail hver dag, saa laenge main er roed (review 24/11, S1).
+          printf 'spaerre: %s\n' '${{ needs.spaerre.result }}' > "$RUNNER_TEMP/fund.txt"
           bash scripts/vagt-besked.sh spaerre "${{ needs.spaerre.result == 'success' && 'ok' || 'roed' }}" "$RUNNER_TEMP/fund.txt"

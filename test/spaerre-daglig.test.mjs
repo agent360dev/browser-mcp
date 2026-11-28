@@ -98,9 +98,10 @@ exit "\${BESKED_KODE:-0}"
     assert.equal(r.status, exitkode, r.stdout + r.stderr);
     const kald = readFileSync(join(d, 'kald.txt'), 'utf8').trim().split('\n');
     assert.deepEqual(kald, ['spaerre', resultat === 'success' ? 'ok' : 'roed', join(d, 'fund.txt')]);
-    assert.equal(readFileSync(join(d, 'laest-fund.txt'), 'utf8'),
-      `spaerre: ${resultat} - https://github.example/ejer/repo/actions/runs/123\n`,
-      'beskeden skal laese praecis et fund med resultat og koerselslink');
+    const fund = readFileSync(join(d, 'laest-fund.txt'), 'utf8');
+    assert.equal(fund, `spaerre: ${resultat}\n`, 'beskeden skal laese praecis et fund: resultatet');
+    // Et koerselslink eller -nummer i fundet giver et nyt aftryk hver dag og dermed en ny mail, mens main er roed.
+    assert.doesNotMatch(fund, /123|runs\/|https?:/, 'fundet maa ikke baere noget, der skifter fra koersel til koersel');
   } finally { rmSync(d, { recursive: true, force: true }); }
 }
 
