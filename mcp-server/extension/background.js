@@ -4437,6 +4437,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return dispatch(port, msg.method, msg.params, modtaget, vagt);
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
+    kommandoStart();   // 28/11: en ventende butiksopdatering genindlaeser kun udvidelsen, naar ingen kommando koerer
+    arbejde.then(kommandoSlut, kommandoSlut);
     if (vagt) {
       const ur = setTimeout(() => {
         vagt.lukket = true;
@@ -9261,6 +9263,53 @@ chrome.runtime.onInstalled.addListener(async (detaljer) => {
   genbygOffscreen().catch(console.error);
 });
 
+// ── Butiksopdatering, der venter paa tomgang ────────────────────────────────
+// MAALT 28/11-2026 i en rigtig Chrome: butikken udleverede 1.33.0 fra 06.15, Chrome hentede den 07.18.35 og lagde den i
+// «idle_install_info» med delay_install_reason 2 (vent paa tomgang) - og koerte stadig 1.31.0 over fire timer senere. Broen
+// (offscreen-dokumentets WebSocket og hjerteslaget hvert minut) lader aldrig udvidelsen blive tom, og uden en lytter paa
+// runtime.onUpdateAvailable venter Chrome saa til naeste genstart af browseren. Butikken var paa 1.33, brugeren ikke.
+// Nu genindlaeser udvidelsen sig selv, naar ingen kommando koerer og ingen har koert i OPDATERING_STILLE_MS. Det er samme
+// handling som reload_extension (npx-opdateringen), og onInstalled ('update') bygger broen paa ny bagefter. Den ventende
+// version gemmes i storage.session, fordi service workeren kan blive suspenderet mellem haendelsen og tomgangen; hjerteslaget
+// proever igen hvert minut. storage.session toemmes af Chrome ved genindlaesning, saa en opdatering udloeser én genindlaesning.
+const OPDATERING_STILLE_MS = 30_000;
+let kommandoerIGang = 0;
+let sidsteKommandoSlut = 0;
+let opdateringVenter = false;
+let opdateringsUr = null;
+
+function planlaegOpdatering(ms) {
+  clearTimeout(opdateringsUr);
+  opdateringsUr = setTimeout(() => { opdaterVedTomgang().catch(console.error); }, Math.max(1000, ms));
+}
+function kommandoStart() { kommandoerIGang++; }
+function kommandoSlut() {
+  kommandoerIGang = Math.max(0, kommandoerIGang - 1);
+  sidsteKommandoSlut = Date.now();
+  if (opdateringVenter && kommandoerIGang === 0) planlaegOpdatering(OPDATERING_STILLE_MS);
+}
+
+async function opdaterVedTomgang() {
+  if (!opdateringVenter) {
+    let gemt = null;
+    try { ({ bmcpOpdateringVenter: gemt } = await chrome.storage.session.get({ bmcpOpdateringVenter: null })); } catch { return false; }
+    if (!gemt) return false;
+    opdateringVenter = true;
+  }
+  if (kommandoerIGang > 0) return false;   // kommandoSlut planlaegger naeste forsoeg
+  const stille = Date.now() - sidsteKommandoSlut;
+  if (stille < OPDATERING_STILLE_MS) { planlaegOpdatering(OPDATERING_STILLE_MS - stille); return false; }
+  clearTimeout(opdateringsUr);
+  chrome.runtime.reload();
+  return true;
+}
+
+chrome.runtime.onUpdateAvailable.addListener((detaljer) => {
+  opdateringVenter = true;
+  chrome.storage.session.set({ bmcpOpdateringVenter: String(detaljer?.version || '?') }).catch(console.error);
+  opdaterVedTomgang().catch(console.error);
+});
+
 // Hjerteslag der genskaber offscreen-dokumentet hvis Chrome har ryddet det.
 //
 // FEJL RETTET 19/8: alarmen blev oprettet paa oeverste niveau ved HVER
@@ -9285,6 +9334,7 @@ chrome.alarms.get('ensure-offscreen', (eksisterende) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'ensure-offscreen') {
     ensureOffscreen().catch(console.error);
+    opdaterVedTomgang().catch(console.error);
   }
   if (alarm.name.startsWith('frigiv-')) {
     const port = Number(alarm.name.slice('frigiv-'.length));
