@@ -4,6 +4,12 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/Agent360dk/browser-mcp/releases).
 
 
+## 1.34.0 (not released yet)
+
+**Install pending store updates when idle.** When Chrome reports a downloaded extension update, the extension reloads
+itself once no command is running and 30 seconds have passed since the last command finished, without restarting Chrome.
+The pending update is remembered across service-worker suspensions, and the heartbeat retries it.
+
 ## 1.33.0 (2026-11-27)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.
