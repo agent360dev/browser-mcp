@@ -267,6 +267,8 @@ on the core features and content."* So four of the five below are the product's 
 the popup, the session cards, the action log and the in-page dialog are rendered from
 `extension/popup.html` and the overlay code in `extension/background.js`, not drawn freehand.
 
+> 24/11-2026: de fire mapper `docs/store-2026-09-08`, `-09-11`, `-10-02` og `-10-12` er fjernet fra browsermcp.dev (de blev serveret offentligt uden henvisninger, og 09-08-saettet har kendte fejl, se nedenfor). Filerne ligger i git-historikken, fx `git show e6a0aa9:docs/store-2026-09-08/01.png` (main 24/11, før fjernelsen).
+
 New set: `docs/store-2026-09-08/`, upload in this order.
 
 ⛔ **12/10 (R91 Opus, målt live): butikken har i dag FEM billeder, ikke tre** - fire udsnit af det gamle website («29 Tools», «10 Concurrent
