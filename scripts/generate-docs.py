@@ -35,6 +35,19 @@ for _haand in ('privacy.html', '404.html'):
     if _ny != _t:
         open(_sti, 'w', encoding='utf-8').write(_ny)
 DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
+# 1.34: de offentlige Markdown-filer og forsidens opdateringsafsnit har ogsaa kilder i content/.
+# Kun installationsafsnittet erstattes paa forsiden; versionstal og maalte tal vedligeholdes separat.
+for _navn in ('the-long-version.md', 'llms-install.md'):
+    pathlib.Path(REPO, _navn).write_text(pathlib.Path(DRAFTS, _navn).read_text(encoding='utf-8'), encoding='utf-8')
+pathlib.Path(DRAFTS, '..', 'llms-install.md').write_text(
+    pathlib.Path(DRAFTS, 'llms-install.md').read_text(encoding='utf-8'), encoding='utf-8')
+_forside = pathlib.Path(REPO, 'index.html')
+_install = pathlib.Path(DRAFTS, 'home-extension.html').read_text(encoding='utf-8').strip()
+_ny, _antal = re.subn(r'(<h3>Add the Chrome extension</h3>)<p>.*?</p>',
+                     lambda m: m.group(1) + _install, _forside.read_text(encoding='utf-8'))
+if _antal != 1:
+    raise ValueError('Forsidens installationsafsnit blev ikke fundet entydigt')
+_forside.write_text(_ny, encoding='utf-8')
 OG='https://browsermcp.dev/og-image.jpg'
 PAGES=[
  ('browsermcp-docs-install-claude-code.md','Docs','Claude Code','/docs/install-claude-code'),
@@ -557,8 +570,7 @@ for fn,grp,label,url in LIVE:
     open(disk,'w').write(page)
     print('  %-32s desc=%dch faq=%d' % (url, len(desc), len(faq)))
 # MAALT 11/9 (SEO-teamet, curl 404): llms-install.md - installationsvejledningen som AI-assistenter laeser - laa i
-# repo-roden og blev aldrig lagt paa sitet. Den kopieres nu hertil ved hver genbygning, saa roden er eneste kilde,
-# og docs-gatens regen-diff fanger en kopi der er kommet ud af takt.
+# repo-roden og blev aldrig lagt paa sitet. Fra 1.34 kopieres begge offentlige udgaver fra content/ ovenfor.
 # ── sitemap.xml ─────────────────────────────────────────────────────────────
 # MAALT 19/9: sitemappet blev vedligeholdt i haanden, og elleve sider der blev skrevet 19/9
 # stod med `lastmod` 2026-08-22 - altsaa AELDRE end de var. Google bruger lastmod til at
@@ -606,7 +618,5 @@ open(REPO + 'sitemap.xml', 'w').write('\n'.join(_sm) + '\n')
 print('  sitemap.xml: %d adresser, lastmod fra sidste commit (%d noindex holdt ude)'
       % (len(FASTE_URLS) + len(LIVE) - len(NOINDEX), len(NOINDEX)))
 
-_llms_kilde = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'llms-install.md')
-open(REPO + 'llms-install.md', 'w').write(open(_llms_kilde).read())
 print('Regenerated %d pages · FAQPage schema on %d' % (len(LIVE), nfaq))
 

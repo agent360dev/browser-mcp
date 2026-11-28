@@ -279,11 +279,17 @@ function install({ skipExtension = false } = {}) {
 
   console.log(`
 🔄 Auto-updates:
-   - MCP server: always fetches latest from npm (npx @latest)
-   - Chrome Web Store extension: Chrome updates it after Google approves each
-     version (usually 1-3 days). Nothing here can speed that up.
-   - Unpacked extension in ~/.browser-mcp/extension/: files are refreshed when the
-     npm version is newer, and the bridge reloads itself
+   - MCP server: requests the latest npm release at startup with npx @latest.
+   - Chrome Web Store extension: Google must approve the version, then Chrome
+     decides when to download it. A running version 1.34 or newer activates a
+     downloaded update when idle; unfinished commands can postpone activation.
+     Older installed versions must first reach 1.34. A reload or Chrome restart
+     can activate an already downloaded update, but cannot speed up store review.
+   - Unpacked extension in ~/.browser-mcp/extension/: a newer npm package refreshes
+     the files at server startup and requests a reload on a usable connection.
+     Chrome must be loading that folder. For a manual zip or another folder, put
+     new files in the loaded folder, then reload on chrome://extensions.
+   - Update conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated
 
 💡 Help shape Browser MCP:
    - Public wishlist:  https://github.com/agent360dev/browser-mcp/blob/main/WISHLIST.md
@@ -329,8 +335,8 @@ function autoUpdateExtension() {
     // ogsaa forklaringen paa at ~/.browser-mcp/extension stod paa juli-kode i ugevis.
     if (cmpSemver(source.version, installed.version) > 0) {
       cpSync(sourceExtension, extensionDir, { recursive: true });
-      process.stderr.write(`[MCP] Extension auto-updated: ${installed.version} → ${source.version}\n`);
-      process.stderr.write('[MCP] Extension will auto-reload when connected\n');
+      process.stderr.write(`[MCP] Extension files copied: ${installed.version} → ${source.version}\n`);
+      process.stderr.write('[MCP] Reload will be requested on a usable connection; Chrome must load ~/.browser-mcp/extension for the new files to take effect\n');
       // Signal to index.js that extension needs reload
       process.env.BROWSER_MCP_EXTENSION_UPDATED = '1';
     } else if (installed.version !== source.version) {

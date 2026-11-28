@@ -342,13 +342,13 @@ test('pin-gaten ligger FOER forbindelsen registreres', () => {
     'en afvist udvidelse maa aldrig naa ind i registret - saa ville den taelle som en konflikt');
 });
 
-// ── Skaev-vinduet: serveren opdateres straks, udvidelsen tager 1-3 dage ──────
+// ── Skaev-vinduet: server og udvidelse opdateres ad hver sin vej ──────
 //
 // MAALT 22/8: den nye server kan sende otte metoder en 1.25.0-udvidelse ikke kender
 // (click_xy, double_click, right_click, extract_list, reattach_debugger + de tre
 // udklipsholder-vaerktoejer, alle fra v1.26.0). Udvidelsen svarer `Unknown method: X`,
 // og det er ALT brugeren ser. Vinduet er garanteret: npm er oejeblikkeligt, Chrome Web
-// Store tager 1-3 dages review. Serveren VED at udvidelsen er gammel - den sendte intet
+// Store kraever godkendelse, Chrome-download og aktivering. Serveren VED at udvidelsen er gammel - den sendte intet
 // haandtryk - saa den kan forklare i stedet for at forvirre.
 
 function bygForklaring(version) {
@@ -366,7 +366,9 @@ test('gammel udvidelse: ukendt metode forklares, ikke bare rapporteres', () => {
   const f = bygForklaring(null);
   const svar = f('Unknown method: double_click');
   assert.match(svar, /Chrome Web Store/, 'brugeren faar ikke at vide hvorfor');
-  assert.match(svar, /1-3 days/, 'vinduets laengde naevnes ikke');
+  assert.match(svar, /review approval.*Chrome download or activation/s, 'de tre trin skal forklares');
+  assert.doesNotMatch(svar, /1-3 days|within hours|passes by itself/, 'intet tidsloefte');
+  assert.match(svar, /Older installed versions must first reach 1\.34/, 'rettelsen skal selv installeres foerst');
   assert.match(svar, /Until then: /, 'ingen erstatning tilbudt');
   assert.ok(!svar.startsWith('Error: Unknown method'), 'den gaadefulde besked staar stadig');
   assert.match(svar, /npx @agent360\/browser-mcp@9\.9\.9 install/, 'raadet skal bruge serverens egen version (4.1)');

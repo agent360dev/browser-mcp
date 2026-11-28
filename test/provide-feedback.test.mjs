@@ -119,7 +119,7 @@ test('gammel udvidelse mod ny server → outdated med reload-anvisning', async (
 });
 
 // MAALT 11/9 af Fable (e2e-review): butiksbrugere faar "↻ reload" som eneste raad, naar deres udvidelse oplyser sin version.
-// Efter en udgivelse ligger butikkens version i review i 1-3 dage, saa reload henter ingenting - raadet foerer i ring.
+// En endnu ikke godkendt butiksversion kan ikke hentes med reload; versionsforskellen alene viser ikke ventetrinnet.
 // Serveren kan ikke se hvilken slags installation det er, saa begge tilfaelde skal staa der, ogsaa med kendt version.
 test('gammel udvidelse med kendt version: raadet naevner ogsaa butikkens ventetid', async () => {
   const r = await byg({ serverVersion: '1.29.1', npmLatest: '1.29.1', udvidelser: [ext('1.29.0', 'a')] })(
@@ -128,7 +128,8 @@ test('gammel udvidelse med kendt version: raadet naevner ogsaa butikkens venteti
   const tekst = r.fix_steps.join(' ');
   assert.match(tekst, /chrome:\/\/extensions/, 'reload-vejen skal stadig staa der');
   assert.match(tekst, /Chrome Web Store|butik/i, 'butiksbrugeren faar et raad der foerer i ring');
-  assert.match(tekst, /1-3 days|review/i, 'ventetiden skal siges, saa den ikke ligner en fejl');
+  assert.match(tekst, /review approval, Chrome download and activation/, 'de tre trin skal forklares');
+  assert.doesNotMatch(tekst, /1-3 days|probably.*review|passes by itself/, 'ingen tidsloefter eller gaet paa ventetrin');
 });
 
 // MAALT 28/9 (backlog 1.30.2 #13): raadet med kendt version skiftede sprog midt i saetningen - «Kommer den fra
@@ -394,12 +395,14 @@ test('submit_url laekker ikke det logbogen redigerer vaek', async () => {
 
 test('butiks-brugere faar et raad der kan foelges i review-vinduet', async () => {
   // MAALT 22/8: fix-skridtet sagde "↻ reload" til ALLE. For en Chrome Web Store-bruger
-  // henter reload ingenting foer Google har godkendt - raadet foerte i ring i 1-3 dage.
+  // henter reload ingenting foer Google har godkendt - raadet foerte i ring.
   const r = await byg({ udvidelser: [ext(null, 'a')] })({ what_happened: 'et vaerktoej fejlede' });
   const raad = r.fix_steps.join(' ');
   assert.match(raad, /Chrome Web Store/, 'butiks-tilfaeldet naevnes ikke');
   assert.match(raad, /review/, 'ventetiden forklares ikke');
-  assert.match(raad, /expected/, 'brugeren faar ikke at vide at det gaar over af sig selv');
+  assert.match(raad, /unfinished commands can postpone activation/, 'aktivering har ingen fast frist');
+  assert.match(raad, /Older installed versions must first reach 1\.34/, 'rettelsen skal selv installeres foerst');
+  assert.doesNotMatch(raad, /1-3 days|probably.*review|passes by itself/, 'ingen tidsloefter eller gaet paa ventetrin');
   assert.match(raad, /unpacked/, 'den anden installationstype er faldet ud');
 });
 

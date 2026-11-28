@@ -89,20 +89,20 @@ separation today. The bridge is local and unauthenticated.
 
 ## Step 2 - the Chrome extension (HUMAN action required)
 
-Present **both** options to the user and let them choose. Option A is the easy, auto-updating
-path; recommend it.
+Present **both** options to the user and let them choose. Option A uses the store update path; recommend it.
+See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for delivery and activation conditions.
 
 **Option A - Chrome Web Store (recommended, closest to one-click):**
 1. Install from the Chrome Web Store:
    https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
-2. That's it - the extension auto-updates and needs no Developer mode.
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. Older installed versions must first reach 1.34; a reload or Chrome restart can activate an already downloaded update.
 
 **Option B - load unpacked (no Chrome Web Store):**
 1. Run `npx @agent360/browser-mcp install` to copy the extension files to
    `~/.browser-mcp/extension/`. It also registers the server; if Step 1 already did that, the
    second registration is harmless.
 2. Open `chrome://extensions`, toggle **Developer mode** ON (top right).
-3. Click **Load unpacked** and select `~/.browser-mcp/extension/`.
+3. Click **Load unpacked** and select `~/.browser-mcp/extension/`. On server startup, a newer npm package refreshes this folder and requests a reload on a usable connection. Chrome must be loading this folder; for a manual zip or another folder, extract the new files there and reload the extension.
 
 You (the AI) **cannot** perform Step 2 - it requires the user to act in their browser. Ask the
 user to confirm they have completed it before proceeding.

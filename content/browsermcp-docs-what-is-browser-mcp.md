@@ -73,7 +73,7 @@ Browser MCP is MIT-licensed, free, and runs on your own machine. There is no clo
 
 In two parts, because it *is* two parts.
 
-**1. The Chrome extension** - one click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) (auto-updating, no Developer mode). Or run `npx @agent360/browser-mcp install` to drop the files in `~/.browser-mcp/extension/` and load them via `chrome://extensions` → Developer mode → Load unpacked.
+**1. The Chrome extension** - one click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) (no Developer mode; [updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated)). Or run `npx @agent360/browser-mcp install` to drop the files in `~/.browser-mcp/extension/` and load them via `chrome://extensions` → Developer mode → Load unpacked.
 
 **2. The MCP server** - registered with your client. Claude Code:
 

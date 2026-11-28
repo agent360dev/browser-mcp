@@ -22,7 +22,7 @@ It copies the extension to `~/.browser-mcp/extension/` and **prints that path in
 
 ### Step 2: Load the extension in Chrome
 
-> Chrome won't let extensions install themselves from npm - you load it manually one time. To **update** later, re-run the install command and reload it (see [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated)). Prefer the [Chrome Web Store](#chrome-web-store-no-developer-mode-auto-updating-extension) install if you'd rather have the extension auto-update.
+> Chrome won't let extensions install themselves from npm - you load it manually one time. For **updates**, a newer npm package refreshes an existing `~/.browser-mcp/extension/` at server startup and requests a reload on a usable connection. Chrome must be loading that folder. For a manual zip or another folder, extract the new files into the loaded folder and reload the extension. See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for the manual npm steps and the [Chrome Web Store](#chrome-web-store-no-developer-mode-auto-updating-extension) route.
 
 1. **Open Chrome** and type `chrome://extensions` in the address bar
 2. **Toggle "Developer mode"** ON (top right corner)
@@ -58,7 +58,7 @@ If you don't want to use npm, download the extension directly:
 
 **This replaces Step 2 only - you still need Step 1.**
 
-1. [**Install the extension from the Chrome Web Store →**](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - no Developer mode toggle, and Chrome keeps it updated for you.
+1. [**Install the extension from the Chrome Web Store →**](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - no Developer mode toggle. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 2. Register the MCP server:
    ```bash
    claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest

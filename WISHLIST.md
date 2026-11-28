@@ -168,7 +168,7 @@ at undvære, ikke efter nummer.
   øjeblik en bliver fri. At dæmpe den ville svække selve rettelsen for at spare noget der
   hverken koster ventetid eller hukommelse. Noteret som kendt støj.
 
-**Målt 31/8-2026 under live-test af forbrugeragenten.dk - tre ting kostede reelt tid:**
+**Historik: målt 31/8-2026 under live-test af forbrugeragenten.dk - tre ting kostede reelt tid:**
 
 - [ ] **Udvidelsen skal genindlæses i Chrome, før fane-fokus-rettelsen virker.** Svaret fra
   `switch_tab` mangler stadig `windowFocused`, altså kører den gamle kode. Symptomet er at
@@ -208,7 +208,7 @@ at undvære, ikke efter nummer.
   sender videre til app-domænet; værktøjet venter på den URL man bad om, og opgiver.
   Navigationen LYKKES - svaret lyver. Forslag: løs op ved første `load`, uanset slut-URL.
 
-- [ ] **#G1 · Udrul `switch_tab`-vinduesfokus** - FIXET ER SKREVET og testet (3 mutationer,
+- [ ] **#G1 · Udrul `switch_tab`-vinduesfokus** - Historisk lokal udrulning: fixet var skrevet og testet (3 mutationer,
       alle fanget). Ligger i `extension/background.js` i dev-checkout. Den kørende kopi er
       `~/Downloads/browser-mcp-AKTIV/background.js` og har det IKKE. Kræver kopiering +
       genindlæsning i `chrome://extensions`. **Højest værdi: uden den læses Google-apps
@@ -269,7 +269,7 @@ chrome.windows.update({focused:true})"*, og linje 347 saetter bevidst `state:
 skaermbillede. `switch_tab` er den eneste undtagelse, fordi den udtrykker en
 eksplicit hensigt om at se fanen. Udvid IKKE fixet til de hyppige vaerktoejer.
 
-**Udestaar:** fixet ligger i dev-checkout'et. Den koerende kopi er
+**Historisk lokal udrulning:** fixet lå i dev-checkout'et. Den koerende kopi er
 `~/Downloads/browser-mcp-AKTIV/background.js` (Load Unpacked) og har det ikke -
 den skal opdateres og udvidelsen genindlaeses foer det virker.
 
@@ -481,7 +481,7 @@ Opgaven lykkedes halvt. Det der stoppede den, var vaerktoejet, ikke sitet.
 `Debugger attach failed after 3 attempts ... attach resolved but Chrome shows tab not attached`
 paa hvert `browser_click`, `browser_screenshot` og `browser_press_key` i over en time.
 Aarsagen var kendt (to browser-mcp-udvidelser slaas om fejlfinderen), men intet i
-fejlbeskeden pegede paa DEN aarsag foerst - og der er ingen vej til at vaelge udvidelse
+fejlbeskeden pegede paa DEN aarsag foerst - og i den historiske session 17/9-2026 fandt vi ingen vej til at vaelge udvidelse
 uden at genstarte Chrome.
 
 Vaerre: klik faldt tilbage til `scripting-fallback`, som svarede `{"ok": true, "tag": "DIV"}`
@@ -561,7 +561,7 @@ kom baade skaermbilleder og aegte klik tilbage med det samme.
 
 ## Faelden med den KOERENDE kopi (noteret tre gange - nu siger spaerren det selv)
 
-Chrome indlaeser udvidelsen fra `~/Downloads/browser-mcp-AKTIV`, ikke fra repoet. Aendrer man
+Historisk observation 19/9-2026: Chrome indlæste udvidelsen fra `~/Downloads/browser-mcp-AKTIV`, ikke fra repoet. Aendrer man
 `extension/`, koerer browseren stadig den gamle kode, og flow-spaerren sagde bare "genindlaes
 udvidelsen" - et raad der ALDRIG kunne virke, for det er en anden mappe. 19/9 kostede det en
 kvarter, og WISHLIST havde faelden noteret to gange i forvejen.

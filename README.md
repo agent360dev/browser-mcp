@@ -49,7 +49,7 @@ The killer move: it hits a login wall, opens your Gmail, reads the verification 
 
 It reads the same guide the four steps below spell out by hand. One step stays yours either way: Chrome will not let an extension install itself, so you load it once.
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Updates follow [store approval, Chrome download and idle activation](#keeping-it-updated). No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
 
 **2 - Add the MCP server.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -406,12 +406,12 @@ Browser MCP has two parts, and they update independently - how the **extension**
 | Part | Install method | How it updates |
 |------|----------------|----------------|
 | **MCP server** | any | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
-| **Extension** | **Chrome Web Store** | **Automatic, but not immediate.** A new version first has to pass Google's review, which usually takes 1-3 days; Chrome then picks it up in the background within hours. Nothing to do, but a fix published today does not reach you today. |
-| **Extension** | **Unpacked** (`npx … install` or manual zip) | **Manual.** Chrome never auto-updates a load-unpacked extension. Re-run `npx @agent360/browser-mcp install`, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
+| **Extension** | **Chrome Web Store** | **Automatic, with separate delivery and activation steps.** Google must approve each version, then Chrome decides when to download it. On Chrome's update notification, a running version 1.34 or newer reloads when no command is running and at least 30 seconds have passed since the last command completed in that background worker. An unfinished command or repeated activity can postpone this indefinitely. The pending version is saved in session storage; the heartbeat, scheduled once a minute, retries after suspension. A fresh worker has no command history and may reload immediately. There is no fixed time for approval, download or activation. Older installed versions must first reach 1.34; reloading the extension or restarting Chrome can activate an already downloaded update. |
+| **Extension** | **Unpacked** (`npx … install` or manual zip) | Chrome does not fetch store updates for unpacked extensions. On server startup, a newer npm package copies files into an existing `~/.browser-mcp/extension/` and requests a reload on a usable connection. This updates the loaded extension only if Chrome uses that folder. To update manually, run `npx @agent360/browser-mcp@latest install` for that folder, or extract a new zip into the folder Chrome actually loads, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
 
-**Not sure which you have?** Open `chrome://extensions` and find Browser MCP. If it shows a **"Loaded from /path/…"** line, it's unpacked (manual updates). If there's no such line, it came from the Chrome Web Store (auto-updates).
+**Not sure which you have?** Check Browser MCP's installation source in `chrome://extensions`: installed from the Chrome Web Store, or loaded unpacked from a local folder. For unpacked installs, check which folder Chrome loads before replacing files.
 
-**Want zero-maintenance updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. After that, both parts stay current on their own - as long as your config uses `@agent360/browser-mcp@latest`.
+**Want automatic updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. The server requests the latest npm release when it starts; the extension follows the store delivery and idle activation steps above.
 
 ## Troubleshooting
 

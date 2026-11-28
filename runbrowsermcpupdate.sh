@@ -294,6 +294,10 @@ MANAGED=(
   # MAALT 17/9: llms-install.md staar i TOOLCOUNT_FILES, saa trin 1 kan skrive i den - men den stod ikke her.
   # Aendrer vaerktoejstallet sig, bliver filen beskidt og naeste koersels stray-tjek doer paa den.
   llms-install.md
+  content/llms-install.md
+  content/the-long-version.md
+  docs/llms-install.md
+  docs/the-long-version.md
 )
 is_managed() { # path → 0 if under a managed prefix
   local p="$1" m
@@ -639,7 +643,7 @@ run node -e "
 "
 
 # 1d. tool-count sweep: fix '<n> tools' / '<n> browser tools' everywhere it drifts.
-TOOLCOUNT_FILES="README.md mcp-server/README.md mcp-server/package.json llms-install.md extension/manifest.json mcp-server/extension/manifest.json mcp-server/server.json mcp-server/bin/cli.js docs/index.html gemini-extension.json"
+TOOLCOUNT_FILES="README.md mcp-server/README.md mcp-server/package.json llms-install.md content/llms-install.md content/the-long-version.md extension/manifest.json mcp-server/extension/manifest.json mcp-server/server.json mcp-server/bin/cli.js docs/index.html gemini-extension.json"
 say "sweep tool-count → '${TOOL_COUNT} tools' across: $TOOLCOUNT_FILES"
 for f in $TOOLCOUNT_FILES; do
   [[ -f "$f" ]] || continue

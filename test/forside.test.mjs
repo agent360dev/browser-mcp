@@ -408,13 +408,13 @@ test('generatorens noeglefunktion retter den kanoniske form og intet andet', () 
 // laest med samme tokenizer som vagten ovenfor. Privacy-sidens sitemap-dato skal vaere i dag efter foerste koersel (R56:
 // omskrivningen skal ske foer sitemappet), og en anden koersel maa ikke aendre noget.
 test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitemappet ser det i samme koersel', async () => {
-  const { mkdtempSync, cpSync, appendFileSync, rmSync } = await import('node:fs');
+  const { mkdtempSync, cpSync, appendFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const tmp = mkdtempSync(join(tmpdir(), 'gen-'));
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.hooksPath=/dev/null',
     '-c', 'commit.gpgsign=false', ...a], { cwd: tmp, stdio: 'pipe',
     env: { ...process.env, GIT_AUTHOR_DATE: '2020-01-01T12:00:00', GIT_COMMITTER_DATE: '2020-01-01T12:00:00' } });
-  const alle = (d) => readdirSync(d, { recursive: true }).filter((f) => /\.(html|xml)$/.test(f)).sort()
+  const alle = (d) => readdirSync(d, { recursive: true }).filter((f) => /\.(html|xml|md)$/.test(f)).sort()
     .map((f) => [f, readFileSync(join(d, f), 'utf8')]);
   try {
     for (const d of ['docs', 'content', 'scripts']) cpSync(join(rod, d), join(tmp, d), { recursive: true });
@@ -424,9 +424,18 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
     const foer = henvisninger(join(tmp, 'docs'));
     appendFileSync(join(tmp, 'docs/assets/docs.css'), '\n/* proeve */\n');
     appendFileSync(join(tmp, 'docs/assets/docs.js'), '\n// proeve\n');
+    // 1.34: opdateringskilderne skal faktisk naa begge Markdown-kopier og forsidens afsnit.
+    appendFileSync(join(tmp, 'content/llms-install.md'), '\nInstall source probe.\n');
+    appendFileSync(join(tmp, 'content/the-long-version.md'), '\nLong guide source probe.\n');
+    const hjemmekilde = join(tmp, 'content/home-extension.html');
+    writeFileSync(hjemmekilde, readFileSync(hjemmekilde, 'utf8').replace('</p>', ' Home source probe.</p>'));
     const ny = { css: noegle8(join(tmp, 'docs/assets/docs.css')), js: noegle8(join(tmp, 'docs/assets/docs.js')) };
     const gen = () => execFileSync('python3', [join(tmp, 'scripts/generate-docs.py')], { cwd: tmp, stdio: 'ignore', env: { ...process.env, PYTHONUTF8: '1' } });   // Windows: cp1252 uden
     gen();
+    assert.equal(readFileSync(join(tmp, 'docs/llms-install.md'), 'utf8'), readFileSync(join(tmp, 'content/llms-install.md'), 'utf8'));
+    assert.equal(readFileSync(join(tmp, 'llms-install.md'), 'utf8'), readFileSync(join(tmp, 'content/llms-install.md'), 'utf8'));
+    assert.equal(readFileSync(join(tmp, 'docs/the-long-version.md'), 'utf8'), readFileSync(join(tmp, 'content/the-long-version.md'), 'utf8'));
+    assert.ok(readFileSync(join(tmp, 'docs/index.html'), 'utf8').includes('Home source probe.'));
     const efter = henvisninger(join(tmp, 'docs'));
     assert.deepEqual(Object.keys(efter).sort(), Object.keys(foer).sort(), 'generatoren aendrede hvilke sider der findes');
     let set = 0;

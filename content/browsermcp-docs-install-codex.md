@@ -10,7 +10,7 @@
 
 ## The whole thing, in four steps
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? The unpacked install is further down.
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); [Updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). No store? The unpacked install is further down.
 
 **2 - Add the MCP server to Codex.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -53,7 +53,7 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 **Recommended - Chrome Web Store (auto-updates, zero config):**
 
 1. [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
-2. Done. Chrome updates it in the background on its own.
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
 
@@ -63,7 +63,7 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 4. Click **Load unpacked** (top left) and select the unzipped folder
 5. The Agent360 Browser MCP icon appears in your toolbar
 
-With the manual route, Chrome won't auto-update the extension - re-download the zip and click **↻ reload** on `chrome://extensions` when you want the latest version.
+With the manual zip route, Chrome does not fetch store updates. Download a new zip, extract it into the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`.
 
 ### Step 3: Restart Codex and verify
 

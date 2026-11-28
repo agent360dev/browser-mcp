@@ -40,7 +40,8 @@ if len(GEN_URLS) < 5:
 import re as _re1
 _uden = []
 for _f in sorted(os.listdir(os.path.join(ROOT, 'content'))):
-    if not _f.endswith('.md'):
+    # AI-installationsguiden er instruktioner med kommandoer og verifikation, ikke en samtale-demo.
+    if not _f.endswith('.md') or _f == 'llms-install.md':
         continue
     _t = open(os.path.join(ROOT, 'content', _f), encoding='utf-8').read()
     _citat = bool(_re1.search(r'^>\s+\S', _t, _re1.M)) and bool(
