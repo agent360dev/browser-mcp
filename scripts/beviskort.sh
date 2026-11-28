@@ -23,7 +23,7 @@ echo "── Udgivet (spurgt, ikke husket) ──"
 NPM=$(curl -s https://registry.npmjs.org/@agent360/browser-mcp/latest | python3 -c 'import sys,json;print(json.load(sys.stdin)["version"])' 2>/dev/null)
 MAN=$(python3 -c 'import json;print(json.load(open("extension/manifest.json"))["version"])')
 [ "$NPM" = "$MAN" ] && gr "npm $NPM == manifest $MAN" || ro "npm $NPM != manifest $MAN"
-REG=$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Agent360dk/browser-mcp" | python3 -c '
+REG=$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.agent360dev/browser-mcp" | python3 -c '
 import sys,json;d=json.load(sys.stdin)
 r=[s for s in d.get("servers",[]) if s.get("_meta",{}).get("io.modelcontextprotocol.registry/official",{}).get("isLatest")]
 print(r[0]["server"]["version"] if r else "-")' 2>/dev/null)

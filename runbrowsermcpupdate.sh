@@ -991,7 +991,7 @@ elif ! command -v gh >/dev/null 2>&1; then
   [[ "$SHIP" == 1 ]] && die "gh not installed - cannot mint a registry token; use --skip-registry to accept that deliberately"
   warn "gh not installed - cannot mint a registry token; registry NOT updated"
 else
-  REG_LIVE="$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Agent360dk/browser-mcp" 2>/dev/null \
+  REG_LIVE="$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.agent360dev/browser-mcp" 2>/dev/null \
     | python3 -c "import json,sys;print(next((e['server']['version'] for e in json.load(sys.stdin).get('servers',[]) if e.get('_meta',{}).get('io.modelcontextprotocol.registry/official',{}).get('isLatest')),''))" 2>/dev/null || true)"
   if [[ "$REG_LIVE" == "$NEW_VERSION" ]]; then
     warn "registry already at v$NEW_VERSION - skipping (resumable re-run)"
@@ -1011,7 +1011,7 @@ else
     if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
       # 24/9: paa GitHub logger registret ind med GitHubs eget id-token - ingen noegle at
       # veksle, intet der udloeber (fundet af Fable: mcp-publisher har en github-oidc-udbyder).
-      # Navnerummet io.github.Agent360dk/* passer til repoets ejer.
+      # Navnerummet io.github.agent360dev/* passer til repoets ejer.
       mcp-publisher login github-oidc || die "registret afviste GitHubs id-token (kraever permissions: id-token: write)"
     else
       GH_TOK="$(gh auth token 2>/dev/null || true)"
@@ -1042,7 +1042,7 @@ PY
     REG_EFTER=""
     for _forsoeg in $(seq 1 20); do
       sleep 3
-      REG_EFTER="$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Agent360dk/browser-mcp" 2>/dev/null \
+      REG_EFTER="$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.agent360dev/browser-mcp" 2>/dev/null \
         | python3 -c "import json,sys;print(next((e['server']['version'] for e in json.load(sys.stdin).get('servers',[]) if e.get('_meta',{}).get('io.modelcontextprotocol.registry/official',{}).get('isLatest')),''))" 2>/dev/null || true)"
       [[ "$REG_EFTER" == "$NEW_VERSION" ]] && break
     done

@@ -57,7 +57,7 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 
 **Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
 
-1. [Download the latest release zip](https://github.com/Agent360dk/browser-mcp/releases/latest) and unzip it anywhere
+1. [Download the latest release zip](https://github.com/agent360dev/browser-mcp/releases/latest) and unzip it anywhere
 2. Open Chrome → `chrome://extensions`
 3. Toggle **Developer mode** on (top right)
 4. Click **Load unpacked** (top left) and select the unzipped folder
@@ -135,7 +135,7 @@ No - Browser MCP is an independent, open-source MCP server built by [Agent360](h
 No. `codex mcp add` writes straight to Codex's own `~/.codex/config.toml` - nothing about this path touches Claude Code at all.
 
 **Is my browsing data safe? What does the extension see?**
-It runs on your machine. The extension talks to an MCP server on `127.0.0.1` that you started - nothing is sent to Agent360, and there is no telemetry or analytics. What your agent reads goes to your AI client and its model provider, like anything else you show it. Cookies and tokens are only pulled when your agent explicitly asks for them, one call at a time. Source is [open and auditable on GitHub](https://github.com/Agent360dk/browser-mcp).
+It runs on your machine. The extension talks to an MCP server on `127.0.0.1` that you started - nothing is sent to Agent360, and there is no telemetry or analytics. What your agent reads goes to your AI client and its model provider, like anything else you show it. Cookies and tokens are only pulled when your agent explicitly asks for them, one call at a time. Source is [open and auditable on GitHub](https://github.com/agent360dev/browser-mcp).
 
 **How does CAPTCHA assistance actually work?**
 Three steps the agent takes one call at a time: (1) `browser_solve_captcha` detects the kind and can click a reCAPTCHA v2 checkbox, (2) for an image challenge the agent takes its own screenshot and tells the tool which grid cells to click, (3) `browser_ask_user` brings the tab forward and asks you to solve it by hand, and the agent continues after your answer. Nothing is routed through a third-party CAPTCHA-solving service. We publish no solve-rate figure - we haven't benchmarked it rigorously enough to stand behind one.
@@ -151,4 +151,4 @@ The Chrome extension is shared - you only load it once, regardless of how many M
 
 ---
 
-by [Agent360](https://agent360.dk) · MIT License · [GitHub](https://github.com/Agent360dk/browser-mcp) · [npm](https://www.npmjs.com/package/@agent360/browser-mcp)
+by [Agent360](https://agent360.dk) · MIT License · [GitHub](https://github.com/agent360dev/browser-mcp) · [npm](https://www.npmjs.com/package/@agent360/browser-mcp)

@@ -75,7 +75,7 @@ test('forsiden henter kun de samme talkilder som gustavlouv.com', () => {
   assert.equal((html.match(/\bfetch\s*\(/g) || []).length, 1, 'praecis ét fetch-kald paa forsiden');
   assert.match(html, /hent\('https:\/\/gustavlouv\.com\/tal\.json'\)/);
   assert.match(html, /https:\/\/api\.npmjs\.org\/downloads\/range\//);
-  assert.match(html, /hent\('https:\/\/api\.github\.com\/repos\/Agent360dk\/browser-mcp'\)/);
+  assert.match(html, /hent\('https:\/\/api\.github\.com\/repos\/agent360dev\/browser-mcp'\)/);
   assert.doesNotMatch(html, /chromewebstore\.google\.com\/detail\/[^"']+users|cws_butik|npm_30_dage/);
   const udefra = [...html.matchAll(/\s(?:src|srcset)="(https?:)?\/\/[^"]+"/g)].map((m) => m[0]);
   assert.deepEqual(udefra, [], 'billede/medie hentet udefra');
@@ -258,7 +258,7 @@ test('toppen: begge trin i heroen paa en computer; paa en beroeringsskaerm i ste
   for (const a of afsnit) {
     const knap = a.search(/class="btn pri" href="https:\/\/chromewebstore/), pc = a.lastIndexOf('kun-pc', knap);
     assert.ok(pc > -1, 'butiksknappen skal ligge inde i et kun-pc-element: ' + a.slice(0, 40));
-    assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/Agent360dk\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
+    assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/agent360dev\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
   }
   assert.match(html, /<h1>Let your AI agent use your real Chrome\.<\/h1>/);
 });
@@ -490,7 +490,7 @@ const uroert = { cws: reserve.cws[1], cwsTitel: reserve.cws[0], npm: reserve.npm
 const udenKald = ({ kald, ...r }) => r;
 const talKilder = (kald) => ({
   tal: kald.filter((k) => k.url === 'https://gustavlouv.com/tal.json').length,
-  github: kald.filter((k) => k.url === 'https://api.github.com/repos/Agent360dk/browser-mcp').length,
+  github: kald.filter((k) => k.url === 'https://api.github.com/repos/agent360dev/browser-mcp').length,
   npm: kald.filter((k) => k.url.startsWith('https://api.npmjs.org/downloads/range/') && k.url.endsWith('/@agent360/browser-mcp')).length,
 });
 

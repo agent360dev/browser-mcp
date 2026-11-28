@@ -16,7 +16,7 @@
 - 41 tools · MIT licensed · runs on your machine (no cloud relay, no API key, nothing sent to Agent360)
 - Works with: Claude Code, Cursor, VS Code agent mode, and MCP clients that can run local stdio servers
 - Homepage: https://browsermcp.dev
-- Source: https://github.com/Agent360dk/browser-mcp
+- Source: https://github.com/agent360dev/browser-mcp
 
 ## What makes it different
 

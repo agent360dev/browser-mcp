@@ -176,7 +176,7 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
     const linjer = r.stdout.trim().split(/\r?\n/);
     return { ...JSON.parse(linjer.pop()), tekst: linjer.join('\n') };
   };
-  const VOR = 'io.github.Agent360dk/browser-mcp';
+  const VOR = 'io.github.agent360dev/browser-mcp';
   const gammel = { tags: { latest: '1.31.0' }, tid: { '1.31.0': 480, modified: 480 } };
   // 0: alt ens (rigtig forside); en anden server staar foerst i registrets soegning
   const s0 = koer({ npm: [gammel], register: [['io.github.someone/browser-mcp-fork', '9.9.9'], [VOR, '1.31.0']], github: '1.31.0', side: '1.31.0' });

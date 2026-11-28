@@ -1781,7 +1781,7 @@ function forklarSkaevhed(besked) {
     'the extension matches it and a version you pinned stays pinned).';
 }
 
-const REPO_URL = 'https://github.com/Agent360dk/browser-mcp';
+const REPO_URL = 'https://github.com/agent360dev/browser-mcp';
 const ISSUE_TEMPLATES = { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' };
 
 function installationsNote(bane = standardBane) {

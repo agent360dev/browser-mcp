@@ -489,7 +489,7 @@ const EndCard: React.FC = () => {
   const { fps } = useVideoConfig();
   const fadeIn = spring({ frame: frame + 5, fps, config: { damping: 12 } });
 
-  const oneLiner = "git clone https://github.com/Agent360dk/browser-mcp && cd browser-mcp && ./install.sh";
+  const oneLiner = "git clone https://github.com/agent360dev/browser-mcp && cd browser-mcp && ./install.sh";
   const visibleChars = Math.min(Math.floor(Math.max(0, frame - 30) * 1.8), oneLiner.length);
   const typedCmd = frame >= 30 ? oneLiner.slice(0, visibleChars) : "";
   const cursorVisible = frame >= 30 && visibleChars < oneLiner.length;
@@ -534,7 +534,7 @@ const EndCard: React.FC = () => {
           ⭐ Star on GitHub
         </div>
         <span style={{ color: "#8b949e", fontSize: 14, fontFamily: "system-ui" }}>
-          github.com/Agent360dk/browser-mcp
+          github.com/agent360dev/browser-mcp
         </span>
       </div>
       <div style={{ color: "#58a6ff", fontSize: 13, fontFamily: "system-ui", marginTop: 6, opacity: interpolate(frame, [60, 75], [0, 1], { extrapolateRight: "clamp" }) }}>

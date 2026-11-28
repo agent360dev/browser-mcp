@@ -75,7 +75,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   );
   const h = fabrik(
     connections, serverVersion, activePort,
-    'https://github.com/Agent360dk/browser-mcp',
+    'https://github.com/agent360dev/browser-mcp',
     { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' },
     async () => npmLatest,
     { version: 'v22.0.0', platform: 'darwin', arch: 'arm64' },
@@ -201,7 +201,7 @@ test('npm uden svar (offline) → unknown, ikke en falsk "alt er fint"', async (
 test('submit_url er forudfyldt og peger paa den rigtige skabelon', async () => {
   const r = await byg()({ what_happened: 'browser_click virker ikke paa Shadow DOM', kind: 'broken', tool: 'browser_click', url: 'https://eksempel.dk/side' });
   const u = new URL(r.submit_url);
-  assert.equal(u.pathname, '/Agent360dk/browser-mcp/issues/new');
+  assert.equal(u.pathname, '/agent360dev/browser-mcp/issues/new');
   assert.equal(u.searchParams.get('template'), 'bug.yml');
   assert.equal(u.searchParams.get('title'), 'browser_click virker ikke paa Shadow DOM');
   const body = u.searchParams.get('body');

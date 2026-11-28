@@ -5,7 +5,7 @@ name: tal
 # - Chrome: gustavlouv.com/tal.json feltet cws (ugentlige brugere, users-7d fra Googles API). Det afrundede
 #   butikstal bruges ikke.
 # - npm: summen af api.npmjs.org/downloads/range fra 2026-04-02 (browser.npm_i_alt). Et lavere tal beholdes.
-# - stjerner: api.github.com/repos/Agent360dk/browser-mcp stargazers_count (browser.stjerner).
+# - stjerner: api.github.com/repos/agent360dev/browser-mcp stargazers_count (browser.stjerner).
 # Tallene bages ind i docs/index.html som reserve. Forsiden henter de samme kilder ved hvert besoeg. Fejler en
 # kilde, beholdes det forrige tal for netop den kilde, og jobbet bliver ikke roedt af det.
 #

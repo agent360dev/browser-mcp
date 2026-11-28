@@ -41,7 +41,7 @@ function koer({ status, issues = [], fund = '', body = '' }) {
     const r = spawnSync('bash', [SKRIPT, 'svartid', status, fil], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_ISSUES: join(d, 'issues.json'), FAKE_BODY: body,
-        GITHUB_REPOSITORY: 'Agent360dk/browser-mcp', GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '1' },
+        GITHUB_REPOSITORY: 'agent360dev/browser-mcp', GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '1' },
     });
     const kald = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
     return { kode: r.status, kald, ud: r.stdout + r.stderr };

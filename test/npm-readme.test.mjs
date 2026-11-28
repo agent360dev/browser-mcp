@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
-const RAA = 'https://raw.githubusercontent.com/Agent360dk/browser-mcp/main/';
+const RAA = 'https://raw.githubusercontent.com/agent360dev/browser-mcp/main/';
 
 // Fable (e2e 11/9): udgivelsesscriptets trin 1b koerer `cp README.md mcp-server/README.md`. Rettes kun npm-READMEen,
 // overskriver udgivelsen rettelsen med rodens relative sti. Begge filer skal derfor holde reglen.

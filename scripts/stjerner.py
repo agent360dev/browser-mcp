@@ -4,7 +4,7 @@
 # Samme adresser og felter som GLouv/gustavlouv-site (forsiden og .github/scripts/maal-tal.py):
 #   Chrome  gustavlouv.com/tal.json  feltet cws (ugentlige brugere, users-7d). Butikkens afrundede tal bruges ikke.
 #   npm     api.npmjs.org/downloads/range fra 2026-04-02, summeret (browser.npm_i_alt). Et lavere tal beholdes.
-#   stjerner api.github.com/repos/Agent360dk/browser-mcp  stargazers_count (browser.stjerner).
+#   stjerner api.github.com/repos/agent360dev/browser-mcp  stargazers_count (browser.stjerner).
 # Fejler en kilde, bruges tal.json for npm og stjerner, og ellers det tal siden allerede har. Jobbet fejler ikke af det.
 #   python3 scripts/stjerner.py            skriv tallene ind
 #   python3 scripts/stjerner.py --tjek     exit 1 hvis siden afviger fra en kilde, der svarede
@@ -13,7 +13,7 @@ import datetime, json, os, re, sys, time, urllib.request
 ROD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SIDE = os.path.join(ROD, 'docs', 'index.html')
 TAL = 'https://gustavlouv.com/tal.json'
-GH = 'https://api.github.com/repos/Agent360dk/browser-mcp'
+GH = 'https://api.github.com/repos/agent360dev/browser-mcp'
 NPM_FRA = datetime.date(2026, 4, 2)
 MDR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

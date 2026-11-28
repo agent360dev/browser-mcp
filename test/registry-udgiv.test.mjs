@@ -21,7 +21,7 @@ const POSIX = process.platform === 'win32' && 'registry-udgiv.sh koerer kun paa 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const script = join(rod, 'scripts/registry-udgiv.sh');
 const SERVER_VERSION = JSON.parse(readFileSync(join(rod, 'mcp-server/server.json'), 'utf8')).version;
-const NAVN = 'io.github.Agent360dk/browser-mcp';
+const NAVN = 'io.github.agent360dev/browser-mcp';
 const svar = (navn, version) => JSON.stringify({ server: { name: navn, version }, _meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } } });
 
 /**
@@ -96,7 +96,7 @@ test('registry-udgiv: opslaget gaar paa PRAECIST servernavn (ikke en substring-s
     o.koer([SERVER_VERSION], OIDC);
     const u = o.besoegte();
     assert.ok(u.length > 0, 'ingen opslag blev lavet');
-    for (const url of u) assert.match(url, /\/v0\/servers\/io\.github\.Agent360dk%2Fbrowser-mcp\/versions\/latest$/, `forkert opslag: ${url}`);
+    for (const url of u) assert.match(url, /\/v0\/servers\/io\.github\.agent360dev%2Fbrowser-mcp\/versions\/latest$/, `forkert opslag: ${url}`);
   } finally { o.ryd(); }
 });
 
@@ -180,7 +180,7 @@ test('registry-udgiv: en defekt mcp-publisher (--version fejler) bestaar IKKE pr
 });
 
 for (const [navn, body] of Object.entries({
-  'en ANDEN servers navn': svar('io.github.Agent360dk/browser-mcp-other', SERVER_VERSION),
+  'en ANDEN servers navn': svar('io.github.agent360dev/browser-mcp-other', SERVER_VERSION),
   'tomt objekt {}': '{}',
   'fejlobjekt': '{"error":"unavailable"}',
   'server uden version': JSON.stringify({ server: { name: NAVN } }),

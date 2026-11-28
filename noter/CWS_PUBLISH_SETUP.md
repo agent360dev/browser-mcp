@@ -167,6 +167,6 @@ jobs:
           CWS_EXTENSION_ID:  ${{ secrets.CWS_EXTENSION_ID }}
 ```
 
-Add secrets at github.com/Agent360dk/browser-mcp/settings/secrets/actions
+Add secrets at github.com/agent360dev/browser-mcp/settings/secrets/actions
 
 Then `git tag v1.21.0 && git push --tags` ships to both npm AND CWS.

@@ -1,6 +1,6 @@
 # The long version - install, step by step
 
-The four steps in the [README](https://github.com/Agent360dk/browser-mcp/blob/main/README.md#the-whole-thing-in-four-steps) are the install. This is the same path with the file-picker, the zip, and the store-only route.
+The four steps in the [README](https://github.com/agent360dev/browser-mcp/blob/main/README.md#the-whole-thing-in-four-steps) are the install. This is the same path with the file-picker, the zip, and the store-only route.
 
 > **Browser MCP is two halves and you need both:** a **Chrome extension** (drives the browser) and a **local MCP server** (what your agent actually talks to). Installing only the extension - e.g. straight from the Chrome Web Store - leaves it stuck on *"Not connected"*, because there is no server for it to reach. Chrome cannot install the server, and npm cannot install the extension. Hence two steps.
 
@@ -22,7 +22,7 @@ It copies the extension to `~/.browser-mcp/extension/` and **prints that path in
 
 ### Step 2: Load the extension in Chrome
 
-> Chrome won't let extensions install themselves from npm - you load it manually one time. To **update** later, re-run the install command and reload it (see [Keeping it updated](https://github.com/Agent360dk/browser-mcp/blob/main/README.md#keeping-it-updated)). Prefer the [Chrome Web Store](#chrome-web-store-no-developer-mode-auto-updating-extension) install if you'd rather have the extension auto-update.
+> Chrome won't let extensions install themselves from npm - you load it manually one time. To **update** later, re-run the install command and reload it (see [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated)). Prefer the [Chrome Web Store](#chrome-web-store-no-developer-mode-auto-updating-extension) install if you'd rather have the extension auto-update.
 
 1. **Open Chrome** and type `chrome://extensions` in the address bar
 2. **Toggle "Developer mode"** ON (top right corner)
@@ -39,7 +39,7 @@ That's it. The Browser MCP icon will appear in your toolbar, and 41 browser tool
 
 If you don't want to use npm, download the extension directly:
 
-1. [Download the extension zip](https://github.com/Agent360dk/browser-mcp/releases/latest) (`agent360-browser-mcp-<version>.zip`) from the latest GitHub release
+1. [Download the extension zip](https://github.com/agent360dev/browser-mcp/releases/latest) (`agent360-browser-mcp-<version>.zip`) from the latest GitHub release
 2. Unzip the file (anywhere - e.g. `~/Downloads/browser-mcp-extension/`)
 3. Follow Step 2 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Register the server - run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`, or add this to `~/.claude.json` by hand:

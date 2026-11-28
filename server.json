@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.Agent360dk/browser-mcp",
+  "name": "io.github.agent360dev/browser-mcp",
   "title": "Agent360 Browser MCP",
   "description": "Drive your logged-in Chrome from MCP clients that run local servers - 41 tools. Needs our extension.",
   "websiteUrl": "https://browsermcp.dev",
   "repository": {
-    "url": "https://github.com/Agent360dk/browser-mcp",
+    "url": "https://github.com/agent360dev/browser-mcp",
     "source": "github"
   },
   "version": "1.33.0",
