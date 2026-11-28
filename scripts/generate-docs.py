@@ -12,6 +12,7 @@ REPO=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','docs')+os.sep
 # dem laengere, saa en aendret docs.css kunne mode en side, der forventede den gamle. Noeglen er de foerste 8 tegn af
 # filens sha256, saa den skifter praecis naar filen gor, og en regenerering er deterministisk.
 import hashlib
+import urllib.parse
 def _noegle(navn):
     return hashlib.sha256(open(os.path.join(REPO, 'assets', navn), 'rb').read()).hexdigest()[:8]
 CSS_V = _noegle('docs.css')
@@ -164,6 +165,13 @@ def related(url):
     lis=''.join('<li><a href="%s/">%s</a><span>%s</span></li>'%(u,html.escape(LABELS.get(u,u)),html.escape(CTX.get(u,''))) for u in links)
     return '<div class="related"><h2>Related</h2><ul>'+lis+'</ul></div>'
 
+# Husets andre domaener (Gustav 8/11-2026, SEO-planens punkt 2): links, der hjaelper brugeren, er tilladt mellem
+# domaenerne, men ikke som krydslinkning. Et link fra en kildefil til et af dem faar derfor rel="nofollow".
+# test/husets-domaener.test.mjs skanner alle sider i docs/, ogsaa de haandskrevne.
+HUSETS_DOMAENER = ('agent360.dk', 'jesperai.com', 'forbrugeragenten.dk', 'computermcp.dev')
+def _husets(adr):
+    vaert = (urllib.parse.urlsplit(adr).hostname or '').lower()
+    return any(vaert == d or vaert.endswith('.' + d) for d in HUSETS_DOMAENER)
 def inline(t):
     t=html.escape(t,quote=False)
     t=re.sub(r'`([^`]+)`',r'<code translate="no">\1</code>',t); t=re.sub(r'\*\*([^*]+)\*\*',r'<b>\1</b>',t)
@@ -178,7 +186,7 @@ def inline(t):
             sti, _, anker = adr.partition('#')
             if not sti.endswith('/'):
                 adr = sti + '/' + (('#' + anker) if anker else '')
-        return '<a href="%s">%s</a>' % (adr, tekst)
+        return '<a href="%s"%s>%s</a>' % (adr, ' rel="nofollow"' if _husets(adr) else '', tekst)
     t=re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _sti, t); return t
 def strip_md(t):
     t=re.sub(r'`([^`]+)`',r'\1',t); t=re.sub(r'\*\*([^*]+)\*\*',r'\1',t)
