@@ -4,7 +4,7 @@ This is the public list of features people have asked for. Open and curated by A
 
 ## How to add a wish
 
-- **Easy:** [Open a wish issue](https://github.com/Agent360dk/browser-mcp/issues/new?template=wish.yml) - fill the form, we'll triage and roll it in.
+- **Easy:** [Open a wish issue](https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml) - fill the form, we'll triage and roll it in.
 - **Faster:** Ask Claude in your session to "submit a wish for browser-mcp to do X" - it knows the format.
 - **PR directly:** Edit this file and open a pull request with your bullet under **🟡 Wanted**.
 
@@ -14,7 +14,7 @@ When a wish gets implemented, it moves to **✅ Shipped** with the version it la
 
 ## 🟡 Wanted
 
-- [💡 Submit a wish →](https://github.com/Agent360dk/browser-mcp/issues/new?template=wish.yml)
+- [💡 Submit a wish →](https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml)
 
 ---
 
@@ -28,7 +28,7 @@ Samme rettelse som 19/9, og af samme grund: en fil der fortæller om sin egen fo
 værd end en der ser rigtig ud. At den skulle rettes to gange på to dage er selve pointen - det
 sker hver gang noget shipper, og ingen vagt fanger det.
 
-- **Profile pairing ([#10](https://github.com/Agent360dk/browser-mcp/issues/10)) er TRUKKET TILBAGE i 1.30.1.**
+- **Profile pairing ([#10](https://github.com/agent360dev/browser-mcp/issues/10)) er TRUKKET TILBAGE i 1.30.1.**
   Den blev bygget i 1.30.0 (specificeret af roth-arasys), men holdt ingen ude: nøglen blev sendt
   til enhver server i portområdet og taget tilbage som bevis. Den kommer igen redesignet (udfordring
   og svar, bundet til forbindelsen). Indtil da ignorerer serveren `BROWSER_MCP_TOKEN`.
@@ -141,14 +141,14 @@ mere værd end en der ser rigtig ud.
 
 Things we've intentionally decided **not** to do (so you don't have to ask twice):
 
-- **Firefox support** ([#8](https://github.com/Agent360dk/browser-mcp/issues/8)). Not a
+- **Firefox support** ([#8](https://github.com/agent360dev/browser-mcp/issues/8)). Not a
   manifest port. The extension makes 61 Chrome Debugger Protocol calls across 17 distinct CDP
   methods, and that is where the value sits - trusted input events, dialog handling,
   cross-origin frames. Firefox's remote protocol isn't CDP, so this is a rewrite of the
   interaction layer maintained in parallel, indefinitely, by one person. If Firefox ships
   meaningful CDP compatibility, the answer changes.
 
-- **Usage monetization via a third-party SDK** ([#9](https://github.com/Agent360dk/browser-mcp/issues/9)).
+- **Usage monetization via a third-party SDK** ([#9](https://github.com/agent360dev/browser-mcp/issues/9)).
   MIT, runs on your machine, no telemetry. That stays.
 
 ## 📋 TODO - samlet, tages løbende
@@ -408,7 +408,7 @@ giv opgaven videre. Overvej en `browser_about`-note om kendte uframbare flader.
 
 ---
 
-_Last updated: 2026-08-22 · Maintained by [@Agent360dk](https://github.com/Agent360dk)_
+_Last updated: 2026-08-22 · Maintained by [@agent360dev](https://github.com/agent360dev)_
 
 
 ## Målt mod npm-udgivelse (30/8-2026)

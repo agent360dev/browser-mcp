@@ -11,7 +11,7 @@
   },
   "homepage": "https://browsermcp.dev",
   "documentation": "https://browsermcp.dev/docs/install-claude-code/",
-  "support": "https://github.com/Agent360dk/browser-mcp/issues",
+  "support": "https://github.com/agent360dev/browser-mcp/issues",
   "icon": "icon.png",
   "server": {
     "type": "node",
@@ -37,7 +37,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Agent360dk/browser-mcp"
+    "url": "https://github.com/agent360dev/browser-mcp"
   },
   "compatibility": {
     "platforms": [

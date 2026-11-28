@@ -16,7 +16,7 @@
 | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) | 55,268 | 2026-11-13 | 2,304,340 | 1.13.0 (2026-11-11) | Own dedicated profile; attach to running Chrome via opt-in `--browser-url` |
 | [Browser Use](https://github.com/browser-use/browser-use) | 120,918 | 2026-11-13 | n/a (Python/PyPI) | 1.0.3 (2026-11-12) | Own launched instance; real-profile reuse is an opt-in example |
 | [browsermcp.io](https://github.com/BrowserMCP/mcp) | 7,350 | 2026-11-12 | 33,714 | 2.5.0 (2026-11-12) | **Your real Chrome** (extension) |
-| [Browser MCP by Agent360](https://github.com/Agent360dk/browser-mcp) | 62 | 2026-10-29 | 745 | 1.31.0 (2026-10-29) | **Your real Chrome** (extension) - only mode |
+| [Browser MCP by Agent360](https://github.com/agent360dev/browser-mcp) | 62 | 2026-10-29 | 745 | 1.31.0 (2026-10-29) | **Your real Chrome** (extension) - only mode |
 
 *(All five rows fetched on 2026-11-13 from the GitHub API, the npm registry and downloads APIs, and PyPI. "Last commit" is the newest commit on each default branch, not the repository's `pushed_at`. Downloads are for the week of 6-12 November 2026. Star counts and downloads move daily; the dates are the durable signal.)*
 

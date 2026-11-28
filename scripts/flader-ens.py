@@ -26,8 +26,8 @@ Dom:
 import datetime, json, os, re, sys, time, urllib.error, urllib.request
 
 PAKKE = '@agent360/browser-mcp'
-REGISTER_NAVN = 'io.github.Agent360dk/browser-mcp'
-REPO = 'Agent360dk/browser-mcp'
+REGISTER_NAVN = 'io.github.agent360dev/browser-mcp'
+REPO = 'agent360dev/browser-mcp'
 SIDE = 'https://browsermcp.dev/'
 GRAENSE_DAGE = 1
 UA = {'User-Agent': 'browsermcp-flader-ens'}

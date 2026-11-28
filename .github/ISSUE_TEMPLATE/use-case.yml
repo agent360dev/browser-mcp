@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for sharing! Real use-cases inspire others and help the whole community.
 
-        **What happens next:** approved use-cases land in [USE_CASES.md](https://github.com/Agent360dk/browser-mcp/blob/main/USE_CASES.md), and the strongest ones get written up as a full page on **browsermcp.dev** - crediting you, with a link to your site or company if you'd like one.
+        **What happens next:** approved use-cases land in [USE_CASES.md](https://github.com/agent360dev/browser-mcp/blob/main/USE_CASES.md), and the strongest ones get written up as a full page on **browsermcp.dev** - crediting you, with a link to your site or company if you'd like one.
 
         One rule: we publish legitimate automation on accounts and sites you're authorized to use. We don't showcase defeating bot-detection or accessing things that aren't yours.
 

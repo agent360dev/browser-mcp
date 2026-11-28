@@ -81,7 +81,7 @@ Three differences worth weighing:
 ## Frequently asked questions
 
 **Are these the same product?**
-No. Two separate teams, two separate GitHub orgs (`BrowserMCP` vs. `Agent360dk`), two separate npm packages (`@browsermcp/mcp` vs. `@agent360/browser-mcp`), two separate Chrome extensions. The name overlap is coincidental - neither is a fork or rebrand of the other.
+No. Two separate teams, two separate GitHub orgs (`BrowserMCP` vs. `agent360dev`), two separate npm packages (`@browsermcp/mcp` vs. `@agent360/browser-mcp`), two separate Chrome extensions. The name overlap is coincidental - neither is a fork or rebrand of the other.
 
 **Which one has more users?**
 browsermcp.io, by a wide margin - 100,000 Chrome Web Store users vs. our 2,000, as of 2026-11-13.
@@ -117,7 +117,7 @@ Two parts, both required. MIT licensed, 41 tools, runs on your own machine. [Ful
 
 All figures were pulled directly on **2026-11-13**, from primary sources only - no secondhand blog posts or aggregator sites:
 
-- **Stars, repo creation, license and commit dates:** `api.github.com/repos/BrowserMCP/mcp` and `api.github.com/repos/Agent360dk/browser-mcp`, plus the full `/commits` list for the default-branch dates and the gap (last commit before it `9db12f2`, 24 April 2025; first after it `43bcd1d`, 27 October 2026). That their repo is a mirror is in the commits themselves: `9fcac1a` is titled "mirror oss/ to BrowserMCP/mcp with Copybara", 33 of the 34 commits since 27 October 2026 carry a `GitOrigin-RevId` line, and the one that does not, `43bcd1d`, adds 153 files in a single commit.
+- **Stars, repo creation, license and commit dates:** `api.github.com/repos/BrowserMCP/mcp` and `api.github.com/repos/agent360dev/browser-mcp`, plus the full `/commits` list for the default-branch dates and the gap (last commit before it `9db12f2`, 24 April 2025; first after it `43bcd1d`, 27 October 2026). That their repo is a mirror is in the commits themselves: `9fcac1a` is titled "mirror oss/ to BrowserMCP/mcp with Copybara", 33 of the 34 commits since 27 October 2026 carry a `GitOrigin-RevId` line, and the one that does not, `43bcd1d`, adds 153 files in a single commit.
 - **Release counts:** `api.github.com/repos/<repo>/releases?per_page=100`, counted. browsermcp.io returns an empty array; `/tags` returns one tag, `v2.1.0`.
 - **Open and closed issues:** the search API with `is:issue`, so pull requests are excluded. The repo object's `open_issues_count` counts PRs as issues and is not what the table uses.
 - **npm versions, publish dates and download counts:** `registry.npmjs.org/<package>` for `dist-tags.latest`, the full version list and the `time` map; `api.npmjs.org/downloads/point/last-week/<package>` for downloads (the week of 6-12 November 2026).

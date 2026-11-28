@@ -135,7 +135,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ### No npm? Manual zip download
 
-1. Download the extension zip from the [latest GitHub release](https://github.com/Agent360dk/browser-mcp/releases/latest)
+1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
 3. Follow Step 3 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Add the `mcpServers` block from the top of this page to `~/.cursor/mcp.json` (or `.cursor/mcp.json` for one project) by hand
@@ -177,7 +177,7 @@ The same real-session advantage is why it works on 2FA- and CAPTCHA-gated sites 
 
 `browser_extract_token` opens the API page of 9 known providers (Stripe, HubSpot, Slack, Shopify, Mailchimp, Pipedrive, Calendly, Google, LinkedIn) and returns instructions for finding or creating the credentials there; it reads nothing itself. Any other provider answers `Unknown provider`, and the agent can use `browser_navigate` + `browser_get_page_content` on that provider's own dashboard instead.
 
-Full source: [github.com/Agent360dk/browser-mcp](https://github.com/Agent360dk/browser-mcp).
+Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
 ### How this differs from Playwright MCP
 
@@ -237,7 +237,7 @@ First: did you register the MCP server, not just install the extension? If you g
 Cursor limits how many tools can be active across all your MCP servers combined, so if you're already close to that ceiling, disable tools you don't need from **Settings → Tools & MCP** (you can toggle individual tools per server, not just whole servers).
 
 **Is this the same as browsermcp.io?**
-No - different project, same underlying idea (MCP + your real Chrome), separate codebase. If you found this page searching generically for "browser mcp," make sure you're grabbing the one you meant: this one is `@agent360/browser-mcp` on npm, `github.com/Agent360dk/browser-mcp` on GitHub.
+No - different project, same underlying idea (MCP + your real Chrome), separate codebase. If you found this page searching generically for "browser mcp," make sure you're grabbing the one you meant: this one is `@agent360/browser-mcp` on npm, `github.com/agent360dev/browser-mcp` on GitHub.
 
 **Can I run it across multiple Cursor windows/conversations at once?**
 Yes - up to 20 concurrent sessions, each on its own port with its own color-coded Chrome tab group, so sessions can't see or control each other's tabs.

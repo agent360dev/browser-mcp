@@ -30,7 +30,7 @@ test('stjerner: henter ikke butikssiden og bruger gustavlouv.coms adresser og fe
   const s = readFileSync(SKRIPT, 'utf8');
   assert.doesNotMatch(s, /chromewebstore\.google\.com/);
   assert.match(s, /https:\/\/gustavlouv\.com\/tal\.json/);
-  assert.match(s, /https:\/\/api\.github\.com\/repos\/Agent360dk\/browser-mcp/);
+  assert.match(s, /https:\/\/api\.github\.com\/repos\/agent360dev\/browser-mcp/);
   assert.match(s, /https:\/\/api\.npmjs\.org\/downloads\/range\//);
   assert.match(s, /\['cws'\]/);
   assert.match(s, /npm_i_alt/);

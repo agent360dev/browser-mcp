@@ -14,7 +14,7 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 
 [![npm version](https://img.shields.io/npm/v/@agent360/browser-mcp)](https://www.npmjs.com/package/@agent360/browser-mcp)
 [![npm downloads](https://img.shields.io/npm/dw/@agent360/browser-mcp)](https://www.npmjs.com/package/@agent360/browser-mcp)
-[![GitHub stars](https://img.shields.io/github/stars/Agent360dk/browser-mcp)](https://github.com/Agent360dk/browser-mcp)
+[![GitHub stars](https://img.shields.io/github/stars/agent360dev/browser-mcp)](https://github.com/agent360dev/browser-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-live-green)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
@@ -25,13 +25,13 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 [![Add to VS Code](https://img.shields.io/badge/Add%20to-VS%20Code-0098FF?logo=visualstudiocode)](https://vscode.dev/redirect/mcp/install?name=browser-mcp&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40agent360%2Fbrowser-mcp%40latest%22%5D%7D)
 [![Glama quality](https://glama.ai/mcp/servers/Agent360dk/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Agent360dk/browser-mcp)
 
-[![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/Agent360dk/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
+[![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/agent360dev/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
 
 ▶ **[Watch the 15-second film →](https://browsermcp.dev/film.mp4)**
 
-⭐ **If it saves you a login dance, [star it on GitHub](https://github.com/Agent360dk/browser-mcp)** - it helps the next person find it. Weighing it up? See [how it compares with Playwright MCP and BrowserMCP.io](#why-this-over-playwright-mcp--browsermcp).
+⭐ **If it saves you a login dance, [star it on GitHub](https://github.com/agent360dev/browser-mcp)** - it helps the next person find it. Weighing it up? See [how it compares with Playwright MCP and BrowserMCP.io](#why-this-over-playwright-mcp--browsermcp).
 
-🖥️ **Beyond the browser:** [Agent360 Computer MCP](https://github.com/Agent360dk/computerMCP) is the sister project for the rest of your Mac - Finder, Mail, System Settings, any app's accessibility tree - with password fields blacked out before a screenshot is written. Run both and let each do its half: [how they split the work](https://computermcp.dev/use-cases/with-browser-mcp/).
+🖥️ **Beyond the browser:** [Agent360 Computer MCP](https://github.com/agent360dev/computerMCP) is the sister project for the rest of your Mac - Finder, Mail, System Settings, any app's accessibility tree - with password fields blacked out before a screenshot is written. Run both and let each do its half: [how they split the work](https://computermcp.dev/use-cases/with-browser-mcp/).
 
 Agent360 Browser MCP gives Claude Code (and MCP clients that run local servers, such as Cursor and VS Code agent mode) control of your actual Chrome: your cookies, your sessions, your 2FA. So it works on CAPTCHA, 2FA and anti-bot sites where Playwright and Puppeteer get blocked - because it's *you* browsing.
 
@@ -49,7 +49,7 @@ The killer move: it hits a login wall, opens your Gmail, reads the verification 
 
 It reads the same guide the four steps below spell out by hand. One step stays yours either way: Chrome will not let an extension install itself, so you load it once.
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? See the [unpacked install](https://github.com/Agent360dk/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
 
 **2 - Add the MCP server.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -65,11 +65,11 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#youre-in-now-what)
 
-Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config - the prompt at the top handles it, or see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-cursor/). Unpacked install, the zip, and the store path on its own: [the long version](https://github.com/Agent360dk/browser-mcp/blob/main/docs/the-long-version.md).
+Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config - the prompt at the top handles it, or see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-cursor/). Unpacked install, the zip, and the store path on its own: [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md).
 
 ## The long version - install, step by step
 
-The four steps above are the install. File-picker details, the zip, and the store path on its own are in [the long version](https://github.com/Agent360dk/browser-mcp/blob/main/docs/the-long-version.md). Same text, including the two-halves warning: the extension alone sits on "Not connected" until the server is registered.
+The four steps above are the install. File-picker details, the zip, and the store path on its own are in [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md). Same text, including the two-halves warning: the extension alone sits on "Not connected" until the server is registered.
 
 ## You're in. Now what?
 
@@ -150,7 +150,7 @@ real double-click makes is browser behaviour rather than an event.
 
 That last group matters most. A tool that quietly reports success is worse than one that
 fails, because you build on the answer. Where we still fall short of it, it is written
-down: see [#19](https://github.com/Agent360dk/browser-mcp/issues/19).
+down: see [#19](https://github.com/agent360dev/browser-mcp/issues/19).
 
 > **Corrected 2026-09-07, and again 2026-09-19.** This table used to say Playwright MCP was
 > headless and made you log in every time. That was wrong. The row we then called "the one that
@@ -303,7 +303,7 @@ is not signed, and another program on your machine can claim any name (see Secur
 
 ### Parallel agents in one chat
 
-From 1.33 (the idea and the first version are [@ugbodagadave](https://github.com/ugbodagadave)'s, [#20](https://github.com/Agent360dk/browser-mcp/pull/20)).
+From 1.33 (the idea and the first version are [@ugbodagadave](https://github.com/ugbodagadave)'s, [#20](https://github.com/agent360dev/browser-mcp/pull/20)).
 Agents that share one chat - a coordinator and its subagents - also share that chat's tab group and active tab, so they take
 over each other's tabs. `browser_partition` with `action: "new"` gives each of them its own partition: the server opens one
 more port in the same range, the extension connects to it like to any other, and the partition gets its own tab group and
@@ -328,7 +328,7 @@ The extension only connects to `127.0.0.1`, deliberately - it will not talk to a
 WebSocket. If your MCP gateway runs on a different box than your browser, forward the port
 range over SSH.
 
-Recipe below contributed by [@bkuri](https://github.com/Agent360dk/browser-mcp/issues/1),
+Recipe below contributed by [@bkuri](https://github.com/agent360dev/browser-mcp/issues/1),
 who ran into exactly this and solved it. Linux + systemd; needs `autossh` locally and your
 public key already on the server:
 
@@ -447,10 +447,10 @@ Browser MCP is built in the open and shaped by the people using it.
 - 🎯 **[Use-cases →](USE_CASES.md)** - what others have built (LinkedIn ICP scraping, vendor research, daily ops, …)
 
 ### Contribute in 30 seconds
-- 💡 [Wish for a feature](https://github.com/Agent360dk/browser-mcp/issues/new?template=wish.yml)
-- 🎯 [Share a use-case](https://github.com/Agent360dk/browser-mcp/issues/new?template=use-case.yml)
-- 🐛 [Report a bug](https://github.com/Agent360dk/browser-mcp/issues/new?template=bug.yml)
-- 🌱 [Good first issues](https://github.com/Agent360dk/browser-mcp/issues?q=is%3Aissue+is%3Aopen+label%3A%22good%20first%20issue%22) - the `good first issue` label. How a change lands is in [CONTRIBUTING.md](CONTRIBUTING.md).
+- 💡 [Wish for a feature](https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml)
+- 🎯 [Share a use-case](https://github.com/agent360dev/browser-mcp/issues/new?template=use-case.yml)
+- 🐛 [Report a bug](https://github.com/agent360dev/browser-mcp/issues/new?template=bug.yml)
+- 🌱 [Good first issues](https://github.com/agent360dev/browser-mcp/issues?q=is%3Aissue+is%3Aopen+label%3A%22good%20first%20issue%22) - the `good first issue` label. How a change lands is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Or just **ask Claude** - it knows about the `browser_about` tool and will draft the report and hand you a link to review and submit when you say things like *"I wish browser-mcp could …"* or *"share my browser-mcp use-case"*.
 
@@ -460,7 +460,7 @@ Or just **ask Claude** - it knows about the `browser_about` tool and will draft 
 
 ## Sister project
 
-The same idea, for the rest of your Mac. This drives your browser. [Agent360 Computer MCP](https://github.com/Agent360dk/computerMCP) ([computermcp.dev](https://computermcp.dev)) drives everything
+The same idea, for the rest of your Mac. This drives your browser. [Agent360 Computer MCP](https://github.com/agent360dev/computerMCP) ([computermcp.dev](https://computermcp.dev)) drives everything
 else on macOS - menus, windows, the Dock, any app's accessibility tree - with the same
 stance: password fields are blacked out in memory before a screenshot is written, writes
 go through a consent gate, and every action lands in an append-only log. It runs in the

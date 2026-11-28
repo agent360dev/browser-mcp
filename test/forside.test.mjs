@@ -75,7 +75,7 @@ test('forsiden henter kun de samme talkilder som gustavlouv.com', () => {
   assert.equal((html.match(/\bfetch\s*\(/g) || []).length, 1, 'praecis ét fetch-kald paa forsiden');
   assert.match(html, /hent\('https:\/\/gustavlouv\.com\/tal\.json'\)/);
   assert.match(html, /https:\/\/api\.npmjs\.org\/downloads\/range\//);
-  assert.match(html, /hent\('https:\/\/api\.github\.com\/repos\/Agent360dk\/browser-mcp'\)/);
+  assert.match(html, /hent\('https:\/\/api\.github\.com\/repos\/agent360dev\/browser-mcp'\)/);
   assert.doesNotMatch(html, /chromewebstore\.google\.com\/detail\/[^"']+users|cws_butik|npm_30_dage/);
   const udefra = [...html.matchAll(/\s(?:src|srcset)="(https?:)?\/\/[^"]+"/g)].map((m) => m[0]);
   assert.deepEqual(udefra, [], 'billede/medie hentet udefra');
@@ -156,7 +156,7 @@ test('privacy-teksten er last (hash af den synlige tekst: beviser stabilitet, ik
   const body = docs('privacy.html').match(/<body>([\s\S]*)<\/body>/)[1].replace(/<a class="skip"[\s\S]*?<\/header>/, '');
   const tekst = body.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
   // Aendres politikken med vilje, opdateres hashen i samme commit og begrundelsen staar i commit-beskeden.
-  assert.equal(createHash('sha256').update(tekst).digest('hex'), '37be852a1852e7bb387716a3f7acb8113e330986150fcbdf7e0476953354926e');
+  assert.equal(createHash('sha256').update(tekst).digest('hex'), '2c869733d4f317fc1bdcd8c844b67d49691c08ab14f9486537796ddcb7c40849');
   assert.match(docs('404.html'), /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(readFileSync(join(rod, 'docs/sitemap.xml'), 'utf8'), /404\.html/);
 });
@@ -258,7 +258,7 @@ test('toppen: begge trin i heroen paa en computer; paa en beroeringsskaerm i ste
   for (const a of afsnit) {
     const knap = a.search(/class="btn pri" href="https:\/\/chromewebstore/), pc = a.lastIndexOf('kun-pc', knap);
     assert.ok(pc > -1, 'butiksknappen skal ligge inde i et kun-pc-element: ' + a.slice(0, 40));
-    assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/Agent360dk\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
+    assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/agent360dev\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
   }
   assert.match(html, /<h1>Let your AI agent use your real Chrome\.<\/h1>/);
 });
@@ -490,7 +490,7 @@ const uroert = { cws: reserve.cws[1], cwsTitel: reserve.cws[0], npm: reserve.npm
 const udenKald = ({ kald, ...r }) => r;
 const talKilder = (kald) => ({
   tal: kald.filter((k) => k.url === 'https://gustavlouv.com/tal.json').length,
-  github: kald.filter((k) => k.url === 'https://api.github.com/repos/Agent360dk/browser-mcp').length,
+  github: kald.filter((k) => k.url === 'https://api.github.com/repos/agent360dev/browser-mcp').length,
   npm: kald.filter((k) => k.url.startsWith('https://api.npmjs.org/downloads/range/') && k.url.endsWith('/@agent360/browser-mcp')).length,
 });
 

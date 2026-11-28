@@ -238,7 +238,7 @@ and, after asking you, the agent can bring the tab and Chrome in front of you wi
 (bring_to_front). Without that, Chrome stays where it is. This is a Chrome limitation, not a bug we
 are about to fix.
 
-MIT licensed, source at https://github.com/Agent360dk/browser-mcp
+MIT licensed, source at https://github.com/agent360dev/browser-mcp
 ```
 
 ---

@@ -51,7 +51,7 @@ Usage:
   npx @agent360/browser-mcp                           Start MCP server (called by your client)
   npx @agent360/browser-mcp --version                 Print the installed version
 
-Docs: https://github.com/Agent360dk/browser-mcp
+Docs: https://github.com/agent360dev/browser-mcp
 `);
 }
 
@@ -286,8 +286,8 @@ function install({ skipExtension = false } = {}) {
      npm version is newer, and the bridge reloads itself
 
 💡 Help shape Browser MCP:
-   - Public wishlist:  https://github.com/Agent360dk/browser-mcp/blob/main/WISHLIST.md
-   - Use-case gallery: https://github.com/Agent360dk/browser-mcp/blob/main/USE_CASES.md
+   - Public wishlist:  https://github.com/agent360dev/browser-mcp/blob/main/WISHLIST.md
+   - Use-case gallery: https://github.com/agent360dev/browser-mcp/blob/main/USE_CASES.md
    - Got an idea, bug, or cool thing you built? Just ask Claude - it can draft + submit for you.
 
 📖 Docs: https://browsermcp.dev

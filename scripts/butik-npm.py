@@ -157,5 +157,5 @@ if __name__ == '__main__':
     butik, butik_tid = hent_butik()
     npm, npm_tid = hent_npm()
     roed, linje = dom(butik, npm, npm_tid, datetime.datetime.now(datetime.timezone.utc), butik_tid)
-    print(f'BUTIK-NPM · Agent360dk/browser-mcp   (selvtest groen)\n  {linje}')
+    print(f'BUTIK-NPM · agent360dev/browser-mcp   (selvtest groen)\n  {linje}')
     sys.exit(1 if roed else 0)
