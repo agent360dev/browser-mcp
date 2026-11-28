@@ -562,3 +562,51 @@ test('tallene: reserven i HTML\'en har samme form som det scriptet skriver (saa 
   assert.match(html, /downloads from npm/);
   assert.doesNotMatch(html, /npm downloads last month|Chrome users<\/span>/);
 });
+
+// ---- Hele filmen under heroens loop (24/11-2026). Filmen er den, Gustav har godkendt til gustavlouv.com; stemmen er
+// syntetisk (OpenAI), og OpenAI's vejledning kraever en tydelig oplysning om det. Proeverne laaser de tre filer til deres
+// indhold, at filmen kun spiller naar nogen trykker, at underteksterne er slaaet til, og at oplysningen staar under filmen.
+const FILM = { 'browser-mcp-film-en.mp4': '0b4d1b97847935f32854d653d7a938d16652e83bcb0a4b500d6e949732b70159', 'browser-mcp-film-en.vtt': 'c71c4fdfdf64ad9a83e7b1fd35042aef74209bbd2bd2ac1260b88f12a81c34ec', 'browser-mcp-film-en.jpg': 'b19a9135de9645e013e69c7eb0cdee458e72947acdee184b9be159f28036cfe5' };
+const fuldFigur = (html.match(/<figure class="film fuld" id="full-film">[\s\S]*?<\/figure>/) || [''])[0];
+
+test('hele filmen: de tre filer findes og er de godkendte', () => {
+  for (const [navn, sha] of Object.entries(FILM)) {
+    const sti = join(rod, 'docs/film', navn);
+    assert.ok(existsSync(sti), `docs/film/${navn} mangler`);
+    assert.equal(createHash('sha256').update(readFileSync(sti)).digest('hex'), sha, `docs/film/${navn} er ikke den godkendte fil`);
+  }
+  const vtt = readFileSync(join(rod, 'docs/film/browser-mcp-film-en.vtt'), 'utf8');
+  assert.ok(vtt.startsWith('WEBVTT'), 'underteksterne skal vaere WebVTT');
+  assert.equal((vtt.match(/-->/g) || []).length, 23, 'filmen har 23 undertekster');
+});
+
+test('hele filmen: spiller kun paa tryk, har knapper og undertekster, og henter ikke filmen, foer nogen trykker', () => {
+  assert.ok(fuldFigur, 'figuren #full-film mangler');
+  const video = (fuldFigur.match(/<video [^>]*>/) || [''])[0];
+  assert.match(video, /id="fuldfilm"/);
+  // Som loopet over den siger filmen, at den er en illustration (siderne i den er tegnede), ogsaa til en skaermlaeser.
+  assert.match(video, /aria-label="An illustration of Browser MCP, /);
+  assert.match(synlig((fuldFigur.match(/<figcaption>[\s\S]*?<\/figcaption>/) || [''])[0]), /^\s*Illustration, 1 min 53 s, /);
+  assert.match(video, /src="\/film\/browser-mcp-film-en\.mp4"/);
+  assert.match(video, /poster="\/film\/browser-mcp-film-en\.jpg"/);
+  assert.match(video, /\scontrols[\s>]/, 'filmen skal have browserens egne knapper');
+  assert.match(video, /preload="none"/, 'filmen maa ikke hentes, foer nogen trykker');
+  assert.doesNotMatch(video, /\s(autoplay|muted|loop)[\s>=]/, 'filmen med lyd maa ikke starte selv');
+  assert.match(fuldFigur, /<track kind="captions" src="\/film\/browser-mcp-film-en\.vtt" srclang="en" label="English" default>/);
+  assert.equal((html.match(/<video[\s>]/g) || []).length, 2, 'forsiden har to film: loopet og hele filmen');
+});
+
+test('hele filmen: oplysningen om AI-stemmen staar under filmen, og kun dér', () => {
+  const tekst = synlig((fuldFigur.match(/<figcaption>[\s\S]*?<\/figcaption>/) || [''])[0]);
+  assert.ok(tekst.includes('The voice is AI-generated.'), 'oplysningen mangler under filmen');
+  assert.equal(html.split('The voice is AI-generated.').length - 1, 1, 'oplysningen skal staa praecis ét sted');
+});
+
+test('README og npm-README peger paa hele filmen', () => {
+  for (const f of ['README.md', 'mcp-server/README.md']) {
+    const t = readFileSync(join(rod, f), 'utf8');
+    assert.ok(t.includes('(https://browsermcp.dev/#full-film)'), `${f} peger ikke paa #full-film`);
+    assert.ok(!t.includes('Watch the 15-second film'), `${f} naevner stadig den gamle film`);
+  }
+  assert.ok(html.includes('id="full-film"'), 'ankeret #full-film findes ikke paa forsiden');
+});

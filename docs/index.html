@@ -363,6 +363,8 @@ td code{word-break:normal;overflow-wrap:anywhere}
 .hero :focus-visible{outline-color:#8AB4F8}
 /* runde 5: paa telefonen spiller et 4:5-klip med stoerre tekst (byttes i bundscriptet, samme brudpunkt) */
 @media (max-width:37.5rem){.hero .film video{aspect-ratio:4/5}}
+.hero .film.fuld{margin-top:clamp(1.25rem,3vw,2rem)}
+@media (max-width:37.5rem){.hero .film.fuld video{aspect-ratio:16/10}}
 /* 9/10 (Gustav: «forstå direkte hvad det er», flest installationer): begge trin paa foerste skaerm; paa en telefon,
    der ikke kan installere udvidelser, i stedet «send linket til din computer» og GitHub-stjernen */
 .inst{width:100%;max-width:60rem;display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.5fr);gap:1rem 2rem;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:1.4rem 1.5rem}
@@ -434,6 +436,11 @@ html:not(.js) #pauselbl{display:none}
       <input type="checkbox" id="pause" class="vh pause-input">
       <video id="filmv" src="/film-v2.mp4" poster="/film-v2.jpg" width="1280" height="800" muted loop playsinline preload="metadata" aria-label="A 20-second illustration of Browser MCP. An agent works in its own colour-coded tab group in Chrome, signed in. A login asks for a code sent by email; the agent opens Gmail in a new tab in its group, reads the code and types it in. It ticks a CAPTCHA checkbox itself. Then the tab groups grow from four to twenty agents, Claude 1 to Claude 20, in one Chrome."></video>
       <figcaption><span>Illustration, 20 seconds. The tab-group names and colours follow the real extension; the pages and the activity log are drawn.</span><span><label for="pause" class="sbtn" id="pauselbl">Pause</label></span></figcaption>
+    </figure>
+
+    <figure class="film fuld" id="full-film">
+      <video id="fuldfilm" src="/film/browser-mcp-film-en.mp4" poster="/film/browser-mcp-film-en.jpg" width="1280" height="800" controls playsinline preload="none" aria-label="An illustration of Browser MCP, 1 minute 53 seconds, with sound and English captions: seven tasks an agent does in your own Chrome, and up to twenty agents side by side."><track kind="captions" src="/film/browser-mcp-film-en.vtt" srclang="en" label="English" default></video>
+      <figcaption><span>Illustration, 1 min 53 s, with sound and captions. The voice is AI-generated.</span></figcaption>
     </figure>
 
     <div class="hero-t">

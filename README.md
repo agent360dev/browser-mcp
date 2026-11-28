@@ -27,7 +27,7 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 
 [![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/agent360dev/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
 
-▶ **[Watch the 15-second film →](https://browsermcp.dev/film.mp4)**
+▶ **[Watch the film (1 min 53 s, with sound) →](https://browsermcp.dev/#full-film)**
 
 ⭐ **If it saves you a login dance, [star it on GitHub](https://github.com/agent360dev/browser-mcp)** - it helps the next person find it. Weighing it up? See [how it compares with Playwright MCP and BrowserMCP.io](#why-this-over-playwright-mcp--browsermcp).
 
