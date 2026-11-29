@@ -26,6 +26,7 @@ import argparse
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,9 +96,26 @@ def ny_mappe(ud: str, navn: str) -> str:
     return tempfile.mkdtemp(prefix=f'{navn}-', dir=ud)
 
 
+def hent_bytes(url: str, timeout: int = 60) -> bytes:
+    """curl foerst, urllib som reserve. MAALT 29-30/11-2026 fra Gustavs Mac: urllib (kun HTTP/1.1) fik timeout 3 af 3 gange
+    paa butikkens filvaert (clients2.googleusercontent.com), mens curl over HTTP/2 hentede samme CRX paa 0,3-0,6 s (7 af 7).
+    Begge veje fejler hoejt: et svar, der ikke kunne hentes, er aldrig en pakke."""
+    fejl = 'curl findes ikke'
+    curl = shutil.which('curl')
+    if curl:
+        r = subprocess.run([curl, '-fsSL', '--max-time', str(timeout), url], capture_output=True, timeout=timeout + 15)
+        if r.returncode == 0 and r.stdout:
+            return r.stdout
+        fejl = f'curl exit {r.returncode}: {r.stderr.decode("utf-8", "replace").strip()[:200]}'
+    try:
+        return urllib.request.urlopen(url, timeout=timeout).read()
+    except Exception as e:  # noqa: BLE001 - alt, der ikke er en pakke, er en maalefejl
+        raise RuntimeError(f'IKKE MAALT: butikken kunne ikke laeses ({fejl}; urllib: {type(e).__name__}: {e})') from None
+
+
 def hent_udvidelse(version: str, ud: str, repo: str) -> str:
     mappe = ny_mappe(ud, 'udvidelse')
-    crx = urllib.request.urlopen(CRX_URL.format(id=UDVIDELSES_ID), timeout=60).read()
+    crx = hent_bytes(CRX_URL.format(id=UDVIDELSES_ID))
     pak_crx_ud(crx, mappe)
     fik = json.load(open(os.path.join(mappe, 'manifest.json'), encoding='utf-8')).get('version')
     if fik != version:
