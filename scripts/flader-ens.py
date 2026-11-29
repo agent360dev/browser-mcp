@@ -200,13 +200,17 @@ def hent_register():
             return None                                    # hent() har gemt aarsagen
         if not isinstance(d, dict) or not isinstance(d.get('servers'), list):
             return umaalt('uventet svar uden servers-liste')
-        v = [(s.get('server', s) or {}).get('version') for s in d['servers']
-             if isinstance(s, dict) and (s.get('server', s) or {}).get('name') == navn]
+        try:                                               # en raekke, der ikke har formen {server: {name, version}}, er et
+            raekker = [s.get('server', s) for s in d['servers']]       # uventet svar - ikke «navnet findes ikke»
+            v = [r.get('version') for r in raekker if r.get('name') == navn]
+            flere_sider = bool((d.get('metadata') or {}).get('nextCursor'))
+        except AttributeError:
+            return umaalt('uventet form paa registrets raekker')
         if len(v) == 1:
-            return ren(v[0]) or umaalt(f'{navn} har ingen gyldig version ({v[0]!r})')
+            return (ren(v[0]) if isinstance(v[0], str) else None) or umaalt(f'{navn} har ingen gyldig version ({v[0]!r})')
         if v:
             return umaalt(f'{len(v)} latest-raekker for {navn}')
-        if (d.get('metadata') or {}).get('nextCursor'):
+        if flere_sider:
             return umaalt(f'registrets svar for {navn} har flere sider')
     return umaalt(f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret')
 

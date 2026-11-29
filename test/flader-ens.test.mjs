@@ -258,6 +258,18 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
   const s14 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { servers: [], metadata: { nextCursor: 'x' } } }, github: '1.31.0', side: '1.31.0' });
   assert.equal(s14.exit, 1, s14.tekst);
   assert.match(s14.tekst, /aarsag: registrets svar for io\.github\.agent360dev\/browser-mcp har flere sider/);
+  // 15-17 (genreview D): en raekke uden gyldig version eller med en uventet form er UMAALT med aarsag - ikke reserve, ikke et crash
+  const s15 = koer({ npm: [gammel], register: [[VOR, 'latest'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s15.exit, 1, s15.tekst);
+  assert.match(s15.tekst, /aarsag: io\.github\.agent360dev\/browser-mcp har ingen gyldig version \('latest'\)/);
+  const s15b = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { servers: [{ server: { name: VOR, version: 133 } }] } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s15b.exit, 1, s15b.tekst);
+  assert.match(s15b.tekst, /aarsag: io\.github\.agent360dev\/browser-mcp har ingen gyldig version \(133\)/);
+  for (const raa of [{ servers: [{ server: 'x' }] }, { servers: [null, 7, 'x'] }, { servers: [], metadata: 'x' }]) {
+    const s = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: raa }, github: '1.31.0', side: '1.31.0' });
+    assert.equal(s.exit, 1, JSON.stringify(raa) + '\n' + s.tekst);
+    assert.match(s.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: uventet form paa registrets raekker/, JSON.stringify(raa));
+  }
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {
