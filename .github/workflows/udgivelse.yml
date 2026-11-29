@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       genoptag:
-        description: 'Genoptag efter en fejl EFTER butikstrinnet: springer Chrome Web Store over (butikken afviser samme version to gange).'
+        description: 'Genoptag: naar butikken udleverer versionen efter indsendelsen (trin 3b standsede koerslen), eller efter en fejl EFTER butikstrinnet. Springer Chrome Web Store over (butikken afviser samme version to gange).'
         type: boolean
         default: false
 
@@ -113,6 +113,10 @@ jobs:
     permissions:
       contents: write   # tag og release paa GitHub - aldrig et push til main (26/9)
       id-token: write   # npm trusted publishing
+    # 29/11: butikken foerst. Scriptets trin 3b standser efter indsendelsen, til butikken offentligt udleverer versionen.
+    # «ja» = pakken er indsendt og venter paa Google; GitHub-udgivelsen, npm, det kolde tjek og registret er IKKE koert.
+    outputs:
+      venter_paa_butik: ${{ steps.skript.outputs.venter_paa_butik }}
     steps:
       # Ved genoptagelse tjekkes PRAECIS den commit kandidat testede ud (ikke tagget igen: et flyttet tag kunne ellers give en anden commit).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +146,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: udgivelses-scriptet
+        id: skript
         env:
           GH_TOKEN: ${{ github.token }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -181,7 +186,8 @@ jobs:
   # Er `udgiv` roedt EFTER npm-udgivelsen, koerer dette job ikke: genoptag (genoptag=true), saa koeres det kolde tjek og registret.
   efter:
     needs: [kandidat, udgiv]
-    if: ${{ inputs.ship }}
+    # Venter pakken paa Google, er der ingen udgivet npm-pakke at tjekke endnu (29/11, butikken foerst).
+    if: ${{ inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -206,7 +212,7 @@ jobs:
   # I en proevekoersel koerer det UDEN --ship: det henter og kontrollerer den fastlaaste mcp-publisher og server.json, men udgiver intet.
   registry:
     needs: [kandidat, udgiv, efter]
-    if: ${{ !cancelled() && needs.udgiv.result == 'success' && (!inputs.ship || needs.efter.result == 'success') }}
+    if: ${{ !cancelled() && needs.udgiv.result == 'success' && needs.udgiv.outputs.venter_paa_butik != 'ja' && (!inputs.ship || needs.efter.result == 'success') }}
     runs-on: macos-latest
     timeout-minutes: 15
     permissions:

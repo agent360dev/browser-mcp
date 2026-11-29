@@ -858,6 +858,35 @@ else
   run ./scripts/publish-cws.sh ${CWS_ARGS[@]+"${CWS_ARGS[@]}"}
 fi
 
+# ── 3b. Butikken foerst (regel 10) ────────────────────────────────────────────
+# <<BUTIK-FOERST
+# MAALT 27-28/11-2026: 1.33.0 kom paa npm 27/11 11.02, og butikken udleverede den foerst 28/11 06.15. Koerslen sendte
+# pakken til Google og fortsatte straks til GitHub-udgivelsen og npm. Det samme skete med 1.31 (npm 29/10, butikken 20/11).
+# Nu standser koerslen HER, til butikkens offentlige opdateringsadresse udleverer netop denne version med netop maerkets
+# bytes (scripts/hent-udgivet.py: manifestets version, de samme filer begge veje, hver fil byte for byte). En indsendelse,
+# «afventer gennemgang», «godkendt, ikke udgivet» og et svar, der ikke kunne laeses, er IKKE udleveret.
+# Der er intet flag, der springer kontrollen over: uden GitHub-udgivelse og npm i koerslen er der bare intet at holde tilbage.
+step "3b. Butikken foerst: udleverer Chrome Web Store v${NEW_VERSION} offentligt?"
+VENTER_PAA_BUTIK=0
+if [[ "$SKIP_GITHUB" == 1 && "$SKIP_NPM" == 1 ]]; then
+  warn "sprunget over: denne koersel udgiver hverken paa GitHub eller npm"
+else
+  BUTIK_UD="$(mktemp -d)"
+  if BUTIK_SVAR="$(python3 "$REPO_ROOT/scripts/hent-udgivet.py" --udvidelse "$NEW_VERSION" --ud "$BUTIK_UD" 2>&1)"; then
+    ok "butikken udleverer v${NEW_VERSION}, byte for byte lig maerket"
+  elif [[ "$SHIP" != 1 ]]; then
+    warn "butikken udleverer ikke v${NEW_VERSION} endnu: $(tail -1 <<<"$BUTIK_SVAR") ${Y}(dry-run: en rigtig koersel standser her)${Z}"
+  elif [[ "$SKIP_CWS" == 0 ]]; then
+    VENTER_PAA_BUTIK=1; SKIP_GITHUB=1; SKIP_NPM=1; SKIP_REGISTRY=1
+    warn "INDSENDT til Chrome Web Store, men butikken udleverer ikke v${NEW_VERSION} endnu: $(tail -1 <<<"$BUTIK_SVAR")"
+    warn "GitHub-udgivelsen, npm og registret er IKKE koert. Naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag."
+  else
+    die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu: $(tail -1 <<<"$BUTIK_SVAR") - GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
+  fi
+fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "venter_paa_butik=$([[ "$VENTER_PAA_BUTIK" == 1 ]] && echo ja || echo nej)" >> "$GITHUB_OUTPUT"; fi
+# BUTIK-FOERST>>
+
 # ── 4. GitHub: release ────────────────────────────────────────────────────────
 step "4. GitHub: release"
 if [[ "$SKIP_GITHUB" == 1 ]]; then warn "skipped (--skip-github)"
@@ -1111,7 +1140,12 @@ fi
 
 # ── done ──────────────────────────────────────────────────────────────────────
 echo
-if [[ "$SHIP" == 1 ]]; then
+if [[ "$SHIP" == 1 && "${VENTER_PAA_BUTIK:-0}" == 1 ]]; then
+  # 29/11: butikken har faaet pakken, men udleverer den ikke endnu. Slutlinjen maa ikke sige «udgivet».
+  warn "${B}v${NEW_VERSION} er INDSENDT til Chrome Web Store og venter paa Google.${Z} Maerket er skubbet; GitHub-udgivelsen, npm og MCP-registret er IKKE koert."
+  echo "   • naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag (workflow-feltet genoptag / --genoptag)"
+  echo "   • afviser Google pakken: ret og indsend igen samme dag (ny version)"
+elif [[ "$SHIP" == 1 ]]; then
   if [[ "$REGISTRY_EGET_JOB" == 1 ]]; then
     # Astra runde 5: i workflowet er kolde tjek og MCP-registret IKKE koert endnu naar dette script slutter. Slutlinjen maa ikke sige «alle kanaler».
     ok "${B}v${NEW_VERSION}: dette trin er faerdigt for butik, GitHub og npm.${Z} Det kolde tjek og MCP-registret foelger i jobbene «efter» og «registry» (en genoptagelse springer butikken over, hvis den allerede har versionen)."
