@@ -148,7 +148,7 @@ Things we've intentionally decided **not** to do (so you don't have to ask twice
   interaction layer maintained in parallel, indefinitely, by one person. If Firefox ships
   meaningful CDP compatibility, the answer changes.
 
-- **Usage monetization via a third-party SDK** ([#9](https://github.com/agent360dev/browser-mcp/issues/9)).
+- **Usage monetization via a third-party SDK**.
   MIT, runs on your machine, no telemetry. That stays.
 
 ## 📋 TODO - samlet, tages løbende
