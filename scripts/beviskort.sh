@@ -24,13 +24,19 @@ NPM=$(curl -s https://registry.npmjs.org/@agent360/browser-mcp/latest | python3 
 MAN=$(python3 -c 'import json;print(json.load(open("extension/manifest.json"))["version"])')
 [ "$NPM" = "$MAN" ] && gr "npm $NPM == manifest $MAN" || ro "npm $NPM != manifest $MAN"
 # 29/11: registret kender os under det gamle organisationsnavn, til en version er udgivet under det nye (se flader-ens.py).
+# «-» = navnet staar der ikke (proev det gamle); «?» = svaret kunne ikke laeses eller har flere latest-raekker (aldrig groent).
 REG=-
 for REGNAVN in io.github.agent360dev/browser-mcp io.github.Agent360dk/browser-mcp; do
-  REG=$(curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=$REGNAVN" | REGNAVN="$REGNAVN" python3 -c '
-import sys,json,os;d=json.load(sys.stdin)
-r=[s for s in d.get("servers",[]) if s.get("server",{}).get("name")==os.environ["REGNAVN"] and s.get("_meta",{}).get("io.modelcontextprotocol.registry/official",{}).get("isLatest")]
-print(r[0]["server"]["version"] if r else "-")' 2>/dev/null)
-  [ -n "$REG" ] && [ "$REG" != "-" ] && break
+  REG=$(curl -s --max-time 20 "https://registry.modelcontextprotocol.io/v0/servers?search=$REGNAVN&version=latest" | REGNAVN="$REGNAVN" python3 -c '
+import sys,json,os
+try:
+    d=json.load(sys.stdin); assert isinstance(d.get("servers"),list)
+    r=[s["server"]["version"] for s in d["servers"] if s.get("server",{}).get("name")==os.environ["REGNAVN"]]
+    print(r[0] if len(r)==1 else ("?" if r or (d.get("metadata") or {}).get("nextCursor") else "-"))
+except Exception:
+    print("?")' 2>/dev/null)
+  [ -n "$REG" ] || REG="?"
+  [ "$REG" = "-" ] || break
 done
 [ "$REG" = "$NPM" ] && gr "MCP-registret $REG" || ro "registret $REG != npm $NPM"
 CWS=$(curl -s -L --max-time 20 "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" | grep -oE '"nBZElf">[0-9.]+' | head -1 | sed 's/.*>//')

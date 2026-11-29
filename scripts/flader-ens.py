@@ -188,21 +188,27 @@ def hent_npm():
 
 
 def hent_register():
-    """Versionen under det nye navn; findes det navn ikke i registret endnu, saa versionen under det gamle. Et svar, der
-    ikke kunne laeses, eller flere latest-raekker for samme navn, er UMAALT - ogsaa selv om det andet navn svarede."""
+    """Versionen under det nye navn; findes det navn ikke i registret endnu, saa versionen under det gamle. UMAALT - ogsaa
+    selv om det andet navn svarede - naar et svar ikke kunne laeses, ikke har formen {servers: [...]}, har flere sider
+    uden vores raekke, eller har flere latest-raekker for samme navn."""
+    def umaalt(grund):
+        GRUND['MCP-registret'] = grund
+        return None
     for navn in (REGISTER_NAVN, REGISTER_NAVN_FOER):
         d = hent(f'https://registry.modelcontextprotocol.io/v0/servers?search={navn}&version=latest', 'MCP-registret')
-        try:
-            v = [s.get('server', s).get('version') for s in d.get('servers', []) if s.get('server', s).get('name') == navn]
-        except Exception:
-            return None
+        if d is None:
+            return None                                    # hent() har gemt aarsagen
+        if not isinstance(d, dict) or not isinstance(d.get('servers'), list):
+            return umaalt('uventet svar uden servers-liste')
+        v = [(s.get('server', s) or {}).get('version') for s in d['servers']
+             if isinstance(s, dict) and (s.get('server', s) or {}).get('name') == navn]
         if len(v) == 1:
-            return ren(v[0])
+            return ren(v[0]) or umaalt(f'{navn} har ingen gyldig version ({v[0]!r})')
         if v:
-            GRUND['MCP-registret'] = f'{len(v)} latest-raekker for {navn}'
-            return None
-    GRUND['MCP-registret'] = f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret'
-    return None
+            return umaalt(f'{len(v)} latest-raekker for {navn}')
+        if (d.get('metadata') or {}).get('nextCursor'):
+            return umaalt(f'registrets svar for {navn} har flere sider')
+    return umaalt(f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret')
 
 
 def hent_github():

@@ -158,7 +158,15 @@ def falsk(req, timeout=None):
         return Svar(json.dumps({'dist-tags': n['tags'], 'time': {k: iso(v) for k, v in n['tid'].items()},
                                 'readme': n.get('readme', TAL + ' tools, MIT, runs on your machine. ' + TAL + ' tools')}).encode())
     if 'modelcontextprotocol' in u:
-        return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register']]}).encode())
+        # 29/11 (review D): som registret selv - kun raekker, hvis navn indeholder soegeordet (uden forskel paa store og smaa
+        # bogstaver), og kun naar vagten beder om version=latest. Foer svarede attrappen alt paa enhver adresse, saa en vagt,
+        # der spurgte efter det forkerte navn, bestod.
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)
+        soeg = (q.get('search') or [''])[0]
+        if S.get('register_fejl', {}).get(soeg): fejl(u, S['register_fejl'][soeg])
+        if soeg in S.get('register_raa', {}): return Svar(json.dumps(S['register_raa'][soeg]).encode())
+        if q.get('version') != ['latest']: return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': '0.0.1'}} for a, v in S['register']] * 2}).encode())
+        return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register'] if soeg.lower() in a.lower()]}).encode())
     if 'api.github.com' in u:
         if S.get('github_fejl'): fejl(u, S['github_fejl'], S.get('vent'))
         return Svar(json.dumps({'tag_name': 'v' + S['github'], 'name': 'Browser MCP ' + S['github']}).encode())
@@ -229,6 +237,27 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
   const s9 = koer({ npm: [gammel], register: [[FOER, '1.31.0'], [FOER, '1.30.0']], github: '1.31.0', side: '1.31.0' });
   assert.equal(s9.exit, 1, s9.tekst);
   assert.match(s9.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: 2 latest-raekker/);
+  // 10-14 (review D 29/11): reglerne, de foerste proever ikke kunne vaelte
+  // 10: registret fejler paa det NYE navn, det gamle ville have svaret -> UMAALT, ikke groen paa reserven
+  const s10 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_fejl: { [VOR]: 503 }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s10.exit, 1, s10.tekst);
+  assert.match(s10.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: HTTP 503/);
+  // 11: to latest-raekker for det NYE navn -> UMAALT, ikke reserve
+  const s11 = koer({ npm: [gammel], register: [[VOR, '1.31.0'], [VOR, '1.30.0'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s11.exit, 1, s11.tekst);
+  assert.match(s11.tekst, /aarsag: 2 latest-raekker for io\.github\.agent360dev\/browser-mcp/);
+  // 12: en anden server, hvis navn BEGYNDER med vores nye navn, taeller ikke som os (reserven bruges, og dens version taeller)
+  const s12 = koer({ npm: [gammel], register: [[VOR + '-other', '9.9.9'], ['io.github.AGENT360DEV/browser-mcp', '9.9.9'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s12.exit, 0, s12.tekst);
+  assert.match(s12.tekst, /✓ MCP-registret 1\.31\.0/);
+  // 13: et 200-svar uden servers-liste paa det nye navn er ikke «navnet findes ikke»
+  const s13 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { error: 'overloaded' } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s13.exit, 1, s13.tekst);
+  assert.match(s13.tekst, /aarsag: uventet svar uden servers-liste/);
+  // 14: flere sider uden vores raekke paa det nye navn -> UMAALT (raekken kan staa paa naeste side)
+  const s14 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { servers: [], metadata: { nextCursor: 'x' } } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s14.exit, 1, s14.tekst);
+  assert.match(s14.tekst, /aarsag: registrets svar for io\.github\.agent360dev\/browser-mcp har flere sider/);
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {
