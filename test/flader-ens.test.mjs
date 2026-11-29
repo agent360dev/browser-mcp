@@ -206,6 +206,29 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
   const s5 = koer({ npm: [{ ...gammel, readme: '3 tools, MIT' }], register: [[VOR, '1.31.0']], github: '1.31.0', side: '1.31.0' });
   assert.equal(s5.exit, 1, s5.tekst);
   assert.match(s5.tekst, /✗ vaerktoejstal paa browsermcp\.dev viser \d+ tools \(npm latest har 3\)/);
+  // 6-9 (29/11): organisationen skiftede navn; registret kender os under det gamle, til en version er udgivet under det nye.
+  // Maalt 29/11 15.51 UTC: vagten ledte kun efter det nye navn og blev roed med «MCP-registret kunne ikke laeses» (#140).
+  const FOER = 'io.github.Agent360dk/browser-mcp';
+  // 6: kun det gamle navn staar i registret -> dets version taeller
+  const s6 = koer({ npm: [gammel], register: [['io.github.someone/browser-mcp-fork', '9.9.9'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s6.exit, 0, s6.tekst);
+  assert.match(s6.tekst, /✓ MCP-registret 1\.31\.0/);
+  // 7: begge navne staar der -> det nye vinder (det gamle bliver staaende paa den sidste version foer navneskiftet)
+  const s7 = koer({ npm: [{ tags: { latest: '1.34.0' }, tid: { '1.34.0': 480, modified: 480 } }], register: [[FOER, '1.33.0'], [VOR, '1.34.0']], github: '1.34.0', side: '1.34.0' });
+  assert.equal(s7.exit, 0, s7.tekst);
+  assert.match(s7.tekst, /✓ MCP-registret 1\.34\.0/);
+  // 7b: det nye navn findes, men er bagud -> roed paa det nye navns version, ikke groen paa det gamles
+  const s7b = koer({ npm: [gammel], register: [[FOER, '1.31.0'], [VOR, '1.30.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s7b.exit, 1, s7b.tekst);
+  assert.match(s7b.tekst, /✗ MCP-registret viser 1\.30\.0/);
+  // 8: ingen af navnene -> UMAALT med aarsagen (aldrig groen)
+  const s8 = koer({ npm: [gammel], register: [['io.github.someone/browser-mcp-fork', '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s8.exit, 1, s8.tekst);
+  assert.match(s8.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: hverken io\.github\.agent360dev\/browser-mcp eller io\.github\.Agent360dk\/browser-mcp/);
+  // 9: to latest-raekker for det gamle navn -> UMAALT
+  const s9 = koer({ npm: [gammel], register: [[FOER, '1.31.0'], [FOER, '1.30.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s9.exit, 1, s9.tekst);
+  assert.match(s9.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: 2 latest-raekker/);
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {

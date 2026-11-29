@@ -29,6 +29,9 @@ import datetime, json, os, re, sys, time, urllib.error, urllib.request
 
 PAKKE = '@agent360/browser-mcp'
 REGISTER_NAVN = 'io.github.agent360dev/browser-mcp'
+# 29/11-2026: organisationen skiftede navn (Agent360dk -> agent360dev), men registrets post foelger foerst med, naar en
+# version udgives under det nye navn. Indtil da staar vi der under det gamle. Det nye navn vinder, saa snart det findes.
+REGISTER_NAVN_FOER = 'io.github.Agent360dk/browser-mcp'
 REPO = 'agent360dev/browser-mcp'
 SIDE = 'https://browsermcp.dev/'
 GRAENSE_DAGE = 1
@@ -185,12 +188,21 @@ def hent_npm():
 
 
 def hent_register():
-    d = hent(f'https://registry.modelcontextprotocol.io/v0/servers?search={REGISTER_NAVN}&version=latest', 'MCP-registret')
-    try:
-        v = [s.get('server', s).get('version') for s in d.get('servers', []) if s.get('server', s).get('name') == REGISTER_NAVN]
-        return ren(v[0]) if len(v) == 1 else None
-    except Exception:
-        return None
+    """Versionen under det nye navn; findes det navn ikke i registret endnu, saa versionen under det gamle. Et svar, der
+    ikke kunne laeses, eller flere latest-raekker for samme navn, er UMAALT - ogsaa selv om det andet navn svarede."""
+    for navn in (REGISTER_NAVN, REGISTER_NAVN_FOER):
+        d = hent(f'https://registry.modelcontextprotocol.io/v0/servers?search={navn}&version=latest', 'MCP-registret')
+        try:
+            v = [s.get('server', s).get('version') for s in d.get('servers', []) if s.get('server', s).get('name') == navn]
+        except Exception:
+            return None
+        if len(v) == 1:
+            return ren(v[0])
+        if v:
+            GRUND['MCP-registret'] = f'{len(v)} latest-raekker for {navn}'
+            return None
+    GRUND['MCP-registret'] = f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret'
+    return None
 
 
 def hent_github():
