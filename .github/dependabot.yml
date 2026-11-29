@@ -6,6 +6,10 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /mcp-server
+    # 29/11: test/afhaengigheder.test.mjs kraever, at gulvet i package.json er den version, laasefilen har.
+    # Med standardstrategien hev Dependabot kun laasefilen op (ws ^8.22.0 -> 8.23.0), og hver PR blev roed.
+    # «increase» haever ogsaa gulvet i package.json.
+    versioning-strategy: increase
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
