@@ -295,6 +295,11 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
 // #95 review (30/11): klientens pid, ikke npx' mellemled - se klientPid i vagt.js. Beregnes én gang ved start.
 const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p));
+// Review 30/11: gennem npx paa Windows (eller uden ps) kan klienten ikke findes - pid'en er npx-laget, nyt ved hver start.
+if (BEHOLD_FANER && process.env.npm_command === 'exec' && KLIENT_PID === process.ppid) {
+  process.stderr.write('[MCP] BROWSER_MCP_KEEP_TABS: the client could not be found above npx on this system, so kept tabs are ' +
+    'not picked up by the next start. Start the server with node directly to keep them across replies.\n');
+}
 
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {

@@ -1552,8 +1552,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       session.tilbageTil = null;
       if (!lukketAfAgenten && session.activeTabId === tabId && session.tabIds.has(aabner)) { skiftAktiv(session, aabner); persistSessions(); }
     }
-    if (session.tabIds.size === 0 && Number(port) < 0) {
-      // #95 review: en parkeret beholdt session (ingen forbindelse) er slut, naar mennesket lukker dens sidste fane.
+    if (session.tabIds.size === 0 && session.beholdt === true) {   // ogsaa en parkeret: den beholder maerket
+      // #95 review: en parkeret eller beholdt session (ingen forbindelse) er slut, naar mennesket lukker dens sidste fane.
       sessions.delete(port);
       persistSessions();
       continue;

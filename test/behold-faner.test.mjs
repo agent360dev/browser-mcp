@@ -260,6 +260,9 @@ test('#95 review: klientPid springer npx-laget over og finder klienten, ogsaa na
   assert.equal(klientPid(9, ...kaede(skal)), 6, 'en skal, der kun koerer npx, blev taget som klienten');
   const npm = { 9: { pp: 5, a: 'node /usr/local/lib/node_modules/npm/bin/npm-cli.js exec @agent360/browser-mcp' }, 5: { pp: 1, a: 'Code Helper' } };
   assert.equal(klientPid(9, ...kaede(npm)), 5, 'npm-cli.js exec blev ikke genkendt som npx-laget');
+  // Review 30/11 (LAEST i @npmcli/promise-spawn): paa Linux starter npm exec bin'en gennem `sh -c browser-mcp`.
+  const linux = { 9: { pp: 7, a: '/bin/sh -c browser-mcp' }, 7: { pp: 6, a: 'npm exec @agent360/browser-mcp@latest' }, 6: { pp: 1, a: 'lm-studio' } };
+  assert.equal(klientPid(9, ...kaede(linux)), 6, 'skallen, npm exec bruger paa Linux, blev taget som klienten');
   const direkte = { 8: { pp: 1, a: '/Applications/LM Studio.app/Contents/MacOS/LM Studio' } };
   assert.equal(klientPid(8, ...kaede(direkte)), 8, 'en server startet med node direkte skal beholde sin foraelder');
 });
@@ -275,4 +278,41 @@ test('#95 review: klientPid falder tilbage til foraelderen, naar processerne ikk
 test('#95 review: serveren sender klientens pid, ikke process.ppid', () => {
   assert.match(srv, /const KLIENT_PID = klientPid\(process\.ppid, \(p\) => laesPpid\(p\), \(p\) => laesArgs\(p\)\);/, 'klientens pid beregnes ikke ved start');
   assert.match(srv, /pid: bane\.medPid \? KLIENT_PID : null/, 'sendelinjen bruger stadig process.ppid - npx giver en ny pid ved hver start');
+});
+
+// ── Final review (30/11 11.0x): to parkeringer paa samme port, og sessionen slutter med sin sidste fane ──────────────────
+async function beholdtPaa(u, gen, faner, port = P, pid = PID) {
+  u.hent('getSession')(port, pid, gen, true);
+  for (const f of faner) await u.hent('addTabToSession')(port, f);
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port, gen }, {}, () => {});
+  await vent();
+}
+
+test('#95 review: to beholdte sessioner parkeret fra samme port overskriver ikke hinanden', async () => {
+  const u = indlaesUdvidelse();
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await beholdtPaa(u, 'g1', [41]);
+  await send({ type: 'mcp_command', port: P, pid: 7777, gen: 'h1', keepTabs: true, method: 'list_tabs', params: {} });
+  await u.hent('addTabToSession')(P, 51);
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'h1' }, {}, () => {});
+  await vent();
+  await send({ type: 'mcp_command', port: P, pid: 8888, gen: 'i1', keepTabs: false, method: 'list_tabs', params: {} });
+  const parkerede = [...u.hent('sessions')].filter(([k]) => Number(k) < 0).map(([, s]) => [...s.tabIds].sort());
+  assert.deepEqual(parkerede.sort(), [[41], [51]], `en parkeret session blev overskrevet af den naeste: ${JSON.stringify(parkerede)}`);
+});
+
+test('#95 review: en parkeret eller beholdt session slutter, naar mennesket lukker dens sidste fane', async () => {
+  const u = indlaesUdvidelse();
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await beholdtPaa(u, 'g1', [41]);
+  await send({ type: 'mcp_command', port: P, pid: 7777, gen: 'h1', keepTabs: false, method: 'list_tabs', params: {} });
+  await u.fyr('tabs.onRemoved', 41);
+  await vent();
+  assert.equal([...u.hent('sessions').keys()].filter((k) => Number(k) < 0).length, 0, 'den parkerede session blev staaende uden faner');
+
+  const v = indlaesUdvidelse();
+  await beholdtPaa(v, 'g1', [42]);
+  await v.fyr('tabs.onRemoved', 42);
+  await vent();
+  assert.equal(v.hent('sessions').get(P), undefined, 'den beholdte session paa sin egen port blev staaende uden faner');
 });

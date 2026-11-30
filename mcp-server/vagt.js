@@ -154,7 +154,9 @@ export function beholdFaner(raa, advar = () => {}) {
  */
 export function klientPid(start, laesPpid, laesArgs) {
   const npxLag = (a) => /^(npm exec|npx)(\s|$)/.test(a) || /[\/\\]npm-cli\.js\s+exec(\s|$)/.test(a) || /[\/\\]npx-cli\.js(\s|$)/.test(a)
-    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+.*\b(npx|npm exec)\b/.test(a);
+    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+.*\b(npx|npm exec)\b/.test(a)
+    // Review 30/11 (LAEST i @npmcli/promise-spawn): paa Linux starter npm exec bin'en gennem `sh -c browser-mcp`.
+    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+(\S*\/)?browser-mcp(\s|$)/.test(a);
   let p = start;
   try {
     for (let i = 0; i < 4 && p > 1; i++) {
