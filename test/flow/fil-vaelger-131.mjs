@@ -82,7 +82,7 @@ try {
   dom('en tekstvaelger, der ikke findes: trigger-not-found med vaelgeren', tekstIngen.data?.error === 'trigger-not-found' && tekstIngen.data?.detail === 'text=Findes ikke her' && !/Uncaught/.test(tekstIngen.tekst), kort(tekstIngen.tekst));
   const ugyldig = await kald('browser_drop_file', { selector: 'a[', file: fil });
   dom('en ugyldig CSS-vaelger: invalid-selector', ugyldig.data?.error === 'invalid-selector' && !/Uncaught/.test(ugyldig.tekst), kort(ugyldig.tekst));
-  const up = await kald('browser_upload_file', { selector: 'text=Findes ikke her', file_path: fil });
+  const up = await kald('browser_upload_file', { selector: 'text=Findes ikke her', file: fil });
   dom('upload_file med en tekstvaelger, der ikke findes: en fejlkode, ikke «Uncaught»', up.fejl && !/Uncaught/.test(up.tekst) && /trigger-not-found/.test(up.tekst), kort(up.tekst));
   dom('siden fik ingen fil af de fire fejlkald', (await sidenSiger()) === 'intet', `siden siger ${JSON.stringify(await sidenSiger())}`);
   if (domme.some((d) => !d)) kode = 1;
