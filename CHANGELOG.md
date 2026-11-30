@@ -17,10 +17,11 @@ passwords travel. URLs and headers are redacted when a request is captured, so n
 redacted before it is cut: `Authorization`, `Cookie`, `Set-Cookie` and other secret-looking headers, token-like parameters
 and keys - also inside `Location` and `Referer`, and in a URL inside a body - a value that repeats a secret-named field, and
 values shaped like a JWT, a Bearer token or a well-known API key show as `REDACTED`. In an error response a message under
-such a name stays readable (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
+such a name stays readable when it stands in a list or under `error`, `errors` or `detail` (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
 is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by
-accident, not a wall: `browser_wait_for_network`, `browser_get_cookies` and `browser_execute_script` return what they are asked
-for. A capture belongs to the chat that started it; a chat can
+accident, not a wall: `browser_get_cookies`, `browser_get_local_storage` and `browser_execute_script` return what they are
+asked for. **Changed:** `browser_wait_for_network` now redacts the URL and the body it returns by the same rules; before, a
+token in the response it waited for came back as it was. A capture belongs to the chat that started it; a chat can
 hold two at a time, and a capture ends with the chat's connection or when it has not been read for 10 minutes. That makes
 43 tools.
 
