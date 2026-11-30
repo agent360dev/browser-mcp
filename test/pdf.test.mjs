@@ -12,7 +12,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, symlinkSync, existsSync, rmSync, writeFileSync, linkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, existsSync, rmSync, writeFileSync, linkSync, readFileSync, renameSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,7 @@ const PDF64 = PDF.toString('base64');
 
 // ── Udvidelsen ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function sele({ url = 'https://x.dk/faktura', print = () => ({ data: PDF64 }) } = {}) {
+function sele({ url = 'https://x.dk/faktura', print = () => ({ data: PDF64 }), boks = null } = {}) {
   const kald = [];
   const u = indlaesUdvidelse({ svar: {
     'debugger.attach': undefined, 'debugger.detach': undefined,
@@ -39,6 +40,7 @@ function sele({ url = 'https://x.dk/faktura', print = () => ({ data: PDF64 }) } 
     },
   } });
   u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
+  if (boks) u.hent('dialogFaner').set(1, { boks });
   return { u, kald, pdf: (params = {}) => u.hent('dispatch')(9876, 'pdf', params), print: () => kald.filter(([m]) => m === 'Page.printToPDF') };
 }
 
@@ -64,14 +66,35 @@ test('pdf: format, liggende, skala, sider og baggrund gaar med til Chrome', asyn
 
 test('pdf: ugyldigt format, skala eller sider afvises med en fejlkode - og Chrome bliver ikke bedt om noget', async () => {
   const s = sele();
-  for (const [params, kode] of [[{ format: 'A9' }, 'invalid-format'], [{ scale: 3 }, 'invalid-scale'], [{ scale: 0 }, 'invalid-scale'], [{ scale: 'x' }, 'invalid-scale'],
-    [{ page_ranges: '1-' }, 'invalid-page-ranges'], [{ page_ranges: 'alle' }, 'invalid-page-ranges'], [{ page_ranges: '1;2' }, 'invalid-page-ranges'],
+  for (const [params, kode] of [[{ format: 'A9' }, 'invalid-format'], [{ format: 'constructor' }, 'invalid-format'], [{ format: '__proto__' }, 'invalid-format'], [{ format: ['letter'] }, 'invalid-format'],
+    [{ scale: 3 }, 'invalid-scale'], [{ scale: 0 }, 'invalid-scale'], [{ scale: 'x' }, 'invalid-scale'], [{ scale: '0x1' }, 'invalid-scale'], [{ scale: true }, 'invalid-scale'], [{ scale: [1] }, 'invalid-scale'],
+    [{ page_ranges: 'alle' }, 'invalid-page-ranges'], [{ page_ranges: '1;2' }, 'invalid-page-ranges'], [{ page_ranges: '1--3' }, 'invalid-page-ranges'], [{ page_ranges: '-' }, 'invalid-page-ranges'],
     [{ page_ranges: Array.from({ length: 21 }, (_v, i) => i + 1).join(',') }, 'invalid-page-ranges']]) {
     const r = ren(await s.pdf(params));
     assert.equal(r.error, kode, `${JSON.stringify(params)} -> ${JSON.stringify(r).slice(0, 160)}`);
     assert.equal(r.pdf, undefined);
   }
   assert.equal(s.print().length, 0, 'Chrome blev bedt om en PDF med parametre, der var afvist');
+  // De aabne omraader, Chrome selv tager, gaar igennem - uden mellemrum.
+  for (const [ind, ud] of [['2-', '2-'], ['-3', '-3'], ['1 - 3', '1-3'], ['1, 4-', '1,4-']]) {
+    const t = sele();
+    assert.equal(ren(await t.pdf({ page_ranges: ind })).ok, true, `page_ranges ${JSON.stringify(ind)} blev afvist`);
+    assert.equal(t.print()[0][1].pageRanges, ud);
+  }
+});
+
+test('pdf: en aaben JavaScript-boks, udvidelsers sider og kildevisning afvises, foer Chrome bliver bedt om noget', async () => {
+  const boks = sele({ boks: { type: 'alert', message: 'Hej' } });
+  const r = ren(await boks.pdf());
+  assert.equal(r.error, 'dialog-open');
+  assert.match(r.note, /browser_handle_dialog/);
+  assert.equal(boks.print().length, 0, 'Chrome blev bedt om en PDF, mens en boks stod aaben');
+  for (const url of ['chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html', 'view-source:https://x.dk/', 'devtools://devtools/bundled/inspector.html']) {
+    const s = sele({ url });
+    await assert.rejects(s.pdf(), /as PDF/, url);
+    assert.equal(s.print().length, 0, `${url}: Chrome blev bedt om en PDF`);
+  }
+  for (const url of ['http://localhost:3000/', 'file:///Users/x/side.html']) assert.equal(ren(await sele({ url }).pdf()).ok, true, `${url} blev afvist`);
 });
 
 test('pdf: en tom fane afvises, foer Chrome bliver bedt om en PDF', async () => {
@@ -108,14 +131,16 @@ test('pdf: en PDF over loftet baeres ikke hjem, og en Chrome, der aldrig svarer,
   haenger.u.hent('PDF_LOFT').fristMs = 60;
   const t = Date.now();
   const r2 = ren(await haenger.pdf());
-  assert.equal(r2.error, 'pdf-timeout');
-  assert.ok(Date.now() - t < 3000, 'fristen blev ikke brugt');
+  assert.equal(r2.error, 'pdf-timeout', `en haengende udskrift svarede ${JSON.stringify(r2).slice(0, 160)}`);
+  // Det er KALDETS egen frist, der falder (review 30/11: foer faldt Chromes 20 s foerst og gav pdf-failed med det forkerte raad).
+  assert.ok(Date.now() - t < 400, `svaret kom foerst efter ${Date.now() - t} ms: kaldets frist foelger ikke PDF-fristen`);
   assert.match(r2.note, /nothing was saved/);
 });
 
-test('pdf: Page.printToPDF har den tunge frist og gentages efter en frakobling (den laeser kun siden)', () => {
+test('pdf: Page.printToPDF har PDF-fristen (25 s, under serverens 30) og gentages efter en frakobling (den laeser kun siden)', () => {
   const { u } = sele();
-  assert.equal(u.hent('cdpFrist')('Page.printToPDF', {}), u.hent('cdpFrist')('Page.captureScreenshot', {}));
+  assert.equal(u.hent('PDF_LOFT').fristMs, 25000, 'beskrivelsen lover 25 s');
+  assert.equal(u.hent('cdpFrist')('Page.printToPDF', {}), 25000);
   assert.ok(u.hent('RETRYABLE_CDP_METHODS').has('Page.printToPDF'));
 });
 
@@ -170,9 +195,9 @@ function falskUdvidelse(svarPaaPdf) {
 // bytes er med vilje forkert her: serveren skal selv maale filen, ikke tro paa udvidelsens tal.
 const godtSvar = () => ({ ok: true, pdf: PDF64, bytes: 1, url: 'https://x.dk/faktura', title: 'Faktura 42', format: 'A4', landscape: false });
 
-function gemPdf(args, svarPaaPdf = godtSvar) {
+function gemPdf(args, svarPaaPdf = godtSvar, env = {}) {
   const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
+    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX), ...env } });
   boern.push(p); p.stderr.on('data', () => {});
   const stopUdvidelse = falskUdvidelse(svarPaaPdf);
   let buf = '';
@@ -256,12 +281,76 @@ test('pdf-serveren: data, der ikke er en PDF, skrives ikke, og udvidelsens fejlk
   assert.ok(!existsSync(join(arbejd, 'inde', 'timeout.pdf')));
 });
 
+test('pdf-serveren: en mappe, der ikke findes endnu, oprettes - men NUL, ~, et for langt navn og en fil som forfader afvises foer kaldet', { timeout: 150000 }, async () => {
+  const svar = await gemPdf({ path: 'ny/mappe/x.pdf' });
+  assert.deepEqual(readFileSync(join(arbejd, 'ny', 'mappe', 'x.pdf')), PDF, `en ny undermappe blev ikke oprettet: ${svar.slice(0, 200)}`);
+  const foer = pdfKald;
+  assert.match(await gemPdf({ path: 'nul\0.pdf' }), /NUL character/);
+  assert.match(await gemPdf({ path: '~/x.pdf' }), /is not expanded/);
+  assert.match(await gemPdf({ path: 'a'.repeat(300) + '/x.pdf' }), /longer than 255 bytes/);
+  assert.match(await gemPdf({ path: 'findes.pdf/x.pdf' }), /is a file, not a folder/);
+  assert.equal(pdfKald, foer, 'udvidelsen blev bedt om en PDF, selv om stien kunne afvises paa forhaand');
+  assert.ok(!existsSync(join(arbejd, '~')) && !existsSync(join(arbejd, 'a'.repeat(300))), 'en afvist sti efterlod en mappe');
+});
+
+// Review 30/11: de to vagter herunder havde ingen proeve (en mutant, der oprettede mappen foer det andet tjek, og en, der kun
+// saa paa filen og ikke paa dens mapper, bestod alle proever).
+test('pdf-serveren: bliver en MAPPE i stien til et link ud, mens Chrome arbejder, oprettes og skrives intet udenfor', { timeout: 90000 }, async () => {
+  mkdirSync(join(arbejd, 'dangvej'));
+  const medNy = await gemPdf({ path: 'dangvej/ny/x.pdf' }, () => {
+    renameSync(join(arbejd, 'dangvej'), join(arbejd, 'dangvej-vaek'));
+    symlinkSync(udenfor, join(arbejd, 'dangvej'));
+    return godtSvar();
+  });
+  assert.match(medNy, /points outside/, `skrev gennem en mappe, der blev til et link: ${medNy.slice(0, 200)}`);
+  assert.ok(!existsSync(join(udenfor, 'ny')), 'en mappe blev oprettet uden for arbejdsmappen');
+  mkdirSync(join(arbejd, 'inde2'));
+  const uden = await gemPdf({ path: 'inde2/x.pdf', overwrite: true }, () => {
+    renameSync(join(arbejd, 'inde2'), join(arbejd, 'inde2-vaek'));
+    symlinkSync(udenfor, join(arbejd, 'inde2'));
+    return godtSvar();
+  });
+  assert.match(uden, /points outside/, `skrev gennem en mappe, der blev til et link: ${uden.slice(0, 200)}`);
+  assert.ok(!existsSync(join(udenfor, 'x.pdf')), 'PDF-data blev skrevet uden for arbejdsmappen');
+});
+
+test('pdf-serveren: en navngiven pipe skrives der aldrig til (det ville fryse serveren), heller ikke med overwrite', { timeout: 90000, skip: process.platform === 'win32' }, async () => {
+  execFileSync('mkfifo', [join(arbejd, 'roer.pdf')]);
+  const foer = pdfKald;
+  const t = Date.now();
+  assert.match(await gemPdf({ path: 'roer.pdf', overwrite: true }), /not a regular file/);
+  assert.equal(pdfKald, foer, 'udvidelsen blev bedt om en PDF, selv om maalet var en pipe');
+  assert.ok(Date.now() - t < 20000, 'serveren hang paa pipen');
+  // … og en pipe, der kommer til, mens Chrome arbejder.
+  const under = await gemPdf({ path: 'inde/roer2.pdf', overwrite: true }, () => { execFileSync('mkfifo', [join(arbejd, 'inde', 'roer2.pdf')]); return godtSvar(); });
+  assert.match(under, /not a regular file/, `skrev til en pipe, der kom til under kaldet: ${under.slice(0, 200)}`);
+});
+
+test('pdf-serveren: serveren har sit eget loft og sin egen PDF-dom, og PDF-data gaar aldrig ud til modellen', { timeout: 150000 }, async () => {
+  // Loftet saenkes i proeven (som kaldets frist), saa den ikke skal flytte 32 MB.
+  const forStor = await gemPdf({ path: 'inde/stor.pdf' }, godtSvar, { BROWSER_MCP_TEST_PDF_MAX_BASE64: String(PDF64.length - 1) });
+  assert.match(forStor, /more than this tool carries/);
+  assert.ok(!existsSync(join(arbejd, 'inde', 'stor.pdf')), 'en PDF over serverens loft blev skrevet');
+  const paaLoftet = await gemPdf({ path: 'inde/paa-loftet.pdf' }, godtSvar, { BROWSER_MCP_TEST_PDF_MAX_BASE64: String(PDF64.length) });
+  assert.ok(existsSync(join(arbejd, 'inde', 'paa-loftet.pdf')), `en PDF praecis paa loftet blev afvist: ${paaLoftet.slice(0, 160)}`);
+  // Begynder som en PDF, men slutter ikke som en.
+  const udenSlut = await gemPdf({ path: 'inde/uden-slut.pdf' }, () => ({ ok: true, pdf: Buffer.from('%PDF-1.4\n#!/bin/sh\necho owned\n').toString('base64') }));
+  assert.match(udenSlut, /not a PDF/);
+  assert.ok(!existsSync(join(arbejd, 'inde', 'uden-slut.pdf')));
+  // Et fejlsvar, der alligevel baerer data, og et ok-svar uden data.
+  const fejlMedData = await gemPdf({ path: 'inde/fejl.pdf' }, () => ({ ok: false, error: 'pdf-failed', pdf: PDF64 }));
+  assert.ok(!fejlMedData.includes(PDF64), 'PDF-data fra et fejlsvar gik ud til modellen');
+  assert.equal(JSON.parse(fejlMedData).result.isError, true, 'udvidelsens fejlkode blev ikke flaget som fejl');
+  assert.match(await gemPdf({ path: 'inde/tom.pdf' }, () => ({ ok: true })), /without PDF data/);
+  assert.ok(!existsSync(join(arbejd, 'inde', 'fejl.pdf')) && !existsSync(join(arbejd, 'inde', 'tom.pdf')));
+});
+
 test('pdf: vaerktoejet staar i tools.js med path som krav, og serveren kender det', async () => {
   const t = (await import('../mcp-server/tools.js')).TOOLS.find((x) => x.name === 'browser_pdf');
   assert.ok(t, 'browser_pdf mangler i tools.js');
   assert.deepEqual(t.inputSchema.required, ['path']);
   assert.deepEqual(t.inputSchema.properties.format.enum, ['A4', 'Letter', 'Legal', 'A3']);
-  for (const ord of ['inside the working directory', 'overwrite is true', 'pdf-timeout', 'pdf-too-large', 'Needs extension 1.35']) {
+  for (const ord of ['inside the working directory', 'overwrite is true', 'pdf-timeout', 'within 25 s', 'pdf-too-large', 'invalid-format', 'invalid-scale', 'dialog-open', 'no headers or footers', 'begins and ends as a PDF', 'Needs extension 1.35']) {
     assert.ok(t.description.includes(ord), `beskrivelsen naevner ikke «${ord}»`);
   }
   assert.match(readFileSync(SRV, 'utf8'), /browser_pdf: 'pdf',/);

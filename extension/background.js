@@ -771,7 +771,8 @@ function cdpFrist(method, params) {
   // serverens standardfrist minus hjemrejsen - samme udledning som skaermbilledets budget. Kun koerAgentKode bruger awaitPromise.
   // R137: for agentkodens to vaerktoejer venter serveren selv laengere end det (se AGENTKODE_FRIST); budgettet her er uaendret.
   if (m === 'Runtime.evaluate' && params && params.awaitPromise) return SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS;
-  if (m === 'Page.captureScreenshot' || m === 'Network.getResponseBody' || m === 'Page.printToPDF') return CDP_FRIST_TUNG_MS;
+  if (m === 'Page.printToPDF') return PDF_LOFT.fristMs;   // 1.35: én frist for PDF'en, den samme som vaerktoejets egen
+  if (m === 'Page.captureScreenshot' || m === 'Network.getResponseBody') return CDP_FRIST_TUNG_MS;
   return m.startsWith('Input.') ? CDP_FRIST_INPUT_MS : CDP_FRIST_MS;
 }
 
@@ -9270,27 +9271,36 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // sender dataene, og SERVEREN skriver dem, efter samme regler som skaermbilledets sti (arbejdsmappen, ingen links,
       // intet overskrives uden overwrite). Stien er tjekket, foer kaldet naar hertil.
       const tab = await getSessionTab(port, false);
-      if (tab.url.startsWith('chrome://') || tab.url.startsWith('about:')) {
+      // Kun rigtige sider: ikke Chromes egne, ikke udvidelsers (heller ikke vores egen), ikke kildevisning.
+      if (!/^(https?|file|data|blob):/i.test(tab.url)) {
         throw new Error(`Cannot save ${tab.url.split(':')[0]}: pages as PDF — navigate to a real page first`);
       }
-      const papir = PDF_PAPIR[String(params.format || 'A4').toLowerCase()];
+      // En aaben JavaScript-boks holder siden fast: Chrome ville lade udskriften vente, til fristen loeb ud.
+      if (dialogFaner.get(tab.id)?.boks) {
+        return { ok: false, error: 'dialog-open', tab_id: tab.id, note: 'A JavaScript dialog is open on this tab, and no PDF was made. Answer it with browser_handle_dialog first.' };
+      }
+      const formatNavn = typeof params.format === 'string' ? params.format.toLowerCase() : params.format == null ? 'a4' : null;
+      const papir = formatNavn != null && Object.hasOwn(PDF_PAPIR, formatNavn) ? PDF_PAPIR[formatNavn] : null;
       if (!papir) return { ok: false, error: 'invalid-format', format: String(params.format).slice(0, 20), note: 'format is "A4", "Letter", "Legal" or "A3".' };
-      const skala = params.scale == null ? 1 : Number(params.scale);
-      if (!(skala >= 0.1 && skala <= 2)) return { ok: false, error: 'invalid-scale', note: 'scale is a number from 0.1 to 2 (default 1).' };
+      const skala = params.scale == null ? 1 : params.scale;
+      if (typeof skala !== 'number' || !(skala >= 0.1 && skala <= 2)) return { ok: false, error: 'invalid-scale', note: 'scale is a number from 0.1 to 2 (default 1).' };
       const sider = params.page_ranges == null ? '' : String(params.page_ranges).trim();
-      if (sider && !/^\d{1,4}(-\d{1,4})?(\s*,\s*\d{1,4}(-\d{1,4})?){0,19}$/.test(sider)) {
-        return { ok: false, error: 'invalid-page-ranges', note: 'page_ranges looks like "1-3" or "1, 4-6" (at most 20 ranges).' };
+      // Det, Chrome selv tager: 3 · 1-3 · 2- (til sidste side) · -4 (fra foerste) - adskilt af komma, hoejst 20 omraader.
+      const OMRAADE = '(?:\\d{1,4}\\s*-\\s*\\d{0,4}|-\\s*\\d{1,4}|\\d{1,4})';
+      if (sider && !new RegExp(`^${OMRAADE}(?:\\s*,\\s*${OMRAADE}){0,19}$`).test(sider)) {
+        return { ok: false, error: 'invalid-page-ranges', note: 'page_ranges looks like "1-3", "2-" or "1, 4-6" (at most 20 ranges).' };
       }
       const liggende = params.landscape === true;
       const cdp = { printBackground: params.print_background !== false, landscape: liggende, scale: skala,
         paperWidth: papir[0], paperHeight: papir[1], preferCSSPageSize: params.prefer_css_page_size === true, transferMode: 'ReturnAsBase64' };
       if (sider) cdp.pageRanges = sider.replace(/\s+/g, '');
+      const FOR_SENT = { ok: false, error: 'pdf-timeout', note: `Chrome did not finish the PDF within ${PDF_LOFT.fristMs / 1000} s, and nothing was saved. A very long page can take longer: try page_ranges.` };
       let ur;
       const svar = await Promise.race([
         cdpSend(tab.id, 'Page.printToPDF', cdp).then((r) => ({ r }), (e) => ({ e })),
-        new Promise((ok) => { ur = setTimeout(() => ok({ frist: true }), PDF_LOFT.fristMs); }),
+        new Promise((ok) => { ur = setTimeout(() => ok({ frist: true }), PDF_LOFT.fristMs + 500); }),   // reserven, hvis kaldets egen frist ikke faldt
       ]).finally(() => clearTimeout(ur));
-      if (svar.frist) return { ok: false, error: 'pdf-timeout', note: `Chrome did not finish the PDF within ${PDF_LOFT.fristMs / 1000} s, and nothing was saved. A very long page can take longer: try page_ranges.` };
+      if (svar.frist || (svar.e && erCdpFrist(svar.e))) return FOR_SENT;
       if (svar.e) {
         const besked = String(svar.e?.message || svar.e).slice(0, 300);
         // Chrome svarer «Page range exceeds page count», naar siderne ikke findes - det er agentens input, ikke en fejl i Chrome.
@@ -9304,7 +9314,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           note: `The PDF is about ${Math.round(data.length * 3 / 4 / 1048576)} MB, more than this tool carries (${Math.round(PDF_LOFT.maksBase64 * 3 / 4 / 1048576)} MB), and nothing was saved. Save fewer pages with page_ranges, or pass print_background: false.` };
       }
       return { ok: true, pdf: data, bytes: Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0),
-        url: tab.url, title: String(tab.title || '').slice(0, 200), format: String(params.format || 'A4'), landscape: liggende };
+        url: tab.url, title: String(tab.title || '').slice(0, 200), format: formatNavn === 'a4' ? 'A4' : formatNavn === 'a3' ? 'A3' : formatNavn[0].toUpperCase() + formatNavn.slice(1), landscape: liggende };
     }
 
     case 'network': {

@@ -303,7 +303,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_pdf',
-    description: 'Save the current tab as a PDF file: what Chrome\'s Print → Save as PDF gives, without the dialog and without bringing Chrome forward. The page is laid out for print (its print stylesheet applies), so it can look different from the screen; for a picture of what is on screen, use browser_screenshot. path is required, must end in .pdf and stay inside the working directory (also through links), and an existing file is not replaced unless overwrite is true; all of it is checked before the PDF is made. The answer gives the saved path and the size in bytes. Errors: pdf-timeout (Chrome did not finish within 25 s; try page_ranges), pdf-too-large (over about 24 MB), invalid-page-ranges, pdf-failed. Needs extension 1.35 or newer.',
+    description: 'Save the current tab as a PDF file, the way Chrome\'s Print → Save as PDF does, without the dialog and without bringing Chrome forward. Unlike the dialog\'s defaults there are no headers or footers, and backgrounds are printed unless print_background is false. The page is laid out for print (its print stylesheet applies), so it can look different from the screen; for a picture of what is on screen, use browser_screenshot. path is required, must end in .pdf and stay inside the working directory (also through links); an existing file is not replaced unless overwrite is true, and something that is not a regular file is never written to. The path is checked before Chrome makes the PDF and again right before the file is written, and only data that begins and ends as a PDF is written. The answer gives the saved path and the size in bytes. Errors: pdf-timeout (Chrome did not finish within 25 s; try page_ranges), pdf-too-large (over about 24 MB), invalid-page-ranges, invalid-format, invalid-scale, dialog-open (answer the JavaScript dialog first), pdf-failed. Needs extension 1.35 or newer.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -313,7 +313,7 @@ export const TOOLS = [
         landscape: { type: 'boolean', description: 'Landscape orientation (default false)' },
         print_background: { type: 'boolean', description: 'Print background colours and images (default true)' },
         scale: { type: 'number', description: 'Scale of the page, 0.1 to 2 (default 1)' },
-        page_ranges: { type: 'string', description: 'Pages to save, e.g. "1-3" or "1, 4-6" (default: all)' },
+        page_ranges: { type: 'string', description: 'Pages to save, e.g. "1-3", "2-" or "1, 4-6" (default: all)' },
         prefer_css_page_size: { type: 'boolean', description: 'Let the page\'s own @page size win over format (default false)' },
       },
       required: ['path'],

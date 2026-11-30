@@ -6,12 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
-**`browser_pdf`: save the page as a PDF file.** What Chrome's Print → Save as PDF gives, without the dialog and without
-bringing Chrome forward: `path` (required, ends in `.pdf`), and optionally `format` (A4, Letter, Legal, A3), `landscape`,
-`scale`, `page_ranges` and `print_background`. The file is written by the server under the same rules as a screenshot path:
-only inside the working directory (also through links), and an existing file is replaced only with `overwrite: true`; all of
-it is checked before Chrome makes the PDF, and only PDF data is written. The page is laid out for print, so it can look
-different from the screen. With `browser_network` below, that makes 44 tools.
+**`browser_pdf`: save the page as a PDF file.** The way Chrome's Print → Save as PDF does, without the dialog and without
+bringing Chrome forward; unlike the dialog's defaults there are no headers or footers, and backgrounds are printed. `path`
+is required and ends in `.pdf`; `format` (A4, Letter, Legal, A3), `landscape`, `scale`, `page_ranges`, `print_background` and
+`prefer_css_page_size` are optional. The file is written by the server under the same rules as a screenshot path: only inside
+the working directory (also through links), an existing file is replaced only with `overwrite: true`, and something that is
+not a regular file is never written to. The path is checked before Chrome makes the PDF and again right before the write, and
+only data that begins and ends as a PDF is written. The page is laid out for print, so it can look different from the screen.
 
 **One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
 command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
