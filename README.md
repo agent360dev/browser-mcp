@@ -141,6 +141,8 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 | *"Log me in at app.example.com. If it emails a code, open Gmail, read the code and continue."* | The move that needs no email-API setup: it opens your Gmail, reads the one-time code and finishes the sign-in. |
 | *"Walk through my app's signup flow as a real user and tell me where it breaks."* | End-to-end QA of your own product, in the same browser your users have. |
 
+**Want everything to stop?** From 1.35 the extension popup has one button, **Stop all agents**. While it is set, every agent's browser call answers `paused-by-user` and nothing is sent to the browser - until you click **Resume agents**. A step that was already running may still finish.
+
 The pattern: **many of the browser tasks you would do yourself, on sites you are already signed into.** It is strongest where there is no API - internal dashboards, admin panels, portals, LinkedIn. Built something good? [Add it to the gallery](USE_CASES.md).
 
 ## Why This Over Playwright MCP / BrowserMCP?

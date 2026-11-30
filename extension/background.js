@@ -879,6 +879,40 @@ function netRensTekst(tekst, mime = '') {
   return s.length > NET_LOFT.bodyTegn ? { tekst: s.slice(0, NET_LOFT.bodyTegn), afkortet: s.length - NET_LOFT.bodyTegn } : { tekst: s, afkortet: 0 };
 }
 
+// ── «Stop all agents» (1.35) ────────────────────────────────────────────────────────────────────────────────────────
+// Popuppens knap saetter et maerke i chrome.storage.local. Saa laenge det staar, koerer INGEN kommando fra nogen agent:
+// svaret er paused-by-user, og intet sendes til browseren. Maerket laeses fra lageret ved HVER kommando, saa det ogsaa holder
+// efter en genstart af service workeren, og kun brugeren fjerner det (Resume i popuppen). En kommando, der allerede var i
+// gang, da der blev trykket, koerer faerdig - den kan ikke kaldes tilbage.
+const PAUSE_NOEGLE = 'bmcpPauset';
+let pausetNu = false;   // kun til maerket paa ikonet; afgoerelsen laeser altid lageret
+async function pauseTilstand() {
+  try {
+    const p = (await chrome.storage.local.get({ [PAUSE_NOEGLE]: null }))[PAUSE_NOEGLE];
+    return p && typeof p.siden === 'number' ? p : null;
+  } catch {
+    return null;
+  }
+}
+function pauseSvar(p) {
+  return { ok: false, error: 'paused-by-user', sent: false, paused_since: new Date(p.siden).toISOString(),
+    note: 'The user stopped all agents in the Browser MCP popup. Nothing was sent to the browser. Do not call again on your ' +
+      'own and do not work around it: tell the user in the chat that Browser MCP is stopped, and carry on only after they ' +
+      'click Resume in the popup.' };
+}
+function malPauseMaerke() {
+  if (!pausetNu) return false;
+  try { chrome.action.setBadgeText({ text: 'II' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' }); } catch { /* intet ikon i proever */ }
+  return true;
+}
+pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
+chrome.storage.onChanged.addListener((aendringer, omraade) => {
+  if (omraade !== 'local' || !(PAUSE_NOEGLE in aendringer)) return;
+  const ny = aendringer[PAUSE_NOEGLE].newValue;
+  pausetNu = Boolean(ny && typeof ny.siden === 'number');
+  if (!malPauseMaerke()) { try { chrome.action.setBadgeText({ text: '' }); } catch { /* intet ikon i proever */ } }
+});
+
 // tabId -> { aktiv, port, startet, naeste, poster: [], vedRid: Map, droppet, afbrudt }
 const netOptagelser = new Map();
 function netAktiv(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && o.aktiv); }
@@ -4832,10 +4866,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Restore sessions from storage (service worker may have restarted), then take over any
     // session orphaned by an unclean disconnect so navigate→click keeps hitting the same tab.
     // R138: et kald fra en lukket forbindelse koerer intet - tjekket efter hver ventetid (gendannelse, adoption), foer sessionen roeres.
+    // «Stop all agents»: staar maerket, roeres hverken sessioner eller faner - heller ikke en adoption.
+    let pause = null;
     const arbejde = restoreSessions()
-      .then(() => adoptOrphanedSession(port, msg.pid, msg.gen).catch(() => null)) // adoption is best-effort, never fatal; R139: it checks the connection itself
+      .then(() => pauseTilstand()).then((p) => { pause = p; })
+      .then(() => (pause ? null : adoptOrphanedSession(port, msg.pid, msg.gen).catch(() => null))) // adoption is best-effort, never fatal; R139: it checks the connection itself
       .then(() => {
         if (fraLukketForbindelse(port, msg.gen)) return { ...LUKKET_SVAR };
+        if (pause) return pauseSvar(pause);
         // #95 review (30/11, Opus): en session beholdt af BROWSER_MCP_KEEP_TABS ventede paa porten, og den naeste server, der
         // fik porten - ogsaa en ANDEN chat eller en partition - fik dens faner og logins. Nu: kommer kommandoen fra en anden
         // klient (anden pid, eller ingen), parkeres den beholdte session uden for porten, urort; den rette klient kan stadig
@@ -4905,6 +4943,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'ws_status') {
     const count = msg.count || (msg.connected ? 1 : 0);
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+    if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
     if (count > 0) {
       chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
     }
@@ -9253,6 +9292,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
           chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+          malPauseMaerke();
           notifKlar.then(() => chrome.notifications.clear(notifId)).catch(() => {});
           resolve(result);
         };

@@ -44,6 +44,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     'AGENTKODE_METODER', 'agentKodeSlut',
     'fraLukketForbindelse', 'forbindelsenLukket', 'LUKKET_SVAR', 'kommandoFraDokument',   // R138: kald fra lukkede forbindelser
     'parkerBeholdtVedFremmed',   // #95 review (30/11): en beholdt session gives kun til sin egen klient
+    'pauseTilstand', 'pauseSvar',   // «Stop all agents» (1.35): proeves i stop-alle.test.mjs
     `return (${udklipLytter(0)});`,
   )(
     async () => {},
@@ -61,6 +62,8 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     { ok: false, error: 'connection-closed', sent: false },
     () => {},
     () => false,
+    async () => null,
+    () => ({ ok: false, error: 'paused-by-user' }),
   );
 
   const retur = fn(besked, {}, sendResponse);

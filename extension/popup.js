@@ -137,6 +137,25 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
 
 // ── Buttons ─────────────────────────────────────────────────────────────────
 
+// ── Stop all agents (1.35) ──────────────────────────────────────────────────
+// One switch for every agent: while it is set, the extension answers every command with paused-by-user and sends nothing
+// to the browser. It lives in chrome.storage.local, so it holds across a restart of the extension's service worker.
+const PAUSE_KEY = 'bmcpPauset';
+function paintStop(paused) {
+  document.getElementById('stopbar').className = paused ? 'stopbar paused' : 'stopbar';
+  document.getElementById('stopNote').hidden = !paused;
+  document.getElementById('stopAll').textContent = paused ? 'Resume agents' : 'Stop all agents';
+}
+function readStop(then) {
+  chrome.storage.local.get({ [PAUSE_KEY]: null }, (r) => then(Boolean(r[PAUSE_KEY] && typeof r[PAUSE_KEY].siden === 'number')));
+}
+readStop(paintStop);
+document.getElementById('stopAll').addEventListener('click', () => {
+  readStop((paused) => {
+    chrome.storage.local.set({ [PAUSE_KEY]: paused ? null : { siden: Date.now() } }, () => paintStop(!paused));
+  });
+});
+
 document.getElementById('reconnect').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'reconnect' });
   document.getElementById('label').textContent = 'Reconnecting…';
