@@ -17,7 +17,7 @@ function sele({ body = { body: '{"ok":true}', base64Encoded: false }, bodyFejl =
   const kald = [];
   const u = indlaesUdvidelse({ svar: {
     'debugger.attach': undefined,
-    'debugger.getTargets': [{ tabId: 7, attached: true }],
+    'debugger.getTargets': [7, 8, 9, 10, 11].map((tabId) => ({ tabId, attached: true })),
     'debugger.sendCommand': (_m, metode, p) => {
       kald.push([metode, p]);
       if (metode === 'Network.getResponseBody') { if (bodyFejl) throw new Error(bodyFejl); return body; }
@@ -226,4 +226,148 @@ test('#134: vaerktoejet er sessionens egen fane, kender kun start/read/stop, og 
   assert.match(t.description, /a secret under another name is not caught/, 'beskrivelsen lover mere, end rensningen holder');
   const srv = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
   assert.match(srv, /browser_network: 'network',/);
+});
+
+// ── 2. udgave efter sikkerhedsreviewet 30/11 (Opus): hvert fund som proeve ─────────────────────────────────────────
+
+test('#134 review 1: sammensatte og camelCase-navne fanges i JSON, adresser og GraphQL-variabler', () => {
+  const { u } = sele();
+  const t = u.hent('netRensTekst'), r = u.hent('netRensUrl');
+  const ind = { sessionToken: 'a', authToken: 'b', apiToken: 'c', csrfToken: 'd', privateKey: 'e', secretKey: 'f', apiSecret: 'g', newPassword: 'h',
+    currentPassword: 'i', password_confirmation: 'j', SecretAccessKey: 'k', cookie: 'l', 'set-cookie': 'm', accessToken: 'n', apiKey: 'o', clientSecret: 'p' };
+  const ud = JSON.parse(t(JSON.stringify(ind), 'application/json').tekst);
+  for (const k of Object.keys(ind)) assert.equal(ud[k], 'REDACTED', `JSON-noeglen ${k} slap igennem`);
+  assert.equal(r('https://x.dk/a?PHPSESSID=abc123&jsessionid=def456&authToken=t2&token[]=t1&page=3'),
+    'https://x.dk/a?PHPSESSID=REDACTED&jsessionid=REDACTED&authToken=REDACTED&token[]=REDACTED&page=3');
+  assert.equal(r('https://x.dk/a;jsessionid=ABC123?x=1'), 'https://x.dk/a;jsessionid=REDACTED?x=1');
+  assert.equal(r('https://x.dk/a?a=1;token=abc'), 'https://x.dk/a?a=1;token=REDACTED');
+  const gql = JSON.parse(t(JSON.stringify({ query: 'mutation($input: I!) { change(input: $input) { ok } }', variables: { input: { newPassword: 'hunter2', email: 'a@b.dk' } } }), 'application/json').tekst);
+  assert.deepEqual(ren(gql.variables.input), { newPassword: 'REDACTED', email: 'a@b.dk' });
+  // Svage ord taeller kun som navnets SIDSTE ord - det kraever, at camelCase deles i ord.
+  const svage = JSON.parse(t(JSON.stringify({ userSession: 's1', apiAuth: 'a1', clientSid: 'c1', sessionsCount: 3, authorName: 'Ib', pinned: 'ja' }), 'application/json').tekst);
+  assert.deepEqual(ren(svage), { userSession: 'REDACTED', apiAuth: 'REDACTED', clientSid: 'REDACTED', sessionsCount: 3, authorName: 'Ib', pinned: 'ja' });
+  // Vaerdier med kendt form fanges uanset navn.
+  assert.equal(JSON.parse(t(JSON.stringify({ note: 'key is sk_live_abcdefghij1234567890 ok' }), 'application/json').tekst).note, 'key is REDACTED ok');
+});
+
+test('#134 review 2: Location og Referer renses som adresser', () => {
+  const { u } = sele();
+  const h = ren(u.hent('netRensHeaders')({ Location: 'https://app.test/cb?code=4/0AXsecretcode&state=s', Referer: 'https://app.test/reset?token=resetSECRET&x=1',
+    'Content-Location': '/cb#access_token=ya29.secret&expires_in=3600', Link: '<https://app.test/next?api_key=K1>; rel="next"' }));
+  assert.equal(h.Location, 'https://app.test/cb?code=REDACTED&state=s');
+  assert.equal(h.Referer, 'https://app.test/reset?token=REDACTED&x=1');
+  assert.equal(h['Content-Location'], '/cb#access_token=REDACTED&expires_in=3600');
+  assert.equal(h.Link, '<https://app.test/next?api_key=REDACTED>; rel="next"');
+});
+
+test('#134 review 3: en stor JSON-krop beholder navne-rensningen, og en kaempe krop gemmes slet ikke', async () => {
+  const { u, kaldEt } = sele();
+  await u.hent('netStart')(7, 9876);
+  kaldEt('r1', 'https://x.dk/api/profil', { method: 'POST', postData: JSON.stringify({ password: 'hunter2', avatar: 'A'.repeat(45000) }), headers: { 'Content-Type': 'application/json' } });
+  kaldEt('r2', 'https://x.dk/api/stor', { method: 'POST', postData: JSON.stringify({ password: 'hunter3', blob: 'B'.repeat(210000) }) });
+  // Kun en HEL laesning af JSON'en ved, at «access» ligger under «tokens»: afkortes kroppen foerst, slipper vaerdien igennem.
+  kaldEt('r3', 'https://x.dk/api/noegler', { method: 'POST', postData: JSON.stringify({ tokens: { access: 'hunterDYB' }, avatar: 'A'.repeat(45000) }), headers: { 'Content-Type': 'application/json' } });
+  assert.match(ren(await u.hent('netLaes')(7, { include_body: [3] })).bodies[0].request_body, /^\{"tokens":\{"access":"REDACTED"\}/, 'kroppen blev afkortet foer rensningen');
+  const l = ren(await u.hent('netLaes')(7, { include_body: [1, 2] }));
+  assert.match(l.bodies[0].request_body, /^\{"password":"REDACTED","avatar":"A+/, 'en stor krop mistede navne-rensningen');
+  assert.ok(l.bodies[0].request_body_cut > 0, 'den store krop blev ikke afkortet');
+  assert.equal(l.bodies[1].request_body, undefined);
+  assert.match(l.bodies[1].request_body_note, /was not kept/);
+  assert.ok(!JSON.stringify(l).includes('hunter'), 'en adgangskode fra en stor krop stod i svaret');
+});
+
+test('#134 review 4: multipart pr. felt, JSON i en streng, XSSI-praefiks, linjer af JSON og GraphQL-literaler', () => {
+  const { u } = sele();
+  const t = u.hent('netRensTekst');
+  const mp = '--X\r\nContent-Disposition: form-data; name="email"\r\n\r\na@b.dk\r\n--X\r\nContent-Disposition: form-data; name="password"\r\n\r\nhunter2\r\n--X\r\n' +
+    'Content-Disposition: form-data; name="foto"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nPNGDATA1234\r\n--X--\r\n';
+  const ud = ren(t(mp, 'multipart/form-data; boundary=X')).tekst;
+  assert.ok(ud.includes('a@b.dk') && ud.includes('name="password"\r\n\r\nREDACTED') && !ud.includes('hunter2'), `multipart-feltet slap igennem: ${ud}`);
+  assert.ok(ud.includes('[file content not shown, 11 characters]') && !ud.includes('PNGDATA'), 'en fils indhold blev vist');
+  assert.equal(ren(t('{"d":"{\\"access_token\\":\\"inner\\",\\"n\\":1}"}', 'application/json')).tekst, '{"d":"{\\"access_token\\":\\"REDACTED\\",\\"n\\":1}"}');
+  assert.equal(ren(t(')]}\'\n{"tokens":{"access":"x"},"ok":true}', 'application/json')).tekst, ')]}\'\n{"tokens":{"access":"REDACTED"},"ok":true}');
+  assert.equal(ren(t('{"token":"a"}\n{"n":2}\n', 'application/x-ndjson')).tekst, '{"token":"REDACTED"}\n{"n":2}');
+  assert.equal(ren(t('mutation { login(email: "a@b.dk", password: "hunter2") { ok } }', 'application/graphql')).tekst, 'mutation { login(email: "a@b.dk", password: "REDACTED") { ok } }');
+  assert.equal(ren(t('{"password":"hunter2", ikke-json', 'application/json')).tekst, '{"password":"REDACTED", ikke-json', 'JSON, der ikke kan laeses, mistede navne-rensningen');
+});
+
+test('#134 review 5: valideringsfejl, fejlkoder og CORS-headere kan stadig LAESES', () => {
+  const { u } = sele();
+  const ind = { errors: { password: ['is too short'], postal_code: ['is invalid'], otp: ['has expired'] },
+    error: { code: 'VALIDATION_ERROR', decline_code: 'insufficient_funds', status_code: 422, key: 'errors.email.taken', message: 'Email taken' },
+    extensions: { code: 'BAD_USER_INPUT' }, usage: { prompt_tokens: 12, total_tokens: 46 }, code: 'OK', key: 'k1' };
+  assert.deepEqual(JSON.parse(u.hent('netRensTekst')(JSON.stringify(ind), 'application/json').tekst), ind, 'en fejlbesked blev skjult - vaerktoejet kan ikke bruges til sit formaal');
+  const h = ren(u.hent('netRensHeaders')({ 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization, x-api-key', 'X-Request-Id': 'r1' }));
+  assert.deepEqual(h, { 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Headers': 'authorization, x-api-key', 'X-Request-Id': 'r1' });
+  // Men en hemmelighed UDEN FOR en fejl skjules stadig, ogsaa naar den er et tal eller ligger i en liste.
+  const hem = JSON.parse(u.hent('netRensTekst')(JSON.stringify({ pin: 1234, otp: 987654, tokens: { access: 'a', refresh: 'b' }, passwords: ['x', 'y'], total_tokens: 46 }), 'application/json').tekst);
+  assert.deepEqual(hem, { pin: 'REDACTED', otp: 'REDACTED', tokens: { access: 'REDACTED', refresh: 'REDACTED' }, passwords: ['REDACTED', 'REDACTED'], total_tokens: 46 });
+});
+
+test('#134 review 6: vores egen frakobling afbryder optagelsen, og start bagefter taender Network igen', async () => {
+  const { u, kald, kaldEt } = sele();
+  await u.hent('netStart')(7, 9876);
+  kaldEt('r1', 'https://x.dk/a', {});
+  u.hent('debuggerAttached').add(7);
+  u.hent('debuggerForceDetach')(7);
+  const l = ren(await u.hent('netLaes')(7, {}, 9876));
+  assert.equal(l.capturing, false, 'optagelsen siger stadig capturing efter vores egen frakobling');
+  assert.match(l.interrupted, /debugger was detached/);
+  const foer = kald.filter(([m]) => m === 'Network.enable').length;
+  const igen = ren(await u.hent('netStart')(7, 9876));
+  assert.equal(igen.already_capturing, undefined, 'start efter en afbrydelse svarede already_capturing uden at taende Network');
+  assert.equal(kald.filter(([m]) => m === 'Network.enable').length, foer + 1);
+});
+
+test('#134 review 7: optagelsen tilhoerer sin session - en anden kan hverken laese eller stoppe den, og den slutter med forbindelsen', async () => {
+  const { u, kaldEt } = sele();
+  const A = { navn: 'A' }, B = { navn: 'B' };
+  await u.hent('netStart')(7, A);
+  kaldEt('r1', 'https://x.dk/hemmelig-side', {});
+  const fremmed = ren(await u.hent('netLaes')(7, {}, B));
+  assert.equal(fremmed.error, 'not-capturing', 'en anden session laeste optagelsen');
+  assert.ok(!/tab 7/.test(fremmed.note), 'svaret roebede, at en anden session optager paa fanen');
+  assert.equal(ren(await u.hent('netStop')(7, B)).was_capturing, false, 'en anden session stoppede optagelsen');
+  assert.equal(ren(await u.hent('netLaes')(7, {}, A)).requests.length, 1, 'ejeren mistede sin optagelse');
+  u.hent('netRydSession')(A);
+  assert.equal(ren(await u.hent('netLaes')(7, {}, A)).error, 'not-capturing', 'optagelsen overlevede, at sessionens forbindelse sluttede');
+  const i = bg.indexOf('async function releaseSession');
+  assert.match(bg.slice(i, i + 4000), /netRydSession\(session\);/, 'releaseSession rydder ikke sessionens optagelser');
+});
+
+test('#134 review 8: loft paa headere, paa laesning med headere og paa samtidige optagelser', async () => {
+  const { u, kaldEt } = sele();
+  const mange = Object.fromEntries(Array.from({ length: 90 }, (_v, i) => ['X-H' + i, 'v']));
+  assert.equal(Object.keys(ren(u.hent('netRensHeaders')(mange))).length, 61, 'antallet af headere har intet loft');
+  await u.hent('netStart')(7, 9876);
+  for (let i = 0; i < 40; i++) kaldEt('h' + i, 'https://x.dk/' + i, {});
+  const medH = ren(await u.hent('netLaes')(7, { include_headers: true, limit: 100 }, 9876));
+  assert.equal(medH.requests.length, 25, 'laesning med headere har intet lavere loft');
+  assert.equal(medH.not_shown, 15);
+  for (const id of [8, 9, 10]) await u.hent('netStart')(id, 9876);
+  const femte = ren(await u.hent('netStart')(11, 9876));
+  assert.equal(femte.error, 'too-many-captures', 'der er intet loft paa samtidige optagelser');
+});
+
+test('#134 review 9-10: filtret ser kun den rensede adresse, og read/stop virker paa en chrome://-fane', async () => {
+  const { u, kaldEt } = sele();
+  await u.hent('netStart')(7, 9876);
+  kaldEt('r1', 'https://x.dk/api?token=abcHEMMELIG', {});
+  assert.equal(ren(await u.hent('netLaes')(7, { url_contains: 'token=abc' }, 9876)).matched, 0, 'filtret kan bruges til at gaette en skjult vaerdi');
+  assert.equal(ren(await u.hent('netLaes')(7, { url_contains: 'token=REDACTED' }, 9876)).matched, 1);
+  const i = bg.indexOf("case 'network'");
+  const blok = bg.slice(i, bg.indexOf("case 'fetch'", i));
+  assert.ok(blok.indexOf("throw new Error('Cannot interact with chrome:// pages')") > blok.indexOf("if (handling === 'start') {"), 'chrome://-tjekket staar foran start og rammer saa ogsaa read og stop');
+  assert.ok(blok.indexOf("if (handling === 'read')") > blok.indexOf("throw new Error('Cannot interact with chrome:// pages')"));
+});
+
+test('#134 review: intet raat ligger i hukommelsen, og reserven peger ikke paa et urenset vaerktoej', async () => {
+  const { u, send } = sele();
+  await u.hent('netStart')(7, 9876);
+  send('Network.requestWillBeSent', { requestId: 'r', type: 'XHR', request: { url: 'https://x.dk/a?token=RAAHEMMELIG', method: 'POST',
+    headers: { Authorization: 'Bearer RAAHEMMELIG2', 'Content-Type': 'application/json' }, postData: '{"password":"RAAHEMMELIG3"}' } });
+  const raa = JSON.stringify([...u.hent('netOptagelser')].map(([, o]) => o.poster));
+  assert.ok(!/RAAHEMMELIG/.test(raa), `en raa hemmelighed ligger i optagelsens hukommelse: ${raa.slice(0, 200)}`);
+  const srv = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
+  assert.ok(!/network: 'use `browser_wait_for_network`/.test(srv), 'reserven sender brugere med en aeldre udvidelse til et vaerktoej, der ikke renser');
 });
