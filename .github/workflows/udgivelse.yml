@@ -26,6 +26,10 @@ on:
         description: 'Genoptag: naar butikken udleverer versionen efter indsendelsen (trin 3b standsede koerslen), eller efter en fejl EFTER butikstrinnet. Springer Chrome Web Store over (butikken afviser samme version to gange).'
         type: boolean
         default: false
+      butik_klar:
+        description: 'Butikken foerst fra grenen: pakken er indsendt i konsollen, og butikken udleverer allerede versionen. Springer indsendelsen over; trin 3b maaler, at butikken udleverer netop maerkets bytes, foer GitHub og npm.'
+        type: boolean
+        default: false
 
 # 26/9: kun én udgivelse ad gangen. To samtidige ville aendre de samme kanaler.
 concurrency:
@@ -157,6 +161,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHIP: ${{ inputs.ship }}
           GENOPTAG: ${{ inputs.genoptag }}
+          BUTIK_KLAR: ${{ inputs.butik_klar }}
           # Spaerrens RESULTAT, ikke et flag: kun det maa fjerne advarslen «udgiver i blinde».
           SPAERRE_RESULTAT: ${{ needs.spaerre.result }}
           # Fortaeller scriptet at tests, pakketjek, kold pakkekoersel og registret koerer i de isolerede job - uden dette afviser en rigtig udgivelse flagene.
@@ -169,6 +174,12 @@ jobs:
           # --skip-local: at genindlaese udvidelsen paa en Mac er Gustavs maskine, ikke runnerens.
           if [[ "$SHIP" == "true" ]]; then
             flag=(--ship "${flag[@]}")
+            if [[ "$BUTIK_KLAR" == "true" && "$GENOPTAG" != "true" ]]; then
+              # 30/11: butikken fik pakken fra grenen (UDGIVELSE-134 trin 5-6). Ingen ny indsendelse; trin 3b standser koerslen,
+              # hvis butikken ikke udleverer netop denne version byte for byte.
+              echo "::notice::Butikken foerst: indsendelsen springes over, og trin 3b maaler butikken foer GitHub og npm."
+              flag+=(--skip-cws)
+            fi
             if [[ "$GENOPTAG" == "true" ]]; then
               # --genoptag kraever tagget paa HEAD og at butikken selv svarer at den har versionen.
               echo "::notice::Genoptagelse: scriptet tjekker tag og butik foer det springer butikstrinnet over."

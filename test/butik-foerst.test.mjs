@@ -242,6 +242,26 @@ test('butikken foerst: slutlinjen siger «indsendt, venter paa Google» og ikke 
   assert.doesNotMatch(m[1], /Released|faerdigt for butik, GitHub og npm/);
 });
 
+test('butikken foerst: arbejdsgangens «butik_klar» springer kun indsendelsen over - trin 3b maaler stadig, og en proevekoersel er uaendret', { skip: POSIX_SKRIPT }, () => {
+  const wf = readFileSync(join(rod, '.github/workflows/udgivelse.yml'), 'utf8');
+  assert.match(wf, /\n      butik_klar:\n        description: '[^']+'\n        type: boolean\n        default: false\n/, 'inputtet butik_klar mangler eller er ikke et boolean med false som standard');
+  const m = wf.match(/- name: udgivelses-scriptet\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n\n/);
+  assert.ok(m, 'udgivelses-trinnets run-blok blev ikke fundet');
+  assert.match(m[0], /\n          BUTIK_KLAR: \$\{\{ inputs\.butik_klar \}\}\n/, 'inputtet skal foeres ind i trinnets miljoe');
+  const krop = m[1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n').replace(/\.\/runbrowsermcpupdate\.sh "\$VERSION" "\$\{flag\[@\]\}"/, 'echo "FLAG ${flag[*]}"');
+  assert.match(krop, /echo "FLAG/, 'kaldet af scriptet blev ikke fundet');
+  const flag = (ship, genoptag, klar) => {
+    const r = spawnSync('bash', ['-c', krop], { encoding: 'utf8', env: { ...process.env, SHIP: ship, GENOPTAG: genoptag, BUTIK_KLAR: klar } });
+    return (r.stdout.match(/^FLAG (.*)$/m) || [])[1] || r.stdout + r.stderr;
+  };
+  assert.match(flag('true', 'false', 'true'), /^--ship .* --skip-cws$/, 'butik_klar skal give --ship ... --skip-cws');
+  assert.doesNotMatch(flag('true', 'false', 'false'), /--skip-cws/, 'uden butik_klar indsender en rigtig udgivelse');
+  assert.doesNotMatch(flag('true', 'true', 'true'), /--skip-cws/, 'en genoptagelse springer selv butikken over (--genoptag)');
+  assert.match(flag('true', 'true', 'true'), /--genoptag$/);
+  assert.match(flag('false', 'false', 'true'), /^--skip-local .* --skip-cws$/, 'en proevekoersel er uaendret');
+  // og scriptets trin 3b stopper en frisk koersel med --skip-cws, naar butikken ikke udleverer versionen (testet ovenfor: skipCws=1)
+});
+
 test('butikken foerst: arbejdsgangen koerer hverken det kolde tjek eller registret, mens pakken venter paa Google', () => {
   const wf = readFileSync(join(rod, '.github/workflows/udgivelse.yml'), 'utf8');
   assert.match(wf, /outputs:\n\s+venter_paa_butik: \$\{\{ steps\.skript\.outputs\.venter_paa_butik \}\}/);
