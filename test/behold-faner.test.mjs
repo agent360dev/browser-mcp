@@ -249,3 +249,30 @@ test('#95 review: en server uden feltet (aeldre end 1.35) slaar kontakten fra', 
   await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g2', method: 'list_tabs', params: {} });
   assert.equal(u.hent('sessions').get(P)?.keepTabs, false, 'en aeldre server arvede «behold» - dens faner ville aldrig blive lukket');
 });
+
+// ── #95 review: klientens identitet gennem npx (MAALT paa Mac'en 30/11: server -> «npm exec <pakke>» -> klienten) ─────────
+test('#95 review: klientPid springer npx-laget over og finder klienten, ogsaa naar npx koeres gennem en skal', async () => {
+  const { klientPid } = await import('../mcp-server/vagt.js');
+  const kaede = (k) => [(p) => k[p]?.pp, (p) => k[p]?.a];
+  const npx = { 9: { pp: 8, a: 'npm exec @agent360/browser-mcp@latest' }, 8: { pp: 1, a: '/Applications/LM Studio.app/Contents/MacOS/LM Studio' } };
+  assert.equal(klientPid(9, ...kaede(npx)), 8, 'npm exec blev taget som klienten - en ny pid ved hver start');
+  const skal = { 9: { pp: 7, a: 'npm exec @agent360/browser-mcp@latest' }, 7: { pp: 6, a: '/bin/sh -c npx -y @agent360/browser-mcp@latest' }, 6: { pp: 1, a: 'claude' } };
+  assert.equal(klientPid(9, ...kaede(skal)), 6, 'en skal, der kun koerer npx, blev taget som klienten');
+  const npm = { 9: { pp: 5, a: 'node /usr/local/lib/node_modules/npm/bin/npm-cli.js exec @agent360/browser-mcp' }, 5: { pp: 1, a: 'Code Helper' } };
+  assert.equal(klientPid(9, ...kaede(npm)), 5, 'npm-cli.js exec blev ikke genkendt som npx-laget');
+  const direkte = { 8: { pp: 1, a: '/Applications/LM Studio.app/Contents/MacOS/LM Studio' } };
+  assert.equal(klientPid(8, ...kaede(direkte)), 8, 'en server startet med node direkte skal beholde sin foraelder');
+});
+
+test('#95 review: klientPid falder tilbage til foraelderen, naar processerne ikke kan laeses', async () => {
+  const { klientPid } = await import('../mcp-server/vagt.js');
+  assert.equal(klientPid(9, () => { throw new Error('ps'); }, () => { throw new Error('ps'); }), 9, 'en fejl i ps skal give foraelderen');
+  assert.equal(klientPid(9, () => null, () => ''), 9, 'Windows (ingen ps) skal give foraelderen');
+  assert.equal(klientPid(9, () => 1, () => 'npm exec x'), 9, 'npx direkte under launchd skal give foraelderen, ikke pid 1');
+  assert.equal(klientPid(9, (p) => p, () => 'npm exec x'), 9, 'en kaede, der peger paa sig selv, maa ikke loebe i ring');
+});
+
+test('#95 review: serveren sender klientens pid, ikke process.ppid', () => {
+  assert.match(srv, /const KLIENT_PID = klientPid\(process\.ppid, \(p\) => laesPpid\(p\), \(p\) => laesArgs\(p\)\);/, 'klientens pid beregnes ikke ved start');
+  assert.match(srv, /pid: bane\.medPid \? KLIENT_PID : null/, 'sendelinjen bruger stadig process.ppid - npx giver en ny pid ved hver start');
+});

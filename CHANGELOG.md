@@ -11,7 +11,9 @@ LM Studio does - ended a session on every reply, and the extension closed that s
 unexpected disconnect is exactly the path that must close them (a chat that is gone may not leave tabs behind in a coloured
 group with no owner). `BROWSER_MCP_KEEP_TABS=1` sends that disconnect down the voluntary-release path that already exists:
 the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and never on for a
-partition, which greets with no pid and could never adopt the tabs back.
+partition, which greets with no pid and could never adopt the tabs back. The client is the process that started the
+server, also through `npx` (which puts a new `npm exec` process in between on every start). Another chat or a partition
+that gets the port in between gets a session of its own; the kept tabs wait for their own client.
 
 **A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
 [@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is

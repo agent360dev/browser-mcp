@@ -137,3 +137,32 @@ export function beholdFaner(raa, advar = () => {}) {
   advar(`BROWSER_MCP_KEEP_TABS="${String(raa).trim()}" is not a yes/no value. Tabs will be closed when a connection ends. Use 1 to keep them.`);
   return false;
 }
+
+/**
+ * Hvem er klienten? (#95 review, 30/11-2026)
+ *
+ * MAALT paa denne Mac 30/11: startes serveren med npx, er kaeden «server -> npm exec <pakke> -> klienten», og
+ * process.ppid er `npm exec` - en ny proces ved HVER start. Adoptionen (samme klient finder sine faner igen) og
+ * BROWSER_MCP_KEEP_TABS matcher paa den pid, saa en klient, der genstarter serveren (LM Studio efter hvert svar), blev
+ * aldrig genkendt. Klienten er den foerste forfader over npx-laget (npm exec, npx, en skal der kun koerer npx).
+ * Startes serveren med node direkte, er det foraelderen selv - uaendret. Kan processerne ikke laeses (Windows, ps
+ * mangler, en model uden ps), er svaret foraelderen som foer.
+ *
+ * @param start     process.ppid
+ * @param laesPpid  pid -> foraelderens pid (eller null)
+ * @param laesArgs  pid -> processens kommandolinje (eller '')
+ */
+export function klientPid(start, laesPpid, laesArgs) {
+  const npxLag = (a) => /^(npm exec|npx)(\s|$)/.test(a) || /[\/\\]npm-cli\.js\s+exec(\s|$)/.test(a) || /[\/\\]npx-cli\.js(\s|$)/.test(a)
+    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+.*\b(npx|npm exec)\b/.test(a);
+  let p = start;
+  try {
+    for (let i = 0; i < 4 && p > 1; i++) {
+      if (!npxLag(String(laesArgs(p) || '').trim())) return p;
+      const op = laesPpid(p);
+      if (!Number.isFinite(op) || op <= 1) return start;   // en kaede der peger paa sig selv, stoppes af loekkens 4 runder
+      p = op;
+    }
+  } catch { return start; }
+  return start;
+}

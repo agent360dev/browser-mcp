@@ -16,7 +16,7 @@ import { test as nodeTest, after } from 'node:test';
 // 1.34 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
 // «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
 // ikke en attrap - modellen skal opfoere sig som serveren.
-import { tomgangMs, beholdFaner } from '../../mcp-server/vagt.js';
+import { tomgangMs, beholdFaner, klientPid } from '../../mcp-server/vagt.js';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const krav = createRequire(join(rod, 'mcp-server', 'index.js'));
@@ -54,7 +54,7 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = 
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
-    tomgangMs, beholdFaner,
+    tomgangMs, beholdFaner, klientPid,
   };
   vm.createContext(ctx);
   vm.runInContext(broKilde(), ctx, { filename: 'index.js (broen)' });

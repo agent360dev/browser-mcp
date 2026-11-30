@@ -184,8 +184,9 @@ So every reply ended a session, and the session's tabs went with it.
 
 **Status: a switch in 1.34.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
 The tabs then stay open when the connection ends and the session is kept, so the next reply picks the same tabs
-back up instead of opening new ones. It is off by default, because a chat that is really over should not leave
-tabs behind. One thing to know: if you close the client for good, the tabs stay open - closing them yourself ends
+back up instead of opening new ones, also when the client starts the server through `npx`. If another chat starts
+in between and gets the same port, it gets tabs of its own; yours wait for your client. It is off by default, because a
+chat that is really over should not leave tabs behind. One thing to know: if you close the client for good, the tabs stay open - closing them yourself ends
 the session.
 
 ## Why publish our own bug list?

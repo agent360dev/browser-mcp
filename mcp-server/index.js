@@ -11,7 +11,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, klientPid } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
@@ -293,6 +293,8 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 // #95 (1.35): BROWSER_MCP_KEEP_TABS - skal sessionens faner blive staaende, naar forbindelsen ender? Reglerne og hvorfor
 // staar i `beholdFaner` i vagt.js, som `behold-faner.test.mjs` koerer direkte; her bliver kun vaerdien, der foelger hver kommando.
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
+// #95 review (30/11): klientens pid, ikke npx' mellemled - se klientPid i vagt.js. Beregnes én gang ved start.
+const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p));
 
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
@@ -1249,7 +1251,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       }
     }
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
-    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? process.ppid : null,
+    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
       keepTabs: bane.medPid ? BEHOLD_FANER : false }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
@@ -2412,6 +2414,18 @@ process.on('exit', () => {
 // leder cmd.exe i arbejdsmappen foer PATH, saa en ps.bat/ps.cmd/ps.exe i den mappe, brugeren aabnede, koerte ved opstart.
 // Windows har ingen ps: opslaget springes over (vagten vogter saa kun den naermeste foraelder, plus idle-graensen, som foer).
 // Ellers koeres ps ved absolut sti og uden skal. R164 (Opus): NixOS har hverken /bin/ps eller /usr/bin/ps, kun systemprofilens.
+// #95 review: kommandolinjen for en pid (til klientPid). Samme forsigtighed som laesPpid: kort frist, aldrig en fejl.
+function laesArgs(pid) {
+  if (process.platform === 'win32') return '';
+  const ps = ['/bin/ps', '/usr/bin/ps', '/run/current-system/sw/bin/ps'].find((sti) => existsSync(sti));
+  if (!ps) return '';
+  try {
+    return String(execFileSync(ps, ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 })).trim();
+  } catch {
+    return '';
+  }
+}
+
 function laesPpid(pid) {
   if (process.platform === 'win32') return null;
   const ps = ['/bin/ps', '/usr/bin/ps', '/run/current-system/sw/bin/ps'].find((sti) => existsSync(sti));
