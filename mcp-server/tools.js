@@ -302,6 +302,24 @@ export const TOOLS = [
     },
   },
   {
+    name: 'browser_emulate',
+    description: 'Show the current tab the way another device sees it, with Chrome\'s own DevTools emulation: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme. Use it to check a mobile layout, to read what a site serves to a phone, or to take phone-sized screenshots. preset "phone" is 390x844 at 3x with mobile and touch, "tablet" is 820x1180 at 2x, "desktop" is 1280x800; or pass width and height yourself. One call replaces the tab\'s whole emulation (what you leave out is reset), and the answer shows what is active. Only this session\'s own tab is touched, never the user\'s tabs. It stays until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents; if Chrome detaches the debugger in between, it is put back on the next call. Called with no parameters it only reports what is active; browser_list_tabs shows it too. A user agent is sent from the next request, so reload the page to get what the site serves to it. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: { type: 'string', enum: ['phone', 'tablet', 'desktop'], description: 'A ready-made device: phone (390x844 @3x, mobile, touch), tablet (820x1180 @2x, mobile, touch), desktop (1280x800)' },
+        width: { type: 'number', description: 'Viewport width in CSS pixels, 200 to 3840 (with height)' },
+        height: { type: 'number', description: 'Viewport height in CSS pixels, 200 to 4320 (with width)' },
+        device_scale_factor: { type: 'number', description: 'Pixel density, 0.5 to 4 (default 1)' },
+        mobile: { type: 'boolean', description: 'Mobile mode: the viewport meta tag is honoured and scrollbars overlay (default false)' },
+        touch: { type: 'boolean', description: 'Touch events instead of mouse events (default: the same as mobile)' },
+        user_agent: { type: 'string', description: 'User agent string to send, on one line (default: Chrome\'s own)' },
+        color_scheme: { type: 'string', enum: ['light', 'dark'], description: 'What prefers-color-scheme answers (default: the user\'s own setting)' },
+        reset: { type: 'boolean', description: 'true: clear the emulation, so the tab shows the page at its own size again' },
+      },
+    },
+  },
+  {
     name: 'browser_pdf',
     description: 'Save the current tab as a PDF file: what Chrome\'s Print → Save as PDF gives, without the dialog and without bringing Chrome forward. The page is laid out for print (its print stylesheet applies), so it can look different from the screen; for a picture of what is on screen, use browser_screenshot. path is required, must end in .pdf and stay inside the working directory (also through links), and an existing file is not replaced unless overwrite is true; all of it is checked before the PDF is made. The answer gives the saved path and the size in bytes. Errors: pdf-timeout (Chrome did not finish within 25 s; try page_ranges), pdf-too-large (over about 24 MB), invalid-page-ranges, pdf-failed. Needs extension 1.35 or newer.',
     inputSchema: {

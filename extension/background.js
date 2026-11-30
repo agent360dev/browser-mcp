@@ -364,6 +364,8 @@ async function releaseSession(port, gen = null) {
   }
   // #134 review: forbindelsen er slut, saa sessionens optagelser slutter ogsaa - ellers blev brugerens egne klik optaget videre.
   netRydSession(session);
+  // #132: det samme gaelder emuleringen - fanen skal ikke staa i telefonbredde, naar agenten er vaek.
+  emuRydSession(session);
   // Frigivelsen gaelder sessionen. En frivillig bestilling taeller kun, hvis den blev bestilt for netop denne forbindelse.
   const frivillig = behold || (frivilligtFrigivet.has(port)
     && (!bestiltFor || frivilligtFrigivet.get(port) === null || frivilligtFrigivet.get(port) === bestiltFor));
@@ -637,6 +639,9 @@ async function debuggerAttach(tabId) {
         // foer det naeste kald. Ventede vi, laante vi tid fra kaldets egen frist - og en side, der er
         // travl laengere end porten, ville se fri ud, naar porten endelig maalte (dialog-1303 S7+T4).
         slaaSideDomaeneTil(tabId).catch(() => {});
+        // #132: Chrome glemmer emuleringen ved frakobling. Den saettes paa igen her og VENTES paa (kun naar fanen har en),
+        // saa det kald, der udloeste tilkoblingen, ikke ser siden i fuld bredde.
+        if (emulering.has(tabId)) await emuGenanvend(tabId);
         return;
       }
       // Ghost — detach cleanly so the next attempt starts fresh, then retry.
@@ -808,6 +813,128 @@ function skaermbilledeFrister() {
 // Begge budgetter udledes nu af serverens egen frist, saa reglen gaelder hele vejen og ikke kun dér hvor den blev fundet.
 function netvaerkFrister() {
   return { budgetMs: SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS, bodyMinMs: CDP_FRIST_MS, bodyMaxMs: CDP_FRIST_TUNG_MS };
+}
+
+// ── #132 (1.35): browser_emulate - se siden som en telefon ser den ────────────────────────────────────────────────
+// Oensket af arasmileska (27/11-2026): der var ingen vej til at se en side i telefonbredde. Vaerktoejet saetter
+// DevTools' egne tilsidesaettelser (Emulation-domaenet) paa SESSIONENS fane: visningens stoerrelse, pixeltaethed,
+// mobil-tilstand, beroering, user agent og lyst/moerkt tema.
+// Reglerne:
+//  - Kun sessionens egen fane. Brugerens faner roeres aldrig.
+//  - Et kald ERSTATTER fanens emulering (det, der ikke naevnes, nulstilles), saa svaret altid viser hele tilstanden.
+//  - Chrome glemmer tilsidesaettelserne, naar debuggeren kobles fra. Tilstanden huskes her og saettes paa igen ved
+//    naeste tilkobling, saa den ikke forsvinder midt i et arbejde.
+//  - Den slutter med reset, naar fanen lukkes, naar chattens forbindelse slutter, og naar brugeren trykker «Stop all agents».
+const EMU_FORVALG = {
+  phone: { width: 390, height: 844, device_scale_factor: 3, mobile: true, touch: true },
+  tablet: { width: 820, height: 1180, device_scale_factor: 2, mobile: true, touch: true },
+  desktop: { width: 1280, height: 800, device_scale_factor: 1, mobile: false, touch: false },
+};
+const EMU_LOFT = { sendMs: 3000, uaTegn: 400 };
+const EMU_NOEGLE = 'bmcpEmulering';
+const emulering = new Map();   // tabId -> { width?, height?, device_scale_factor?, mobile?, touch?, user_agent?, color_scheme?, applied }
+// Tilstanden overlever en genstart af service workeren (tilsidesaettelserne bliver i fanen, saa laenge debuggeren er
+// koblet til), men ikke en genstart af browseren - praecis som storage.session.
+const emuleringKlar = Promise.resolve().then(() => chrome.storage.session.get({ [EMU_NOEGLE]: {} })).then((d) => {
+  for (const [id, ind] of Object.entries((d && d[EMU_NOEGLE]) || {})) if (ind && typeof ind === 'object') emulering.set(Number(id), ind);
+}).catch(() => {});
+function emuGem() {
+  try { Promise.resolve(chrome.storage.session.set({ [EMU_NOEGLE]: Object.fromEntries(emulering) })).catch(() => {}); } catch { /* intet lager i proever */ }
+}
+// Laeser og tjekker parametrene. Svarer { fejl } eller { ind } (ind = null: kaldet beder kun om status).
+function emuLaes(params) {
+  const p = params || {};
+  let ind = {};
+  if (p.preset != null) {
+    const f = EMU_FORVALG[String(p.preset).toLowerCase()];
+    if (!f) return { fejl: { ok: false, error: 'invalid-preset', preset: String(p.preset).slice(0, 20), note: 'preset is "phone" (390x844), "tablet" (820x1180) or "desktop" (1280x800).' } };
+    ind = { ...f };
+  }
+  const tal = (navn, min, max, hel) => {
+    if (p[navn] == null) return null;
+    const v = Number(p[navn]);
+    if (!Number.isFinite(v) || v < min || v > max || (hel && !Number.isInteger(v))) return { fejl: navn };
+    return { v };
+  };
+  for (const [navn, min, max, hel] of [['width', 200, 3840, true], ['height', 200, 4320, true], ['device_scale_factor', 0.5, 4, false]]) {
+    const r = tal(navn, min, max, hel);
+    if (r && r.fejl) return { fejl: { ok: false, error: 'invalid-size', field: navn, note: 'width is a whole number from 200 to 3840, height from 200 to 4320, device_scale_factor from 0.5 to 4.' } };
+    if (r) ind[navn] = r.v;
+  }
+  if ((ind.width == null) !== (ind.height == null)) {
+    return { fejl: { ok: false, error: 'invalid-size', field: ind.width == null ? 'width' : 'height', note: 'width and height go together: pass both, or a preset.' } };
+  }
+  for (const navn of ['mobile', 'touch']) {
+    if (p[navn] == null) continue;
+    if (typeof p[navn] !== 'boolean') return { fejl: { ok: false, error: 'invalid-value', field: navn, note: `${navn} is true or false.` } };
+    ind[navn] = p[navn];
+  }
+  if (ind.width != null) {
+    if (ind.device_scale_factor == null) ind.device_scale_factor = 1;
+    if (ind.mobile == null) ind.mobile = false;
+    if (ind.touch == null) ind.touch = ind.mobile;
+  } else if (ind.mobile != null || ind.device_scale_factor != null) {
+    return { fejl: { ok: false, error: 'invalid-size', field: 'width', note: 'mobile and device_scale_factor need a size: pass width and height, or a preset.' } };
+  }
+  if (p.user_agent != null) {
+    const ua = String(p.user_agent);
+    // En user agent rejser som en HTTP-header: ingen linjeskift eller styretegn, og ikke laengere end en rigtig.
+    if (!ua.trim() || ua.length > EMU_LOFT.uaTegn || /[^\x20-\x7e]/.test(ua)) {
+      return { fejl: { ok: false, error: 'invalid-user-agent', note: `user_agent is 1 to ${EMU_LOFT.uaTegn} printable ASCII characters, on one line.` } };
+    }
+    ind.user_agent = ua;
+  }
+  if (p.color_scheme != null) {
+    if (p.color_scheme !== 'light' && p.color_scheme !== 'dark') return { fejl: { ok: false, error: 'invalid-value', field: 'color_scheme', note: 'color_scheme is "light" or "dark".' } };
+    ind.color_scheme = p.color_scheme;
+  }
+  return { ind: Object.keys(ind).length ? ind : null };
+}
+// Sender direkte til Chrome med en kort frist: kaldes ogsaa INDE fra tilkoblingen, hvor cdpSend ville kalde tilkoblingen igen.
+function emuSend(tabId, method, params) {
+  let ur;
+  return Promise.race([
+    chrome.debugger.sendCommand({ tabId }, method, params),
+    new Promise((_ok, fejl) => { ur = setTimeout(() => fejl(new Error(`Chrome did not answer ${method} within ${EMU_LOFT.sendMs / 1000} s`)), EMU_LOFT.sendMs); }),
+  ]).finally(() => clearTimeout(ur));
+}
+// Saetter HELE tilstanden: det, der ikke staar i ind, nulstilles. ind = {} nulstiller alt.
+async function emuAnvend(tabId, ind) {
+  if (ind.width != null) {
+    await emuSend(tabId, 'Emulation.setDeviceMetricsOverride', { width: ind.width, height: ind.height, deviceScaleFactor: ind.device_scale_factor, mobile: ind.mobile === true });
+  } else {
+    await emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {});
+  }
+  await emuSend(tabId, 'Emulation.setTouchEmulationEnabled', ind.touch === true ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+  await emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: ind.user_agent || '' });   // tom = Chromes egen
+  await emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: ind.color_scheme || '' }] });
+}
+// Efter en NY tilkobling har Chrome glemt alt. Kaldes fra debuggerAttach og ventes paa, saa det naeste kald ser den rigtige side.
+async function emuGenanvend(tabId) {
+  const ind = emulering.get(tabId);
+  if (!ind) return;
+  try { await emuAnvend(tabId, ind); ind.applied = true; } catch { ind.applied = false; }
+  emuGem();
+}
+// Nulstil en fanes emulering. send = false, naar fanen er lukket, eller debuggeren allerede er vaek (Chrome har selv ryddet).
+async function emuRyd(tabId, send = true) {
+  const havde = emulering.delete(tabId);
+  if (havde) emuGem();
+  if (havde && send) { try { await emuAnvend(tabId, {}); } catch { /* fanen er vaek, debuggeren er koblet fra (saa har Chrome selv ryddet), eller den svarer ikke */ } }
+  return havde;
+}
+function emuRydSession(session) {
+  for (const tabId of [...emulering.keys()]) if (session.tabIds.has(tabId)) emuRyd(tabId).catch(() => {});
+}
+function emuRydAlle() {
+  for (const tabId of [...emulering.keys()]) emuRyd(tabId).catch(() => {});
+}
+function emuUd(ind) {
+  if (!ind) return null;
+  const ud = {};
+  for (const k of ['width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme']) if (ind[k] != null) ud[k] = ind[k];
+  if (ind.applied === false) ud.applied = false;
+  return ud;
 }
 
 // ── 1.35: browser_pdf ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -1101,6 +1228,7 @@ function malPauseMaerke() {
 function standsForhaandsarbejde() {
   for (const tabId of [...armeredeDialoger.keys()]) afvaebnDialog(tabId, 'the user stopped all agents');
   for (const [tabId] of [...netOptagelser]) netAfbryd(tabId, 'the user stopped all agents');
+  emuRydAlle();   // #132: brugeren tager over - fanerne skal se ud, som de plejer
   for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
 }
 pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
@@ -2090,6 +2218,7 @@ async function hydrerSessionerRaat() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
   dialogFaneMistet(tabId, true);
   const lukketAfAgenten = agentLukkedeFaner.delete(tabId);
@@ -9196,6 +9325,43 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
     }
 
+    case 'emulate': {
+      // #132 (1.35): se emuleringsblokken ved EMU_FORVALG. Kun sessionens egen fane.
+      await emuleringKlar;
+      const tab = await getSessionTab(port, false);
+      if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+      const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
+      if (params.reset === true) {
+        const havde = await emuRyd(tab.id);
+        return { ok: true, tab_id: tab.id, emulating: null, was_emulating: havde,
+          note: havde ? 'The emulation was cleared: the tab shows the page at its own size again.' : 'Nothing was being emulated on this tab.' };
+      }
+      const laest = emuLaes(params);
+      if (laest.fejl) return laest.fejl;
+      if (!laest.ind) {   // ingen parametre: kun status
+        const nu = emuUd(emulering.get(tab.id));
+        return { ok: true, tab_id: tab.id, emulating: nu, note: nu ? 'This tab is being emulated. ' + SLUT
+          : 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.' };
+      }
+      await debuggerAttach(tab.id);
+      const ind = { ...laest.ind, applied: true };
+      try {
+        await emuAnvend(tab.id, ind);
+      } catch (e) {
+        // Halvt sat er vaerre end ikke sat: proev at nulstille, og glem tilstanden.
+        emulering.delete(tab.id); emuGem();
+        try { await emuAnvend(tab.id, {}); } catch { /* fanen svarer ikke */ }
+        return { ok: false, error: 'emulation-failed', tab_id: tab.id, emulating: null, detail: String(e?.message || e).slice(0, 200),
+          note: 'Chrome did not accept the emulation, and it was cleared again. Nothing is being emulated on this tab.' };
+      }
+      emulering.set(tab.id, ind);
+      emuGem();
+      return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
+        note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
+          (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
+          ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
+    }
+
     case 'pdf': {
       // 1.35: gem siden som PDF - det, «Print → Save as PDF» giver, uden dialogen. Udvidelsen kan ikke skrive filer; den
       // sender dataene, og SERVEREN skriver dem, efter samme regler som skaermbilledets sti (arbejdsmappen, ingen links,
@@ -9295,11 +9461,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'list_tabs': {
       // Return only this session's tabs
       const session = getSession(port);
+      await emuleringKlar;
       const tabs = [];
       for (const tabId of session.tabIds) {
         try {
           const tab = await chrome.tabs.get(tabId);
-          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active });
+          const emu = emuUd(emulering.get(tab.id));   // #132: saa agenten kan se, at fanen stadig vises som en telefon
+          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(emu ? { emulating: emu } : {}) });
         } catch {
           session.tabIds.delete(tabId);
         }

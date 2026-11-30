@@ -1637,6 +1637,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       browser_set_group_label: 'set_group_label',
       browser_network: 'network',
       browser_pdf: 'pdf',
+      browser_emulate: 'emulate',
       browser_upload_file: 'upload_file',
       browser_set_cookies: 'set_cookies',
       browser_set_local_storage: 'set_local_storage',
