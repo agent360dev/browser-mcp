@@ -839,13 +839,16 @@ const PDF_LOFT = { fristMs: 25000, maksBase64: 32 * 1024 * 1024 };
 //    med navn=vaerdi-par (en cookie-linje, Digest-felter) er aldrig en besked.
 //  - Det, der gemmes, KOPIERES: V8 lader ellers et udsnit paa 500 tegn holde hele den raa streng i live (maalt: 205 MB).
 // Rensningen gaar paa NAVN og FORM. En hemmelighed under et andet navn fanges ikke, og svaret siger det. Den er et net mod
-// uheld, ikke en mur: browser_wait_for_network, browser_get_cookies og browser_execute_script svarer det, de bliver bedt om.
+// uheld, ikke en mur: browser_get_cookies, browser_get_local_storage og browser_execute_script svarer det, de bliver bedt om.
+//  - 5. udgave (fjerde review): en besked direkte under et hemmeligt navn vises kun under et fejl-navn; efter status alene
+//    kun som element i en liste. Et objekt under session/auth/authorization viser kun det, der beskriver. Og
+//    browser_wait_for_network renser sit svar efter de samme regler.
 const NET_LOFT = { poster: 500, urlRaa: 8000, urlTegn: 2000, bodyTegn: 20000, bodyRaaMaks: 400000, bodyIds: 5, headerNavn: 100, headerRaa: 4000,
   headerVaerdi: 500, headere: 60, headereIAlt: 6000, headereRaaIAlt: 16000, laes: 100, laesStandard: 50, laesMedHeadere: 25, bodyVentMs: 4000, prSession: 2, iAlt: 8, tomgangMs: 10 * 60 * 1000 };
 const NET_SKJULT = 'REDACTED';
 // Lookbehind i stedet for \b: «eyJaaaa-eyJaaaa-…» gav ellers et forsoeg pr. bindestreg (kvadratisk).
 const NET_JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
-const NET_BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const NET_BEARER = /\b(Bearer|Basic|Negotiate|NTLM)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const NET_TOKEN_SKEMA = /\bToken\s+[A-Za-z0-9._~+/=-]{8,}/g;
 const NET_KENDT_NOEGLE = /(?<![A-Za-z0-9_-])(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|rk_(?:live|test)_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{15,}|hf_[A-Za-z0-9]{20,}|ya29\.[A-Za-z0-9_-]{20,})/g;
 // (Citationstegn i moenstrene her skrives \x22 og \x27: husets streng-vagt laeser ellers resten af filen som én streng.)
@@ -854,8 +857,11 @@ const NET_ORD_STAERKE = new Set(['token', 'secret', 'password', 'passwd', 'passp
   'bearer', 'authorization', 'csrf', 'xsrf', 'mnemonic', 'verifier', 'iban', 'ssn', 'cpr']);
 // Navne, hvor et OBJEKT som vaerdi er almindeligt og uskyldigt ({"authorization":{"status":"declined"}}, {"session":{"user":…}}):
 // vaerdien skjules, naar den er en tekst eller et tal, men et objekt gennemgaas navn for navn.
-const NET_OBJEKT_OK = new Set(['authorization', 'auth', 'session', 'pass', 'assertion']);
-const NET_I_HEMOBJEKT = new Set(['id', 'key', 'value', 'data', 'raw', 'hash', 'sid', 'handle']);
+const NET_OBJEKT_OK = new Set(['authorization', 'auth', 'session']);
+// Inde i saadan et objekt vises kun det, der BESKRIVER; alt andet (code, ticket, nonce, state, id, value, header …) skjules.
+const NET_GAAET_VIS = new Set(['status', 'reason', 'type', 'scheme', 'method', 'provider', 'message', 'error', 'description', 'name', 'valid', 'active',
+  'enabled', 'role', 'scope', 'email', 'username', 'login', 'strategy', 'kind', 'mode']);
+const NET_GAAET_NORMALT = new Set(['user', 'profile', 'account', 'customer', 'organization', 'team']);
 // Sammenskrevne navne: authtoken, phpsessid, jsessionid, apikey …
 const NET_ENDELSER = ['token', 'secret', 'password', 'passwd', 'apikey', 'sessid', 'sessionid', 'privatekey', 'accesskey', 'secretkey', 'authkey', 'cookie', 'cardnumber',
   'otpcode', 'smscode', 'authcode', 'mfacode', 'pincode', 'totpcode', 'passcode'];
@@ -869,18 +875,20 @@ const NET_NOEGLE_UFARLIG = new Set(['public', 'primary', 'sort', 'partition', 'c
 const NET_KODE_FORAN = new Set(['verification', 'verify', 'otp', 'mfa', 'recovery', 'backup', 'auth', 'authorization', 'security', 'sms', 'pin', 'access',
   'reset', 'confirmation', 'confirm', 'activation', 'login', 'totp', 'invite', 'magic', '2fa', 'one', 'onetime', 'email', 'device', 'factor', 'pairing']);
 const NET_TALNAVN = /(pin|otp|passcode|password|pwd|cvc|cvv|code|cardnumber|ssn|cpr|iban|secret|token)$/;
-const NET_FELTNOEGLER = new Set(['name', 'key', 'field', 'fieldname', 'param', 'parameter', 'loc', 'path', 'property', 'propertypath', 'pointer', 'source', 'attribute', 'label']);
-const NET_VAERDINOEGLER = new Set(['value', 'input', 'rejectedvalue', 'rejected', 'given', 'received', 'actual', 'val', 'originalvalue', 'oldvalue', 'newvalue']);
+const NET_FELTNOEGLER = new Set(['name', 'key', 'field', 'fieldname', 'param', 'parameter', 'loc', 'path', 'property', 'propertypath', 'pointer', 'source', 'attribute', 'label', 'instancepath', 'datapath']);
+const NET_VAERDINOEGLER = new Set(['value', 'input', 'rejectedvalue', 'rejected', 'given', 'received', 'actual', 'val', 'originalvalue', 'oldvalue', 'newvalue', 'data']);
 // Under disse navne ligger det, der blev SENDT (et ekko af hele formularen, en fejl med kaldets egne headere): dér er en
 // vaerdi under et hemmeligt navn aldrig en besked. «data» er med vilje ikke med: {"data":{"errors":{"password":["…"]}}}.
 const NET_EKKO_UNDER = new Set(['input', 'value', 'rejectedvalue', 'originalvalue', 'target', 'body', 'config', 'header', 'request', 'param',
-  'payload', 'form', 'cookie', 'variable']);
+  'payload', 'form', 'cookie', 'variable', 'original', 'instance', 'submitted', 'old', 'formdata', 'requestbody', 'credential', 'arg', 'record', 'meta']);
 // Under disse navne staar fejlbeskeder, ogsaa i et svar med status 200 (GraphQL, «200 med errors»).
 // (Navnene i de fire saet herunder staar, som netNavnDele goer dem: smaa bogstaver, sat sammen, flertals-s fjernet.)
 const NET_FEJLNAVNE = new Set(['error', 'detail', 'violation', 'fielderror', 'validationerror', 'validation', 'problem', 'issue',
   'failure', 'invalidparam', 'nonfielderror']);
 // navn=vaerdi uden citationstegn i en header eller en tekstlinje: «X-Debug: token=abc; user=1».
-const NET_PAR_I_TEKST = /(?<![\w.\-])([A-Za-z_][\w.\-]{1,60})=(\x22[^\x22\r\n]{0,500}\x22|[^\s;,&\x22\x27<>]{1,500})/g;
+const NET_PAR_I_TEKST = /(?<![\w.\-])([A-Za-z_.][\w.\-]{1,60})=(\x22[^\x22\r\n]{0,500}\x22|[^\s;,&\x22\x27<>]{1,500})/g;
+// «cookie: a=1; b=2» midt i en fejlside: hele resten af linjen er cookies, uanset hvad de hedder.
+const NET_COOKIE_LINJE = /\b((?:set-)?cookie\s*[:=]\s*)([^\r\n<]{1,4000})/gi;
 const NET_STI_NOEGLEORD = /^(reset|reset-password|password-reset|verify|verification|confirm|confirmation|activate|activation|invite|invitation|magic|magic-link|token|unsubscribe|recover|recovery)$/i;
 
 function netNavnDele(navn) {
@@ -901,6 +909,8 @@ function netHemmeligtNavn(navn, iAdresse = false) {
   if (!dele.length) return false;
   const sidst = dele[dele.length - 1], samlet = dele.join('');
   if (dele.length >= 2 && NET_BESKRIVER.has(sidst)) return false;
+  // Hele navnet sat sammen: SAMLResponse deles i saml + response, men er ét ord i listen (5. udgave: regression i 4.).
+  if (NET_ORD_SVAGE.has(samlet) || NET_ORD_STAERKE.has(samlet)) return true;
   if (dele.some((d) => NET_ORD_STAERKE.has(d) || NET_ENDELSER.some((e) => d.length > e.length && d.endsWith(e)) || NET_ENDELSER.includes(d))) return true;
   if (NET_ORD_SVAGE.has(sidst)) return true;
   const foer = dele.length >= 2 ? dele[dele.length - 2] : null;
@@ -908,7 +918,8 @@ function netHemmeligtNavn(navn, iAdresse = false) {
   if (sidst === 'id' && foer === 'session') return true;
   if (sidst === 'number' && foer === 'card') return true;
   if (sidst === 'phrase' && dele.includes('seed')) return true;
-  if (sidst === 'code' && dele.slice(0, -1).some((d) => NET_KODE_FORAN.has(d))) return true;   // verification_code, mfa_code
+  // verification_code, mfa_code, oneTimeCode - kodeordet skal staa LIGE foran: email_status_code og device_error_code er fejlkoder.
+  if (sidst === 'code' && foer && (NET_KODE_FORAN.has(foer) || (foer === 'time' && dele[dele.length - 3] === 'one'))) return true;
   return iAdresse && (samlet === 'key' || samlet === 'code');
 }
 // V8 gemmer et udsnit som en henvisning til HELE den oprindelige streng. Uden en kopi holder en gemt vaerdi paa 500 tegn
@@ -934,7 +945,7 @@ function netBeskedAgtig(s) {
   return /\s/.test(t) && (t.match(/\p{L}{2,}/gu) || []).length >= 2;
 }
 function netRensPar(tekst) {
-  return String(tekst).replace(NET_PAR_I_TEKST, (m, navn) => (netHemmeligtNavn(navn) ? navn + '=' + NET_SKJULT : m));
+  return String(tekst).replace(NET_PAR_I_TEKST, (m, navn, vaerdi) => (netHemmeligtNavn(navn) ? navn + '=' + (vaerdi[0] === '\x22' ? '\x22' + NET_SKJULT + '\x22' : NET_SKJULT) : m));
 }
 // «a=1&token=x» eller «a=1;token=x»: navnene bliver staaende, saa agenten kan se, HVAD der blev skjult.
 function netRensParametre(raa, dybde = 0) {
@@ -950,7 +961,9 @@ function netRensParametre(raa, dybde = 0) {
     if (netRensVaerdi(vaerdi, dybde) !== vaerdi) return par.slice(0, i + 1) + NET_SKJULT;
     // ?filter={"token":"…"}: JSON i en parameter renses som JSON; aendrer det noget, skjules hele vaerdien.
     const t = vaerdi.trim();
-    if (dybde < 2 && /^[\[{]/.test(t)) { try { if (JSON.stringify(netRensJson(JSON.parse(t), 1)) !== JSON.stringify(JSON.parse(t))) return par.slice(0, i + 1) + NET_SKJULT; } catch { /* ikke JSON */ } }
+    if (dybde < 2 && /^[\[{]/.test(t) && /[\]}]$/.test(t)) { try { if (JSON.stringify(netRensJson(JSON.parse(t), 1)) !== JSON.stringify(JSON.parse(t))) return par.slice(0, i + 1) + NET_SKJULT; } catch { /* ikke JSON */ } }
+    // ?next=/cb?code=…: en relativ adresse med egne parametre.
+    if (dybde < 2 && /^\/[^\s]*[?#]/.test(t) && netRensUrl(t, dybde + 1) !== t) return par.slice(0, i + 1) + NET_SKJULT;
     return par;
   }).join('');
 }
@@ -973,7 +986,8 @@ function netRensUrl(url, dybde = 0) {
   s = q >= 0 ? stiDel(s.slice(0, q)) + '?' + netRensParametre(s.slice(q + 1), dybde) : stiDel(s);
   if (hale != null) {   // #access_token=… · #/reset/<link> · #/callback?code=… (en rute med sine egne parametre)
     const hq = hale.indexOf('?');
-    s += '#' + (hq >= 0 ? stiDel(hale.slice(0, hq)) + '?' + netRensParametre(hale.slice(hq + 1), dybde)
+    // (#access_token=…&state=/dash?tab=2 er parametre hele vejen: et = foer ?-tegnet afgoer det.)
+    s += '#' + (hq >= 0 && !hale.slice(0, hq).includes('=') ? stiDel(hale.slice(0, hq)) + '?' + netRensParametre(hale.slice(hq + 1), dybde)
       : hale.includes('=') ? netRensParametre(hale, dybde) : stiDel(hale));
   }
   return netKopi(s.length > NET_LOFT.urlTegn || forLang ? s.slice(0, NET_LOFT.urlTegn) + '…' : s);
@@ -1003,32 +1017,59 @@ function netRensHeaders(headers) {
   }
   return ud;
 }
-// Under et hemmeligt navn: alt skjules i dybden; tal kun for kode-navne. beskederOk (kun i et fejlsvar): en vaerdi, der
-// laeses som en besked, vises.
-function netSkjulAlt(v, talOgsaa, beskederOk = false, dybde = 0) {
+// Navnet, som tal-reglen ser det: smaa bogstaver uden tegn og uden et nummer til sidst (cvv2, pin1, token2) - men MED
+// flertals-s, saa et antal (total_tokens) ikke skjules.
+function netTalNavn(k) { return NET_TALNAVN.test(String(k).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/\d+$/, '')); }
+// Under et hemmeligt navn: alt skjules i dybden. tal gaelder vaerdien selv og dens liste; inde i et objekt afgoer hvert
+// barns eget navn, om dets tal skjules ({"token":{"expires_in":3600}} beholder 3600).
+// besked: false = ingen besked vises · true = en vaerdi, der laeses som en besked, vises · 'liste' = kun som element i en liste.
+function netSkjulAlt(v, tal, besked = false, dybde = 0, iListe = false) {
   if (dybde > 60) return NET_SKJULT;
-  if (typeof v === 'string') return v === '' ? v : beskederOk && netBeskedAgtig(v) ? netRensVaerdi(v) : NET_SKJULT;   // en adresse i beskeden renses stadig
-  if (typeof v === 'number') return talOgsaa ? NET_SKJULT : v;
-  if (Array.isArray(v)) return v.map((e) => netSkjulAlt(e, talOgsaa, beskederOk, dybde + 1));
-  if (v && typeof v === 'object') { const ud = {}; for (const [k, e] of Object.entries(v)) ud[k] = netSkjulAlt(e, talOgsaa, beskederOk, dybde + 1); return ud; }
+  if (typeof v === 'string') return v === '' ? v : (besked === true || (besked === 'liste' && iListe)) && netBeskedAgtig(v) ? netRensVaerdi(v) : NET_SKJULT;   // en adresse i beskeden renses stadig
+  if (typeof v === 'number') return tal ? NET_SKJULT : v;
+  if (Array.isArray(v)) return v.map((e) => netSkjulAlt(e, tal, besked, dybde + 1, true));
+  if (v && typeof v === 'object') {
+    const ud = {};
+    for (const [k, e] of Object.entries(v)) {
+      const l = netNavnDele(k).join('');
+      // Et ekko af det indtastede er aldrig en besked, ogsaa inde i en fejl (Mongoose: errors.password.value).
+      const sendt = NET_VAERDINOEGLER.has(l) || NET_EKKO_UNDER.has(l);
+      ud[k] = netSkjulAlt(e, netTalNavn(k) || NET_VAERDINOEGLER.has(l), sendt ? false : besked, dybde + 1, false);
+    }
+    return ud;
+  }
   return v;
 }
-// Naevner et felt-navn ved siden af («name», «field», «loc», «path» …) noget hemmeligt?
+// Naevner et felt-navn ved siden af («name», «field», «loc», «path», «source» …) noget hemmeligt?
 function netNaevnerHemmeligt(x) {
-  if (typeof x === 'string') return x.length <= 300 && netHemmeligtNavn(x, true);
-  return Array.isArray(x) && x.length <= 20 && x.some((e) => typeof e === 'string' && e.length <= 300 && netHemmeligtNavn(e, true));
+  const tekst = (t) => typeof t === 'string' && t.length <= 300 && netHemmeligtNavn(t, true);
+  if (typeof x === 'string') return tekst(x);
+  if (Array.isArray(x)) return x.length <= 20 && x.some((e) => tekst(e) || (e && typeof e === 'object' && !Array.isArray(e) && (tekst(e.key) || tekst(e.name))));   // valibot: path: [{ key }]
+  return Boolean(x && typeof x === 'object' && (tekst(x.pointer) || tekst(x.parameter) || tekst(x.field) || tekst(x.path)));   // JSON:API: source: { pointer }
 }
-// fejl: true = vi staar i et fejlsvar (status 400 og op) eller under et fejl-navn - kun dér vises en besked under et
-// hemmeligt navn. 'ekko' = vi staar i det, der blev sendt (input, body, config, headers …): dér vises ingen besked, og det
-// klaeber i dybden. iHemObjekt: forrige niveau var et objekt under «session»/«auth»/«authorization» - dets id og value skjules.
-function netRensJson(x, dybde = 0, fejl = false, iHemObjekt = false) {
+// En tekst i et svar: cookie-linjer, "navn": "vaerdi" inde i teksten (graphql-js skriver det indtastede ind i sin besked),
+// adresser, former og navn=vaerdi uden anfoerselstegn.
+function netRensStreng(x, beskederOk = false) {
+  let s = String(x);
+  if (s.length < 4) return s;
+  if (/cookie/i.test(s)) s = s.replace(NET_COOKIE_LINJE, (_m, foran) => foran + NET_SKJULT);
+  if (/[\x22\x27]/.test(s) || s.includes('&quot;')) s = netRensNavnPar(s, beskederOk);
+  return netRensPar(netRensVaerdi(s));
+}
+// fejl: hvor staar vi? false = et almindeligt svar · 'status' = et fejlsvar efter sin status (400 og op) · 'navn' = under et
+// fejl-navn (error, errors, detail …) · 'ekko' = i det, der blev SENDT (input, body, config, headers …), og det klaeber i dybden.
+// En besked under et hemmeligt navn vises kun i 'navn' - og i 'status' kun som element i en liste ("password": ["is too
+// short"]): en tekst direkte under navnet kan lige saa godt vaere en adgangsfrase.
+// gaaet: vi staar inde i et objekt under «session»/«auth»/«authorization», som gennemgaas navn for navn.
+function netRensJson(x, dybde = 0, fejl = false, gaaet = false) {
+  if (fejl === true) fejl = 'navn';
   if (dybde > 60) return NET_SKJULT;   // dybere end noget aerligt svar
   if (Array.isArray(x)) {
     // ["Authorization", "…"] og ["token", "…"]: et navn og dets vaerdi som par.
     if (x.length === 2 && typeof x[0] === 'string' && (typeof x[1] === 'string' || typeof x[1] === 'number') && netNaevnerHemmeligt(x[0])) {
       return [x[0], x[1] === '' ? '' : NET_SKJULT];
     }
-    return x.map((v) => netRensJson(v, dybde + 1, fejl, iHemObjekt));
+    return x.map((v) => netRensJson(v, dybde + 1, fejl, gaaet));
   }
   if (x && typeof x === 'object') {
     const noegler = Object.keys(x);
@@ -1039,18 +1080,25 @@ function netRensJson(x, dybde = 0, fejl = false, iHemObjekt = false) {
     const tokenPar = lavt.includes('access') && lavt.includes('refresh');
     const ud = {};
     noegler.forEach((k, i) => {
-      const v = x[k];
-      const erObjekt = v && typeof v === 'object' && !Array.isArray(v);
+      const v = x[k], l = lavt[i];
+      const erObjekt = v && typeof v === 'object';
+      const videre = fejl === 'ekko' || NET_EKKO_UNDER.has(l) ? 'ekko' : NET_FEJLNAVNE.has(l) ? 'navn' : fejl;
       // Et ekko er aldrig en besked - heller ikke naar vaerdien ligger et lag nede (Yup: path ved siden af params.originalValue).
-      if (ekko && (NET_VAERDINOEGLER.has(lavt[i]) || NET_EKKO_UNDER.has(lavt[i]))) ud[k] = netSkjulAlt(v, true, false);
-      else if (tokenPar && (lavt[i] === 'access' || lavt[i] === 'refresh')) ud[k] = netSkjulAlt(v, false, false);
-      else if (iHemObjekt && NET_I_HEMOBJEKT.has(lavt[i]) && !erObjekt) ud[k] = netSkjulAlt(v, true, false);
-      else if (netHemmeligtNavn(k)) {
+      if (ekko && NET_VAERDINOEGLER.has(l)) ud[k] = netSkjulAlt(v, true, false);
+      else if (ekko && NET_EKKO_UNDER.has(l)) ud[k] = netSkjulAlt(v, false, false);
+      else if (tokenPar && (l === 'access' || l === 'refresh')) ud[k] = netSkjulAlt(v, false, false);
+      else if (gaaet && !netHemmeligtNavn(k)) {
+        // Inde i et gennemgaaet objekt vises kun det, der BESKRIVER (status, reason, expires …); alt andet skjules.
+        if (erObjekt) ud[k] = netRensJson(v, dybde + 1, videre, !NET_GAAET_NORMALT.has(l));   // user, profile … laeses som altid
+        else if (typeof v === 'boolean' || v == null || NET_GAAET_VIS.has(l) || /^(expire|expir|created|updated|issued|last)/.test(l)) ud[k] = netRensJson(v, dybde + 1, videre);
+        else ud[k] = netSkjulAlt(v, true, false);
+      } else if (netHemmeligtNavn(k)) {
         const dele = netNavnDele(k);
-        // {"authorization":{"status":"declined"}}, {"session":{"user":…}}: objektet gennemgaas navn for navn.
-        if (erObjekt && NET_OBJEKT_OK.has(dele[dele.length - 1])) ud[k] = netRensJson(v, dybde + 1, fejl, true);
-        else ud[k] = netSkjulAlt(v, NET_TALNAVN.test(String(k).toLowerCase().replace(/[^a-z0-9]/g, '')), fejl === true);
-      } else ud[k] = netRensJson(v, dybde + 1, fejl === 'ekko' || NET_EKKO_UNDER.has(lavt[i]) ? 'ekko' : (fejl || NET_FEJLNAVNE.has(lavt[i])));
+        // {"authorization":{"status":"declined"}}, {"session":{"user":…}}: objektet gennemgaas navn for navn - men kun naar
+        // «session»/«auth» er det ENESTE hemmelige i navnet (tokenAuth og secretSession skjules helt).
+        if (erObjekt && !Array.isArray(v) && NET_OBJEKT_OK.has(dele[dele.length - 1]) && !netHemmeligtNavn(dele.slice(0, -1).join('_'))) ud[k] = netRensJson(v, dybde + 1, videre, true);
+        else ud[k] = netSkjulAlt(v, netTalNavn(k), NET_EKKO_UNDER.has(l) ? false : fejl === 'navn' ? true : fejl === 'status' ? 'liste' : false);
+      } else ud[k] = netRensJson(v, dybde + 1, videre);
     });
     return ud;
   }
@@ -1058,12 +1106,15 @@ function netRensJson(x, dybde = 0, fejl = false, iHemObjekt = false) {
     // JSON i en streng («d»: "{\"access_token\":…}", axios' config.data) renses som JSON.
     const t = x.trim();
     if (dybde < 8 && t.length > 1 && t.length <= NET_LOFT.bodyRaaMaks && /^[\[{]/.test(t) && /[\]}]$/.test(t)) { try { return JSON.stringify(netRensJson(JSON.parse(t), dybde + 1, fejl)); } catch { /* ikke JSON */ } }
-    return netRensVaerdi(x);
+    // En relativ adresse med parametre: "/auth/callback?code=…".
+    if (/^[/?#][^\s]*$/.test(t) && /[?#]/.test(t) && t.includes('=')) return netRensUrl(t);
+    return netRensStreng(x);
   }
   return x;
 }
 // Fri tekst, HTML, XML, YAML og JSON, der ikke kan laeses: renses paa navn, hvor et navn kan ses, og ellers paa form.
-function netRensFritekst(tekst, beskederOk = false) {
+// "navn": "vaerdi" i en tekst - i de staveformer, den findes i.
+function netRensNavnPar(tekst, beskederOk = false) {
   let s = String(tekst);
   const skjul = (navn, vaerdi) => netHemmeligtNavn(navn) && vaerdi !== '' && !(beskederOk && netBeskedAgtig(vaerdi));
   // "navn": "vaerdi" · navn = 'vaerdi' · 'navn' => 'vaerdi' (PHP, Ruby)
@@ -1072,6 +1123,17 @@ function netRensFritekst(tekst, beskederOk = false) {
   // \"navn\":\"vaerdi\" - JSON, der er skrevet ind i en side som tekst (fx Next.js' data til server-komponenter)
   s = s.replace(/\\\x22([A-Za-z_][\w.\-]{1,60})\\\x22(\s*:\s*)\\\x22([^\x22\\]{0,4000})\\\x22/g,
     (m, navn, skille, vaerdi) => (skjul(navn, vaerdi) ? `\\\x22${navn}\\\x22${skille}\\\x22${NET_SKJULT}\\\x22` : m));
+  // &quot;navn&quot;:&quot;vaerdi&quot; - JSON i en HTML-attribut (Inertia's data-page)
+  s = s.replace(/&quot;([A-Za-z_][\w.\-]{1,60})&quot;(\s*:\s*)&quot;((?:(?!&quot;)[^\x22<>]){0,4000})&quot;/g,
+    (m, navn, skille, vaerdi) => (skjul(navn, vaerdi) ? `&quot;${navn}&quot;${skille}&quot;${NET_SKJULT}&quot;` : m));
+  return s;
+}
+function netRensFritekst(tekst, beskederOk = false) {
+  let s = String(tekst);
+  const skjul = (navn, vaerdi) => netHemmeligtNavn(navn) && vaerdi !== '' && !(beskederOk && netBeskedAgtig(vaerdi));
+  // «cookie: a=1; b=2» i en fejlside: resten af linjen er cookies, uanset hvad de hedder.
+  s = s.replace(NET_COOKIE_LINJE, (_m, foran) => foran + NET_SKJULT);
+  s = netRensNavnPar(s, beskederOk);
   // <password>vaerdi</password> · <AccessToken expires="3600">vaerdi</AccessToken> · <wsse:Password Type="…">vaerdi</wsse:Password>
   s = s.replace(/<([A-Za-z_][\w.\-:]{1,60})(\s[^<>]{0,500})?>([^<>]{1,4000})<\/\1>/g,
     (m, navn, attr, vaerdi) => (skjul(navn, vaerdi) ? `<${navn}${attr || ''}>${NET_SKJULT}</${navn}>` : m));
@@ -1082,8 +1144,10 @@ function netRensFritekst(tekst, beskederOk = false) {
       ? tag.replace(/\b(value|content)(\s*=\s*)(?:([\x22\x27])[^\x22\x27]{0,4000}\3|[^\s\x22\x27<>]{1,4000})/i, (_m, a, lig, q) => `${a}${lig}${q || ''}${NET_SKJULT}${q || ''}`)
       : tag;
   });
-  // navn: vaerdi (YAML, .properties) - kun hele linjer
+  // navn: vaerdi (YAML, .properties) og [navn] => vaerdi (PHP's print_r) - kun hele linjer
   s = s.replace(/^([ \t]*)([A-Za-z_][\w.\-]{1,60})([ \t]*[:=][ \t]*)([^\s\x22\x27#<>{}\[\]][^\r\n]{0,2000})$/gm,
+    (m, ind, navn, skille, vaerdi) => (skjul(navn, vaerdi.trim()) ? `${ind}${navn}${skille}${NET_SKJULT}` : m));
+  s = s.replace(/^([ \t]*\[)([A-Za-z_][\w.\-]{1,60})(\][ \t]*=>[ \t]*)([^\r\n]{1,2000})$/gm,
     (m, ind, navn, skille, vaerdi) => (skjul(navn, vaerdi.trim()) ? `${ind}${navn}${skille}${NET_SKJULT}` : m));
   return netRensPar(netRensVaerdi(s));
 }
@@ -1100,12 +1164,12 @@ function netRensTekst(tekst, mime = '', status = null) {
   if (m.includes('json') || /^[\[{]/.test(trimmet)) {
     let laest = false;
     const lignerJson = (t) => /^[\[{]/.test(t) && /[\]}]$/.test(t);
-    if (lignerJson(trimmet)) { try { s = JSON.stringify(netRensJson(JSON.parse(trimmet), 0, fejl)); laest = true; } catch { /* maaske linjer af JSON */ } }
+    if (lignerJson(trimmet)) { try { s = JSON.stringify(netRensJson(JSON.parse(trimmet), 0, fejl ? 'status' : false)); laest = true; } catch { /* maaske linjer af JSON */ } }
     if (!laest) {
       // Linjer af JSON - men kun hvis HVER linje ligner JSON: ellers kostede en krop paa 400.000 tegn 79.000 fejlede forsoeg (maalt).
       const linjer = trimmet.split(/\r?\n/);
       if (linjer.length > 1 && linjer.every((l) => !l.trim() || lignerJson(l.trim()))) {
-        try { s = linjer.map((l) => (l.trim() ? JSON.stringify(netRensJson(JSON.parse(l), 0, fejl)) : l)).join('\n'); laest = true; } catch { /* ikke NDJSON */ }
+        try { s = linjer.map((l) => (l.trim() ? JSON.stringify(netRensJson(JSON.parse(l), 0, fejl ? 'status' : false)) : l)).join('\n'); laest = true; } catch { /* ikke NDJSON */ }
       }
     }
     if (!laest) s = netRensFritekst(s, fejl);
@@ -1182,11 +1246,13 @@ chrome.storage.onChanged.addListener((aendringer, omraade) => {
 // Posterne rummer KUN rensede adresser og headere. Ingen kroppe.
 const netOptagelser = new Map();
 function netAktiv(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && o.aktiv); }
+// I brug: aktiv, eller ved at starte (pladsen er taget, Chrome har ikke svaret endnu) - saa slukker ingen Network under den.
+function netIBrug(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && (o.aktiv || !o.afbrudt)); }
 // Network-domaenet slukkes, naar ingen bruger det: ellers bliver Chrome ved med at sende brugerens senere trafik til
 // service workeren og gemme svarenes kroppe. tabId -> antal wait_for_network i gang (de taender og slukker selv).
 const netVenter = new Map();
 function netSluk(tabId) {
-  if (netAktiv(tabId) || netVenter.has(tabId)) return;
+  if (netIBrug(tabId) || netVenter.has(tabId)) return;
   // Direkte til Chrome, uden om cdpSend: den ville koble debuggeren til igen, og er den vaek, er Network allerede slukket.
   try { Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Network.disable', {})).catch(() => {}); } catch { /* intet at slukke */ }
 }
@@ -1290,7 +1356,7 @@ const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, C
   'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
   'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
   'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. A JSON body is ' +
-  'parsed and written out again, so its formatting and very large numbers can differ from what was sent.';
+  'parsed and written out again, so its formatting, duplicate keys and numbers outside JavaScript\'s range can differ from what was sent.';
 const NET_NOTE_DAEKNING = 'Requests made by frames from another site and by workers may not be captured.';
 
 // Sessionens optagelse til read og stop: den paa tab_id, ellers den paa den aktive fane, ellers sessionens eneste.
@@ -9234,17 +9300,30 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
                     bodyUr = setTimeout(() => ok(null), bodyFrist);
                   }),
                 ]).finally(() => clearTimeout(bodyUr)).then(bodyResult => {
+                  // 1.35 (#134, to reviews): svaret renses som i browser_network. Det er dette vaerktoej, der kaldes efter hvert
+                  // klik, saa det er her, en token i et svar ellers havner i samtalen ved et uheld.
+                  let body = null, bodyNote;
+                  if (typeof bodyResult?.body === 'string' && bodyResult.body) {
+                    if (bodyResult.base64Encoded) body = bodyResult.body.substring(0, 5000);   // binaert indhold, som foer
+                    else {
+                      const renset = netRensTekst(bodyResult.body, eventParams.response?.mimeType || '', status);
+                      if (renset.forStor) bodyNote = `The body is ${renset.forStor} characters, more than this tool reads; it is not shown.`;
+                      else body = renset.tekst.substring(0, 5000) || null;
+                    }
+                  }
                   resolve({
                     ok: true,
-                    url,
+                    url: netRensUrl(url),
                     status,
                     method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
-                    body: bodyResult?.body?.substring(0, 5000) || null,
+                    body,
+                    ...(bodyNote ? { body_note: bodyNote } : {}),
+                    note: 'Secret-looking values in the URL and the body are shown as REDACTED (the same rules as browser_network: by name and shape).',
                   });
                 }).catch(() => {
                   resolve({
                     ok: true,
-                    url,
+                    url: netRensUrl(url),
                     status,
                     method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
                     body: null,
@@ -9257,7 +9336,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         });
 
         // #134: koerer browser_network paa fanen, lever dens optagelse af Network-domaenet - det slukkes ikke her.
-        if (!netAktiv(tab.id) && netVenter.get(tab.id) === 1) await cdpSend(tab.id, 'Network.disable', {});
+        if (!netIBrug(tab.id) && netVenter.get(tab.id) === 1) await cdpSend(tab.id, 'Network.disable', {});
         return result;
       } finally {
         const tilbage = (netVenter.get(tab.id) || 1) - 1;
