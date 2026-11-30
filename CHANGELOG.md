@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
+[@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
+`button:text(Add photo)` the call failed with only `Error: Uncaught`: both tools put the selector straight into
+`document.querySelector`, which throws on a text selector, and the message was lost on the way back. A text selector now finds
+its target the way `browser_click` does. A text target that is not on the page answers `trigger-not-found` with the selector, and
+an invalid CSS selector answers `invalid-selector`, like the other tools.
+
 **A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
 [@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is
 not in front, `browser_click` falls back to a script click and judges it in the same instant as the click, so a page that
