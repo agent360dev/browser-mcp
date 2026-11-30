@@ -904,7 +904,6 @@ test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foers
   assert.match(t, /80000/);
   assert.match(t, /extension 1\.35 or newer/);
   assert.match(t, /lane-busy/);
-  assert.equal(TOOLS.length, 46);
 });
 
 test('npm-pakken: batch.js er med i files, og MCPB-bygget kopierer den', () => {

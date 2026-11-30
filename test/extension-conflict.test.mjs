@@ -478,7 +478,9 @@ test('agenten faar advarslen i vaerktoejssvaret én gang pr. aendring', () => {
 test('alle tre svarveje i vaerktoejskaldet gaar gennem medForbindelsesNote, og stderr faar den ogsaa', () => {
   // R63 (Astra): alle svar - ogsaa de tidlige (afvist upload, ukendt vaerktoej, browser_about) - gaar gennem én indpakning.
   // 1.32 (S5): indpakningen faar den bane kaldet gik til (en partition har sine egne noter); den er stadig den eneste vej ud.
-  assert.match(kilde, /mcpServer\.setRequestHandler\(CallToolRequestSchema, async \(request\) => \{\n  const kald = \{ bane: standardBane \};\n  return medForbindelsesNote\(await kaldVaerktoej\(request, kald\), kald\.bane\);\n\}\);/);
+  // 1.35 (browser_batch): indpakningen faar ogsaa klientens afbrydelsessignal (extra.signal) og lægger en opgivet batchs svar foran det
+  // naeste svar paa banen - men svaret gaar stadig ud ad præcis ÉN vej, medForbindelsesNote, og et trin i en batch gaar ikke gennem den.
+  assert.match(kilde, /mcpServer\.setRequestHandler\(CallToolRequestSchema, async \(request, extra\) => \{\n  const kald = \{ bane: standardBane, signal: extra\?\.signal \};\n  const svar = await kaldVaerktoej\(request, kald\);\n[\s\S]*?  return medForbindelsesNote\(svar, kald\.bane\);\n\}\);/);
   assert.equal((kilde.match(/setRequestHandler\(CallToolRequestSchema/g) || []).length, 1);
   assert.equal((kilde.match(/medForbindelsesNote\(/g) || []).length, 2, 'kun definitionen og indpakningen - ingen svarvej skal huske den selv');
   assert.match(udtraek('advarOmKonflikt'), /const profiler = [^;]*forbindelsesAdvarsel\(bane\);[\s\S]*process\.stderr\.write\(`\[MCP\] WARNING: \$\{profiler\}/);
