@@ -329,3 +329,31 @@ test('#95 delta-review: kontakten slaas kun fra gennem npx, naar processerne ikk
   assert.match(win.advarsel, /BROWSER_MCP_KEEP_TABS is off for this server/, 'brugeren faar ikke at vide, at kontakten er slaaet fra');
   assert.match(srv, /keepTabs: bane\.medPid \? BEHOLD\.virker : false/, 'sendelinjen bruger ikke afgoerelsen');
 });
+
+// ── #95 (30/11): popuppen taeller ikke beholdte sessioner som aktive ──────────────────────────────────────────────────
+test('#95: popuppen taeller en beholdt eller parkeret session som beholdt, ikke som aktiv', async () => {
+  const vm = await import('node:vm');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const rod = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const el = new Map();
+  const node = (id) => { if (!el.has(id)) el.set(id, { id, value: '', textContent: '', innerHTML: '', className: '', classList: { toggle() {} }, addEventListener() {} }); return el.get(id); };
+  const lager = { mcpConnected: true, mcpCount: 1, actionLog: [], sessions: {
+    9876: { label: 'Claude 1', color: 'blue', tabIds: [1] },
+    9877: { label: 'Claude 2', color: 'red', tabIds: [2], beholdt: true },
+    '-9878': { label: 'Claude 3', color: 'green', tabIds: [3], beholdt: true },
+  } };
+  const ctx = { document: { getElementById: node },
+    chrome: { runtime: { sendMessage: async () => ({ ok: true }) },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d, ...lager }), set: (_o, cb) => cb && cb() } },
+      tabs: { get: async (id) => ({ id, url: 'https://x/' + id }) } },
+    navigator: { clipboard: { writeText() {} } }, setTimeout: () => 0, Promise, Date, JSON, Object, String, Array, Number };
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(join(rod, 'extension/popup.js'), 'utf8'), ctx, { filename: 'popup.js' });
+  await vent(20);
+  assert.match(node('label').textContent, /1 active session\b/, `beholdte sessioner blev talt som aktive: ${node('label').textContent}`);
+  const kort = node('sessions').innerHTML;
+  assert.equal((kort.match(/kept for its client/g) || []).length, 2, 'de to beholdte sessioner vises ikke som beholdt');
+  assert.ok(!/port -9878/.test(kort), 'den parkerede session vises med sin negative noegle');
+  assert.match(kort, /port 9876/, 'den levende session mistede sin port');
+});

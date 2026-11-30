@@ -8964,7 +8964,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           clearTimeout(timer);
           if (result.action !== 'done' && result.action !== 'skip') eraseAskPrompt(tab.id, askId);
           // Restore badge
-          const count = sessions.size;
+          const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
           chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
           notifKlar.then(() => chrome.notifications.clear(notifId)).catch(() => {});
