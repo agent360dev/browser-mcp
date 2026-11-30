@@ -94,7 +94,11 @@ test('pdf: en aaben JavaScript-boks, udvidelsers sider og kildevisning afvises, 
     await assert.rejects(s.pdf(), /as PDF/, url);
     assert.equal(s.print().length, 0, `${url}: Chrome blev bedt om en PDF`);
   }
-  for (const url of ['http://localhost:3000/', 'file:///Users/x/side.html']) assert.equal(ren(await sele({ url }).pdf()).ok, true, `${url} blev afvist`);
+  for (const url of ['http://localhost:3000/', 'file:///Users/x/side.html', 'data:text/html,<h1>x</h1>', 'blob:https://x.dk/8c1e']) assert.equal(ren(await sele({ url }).pdf()).ok, true, `${url} blev afvist`);
+  // P5: en aktiv fane paa chrome:// afvises med sin egen adresse, og der oprettes ingen tom fane.
+  const krom = sele({ url: 'chrome://settings/' });
+  await assert.rejects(krom.pdf(), /Cannot save chrome: pages as PDF/);
+  assert.equal(krom.u.optager.til('tabs.create').length, 0, 'en tom fane blev oprettet');
 });
 
 test('pdf: en tom fane afvises, foer Chrome bliver bedt om en PDF', async () => {
@@ -132,8 +136,9 @@ test('pdf: en PDF over loftet baeres ikke hjem, og en Chrome, der aldrig svarer,
   const t = Date.now();
   const r2 = ren(await haenger.pdf());
   assert.equal(r2.error, 'pdf-timeout', `en haengende udskrift svarede ${JSON.stringify(r2).slice(0, 160)}`);
-  // Det er KALDETS egen frist, der falder (review 30/11: foer faldt Chromes 20 s foerst og gav pdf-failed med det forkerte raad).
-  assert.ok(Date.now() - t < 400, `svaret kom foerst efter ${Date.now() - t} ms: kaldets frist foelger ikke PDF-fristen`);
+  // Ingen stram vaegur-graense (delta-review 30/11: < 400 ms fejlede 3 af 4 gange under load 58). At det er KALDETS egen frist,
+  // der falder, bevises af naeste proeve (cdpFrist = PDF-fristen) - og af svaret: Chromes egen frist var pdf-failed foer.
+  assert.ok(Date.now() - t < 10000, `svaret kom foerst efter ${Date.now() - t} ms`);
   assert.match(r2.note, /nothing was saved/);
 });
 
@@ -281,16 +286,25 @@ test('pdf-serveren: data, der ikke er en PDF, skrives ikke, og udvidelsens fejlk
   assert.ok(!existsSync(join(arbejd, 'inde', 'timeout.pdf')));
 });
 
-test('pdf-serveren: en mappe, der ikke findes endnu, oprettes - men NUL, ~, et for langt navn og en fil som forfader afvises foer kaldet', { timeout: 150000 }, async () => {
+test('pdf-serveren: en mappe, der ikke findes endnu, oprettes - men NUL, ~/, en Windows-sti, et for langt navn og en fil som forfader afvises foer kaldet', { timeout: 200000 }, async () => {
   const svar = await gemPdf({ path: 'ny/mappe/x.pdf' });
   assert.deepEqual(readFileSync(join(arbejd, 'ny', 'mappe', 'x.pdf')), PDF, `en ny undermappe blev ikke oprettet: ${svar.slice(0, 200)}`);
   const foer = pdfKald;
   assert.match(await gemPdf({ path: 'nul\0.pdf' }), /NUL character/);
   assert.match(await gemPdf({ path: '~/x.pdf' }), /is not expanded/);
-  assert.match(await gemPdf({ path: 'a'.repeat(300) + '/x.pdf' }), /longer than 255 bytes/);
+  if (process.platform !== 'win32') assert.match(await gemPdf({ path: 'C:\\Users\\x\\drev.pdf' }), /is a Windows path/);
+  assert.match(await gemPdf({ path: 'a'.repeat(300) + '/x.pdf' }), /longer than 255/);
   assert.match(await gemPdf({ path: 'findes.pdf/x.pdf' }), /is a file, not a folder/);
   assert.equal(pdfKald, foer, 'udvidelsen blev bedt om en PDF, selv om stien kunne afvises paa forhaand');
   assert.ok(!existsSync(join(arbejd, '~')) && !existsSync(join(arbejd, 'a'.repeat(300))), 'en afvist sti efterlod en mappe');
+  // … og lovlige navne, der ligner: «~kladde.pdf», og et navn paa 128 «æ» (260 bytes, men lovligt paa macOS og Windows).
+  const tilde = await gemPdf({ path: '~kladde.pdf' });
+  assert.ok(existsSync(join(arbejd, '~kladde.pdf')), `~kladde.pdf blev afvist: ${tilde.slice(0, 160)}`);
+  if (process.platform !== 'linux') {
+    const langt = 'æ'.repeat(128) + '.pdf';
+    const r = await gemPdf({ path: langt });
+    assert.ok(existsSync(join(arbejd, langt)), `et lovligt navn paa 128 tegn blev afvist: ${r.slice(0, 160)}`);
+  }
 });
 
 // Review 30/11: de to vagter herunder havde ingen proeve (en mutant, der oprettede mappen foer det andet tjek, og en, der kun
@@ -333,10 +347,12 @@ test('pdf-serveren: serveren har sit eget loft og sin egen PDF-dom, og PDF-data 
   assert.ok(!existsSync(join(arbejd, 'inde', 'stor.pdf')), 'en PDF over serverens loft blev skrevet');
   const paaLoftet = await gemPdf({ path: 'inde/paa-loftet.pdf' }, godtSvar, { BROWSER_MCP_TEST_PDF_MAX_BASE64: String(PDF64.length) });
   assert.ok(existsSync(join(arbejd, 'inde', 'paa-loftet.pdf')), `en PDF praecis paa loftet blev afvist: ${paaLoftet.slice(0, 160)}`);
-  // Begynder som en PDF, men slutter ikke som en.
-  const udenSlut = await gemPdf({ path: 'inde/uden-slut.pdf' }, () => ({ ok: true, pdf: Buffer.from('%PDF-1.4\n#!/bin/sh\necho owned\n').toString('base64') }));
-  assert.match(udenSlut, /not a PDF/);
-  assert.ok(!existsSync(join(arbejd, 'inde', 'uden-slut.pdf')));
+  // Begynder som en PDF, men slutter ikke som en - ogsaa naar %%EOF staar laengere fremme i filen, og naar den er for kort.
+  for (const [navn, data] of [['uden-slut', '%PDF-1.4\n#!/bin/sh\necho owned\n'], ['eof-tidligt', '%PDF-1.4\n%%EOF\n' + 'x'.repeat(2000)], ['for-kort', '%PDF-%%EOF']]) {
+    const r = await gemPdf({ path: `inde/${navn}.pdf` }, () => ({ ok: true, pdf: Buffer.from(data).toString('base64') }));
+    assert.match(r, /not a PDF/, `${navn}: ${r.slice(0, 160)}`);
+    assert.ok(!existsSync(join(arbejd, 'inde', `${navn}.pdf`)), `${navn} blev skrevet`);
+  }
   // Et fejlsvar, der alligevel baerer data, og et ok-svar uden data.
   const fejlMedData = await gemPdf({ path: 'inde/fejl.pdf' }, () => ({ ok: false, error: 'pdf-failed', pdf: PDF64 }));
   assert.ok(!fejlMedData.includes(PDF64), 'PDF-data fra et fejlsvar gik ud til modellen');

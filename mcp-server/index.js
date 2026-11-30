@@ -1755,6 +1755,9 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       // R174 (Opus): en MAPPE ved navn x.png fik teksten «points outside (through a link)» (en mappe har nlink > 1).
       if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no screenshot was taken. Choose a file name.`);
       skaermStiInde(args.path);   // arbejdsmappen og links - foer optagelsen
+      // 1.35 (review af browser_pdf 30/11, maalt): overwrite paa en navngiven pipe frøs hele serveren - skrivningen ventede paa
+      // en laeser, der aldrig kom. Noget, der findes og ikke er en almindelig fil, skrives der aldrig til.
+      if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no screenshot was taken. Choose another name.`);
       if (args.overwrite !== true) {
         if (st && st.isFile() && st.nlink === 1) {
           throw new Error(`A file already exists at ${oensket}, and no screenshot was taken. Pass overwrite: true to replace it, or ` +
@@ -1773,12 +1776,15 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       }
       const raa = String(args.path);
       if (raa.includes('\0')) throw new Error('path contains a NUL character. No PDF was made.');
-      if (raa.startsWith('~')) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
+      if (/^~(?:[\\/]|$)/.test(raa)) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
+      if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raa)) throw new Error(`"${raa}" is a Windows path, and this server runs on ${process.platform}: give a path inside the working directory. No PDF was made.`);
       const oensket = resolve(process.cwd(), raa);
       if (!/\.pdf$/i.test(oensket)) {
         throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
       }
-      if (oensket.split(sep).some((del) => Buffer.byteLength(del) > 255)) throw new Error('A name in path is longer than 255 bytes, which no file system here takes. No PDF was made.');
+      // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
+      const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
+      if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. No PDF was made.`);
       let st = null; try { st = lstatSync(oensket); } catch {}
       if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
       skaermStiInde(args.path);   // arbejdsmappen og links
@@ -1875,6 +1881,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
           throw new Error(`path must end in .png ("${args.path}"): a screenshot is PNG data, and it is only saved as a .png file.`);
         }
         const erstat = args.overwrite === true;
+        { let st2 = null; try { st2 = lstatSync(targetPath); } catch {} if (st2 && !st2.isFile()) throw new Error(`${targetPath} is not a regular file, and nothing was written. Choose another name.`); }
         mkdirSync(dirname(targetPath), { recursive: true });
         // wx er atomisk: findes filen, skrives der intet - ogsaa hvis den blev oprettet lige foer.
         try {
