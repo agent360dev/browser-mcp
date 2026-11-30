@@ -633,7 +633,9 @@ test('#134 r4 F4-F8: navne med akronymer og tal, koder, tal under hemmelige navn
   const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
   const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
   const H = 'HEMMELIG9x7Kq2';
-  for (const navn of ['OTPCode', 'otpcode', 'smscode', 'authcode', 'oneTimeCode', 'emailCode', 'device_code', 'token2', 'secret1', 'apiKey2', 'APIKey', 'password1', 'x-api-key-v2']) {
+  // (AWSKey, SSHKey og SMSOtp fanges kun, naar et akronym deles fra det naeste ord.)
+  for (const navn of ['OTPCode', 'otpcode', 'smscode', 'authcode', 'oneTimeCode', 'emailCode', 'device_code', 'token2', 'secret1', 'apiKey2', 'APIKey', 'password1', 'x-api-key-v2',
+    'AWSKey', 'SSHKey', 'SMSOtp']) {
     assert.ok(!J({ [navn]: H }).includes(H), `JSON-navnet ${navn} slap igennem`);
   }
   const r = u.hent('netRensUrl');
