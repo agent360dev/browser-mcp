@@ -279,7 +279,7 @@ All six are optional. None is needed for normal use.
 |------|-------------|
 | `browser_fetch` | HTTPS request from the extension (bypasses the page's CORS and CSP), without your browser cookies (none are sent, none are stored) - pass a token in headers; plain http only to 127.0.0.1 |
 | `browser_wait_for_network` | Wait for specific API call to complete |
-| `browser_network` | From 1.35: capture a tab's requests (`start`), list them with status, type and time and read chosen bodies (`read`), end it (`stop`). Secrets are redacted by name and shape before anything leaves the extension |
+| `browser_network` | From 1.35: capture a tab's requests (`start`), list them with status, type and time and read chosen response bodies (`read`), end it (`stop`). Request bodies are not captured, and secrets are redacted by name and shape before anything leaves the extension |
 | `browser_extract_token` | Open a known provider's API page and get instructions for finding or creating the token there (9 providers, below); it reads nothing itself |
 
 ### CAPTCHA Solving
