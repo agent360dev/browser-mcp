@@ -34,6 +34,7 @@ function sele({ url = 'https://x.dk/faktura', print = () => ({ data: PDF64 }), b
     'debugger.getTargets': [{ tabId: 1, attached: true }],
     'tabs.get': { id: 1, url, title: 'Faktura 42', windowId: 1, active: true },
     'tabs.query': [{ id: 1, url, title: 'Faktura 42', windowId: 1, active: true }],
+    'tabs.create': (o) => ({ id: 5, url: (o && o.url) || 'about:blank', windowId: 1, active: false }),
     'debugger.sendCommand': (_m, metode, p) => {
       kald.push([metode, p]);
       return metode === 'Page.printToPDF' ? print(p) : {};
@@ -95,6 +96,11 @@ test('pdf: en aaben JavaScript-boks, udvidelsers sider og kildevisning afvises, 
     assert.equal(s.print().length, 0, `${url}: Chrome blev bedt om en PDF`);
   }
   for (const url of ['http://localhost:3000/', 'file:///Users/x/side.html', 'data:text/html,<h1>x</h1>', 'blob:https://x.dk/8c1e']) assert.equal(ren(await sele({ url }).pdf()).ok, true, `${url} blev afvist`);
+  // Uden en aktiv fane giver fane-opslaget sessionens tomme fane: den afvises ogsaa (mutant E13: den sene kontrol bar alene dette).
+  const ingen = sele({ url: 'about:blank' });
+  Object.assign(ingen.u.hent('sessions').get(9876), { activeTabId: null, tabIds: new Set() });
+  await assert.rejects(ingen.pdf(), /Cannot save about: pages as PDF/);
+  assert.equal(ingen.print().length, 0, 'Chrome blev bedt om en PDF af en tom fane');
   // P5: en aktiv fane paa chrome:// afvises med sin egen adresse, og der oprettes ingen tom fane.
   const krom = sele({ url: 'chrome://settings/' });
   await assert.rejects(krom.pdf(), /Cannot save chrome: pages as PDF/);
