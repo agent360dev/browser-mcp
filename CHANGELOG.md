@@ -10,10 +10,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
 deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,
 a path outside the working directory, more than 2 screenshots or a step that cannot fit `budget_ms` (default 50 s), and nothing
-runs. It stops at the first failure (an error, a dialog, a CAPTCHA, a field that does not show the value) and says which steps
-ran and which did not; after an uncertain step (`maybe_landed`, `unknown`, `unverified`) only reading steps still run, and it
-stops before the next action. While a
-batch runs, other calls on its lane answer `lane-busy`. The values you fill in are never repeated in the answer.
+runs. It stops at the first failure (an error, a dialog, a CAPTCHA, a field that does not show the value, a field the page's own
+state has not heard: `framework_did_not_hear`) and says which steps ran and which did not; a stopping step that answered
+`sent: false` never reached the page and is counted as not run. After an uncertain step (`maybe_landed`, `unknown`, `unverified`,
+`cleared_by_page`) only reading steps still run, and it stops before the next action. While a batch runs, other calls on its lane
+answer `lane-busy`, and a batch answers `lane-busy` while a single call is still running on its lane. The values you fill in
+are not repeated in the step lines, and a stopping step's answer (and the note kept when the client cancels) hides them: `value`,
+`actual`, `expected` and any text you sent are replaced by a marker. A page you read can still show them.
 `browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
 `browser_provide_feedback` and `browser_batch` itself cannot be steps. It needs the 1.35 extension, which says so when it
 connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_emulate`, `browser_pdf` and

@@ -263,7 +263,7 @@ All six are optional. None is needed for normal use.
 | `browser_double_click` | True double-click (two trusted press/release pairs); answers `covered` when the mouse would not reach it |
 | `browser_right_click` | Right-click to open page-level context menus; answers `covered` when the mouse would not reach it |
 | `browser_click_xy` | Escape hatch: click at raw viewport coordinates (CSS pixels) with trusted mouse events |
-| `browser_batch` | From 1.35: run up to 25 steps in one call, each a browser_ tool with its own arguments (navigate, fill, click, wait, read). The whole list is checked before anything is sent; it stops at the first failure or uncertain step and says which steps ran and which did not. `browser_ask_user`, `browser_solve_captcha` and a few others cannot be steps. Needs the 1.35 extension. |
+| `browser_batch` | From 1.35: run up to 25 steps in one call, each a browser_ tool with its own arguments (navigate, fill, click, wait, read). The whole list is checked before anything is sent; a failure stops it, after an uncertain step only reading steps still run and it stops before the next action, and it says which steps ran and which did not. `browser_ask_user`, `browser_solve_captcha` and a few others cannot be steps. Needs the 1.35 extension. |
 | `browser_reattach_debugger` | Recovery: force-detach and re-attach the Chrome debugger on the current tab |
 
 ### Tabs & Frames

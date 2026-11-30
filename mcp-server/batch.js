@@ -53,6 +53,67 @@ const BEVARES = ['note', 'hint', 'active_note'];
 const erObjekt = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SKEMA = new Map(TOOLS.map((t) => [t.name, t.inputSchema]));
 
+// ── Vaerdier agenten selv har skrevet eller sat (review F4) ──────────────────────────────────────────────────────────
+// «De vaerdier du fylder ind gentages ikke»: et trins linje bygges kun af vaelger/adresse, men det stoppende trins HELE svar og alt,
+// der gemmes af det, er udvidelsens eget svar, og et fill-svar baerer vaerdien (value, actual, expected). Derfor skjules de her.
+// Hvilke felter: dem der SKRIVER eller SAETTER noget paa siden eller i browserens lager. press_key er med vilje ikke med (key er et
+// tastenavn som Enter, ikke en feltvaerdi, og svaret skal vise det), heller ikke fetch (body/headers sendes, men svaret er en
+// laesning), execute_script (kode) og upload (stier). Laesende trin skjules ALDRIG: en side kan med rette vise en tekst, der ligner.
+export const SKJULT_FELT = '[hidden in browser_batch: run this step alone to see it]';
+export const SKJULT_VAERDI = '[value you sent]';
+const SKJULTE_SVARFELTER = new Set(['value', 'actual', 'expected']);
+const VAERDI_ARGS = {
+  browser_fill: ['value'],
+  browser_set_combobox: ['value', 'values'],
+  browser_select_option: ['option', 'value', 'label'],   // value og label er udvidelsens aliasser for option
+  browser_set_date: ['date'],
+  browser_set_local_storage: ['value'],
+  browser_set_cookies: ['value', 'cookies'],             // cookies[].value
+  browser_handle_dialog: ['text'],                       // teksten i en prompt()
+};
+
+/** De sendte vaerdier paa 3 tegn eller mere, laengste foerst; null = trinnet baerer ingen vaerdier (intet skjules). */
+export function sendteVaerdier(tool, args) {
+  const felter = Object.hasOwn(VAERDI_ARGS, tool) ? VAERDI_ARGS[tool] : null;
+  if (!felter) return null;
+  const ud = new Set();
+  const tag = (v) => { if (typeof v === 'string' && v.length >= 3) ud.add(v); };
+  for (const f of felter) {
+    const v = args?.[f];
+    if (f === 'cookies') { if (Array.isArray(v)) for (const c of v) tag(c?.value); }
+    else if (Array.isArray(v)) v.forEach(tag);
+    else tag(v);
+  }
+  return [...ud].sort((a, b) => b.length - a.length);
+}
+
+// Eet gennemloeb med alle vaerdier som alternativer: en erstatning laeses ikke igen (en vaerdi som «sent» rammer ikke markoeren).
+function skjulTekst(t, vaerdier) {
+  if (typeof t !== 'string' || !vaerdier?.length) return t;
+  return t.replace(new RegExp(vaerdier.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), SKJULT_VAERDI);
+}
+
+/**
+ * Et trins svar uden de vaerdier, agenten sendte: i et JSON-svar bliver tekstfelterne value / actual / expected (paa alle dybder)
+ * SKJULT_FELT, og i hver tekst bliver hver sendt vaerdi paa 3+ tegn SKJULT_VAERDI. Giver en ny liste; et trin, der ikke baerer
+ * vaerdier, faar sin egen liste og sine egne elementer tilbage uroert.
+ */
+export function skjulSvar(tool, args, content) {
+  const vaerdier = sendteVaerdier(tool, args);
+  if (!vaerdier) return content;
+  const gaa = (x) => {
+    if (typeof x === 'string') return skjulTekst(x, vaerdier);
+    if (Array.isArray(x)) return x.map(gaa);
+    if (erObjekt(x)) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, SKJULTE_SVARFELTER.has(k) && typeof y === 'string' ? SKJULT_FELT : gaa(y)]));
+    return x;
+  };
+  return content.map((c) => {
+    if (c?.type !== 'text' || typeof c.text !== 'string') return c;
+    let j = null; try { j = JSON.parse(c.text); } catch {}
+    return { ...c, text: j !== null && typeof j === 'object' ? JSON.stringify(gaa(j), null, 2) : skjulTekst(c.text, vaerdier) };
+  });
+}
+
 // ── Validering ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Aliasserne, som udvidelsen tager imod, foer `required` tjekkes (§6.6). Udvidelsens egne linjer: select_option
@@ -233,28 +294,43 @@ const POSITIV = {
   browser_set_cookies: (j) => Array.isArray(j.results) && j.results.length > 0 && j.results.every((r) => r && r.ok === true),
 };
 
-const kodeAf = (v) => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, 60) : 'error');
+// En fejlkode er udvidelsens egen tekst og kan gentage en sendt vaerdi (select_option: «set "<option>"»): skjules FOER den klippes til 60.
+const kodeAf = (v, sendte) => {
+  const t = skjulTekst(v, sendte);
+  return typeof t === 'string' && t.trim() ? t.replace(/\s+/g, ' ').trim().slice(0, 60) : 'error';
+};
 
 /**
  * Dommen over ét trins svar. Giver { positiv, haard, usikker, kode }:
  *   haard   - batchen stopper her (fejl, ulaeseligt svar, dialog, captcha, felt der ikke er sat, ...)
- *   usikker - handlingen er sendt, men virkningen er ikke bevist (maybe_landed, unknown, unverified): kun laesninger maa koere
- *             efter den (§6.5)
+ *   usikker - handlingen er sendt, men virkningen er ikke bevist (maybe_landed, unknown, unverified, cleared_by_page): kun
+ *             laesninger maa koere efter den (§6.5)
+ * `sendte` er de vaerdier, trinnet selv sendte (sendteVaerdier): en fejlkode, der gentager dem, skjules.
  */
-export function vurder(tool, laest) {
+export function vurder(tool, laest, sendte = []) {
   const j = laest.json;
   const haard = (kode) => ({ positiv: false, haard: kode, usikker: null, kode });
-  if (laest.fejl) return haard(kodeAf(j?.error));
+  if (laest.fejl) return haard(kodeAf(j?.error, sendte));
   if (!j) return tool === 'browser_screenshot' && laest.billeder > 0 ? { positiv: true, haard: null, usikker: null, kode: null } : haard('unreadable-answer');
-  if (Object.hasOwn(j, 'error')) return haard(kodeAf(j.error));
+  if (Object.hasOwn(j, 'error')) return haard(kodeAf(j.error, sendte));
   if (j.dialog_open) return haard('dialog_open');
   if (j.captcha_detected) return haard('captcha_detected');
   if (j.unchanged === true) return haard('unchanged');
   if (j.differs === true) return haard('differs');
-  for (const k of ['maybe_landed', 'unknown', 'unverified']) {
+  // Review F1: ok:true og alligevel POSITIVT bevis for, at vaerdien ikke naaede siden (fill.framework_did_not_hear: feltet viser
+  // teksten, men sidens egen tilstand har ikke hoert den). Et trin efter det ville sende en tom formular.
+  if (j.framework_did_not_hear === true) return haard('framework_did_not_hear');
+  for (const [kode, er] of [
+    ['maybe_landed', j.maybe_landed === true],
     // browser_scroll siger unknown, naar siden stod samme sted efter rulningen (bunden er naaet, eller en glidende rulning er
     // ikke naaet i mål): det siger intet om, at et senere trin kan staa paa det, og noten foelger med paa linjen.
-    if (j[k] === true && !(k === 'unknown' && tool === 'browser_scroll')) return { positiv: false, haard: null, usikker: k, kode: k };
+    ['unknown', j.unknown === true && tool !== 'browser_scroll'],
+    // verificeret:false er fill-reservevejen, der ikke kunne laese feltet bagefter (ok:true, men uden bevis).
+    ['unverified', j.unverified === true || j.verificeret === false],
+    // cleared_by_page: filen sad i feltet, da siden fik change, men siden har tomt feltet siden (laest og beholdt, eller afvist?).
+    ['cleared_by_page', j.cleared_by_page === true],
+  ]) {
+    if (er) return { positiv: false, haard: null, usikker: kode, kode };
   }
   if (j.ok === false) return haard('ok-false');
   const test = POSITIV[tool];
@@ -315,7 +391,7 @@ export async function koerTrin(trin, { udfoer, aborteret, forbindelseFejl, nu, b
     let svar;
     try { svar = await udfoer(t); } catch (e) { svar = { content: [{ type: 'text', text: `Error: ${rens(e?.message || e)}` }], isError: true }; }
     const laest = laesSvar(svar);
-    const v = vurder(t.tool, laest);
+    const v = vurder(t.tool, laest, sendteVaerdier(t.tool, t.args) || []);
     const post = { nr: t.nr, tool: t.tool, args: t.args, label: etiket(t.args), svar, laest, v };
     koert.push(post);
     if (t.tool === 'browser_handle_dialog') armet = v.positiv ? t.nr : null; else armet = null;
@@ -357,13 +433,22 @@ export function klipJson(tekst, maks) {
 
 const kort = (t, maks) => { const r = rens(t); return r.length > maks ? r.slice(0, maks - 1) + '…' : r; };
 
+// Review F2: et stoppende trin, hvis svar siger sent:false (paused-by-user, navigation-in-progress, session-changed, ...), naaede aldrig
+// siden. Det staar i `koert` (dets linje og HELE svar skal med), men det KOERTE ikke: «Steps 1-k ran - do not resend them» maa ikke
+// taelle det, ellers tror agenten, at trinnet er gjort, og sender ikke det trin, der ikke skete. Alt andet end sent:false (true,
+// 'unknown', mangler) taeller som koert: der er ikke bevis for, at det ikke naaede siden.
+const naaedeIkke = (k) => Boolean(k?.v?.haard) && k.laest?.json?.sent === false;
+const antalKoert = (r) => (r.koert.length > 0 && naaedeIkke(r.koert[r.koert.length - 1]) ? r.koert.length - 1 : r.koert.length);
+
 /**
  * Bygger MCP-svaret: én linje pr. trin der koerte, laesningernes tekst under deres linje, billeder, to afsluttende linjer
- * og det stoppende trins HELE svar uaendret til sidst. Teksten er hoejst SVAR_TEGN; det stoppende svar tages foerst af pladsen.
+ * og det stoppende trins HELE svar til sidst (uden de vaerdier, agenten selv sendte, se skjulSvar). Teksten er hoejst SVAR_TEGN;
+ * det stoppende svar tages foerst af pladsen.
  */
 export function byggSvar(r, antal) {
   const ikkePositive = r.koert.filter((k) => !k.v.positiv);
-  const stopTegn = ikkePositive.reduce((s, k) => s + k.laest.content.reduce((x, c) => x + (c?.type === 'text' ? c.text.length : 0), 0) + 80, 0);
+  const stop = ikkePositive.map((k) => ({ k, indhold: skjulSvar(k.tool, k.args, k.laest.content) }));
+  const stopTegn = stop.reduce((s, { indhold }) => s + indhold.reduce((x, c) => x + (c?.type === 'text' ? c.text.length : 0), 0) + 80, 0);
   const afsnit = r.koert.map((k) => {
     const ok = k.v.positiv;
     const hoved = `${ok ? '✓' : '✗'} ${k.nr} ${k.tool}${k.label ? ' ' + k.label : ''}${ok ? '' : ' - ' + k.v.kode}`;
@@ -376,7 +461,8 @@ export function byggSvar(r, antal) {
       laes = k.laest.tekst;
     } else if (ok && k.laest.json) {
       const j = k.laest.json;
-      for (const f of BEVARES) if (typeof j[f] === 'string' && j[f].trim()) linjer.push(`   ${f}: ${kort(j[f], 400)}`);
+      const sendte = sendteVaerdier(k.tool, k.args) || [];
+      for (const f of BEVARES) if (typeof j[f] === 'string' && j[f].trim()) linjer.push(`   ${f}: ${kort(skjulTekst(j[f], sendte), 400)}`);
       if (j.stale === true) linjer.push('   stale: true');
       if (j.differs === true) linjer.push('   differs: true');
     }
@@ -386,9 +472,13 @@ export function byggSvar(r, antal) {
   });
 
   const afslut = [];
-  const koert = r.koert.length;
+  const koert = antalKoert(r);
+  const udenSend = koert < r.koert.length ? r.koert[koert] : null;   // F2: det stoppende trin, der ikke naaede siden
   afslut.push(koert === 0 ? 'No steps ran.' : `Steps 1-${koert} ran - do not resend them.`);
-  if (koert < antal) afslut.push(`Steps ${koert + 1}-${antal} not run (${r.aarsag || 'the batch stopped'}).`);
+  if (koert < antal) {
+    const hvorfor = udenSend ? `step ${udenSend.nr} answered ${udenSend.v.kode} and sent nothing` : (r.aarsag || 'the batch stopped');
+    afslut.push(`Steps ${koert + 1}-${antal} not run (${hvorfor}).`);
+  }
   if (r.netStart) afslut.push(`Note: the network capture started in step ${r.netStart} is still running; stop it with browser_network (action "stop") when you are done.`);
   if (r.armet) afslut.push(`Note: step ${r.armet} armed a dialog handler, and the step that should open the dialog did not run. The handler expires by itself (30 s at most).`);
 
@@ -416,9 +506,11 @@ export function byggSvar(r, antal) {
     for (const w of a.advarsler) content.push({ type: 'text', text: w });
   }
   tekstOp(afslut.join('\n'));
-  for (const k of ikkePositive) {
-    content.push({ type: 'text', text: `Full answer of step ${k.nr} (${k.tool}), unchanged:` });
-    for (const c of k.laest.content) content.push(c);
+  for (const { k, indhold } of stop) {
+    // «unchanged» gaelder udvidelsens svar; kun de vaerdier, agenten selv sendte, er skjult (og det siges, hvor de er det).
+    const skjult = indhold !== k.laest.content;
+    content.push({ type: 'text', text: `Full answer of step ${k.nr} (${k.tool}), ${skjult ? 'with the values you sent hidden' : 'unchanged'}:` });
+    for (const c of indhold) content.push(c);
   }
   for (const c of content) delete c.samlet;
   const medFejl = r.fejl || ikkePositive.length > 0;
@@ -427,7 +519,46 @@ export function byggSvar(r, antal) {
 
 /** Teksten, der lægges foran næste svar paa banen, naar klienten opgav et kald, der alligevel koerte. */
 export function afbrudtNote(r, antal) {
-  const k = r.koert.length;
+  const k = antalKoert(r);
   return (k === 0 ? 'The previous batch on this lane ran no steps; its answer did not reach you.'
     : `The previous batch on this lane ran steps 1-${k} of ${antal}; its answer did not reach you - do not resend them. What it returned follows.`);
+}
+
+// ── Noterne, der venter paa banen (review F3) ───────────────────────────────────────────────────────────────────────────
+
+const restMarkoer = (n, maks) => `${n} older ${n === 1 ? 'note' : 'notes'} about batches whose answers did not reach you ${n === 1 ? 'was' : 'were'} dropped here: ` +
+  `together they were more than ${maks} characters.`;
+const tegnI = (items) => items.reduce((s, c) => s + (typeof c?.text === 'string' ? c.text.length : 0), 0);
+
+/**
+ * Laegger en opgivet batchs note (en liste af tekstelementer) til dem, der allerede venter paa banen, aeldste foerst - en anden
+ * opgivet batch maa ikke overskrive den foerste. Det samlede tekstomfang holdes under `maks`: gaar det over, droppes de aeldste
+ * hele noter, og én linje siger hvor mange (den taeller med i `maks`). Er den nyeste note alene laengere end `maks`, beholdes kun
+ * dens begyndelse, og det siges. `rest` er det, der staar paa banen ({ tabt, noter: [[element]] }) eller null.
+ */
+export function samlRest(rest, nyeItems, maks = SVAR_TEGN) {
+  const noter = [...(rest?.noter || []), nyeItems];
+  let tabt = rest?.tabt || 0;
+  let sum = noter.reduce((s, n) => s + tegnI(n), 0);
+  const markoer = () => (tabt > 0 ? restMarkoer(tabt, maks).length : 0);
+  while (noter.length > 1 && sum + markoer() > maks) { sum -= tegnI(noter.shift()); tabt++; }
+  if (sum + markoer() > maks) {
+    const KLIP = `[cut: this note was longer than ${maks} characters; only its start is kept]`;
+    let plads = Math.max(0, maks - markoer() - KLIP.length - 1);
+    const ud = [];
+    for (const c of noter[0]) {
+      if (plads <= 0) break;
+      const t = String(c.text).slice(0, plads);
+      ud.push({ ...c, text: t });
+      plads -= t.length;
+    }
+    ud.push({ type: 'text', text: KLIP });
+    noter[0] = ud;
+  }
+  return { tabt, noter };
+}
+
+/** Det, der laegges foran naeste svar paa banen: linjen om droppede noter (hvis der er en), saa noterne, aeldste foerst. */
+export function restTilSvar(rest, maks = SVAR_TEGN) {
+  return [...(rest.tabt > 0 ? [{ type: 'text', text: restMarkoer(rest.tabt, maks) }] : []), ...rest.noter.flat()];
 }

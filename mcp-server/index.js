@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
-import { valider, afvisning, koerTrin, byggSvar, afbrudtNote, LAES_TEGN } from './batch.js';
+import { valider, afvisning, koerTrin, byggSvar, afbrudtNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -145,10 +145,12 @@ function lavBane(navn, medPid = true) {
     lukket: false,
     vaekkere: new Set(),
     // 1.35 (browser_batch): `batch` er den batch, der koerer paa banen lige nu ({ start, antal }) - et andet kald paa banen svarer
-    // lane-busy imens (§6.10). `batchRest` er svaret fra en batch, som klienten opgav, mens den koerte: det lægges én gang foran
-    // banens naeste svar (§6.1).
+    // lane-busy imens (§6.10). `batchRest` er svaret fra en eller flere batches, som klienten opgav, mens de koerte ({ tabt, noter },
+    // se samlRest i batch.js): det laegges een gang foran banens naeste svar (§6.1).
+    // Review F5: `enkelt` er antallet af enkeltkald, der koerer paa banen lige nu; en batch afvises (lane-busy), saa laenge der er et.
     batch: null,
     batchRest: null,
+    enkelt: 0,
   };
 }
 const standardBane = lavBane('default');
@@ -1620,12 +1622,14 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
 mcpServer.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const kald = { bane: standardBane, signal: extra?.signal };
   const svar = await kaldVaerktoej(request, kald);
-  // Svaret fra en batch, som klienten opgav, mens den koerte, lægges én gang foran banens naeste svar (§6.1). Et lane-busy-svar
-  // bruger den ikke (banen er optaget af en ny batch), og et kald, der selv er afbrudt, mister den ikke.
+  // Svaret fra en batch, som klienten opgav, mens den koerte, laegges een gang foran banens naeste svar (§6.1). Review F3: kun et kald,
+  // der HAR fundet sin bane og er et banekald (kald.laneKald, sat efter banetjekket), bruger den: browser_about, provide_feedback,
+  // partition og et kald med en ukendt partition roerer aldrig banen, og noten venter paa det naeste, der goer. Et lane-busy-svar
+  // bruger den ikke (banen er optaget), og et kald, der selv er afbrudt, mister den ikke.
   const rest = kald.bane.batchRest;
-  if (rest && !kald.laneBusy && !kald.signal?.aborted) {
+  if (kald.laneKald && rest && !kald.laneBusy && !kald.signal?.aborted) {
     kald.bane.batchRest = null;
-    svar.content.unshift(...rest);
+    svar.content.unshift(...restTilSvar(rest));
   }
   return medForbindelsesNote(svar, kald.bane);
 });
@@ -1766,6 +1770,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
   const { name } = request.params;
   let args = request.params.arguments;
   lastActivity = Date.now();
+  let taeltPaa = null;   // review F5: banen, hvor dette enkeltkald er talt med i bane.enkelt (talt ned i finally, paa hver udgang)
 
   try {
     const methodMap = {
@@ -1845,6 +1850,11 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       kald.laneBusy = true;
       return laneOptaget(bane);
     }
+    // Banetjekket er bestaaet. Review F3: kun et kald paa et rigtigt vaerktoej er et banekald, der maa bruge en ventende batch-note
+    // (et ukendt vaerktoejsnavn er det ikke). Review F5: et enkeltkald taelles, saa en batch, der starter imens, kan afvises; et
+    // trin i en batch (kald.batchBane) taelles ikke, og selve batchen gaar ud foer banetjekket.
+    if (name === 'browser_extract_token' || Object.hasOwn(methodMap, name)) kald.laneKald = true;
+    if (!kald.batchBane) { bane.enkelt++; taeltPaa = bane; }
 
     if (name === 'browser_extract_token') {
       return await handleExtractToken(args, bane);
@@ -1984,6 +1994,8 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       content: [{ type: 'text', text: forklarSkaevhed(err.message) }],
       isError: true,
     };
+  } finally {
+    if (taeltPaa) taeltPaa.enkelt--;
   }
 }
 
@@ -1999,6 +2011,13 @@ function laneOptaget(bane) {
   return jsonFejl({ ok: false, error: 'lane-busy', sent: false,
     note: `A browser_batch of ${bane.batch.antal} steps has been running on this lane for ${Math.round((Date.now() - bane.batch.start) / 1000)} s. ` +
       'Nothing was sent: a call in the middle of a batch would change the page under it. Call again when the batch has answered.' });
+}
+
+// Review F5: laasen virker begge veje. Et enkeltkald, der allerede koerer, naar batchen kommer, ville koere ind i batchens trin.
+function laneOptagetAfEnkelt(bane) {
+  return jsonFejl({ ok: false, error: 'lane-busy', sent: false,
+    note: `${bane.enkelt === 1 ? 'A single call is' : `${bane.enkelt} single calls are`} still running on this lane. ` +
+      'Nothing was sent: a batch started now would run its steps on the same page as that call. Call again when it has answered.' });
 }
 
 // Valideringen kalder de samme sti-regler som trinnet (stiTjek) - paa en KOPI, for upload skriver de kanoniske stier ind i args.
@@ -2036,6 +2055,8 @@ async function handleBatch(args, kald) {
   const bane = baneForKald(args?.partition);   // kaster partition-not-found / partition-closed (sent:false)
   kald.bane = bane;
   if (bane.batch) { kald.laneBusy = true; return laneOptaget(bane); }
+  if (bane.enkelt > 0) { kald.laneBusy = true; return laneOptagetAfEnkelt(bane); }
+  kald.laneKald = true;   // banen er fundet og tjekket: svaret maa bruge en ventende batch-note (review F3)
   // Hele kaldet tjekkes, foer noget sendes (§2.3, §6.6, §6.7, §6.11). Et afslag har sent:false.
   const v = valider(args, { frist: (tool, a) => kaldFrist(tool.replace(/^browser_/, ''), a), stiTjek: stiTjekTilBatch });
   if (!v.ok) return jsonFejl(afvisning(v.fejl));
@@ -2073,8 +2094,9 @@ async function handleBatch(args, kald) {
     });
     const svar = byggSvar(r, v.trin.length);
     // Klienten opgav kaldet, mens det koerte: dens svar kommer ikke frem. Det gemmes paa banen og lægges én gang foran det naeste (§6.1).
-    // Billeder gemmes ikke (højst 2, og de kan tages igen); teksten er hele batch-svaret.
-    if (r.afbrudt) bane.batchRest = [{ type: 'text', text: afbrudtNote(r, v.trin.length) }, ...svar.content.filter((c) => c?.type === 'text')];
+    // Billeder gemmes ikke (hoejst 2, og de kan tages igen); teksten er hele batch-svaret, og svaret er allerede uden de sendte vaerdier.
+    // Review F3: en anden opgivet batch overskriver ikke den foerste; noterne samles, aeldste foerst, og holdes under 80000 tegn.
+    if (r.afbrudt) bane.batchRest = samlRest(bane.batchRest, [{ type: 'text', text: afbrudtNote(r, v.trin.length) }, ...svar.content.filter((c) => c?.type === 'text')]);
     return svar;
   } finally {
     bane.batch = null;
