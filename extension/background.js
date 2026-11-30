@@ -9349,6 +9349,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // 1.35: gem siden som PDF - det, «Print → Save as PDF» giver, uden dialogen. Udvidelsen kan ikke skrive filer; den
       // sender dataene, og SERVEREN skriver dem, efter samme regler som skaermbilledets sti (arbejdsmappen, ingen links,
       // intet overskrives uden overwrite). Stien er tjekket, foer kaldet naar hertil.
+      // P5 (delta-review 30/11): staar den aktive fane paa chrome://, afvises det med dens egen adresse - uden om fane-opslaget,
+      // som ellers ville oprette en tom fane og svare om den.
+      const sess = getSession(port);
+      if (sess.activeTabId != null && sess.tabIds.has(sess.activeTabId)) {
+        const aktiv = await chrome.tabs.get(sess.activeTabId).catch(() => null);
+        if (aktiv && !/^(https?|file|data|blob):/i.test(aktiv.url || '')) throw new Error(`Cannot save ${String(aktiv.url || '').split(':')[0] || 'this'}: pages as PDF — navigate to a real page first`);
+      }
       const tab = await getSessionTab(port, false);
       // Kun rigtige sider: ikke Chromes egne, ikke udvidelsers (heller ikke vores egen), ikke kildevisning.
       if (!/^(https?|file|data|blob):/i.test(tab.url)) {
