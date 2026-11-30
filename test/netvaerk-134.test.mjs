@@ -850,3 +850,129 @@ test('#134 r5 F13+N5: wait_for_network renser sit svar, taeller sig selv op og n
   v.hent('netRydGamle')();
   assert.ok(kald.includes('v:Network.disable'), 'oprydningen standsede optagelsen uden at slukke Network');
 });
+
+// ── 6. udgave efter det femte sikkerhedsreview 30/11 (Opus, delta): hvert fund og hver overlevende mutant som proeve ──
+
+test('#134 r6 R1-R4: lister og tal under skjulte objekter, fragmenter med = foer ?, og kode-navne med kodeordet laengere fremme', () => {
+  const { u } = sele();
+  const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
+  const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
+  const S = 'Zx9QmL2vR7tK4wP8nB3c';
+  for (const o of [{ auth: { keys: [S] } }, { session: { handles: [S, S] } }, { auth: { values: [S] } }, { session: { data: [S] } }]) assert.ok(!J(o).includes(S), `en liste under et gennemgaaet objekt: ${J(o)}`);
+  assert.deepEqual(JSON.parse(J({ session: { roles: ['admin'], user: { name: 'Ib' }, items: [{ sku: 'A1', quantity: 2 }] } })), { session: { roles: ['admin'], user: { name: 'Ib' }, items: [{ sku: 'A1', quantity: 2 }] } });
+  assert.deepEqual(JSON.parse(J({ pin: { new: 482910 }, cardNumber: { pan: 4111111111111111 }, otp: { current: 482910 }, cvv: { check: 482910 }, token: { expires_in: 3600, value: 829104 } })),
+    { pin: { new: 'REDACTED' }, cardNumber: { pan: 'REDACTED' }, otp: { current: 'REDACTED' }, cvv: { check: 'REDACTED' }, token: { expires_in: 3600, value: 'REDACTED' } });
+  const r = u.hent('netRensUrl');
+  for (const url of [`https://a.dk/#/products;id=3?code=${S}`, `https://a.dk/#returnTo=dashboard?invite_token=${S}`, `https://a.dk/#/oauth/provider=google?code=${S}`,
+    `https://a.dk/?next=dash?token=${S}`, `https://a.dk/?next=%3Fcode%3D${S}`, `https://a.dk/?next=%2Fcb%23access_token%3D${S}`]) assert.ok(!r(url).includes(S), `${url} -> ${r(url)}`);
+  for (const navn of ['magic_link_code', 'invite_link_code', 'reset_link_code', 'mfa_setup_code', 'auth_qr_code', 'login_link_code', 'recovery_key_code', 'auth_grant_code']) {
+    assert.ok(!J({ [navn]: S }).includes(S) && !r(`https://a.dk/?${navn}=${S}`).includes(S), `${navn} slap igennem`);
+  }
+  assert.deepEqual(JSON.parse(J({ email_status_code: 550, device_error_code: 'E7', auth_error_code: 'MFA_REQUIRED', country_code: 'DK' })), { email_status_code: 550, device_error_code: 'E7', auth_error_code: 'MFA_REQUIRED', country_code: 'DK' });
+  // Tal under flertal og versionsled af kode-navne - men et antal tokens er et antal.
+  assert.deepEqual(JSON.parse(J({ backup_codes: [48291023], recovery_codes: [11112222], otps: [482910], ssn_v2: 123456789, total_tokens: 46, prompt_tokens: 12 })),
+    { backup_codes: ['REDACTED'], recovery_codes: ['REDACTED'], otps: ['REDACTED'], ssn_v2: 'REDACTED', total_tokens: 46, prompt_tokens: 12 });
+});
+
+test('#134 r6 H1-H5: det, der skal kunne laeses, kan laeses', () => {
+  const { u } = sele();
+  const J = (o, status) => u.hent('netRensTekst')(JSON.stringify(o), 'application/json', status).tekst;
+  // H1: Djangos form.errors.get_json_data() og DRF's get_full_details() - et objekt i en liste.
+  assert.match(J({ password: [{ message: 'This password is too common.', code: 'password_too_common' }] }, 400), /This password is too common\./);
+  assert.ok(!J({ password: [{ input: 'correct horse battery staple', message: 'too weak' }] }, 400).includes('correct horse'), 'et ekko i et listeobjekt blev vist');
+  // H2: en tekst direkte under navnet, der naevner navnets eget ord - men ikke en adgangsfrase.
+  assert.equal(J({ password: "Password fields didn't match." }, 400), '{"password":"Password fields didn\'t match."}');
+  assert.equal(J({ token: 'Token has expired' }, 401), '{"token":"Token has expired"}');
+  assert.equal(J({ password: 'correct horse battery staple' }, 422), '{"password":"REDACTED"}');
+  assert.equal(J({ password: 'Password fields didn\'t match.' }, 200), '{"password":"REDACTED"}', 'uden fejlstatus blev en tekst under password vist');
+  // H3: et gennemgaaet objekt viser grunden til fejlen og betalingens udfald.
+  assert.deepEqual(JSON.parse(J({ auth: { error: 'invalid_grant', error_description: 'The refresh token is invalid or expired.', error_uri: 'https://x.dk/help', error_code: 'MFA_REQUIRED', attempts_left: 2 } }, 400)),
+    { auth: { error: 'invalid_grant', error_description: 'The refresh token is invalid or expired.', error_uri: 'https://x.dk/help', error_code: 'MFA_REQUIRED', attempts_left: 2 } });
+  assert.deepEqual(JSON.parse(J({ authorization: { status: 'declined', decline_code: 'insufficient_funds', amount: 1000, currency: 'dkk', network_status: 'declined_by_network', bin: '424242', exp_month: 12, exp_year: 2030, brand: 'visa', bank: 'TEST BANK', last4: '4242' } })),
+    { authorization: { status: 'declined', decline_code: 'insufficient_funds', amount: 1000, currency: 'dkk', network_status: 'declined_by_network', bin: '424242', exp_month: 12, exp_year: 2030, brand: 'visa', bank: 'TEST BANK', last4: '4242' } });
+  assert.deepEqual(JSON.parse(J({ session: { locale: 'da', idle_minutes: 30, redirect_url: 'https://x.dk/start?code=S3CR3T', cart: { count: 2, price: 99 } } })),
+    { session: { locale: 'da', idle_minutes: 30, redirect_url: 'https://x.dk/start?code=REDACTED', cart: { count: 2, price: 99 } } });
+  assert.equal(J({ auth: { header: 'opak-vaerdi-123456' } }), '{"auth":{"header":"REDACTED"}}', 'et header-felt i et gennemgaaet objekt blev vist');
+  // H4: diagrammer - en overskrift er ikke et felt-navn.
+  assert.deepEqual(JSON.parse(J({ series: [{ name: 'Sessions', data: [120, 340] }], datasets: [{ label: 'Tokens used', data: [1200, 3400] }] })),
+    { series: [{ name: 'Sessions', data: [120, 340] }], datasets: [{ label: 'Tokens used', data: [1200, 3400] }] });
+  assert.ok(!J({ errors: [{ instancePath: '/password', message: 'too short', data: 'hunter2' }] }, 400).includes('hunter2'), 'ajv-ekkoet slap igennem');
+  // H5: GitHub-issues med labels.
+  assert.match(J({ labels: [{ name: 'auth' }], body: 'Clicking Sign in does nothing since v2.' }), /Clicking Sign in does nothing/);
+  // P2: Stripe's felt-navn og Springs koder kan laeses.
+  assert.match(J({ error: { type: 'card_error', code: 'incorrect_cvc', param: 'cvc', message: 'Your card\'s security code is incorrect.' } }, 402), /"param":"cvc"/);
+  assert.deepEqual(JSON.parse(J({ errors: [{ codes: ['Size.userDto.password', 'Size'], field: 'password', rejectedValue: 'hunter2' }] }, 400)), { errors: [{ codes: ['Size.userDto.password', 'Size'], field: 'password', rejectedValue: 'REDACTED' }] });
+});
+
+test('#134 r6 H6-H7+W2+P4: tekst i JSON, uaendrede kroppe gives som de var, og relative adresser', () => {
+  const { u } = sele();
+  const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
+  const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
+  assert.deepEqual(JSON.parse(J({ a: 'Fortune Cookie: chocolate chip, 12 pcs', b: 'Cookie: we use small text files to remember you', c: 'Use `API_KEY=your-key` in .env' })),
+    { a: 'Fortune Cookie: chocolate chip, 12 pcs', b: 'Cookie: we use small text files to remember you', c: 'Use `API_KEY=REDACTED` in .env' });
+  assert.equal(J({ q: '/search?q=' + 'x'.repeat(2500) }).length, JSON.stringify({ q: '/search?q=' + 'x'.repeat(2500) }).length, 'en relativ adresse i en krop blev afkortet');
+  // W2: intet skjult -> den oprindelige tekst, med store tal og formatering.
+  const raa = '{\n  "id": 1234567890123456789,\n  "navn": "Ib",\n  "navn": "Bo"\n}';
+  assert.equal(t(raa, 'application/json'), raa, 'en krop uden hemmeligheder blev skrevet om');
+  assert.equal(t('{"id":1}\n{"id":2}', 'application/x-ndjson'), '{"id":1}\n{"id":2}');
+  assert.equal(t('{"id": 1234567890123456789, "token": "S3CR3T"}', 'application/json'), '{"id":1234567890123456800,"token":"REDACTED"}', 'en renset krop skal skrives om');
+  // P4: relative adresser uden skraastreg og «/cb?code=» i fri tekst.
+  for (const s of ['cb?code=S3CR3Tkode', './cb?code=S3CR3Tkode', 'auth/callback?code=S3CR3Tkode', '?code=S3CR3Tkode']) assert.ok(!J({ next: s }).includes('S3CR3T'), `${s} -> ${J({ next: s })}`);
+  assert.equal(t('Redirecting to /cb?code=S3CR3Tkode&x=1', 'text/plain'), 'Redirecting to /cb?code=REDACTED&x=1');
+  assert.equal(t('error code=E42 in module', 'text/plain'), 'error code=E42 in module', 'code= uden for en adresse blev skjult');
+});
+
+test('#134 r6: de overlevende mutanter fra femte review - hver med det input, der skiller dem ud', () => {
+  const { u } = sele();
+  const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
+  const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
+  const H = 'S3CR3Tvaerdi9';
+  for (const [navn, ud] of [
+    ['V5 et ekko i et skjult objekt', J({ error: { password: { old: 'correct horse battery staple' } } }, 400)],
+    ['V6 value-tal', J({ token: { value: 482910 } })],
+    ['V7 en kort tekst', J({ note: 'pwd=hunter2' })],
+    ['V8 cookie midt i en tekst', J({ note: `got Cookie: a=${H}; b=${H}` })],
+    ['V9 &quot; uden anfoerselstegn', t(`<div data-page={&quot;token&quot;:&quot;${H}&quot;}>`, 'text/html')],
+    ['V10 relativ adresse med ?', J({ next: `?code=${H}` })],
+    ['V12 cookie=', t(`<pre>cookie=a=${H}; b=${H}</pre>`, 'text/html', 500)],
+    ['V14 JSON:API source.parameter', J({ errors: [{ source: { parameter: 'password' }, meta: { value: 'correct horse battery staple' } }] }, 400)],
+    ['V15 valibot path med name', J({ issues: [{ input: 'correct horse battery staple', path: [{ name: 'password' }] }] }, 400)],
+    ['V18 pass_word som ét ord', J({ pass_word: H })],
+  ]) assert.ok(!ud.includes(H) && !ud.includes('hunter2') && !ud.includes('correct horse'), `${navn}: ${ud}`);
+  // Og det, der skal blive staaende: rolle og omfang, issued/last-tider, user/profile, beskeder i et gennemgaaet objekt.
+  assert.deepEqual(JSON.parse(J({ session: { role: 'admin', scope: 'read', issued_at: 1, last_seen: 2, message: 'Session expired', profile: { name: 'Ib' }, account: { plan: 'pro' } } })),
+    { session: { role: 'admin', scope: 'read', issued_at: 1, last_seen: 2, message: 'Session expired', profile: { name: 'Ib' }, account: { plan: 'pro' } } });
+});
+
+test('#134 r6 W1+W3+V21-V24: wait_for_network - binaert, for stort, status med, 5000 tegn EFTER rensningen, og fejlvejen renser adressen', async () => {
+  const kald = (svar) => {
+    const u = indlaesUdvidelse({ svar: {
+      'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 1, attached: true }],
+      'tabs.get': { id: 1, url: 'https://x.dk/', title: 'x', windowId: 1, active: true }, 'tabs.query': [{ id: 1, url: 'https://x.dk/', windowId: 1, active: true }],
+      'debugger.sendCommand': (_m, metode) => { if (metode === 'Network.getResponseBody') { if (svar instanceof Error) throw svar; return svar; } return {}; },
+    } });
+    u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
+    return u;
+  };
+  const vent = async (u, status = 200, url = 'https://x.dk/api/login?token=S3CR3Turl') => {
+    const p = u.hent('dispatch')(9876, 'wait_for_network', { url_pattern: '/api/login', timeout: 3000 });
+    for (let i = 0; i < 100 && !u.hent('netVenter').has(1); i++) await new Promise((r) => setTimeout(r, 10));
+    await u.fyr('debugger.onEvent', { tabId: 1 }, 'Network.responseReceived', { requestId: 'r1', response: { url, status, mimeType: 'application/json' } });
+    return ren(await p);
+  };
+  const bin = await vent(kald({ body: Buffer.from('{"access_token":"S3CR3T"}').toString('base64'), base64Encoded: true }));
+  assert.equal(bin.body, null, 'et binaert svar kom raat ud');
+  assert.match(bin.body_note, /Binary content \(\d+ base64 characters\), not shown/);
+  const stor = await vent(kald({ body: '{"a":"' + 'x'.repeat(400001) + '"}', base64Encoded: false }));
+  assert.equal(stor.body, null);
+  assert.match(stor.body_note, /more than this tool reads \(400000\)/);
+  const fejl = await vent(kald({ body: '{"password":["This password is too short."],"x":"' + 'y'.repeat(6000) + '"}', base64Encoded: false }), 400);
+  assert.match(fejl.body, /This password is too short\./, 'statussen fulgte ikke med til rensningen');
+  assert.equal(fejl.body.length, 5000, 'svaret blev ikke afkortet til 5000 tegn');
+  const langToken = await vent(kald({ body: '{"x":"' + 'y'.repeat(4990) + '","token":"S3CR3Tsent"}', base64Encoded: false }));
+  assert.ok(!langToken.body.includes('S3CR3T'), 'der blev afkortet FOER rensningen');
+  const ingenKrop = await vent(kald(new Error('No resource with given identifier found')));
+  assert.equal(ingenKrop.url, 'https://x.dk/api/login?token=REDACTED', 'fejlvejen gav den raa adresse');
+  const beskrivelse = (await import('../mcp-server/tools.js')).TOOLS.find((x) => x.name === 'browser_wait_for_network').description;
+  assert.match(beskrivelse, /a binary body or one over 400,000 characters is not shown/);
+});
