@@ -413,8 +413,9 @@ test('list_tabs returnerer sessionens egne faner med Chromes active, og spoerger
   ]);
   const opslag = [];
   const chrome = { tabs: { get: async (id) => { opslag.push(id); if (!faner.has(id)) throw new Error('No tab with id: ' + id); return faner.get(id); } } };
-  const h = new AsyncFunction('chrome', 'getSession', 'port', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
-  const svar = await h(chrome, () => session, 9876);
+  // #132: list_tabs viser ogsaa en fanes emulering. Her har ingen fane en.
+  const h = new AsyncFunction('chrome', 'getSession', 'port', 'emuleringKlar', 'emulering', 'emuUd', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
+  const svar = await h(chrome, () => session, 9876, Promise.resolve(), new Map(), () => null);
   assert.deepEqual(svar.tabs, [
     { id: 11, url: 'https://egen.example/a', title: 'Egen A', active: false },
     { id: 12, url: 'https://egen.example/b', title: 'Egen B', active: true },

@@ -1,6 +1,6 @@
 # Tools
 
-Browser MCP exposes **44 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
+Browser MCP exposes **45 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
 
 ---
 
@@ -15,13 +15,14 @@ Claude:  [browser_fill, browser_fill, browser_fill, browser_click]
 
 The list below is what the client has to choose from.
 
-## Navigation & Content - 5 tools
+## Navigation & Content - 6 tools
 
 | Tool | Description |
 |---|---|
 | `browser_navigate` | Navigate the active tab to a URL; reuses the current tab unless `new_tab=true`. In the current tab, `ok: true` means Chrome took the address and the new page was proven loaded within about 25 seconds (the wait ends half a second before that limit, so the answer fits inside it). If the page asks "Leave site?", the answer is Stay (or an armed `browser_handle_dialog`'s dismiss, or its accept if it was armed with `leave_page: true`) and the error `beforeunload-blocked` says so - the page may hold unsaved work, so the agent should ask you before calling again with `leave_page: true`. Other outcomes are errors that say whether the address was sent: `navigation-in-progress`, `dialog-open`, `tab-not-responding`, `navigation-failed`, `dialog-unconfirmed`, `navigation-unconfirmed` (may still complete later; a download or a 204 answer never loads a page and ends here too), `tab-closed`, `session-changed` (another call changed the session's active tab meanwhile; nothing was sent), `no-active-tab` (the session's active tab was closed; the call does not guess another tab, nothing was sent). A tab opened with `new_tab` opens in the background, and the answer says `active: false`. |
 | `browser_get_page_content` | Return the current page's content as `text` or `html`. |
 | `browser_screenshot` | Screenshot the visible viewport; returns base64 PNG or saves to a given path. A path must end in `.png` and stay inside the working directory (also through links), and an existing file is replaced only with `overwrite: true`; all of it is checked before the screenshot is taken. A window covered by other windows answers `window-covered`; Chrome is raised only with `bring_to_front: true`. |
+| `browser_emulate` | From 1.35: show the tab the way another device sees it, with Chrome's own DevTools emulation: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme. `preset` is `phone` (390x844), `tablet` (820x1180) or `desktop` (1280x800), or pass `width` and `height`. One call replaces the tab's whole emulation; `reset: true` clears it. Only the session's own tab is touched, and it ends with the tab, with the chat's connection, or when the user stops all agents. |
 | `browser_execute_script` | Run arbitrary JavaScript in the page's own context and return the result. It runs through the Chrome debugger, so a page's CSP does not block it; a promise is awaited, and code that throws is not run again. The call answers within 29.5 seconds; if the time runs out before the code is sent, the answer is `call-timeout` with `sent: false` (nothing ran). If no answer reaches the server within 45 seconds (Chrome itself stalled), the answer is `no-answer` with `sent: "unknown"`: the code MAY have run, and it is not repeated. |
 | `browser_extract_list` | Read the rows of a long or virtualised list by scrolling its container until nothing new appears - mail lists, invoice tables, transaction histories. Those UIs keep only a handful of rows in the DOM, so a single page read returns a sliver and looks complete. In the active tab it scrolls with real wheel events, also at the bottom, so feeds that load on wheel (Threads, X) load; a hidden page (a background tab) gets no scroll events, so there a list that loads or renders while scrolling stops at what is already there, and `reached_end` is false. `reached_end` is true only when the list stood at its bottom with nothing new for several rounds. Rows with the same text come back once, so compare the count with what the page says. |
 
@@ -98,7 +99,7 @@ The list below is what the client has to choose from.
 ## Frequently asked questions
 
 **How many tools are there?**
-44 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
+45 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
 
 **What does it mean when a tool answers "unverified"?**
 That the action was sent and the effect could not be read back. It is not a failure and not a success. Repeating the action blindly is the one thing you should not do - read the page instead. Nine tools were changed in 1.29.2 to be able to give this answer rather than a false yes.
@@ -125,4 +126,4 @@ Yes. `browser_ask_user` pauses, asks you on your own screen - a 2FA code, a CAPT
 |---|---|
 | `browser_partition` | From 1.33 (idea and first version: [@ugbodagadave](https://github.com/ugbodagadave), [#20](https://github.com/Agent360dk/browser-mcp/pull/20)). `action: "new"` opens a partition with its own port, tab group and active tab, chooses its Chrome profile right away (`profile`, otherwise `BROWSER_MCP_PROFILE`; without either, from 1.34, the installation the chat already drives, never another one) and answers an id like `p1`; ids are never reused while the server runs (after a restart of the server, numbering starts at `p1` again). Pass `partition: "p1"` to every tool that agent calls. `action: "close"` closes its tabs through its own connection and frees its port: `port_released`, and `tabs_closed` is `true` only when the extension confirmed it, or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise `"unknown"`. Errors: `partition-limit` (4 open per server), `port-capacity-exhausted`, the `profile-*` answers (no partition is created), `partition-closed` from `new` when the partition is closed while it is being created, and `partition-not-found` / `partition-closed` on a call with an unknown or closed id (also `partition-not-found` while `new` is still creating the partition) - such a call is never sent to the default partition instead. |
 
-**Total: 44 tools** (5 + 14 + 7 + 5 + 3 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.
+**Total: 45 tools** (6 + 14 + 7 + 5 + 3 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.

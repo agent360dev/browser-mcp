@@ -6,12 +6,22 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_emulate`: see the page the way a phone sees it (#132).** Wished for by
+[@arasmileska](https://github.com/arasmileska). There was no way to look at a page at phone width: the extension cannot make
+the window narrower than Chrome allows, and a script in the page cannot reach DevTools' emulation. The tool sets Chrome's own
+overrides on the session's tab: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme.
+`preset: "phone"` is 390x844 at 3x with mobile and touch, `"tablet"` is 820x1180, `"desktop"` is 1280x800, or pass `width`
+and `height`. One call replaces the tab's whole emulation and the answer shows what is active, as does `browser_list_tabs`;
+`reset: true` clears it. Only the session's own tab is touched, never the user's tabs. It ends when the tab closes, when the
+chat's connection ends, and when the user presses "Stop all agents"; if Chrome detaches the debugger in between, it is put
+back on the next call. With `browser_pdf` and `browser_network` below, that makes 45 tools.
+
 **`browser_pdf`: save the page as a PDF file.** What Chrome's Print → Save as PDF gives, without the dialog and without
 bringing Chrome forward: `path` (required, ends in `.pdf`), and optionally `format` (A4, Letter, Legal, A3), `landscape`,
 `scale`, `page_ranges` and `print_background`. The file is written by the server under the same rules as a screenshot path:
 only inside the working directory (also through links), and an existing file is replaced only with `overwrite: true`; all of
 it is checked before Chrome makes the PDF, and only PDF data is written. The page is laid out for print, so it can look
-different from the screen. With `browser_network` below, that makes 44 tools.
+different from the screen.
 
 **One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
 command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
