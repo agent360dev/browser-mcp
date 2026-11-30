@@ -1118,7 +1118,7 @@ function netHemmeligtNavn(navn, iAdresse = false) {
   if (sidst === 'phrase' && dele.includes('seed')) return true;
   // verification_code, mfa_code, oneTimeCode - kodeordet skal staa LIGE foran: email_status_code og device_error_code er fejlkoder.
   // magic_link_code og mfa_setup_code tæller (et kodeord tidligere i navnet); email_status_code og device_error_code er fejlkoder.
-  if (sidst === 'code' && foer && !NET_KODE_BESKRIVER.has(foer) && (dele.slice(0, -1).some((d) => NET_KODE_FORAN.has(d)) || (foer === 'time' && dele[dele.length - 3] === 'one'))) return true;
+  if (sidst === 'code' && foer && !NET_KODE_BESKRIVER.has(foer) && dele.slice(0, -1).some((d) => NET_KODE_FORAN.has(d))) return true;
   return iAdresse && (samlet === 'key' || samlet === 'code');
 }
 // V8 gemmer et udsnit som en henvisning til HELE den oprindelige streng. Uden en kopi holder en gemt vaerdi paa 500 tegn
