@@ -592,7 +592,8 @@ try {
     const r = (await kald('browser_pdf', { path: sti })).data;
     skalVaere(r?.ok === true && r.bytes > 300 && String(r.saved).endsWith(sti), `PDF'en blev ikke gemt: ${JSON.stringify(r).slice(0, 200)}`);
     const fil = readFileSync(join(flowMappe, sti));
-    skalVaere(fil.subarray(0, 5).toString('latin1') === '%PDF-' && fil.length === r.bytes, `filen er ikke den PDF, svaret lover: ${fil.length} bytes, begynder med ${JSON.stringify(fil.subarray(0, 8).toString('latin1'))}`);
+    skalVaere(fil.subarray(0, 5).toString('latin1') === '%PDF-' && fil.length === r.bytes && fil.subarray(-12).toString('latin1').includes('%%EOF'),
+      `filen er ikke den hele PDF, svaret lover: ${fil.length} bytes, begynder med ${JSON.stringify(fil.subarray(0, 8).toString('latin1'))}, slutter med ${JSON.stringify(fil.subarray(-8).toString('latin1'))}`);
     // En fil, der findes, erstattes ikke uden overwrite - og en sti ud af arbejdsmappen afvises.
     let igen = '';
     try { await kald('browser_pdf', { path: sti }); } catch (e) {
