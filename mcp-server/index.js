@@ -1870,7 +1870,6 @@ const ERSTATNINGER = {
   click_xy: 'use `browser_click` with a selector',
   extract_list: 'use `browser_get_page_content` and scroll with `browser_scroll`',
   reattach_debugger: 'reload the extension on chrome://extensions',
-  network: 'use `browser_wait_for_network` for one request at a time',
 };
 
 function forklarSkaevhed(besked) {
