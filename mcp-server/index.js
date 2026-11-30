@@ -1634,6 +1634,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       browser_switch_tab: 'switch_tab',
       browser_close_tab: 'close_tab',
       browser_set_group_label: 'set_group_label',
+      browser_network: 'network',
       browser_upload_file: 'upload_file',
       browser_set_cookies: 'set_cookies',
       browser_set_local_storage: 'set_local_storage',
@@ -1868,6 +1869,7 @@ const ERSTATNINGER = {
   click_xy: 'use `browser_click` with a selector',
   extract_list: 'use `browser_get_page_content` and scroll with `browser_scroll`',
   reattach_debugger: 'reload the extension on chrome://extensions',
+  network: 'use `browser_wait_for_network` for one request at a time',
 };
 
 function forklarSkaevhed(besked) {

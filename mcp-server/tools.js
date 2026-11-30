@@ -282,6 +282,25 @@ export const TOOLS = [
     },
   },
   {
+    name: 'browser_network',
+    description: 'See what the page asked the network for, and what came back. When a click or a save "does nothing", the reason is usually in a response that never reaches the page: a 4xx with an error message, a validation error in JSON. action "start" begins capturing the active tab\'s requests (requests sent before that are not seen); do the action; action "read" lists them (method, URL, status, type, size, time, failed) with filters, newest last; action "stop" ends the capture and discards the buffer. The capture follows the tab across page loads and holds the newest 500 requests. include_body returns the response body (and the request body, if any) for up to 5 request ids; bodies are gone once the page navigates, so read them before that. Everything is redacted before it leaves the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers, token-like query parameters and JSON keys, and values shaped like a JWT or a Bearer token show as REDACTED. The rules go by name and shape, so a secret under another name is not caught - read a body before you paste it anywhere public. A capture also ends when the tab closes, the debugger is detached or the extension restarts; read then answers what was seen, with interrupted, or not-capturing. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'read', 'stop'], description: 'start: begin capturing this tab. read: list the captured requests. stop: end the capture.' },
+        url_contains: { type: 'string', description: 'read: only requests whose URL contains this text (case-insensitive), e.g. "/api/"' },
+        method: { type: 'string', description: 'read: only this HTTP method, e.g. "POST"' },
+        status: { type: 'string', description: 'read: a code ("404"), a comparison (">=400", "<300"), a class ("4xx"), or "failed" for requests that never got a response' },
+        resource_type: { type: 'string', description: 'read: only this type, e.g. "xhr", "fetch", "document", "script", "image", "websocket"' },
+        since_id: { type: 'number', description: 'read: only requests with an id above this one - pass last_id from an earlier read to see what came after it' },
+        limit: { type: 'number', description: 'read: how many requests to return, newest last (default 50, at most 100)' },
+        include_headers: { type: 'boolean', description: 'read: also return request and response headers, redacted (default false)' },
+        include_body: { type: 'array', items: { type: 'number' }, description: 'read: request ids (at most 5) whose bodies to return, redacted and cut at 20000 characters' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'browser_fetch',
     description: 'Make an HTTPS request from the extension background. It is not subject to the page\'s CORS or CSP, so it works for API calls (Google, Stripe, Slack) where a fetch from the page would be blocked. Your browser cookies are not sent and the answer\'s cookies are not stored: pass a token in headers. Plain http works only to 127.0.0.1.',
     inputSchema: {

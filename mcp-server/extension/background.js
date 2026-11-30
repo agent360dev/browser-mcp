@@ -683,6 +683,9 @@ function debuggerForceDetach(tabId) {
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId) {
     debuggerAttached.delete(source.tabId);
+    // #134: optagelsen lever af debugger-forbindelsen. Det, der blev set, bliver staaende, og naeste laesning siger det.
+    const net = netOptagelser.get(source.tabId);
+    if (net && net.aktiv) { net.aktiv = false; net.afbrudt = reason === 'target_closed' ? 'the tab closed or left the web' : 'the debugger was detached' + (reason ? ` (${reason})` : ''); }
     // #69 (1.30.3): en boks, koordinatoren kendte, er nu ukendt - ingen Closed kommer herfra.
     // R108 (Opus, maalt i Chrome): target_closed kommer OGSAA, naar fanen navigerer til chrome:// eller Chrome-butikken,
     // og fanen lever. Chrome spoerges, foer fanen regnes som lukket.
@@ -800,6 +803,251 @@ function skaermbilledeFrister() {
 // Begge budgetter udledes nu af serverens egen frist, saa reglen gaelder hele vejen og ikke kun dér hvor den blev fundet.
 function netvaerkFrister() {
   return { budgetMs: SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS, bodyMinMs: CDP_FRIST_MS, bodyMaxMs: CDP_FRIST_TUNG_MS };
+}
+
+// ── #134 (1.35): browser_network - hvad bad siden om, og hvad kom tilbage ───────────────────────────────────────────────
+// Oensket af arasmileska (27/11-2026): naar et klik «ikke goer noget», staar grunden som regel i et svar (en 4xx med en
+// fejltekst, en valideringsfejl i JSON), der aldrig naar DOM'en. Vaerktoejet optager fanens kald i en ringbuffer og lader
+// agenten laese dem med filtre. ALT, der forlader udvidelsen, er renset: hemmelige headere, token-lignende parametre og
+// noegler, og vaerdier formet som et JWT eller «Bearer …» - saa et udtraek kan saettes ind i en log eller en issue.
+// Rensningen gaar paa NAVN og FORM. En hemmelighed under et andet navn fanges ikke, og svaret siger det.
+const NET_LOFT = { poster: 500, urlTegn: 2000, bodyTegn: 20000, bodyIds: 5, headerVaerdi: 500, laes: 100, laesStandard: 50, bodyVentMs: 4000 };
+const NET_SKJULT = 'REDACTED';
+const NET_HEMMELIG_HEADER = /^(authorization|proxy-authorization|cookie|set-cookie)$|token|secret|passw|session|api[-_]?key|signature|credential|x-auth|csrf|xsrf/i;
+const NET_HEMMELIGT_NAVN = /(^|[_\-.\[])(access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|apikey|key|secret|client[_-]?secret|password|passwd|pwd|pass|signature|sig|auth|authorization|session|session[_-]?id|sid|jwt|code|otp|pin|credential|credentials|assertion|samlresponse|samlrequest)(\]|$)/i;
+const NET_JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g;
+const NET_BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+
+function netRensVaerdi(tekst) {
+  return String(tekst).replace(NET_JWT, NET_SKJULT).replace(NET_BEARER, (_m, type) => type + ' ' + NET_SKJULT);
+}
+function netRensParametre(raa) {
+  // «a=1&token=x» -> «a=1&token=REDACTED». Navnene bliver staaende, saa agenten kan se, HVAD der blev skjult.
+  return String(raa).split('&').map((par) => {
+    const i = par.indexOf('=');
+    if (i < 0) return netRensVaerdi(par);
+    let navn = par.slice(0, i);
+    try { navn = decodeURIComponent(navn.replace(/\+/g, ' ')); } catch { /* raat navn */ }
+    if (NET_HEMMELIGT_NAVN.test(navn)) return par.slice(0, i + 1) + NET_SKJULT;
+    let vaerdi = par.slice(i + 1);
+    try { vaerdi = decodeURIComponent(vaerdi.replace(/\+/g, ' ')); } catch { /* raa vaerdi */ }
+    return netRensVaerdi(vaerdi) === vaerdi ? par : par.slice(0, i + 1) + NET_SKJULT;
+  }).join('&');
+}
+function netRensUrl(url) {
+  let s = String(url == null ? '' : url);
+  if (/^data:/i.test(s)) return s.slice(0, 80) + (s.length > 80 ? '…' : '');
+  s = s.replace(/^([a-z][a-z0-9+.-]*:\/\/)([^/?#@]*)@/i, (_m, skema) => skema + NET_SKJULT + '@');   // bruger:kode@vaert
+  const h = s.indexOf('#');
+  let hale = h >= 0 ? s.slice(h + 1) : null;
+  if (h >= 0) s = s.slice(0, h);
+  const q = s.indexOf('?');
+  if (q >= 0) s = s.slice(0, q + 1) + netRensParametre(s.slice(q + 1));
+  if (hale != null) s += '#' + (hale.includes('=') ? netRensParametre(hale) : netRensVaerdi(hale));   // #access_token=… (OAuth)
+  return s.length > NET_LOFT.urlTegn ? s.slice(0, NET_LOFT.urlTegn) + '…' : s;
+}
+function netRensHeaders(headers) {
+  const ud = {};
+  for (const [navn, vaerdi] of Object.entries(headers || {})) {
+    if (NET_HEMMELIG_HEADER.test(navn)) { ud[navn] = NET_SKJULT; continue; }
+    const v = netRensVaerdi(vaerdi == null ? '' : vaerdi);
+    ud[navn] = v.length > NET_LOFT.headerVaerdi ? v.slice(0, NET_LOFT.headerVaerdi) + '…' : v;
+  }
+  return ud;
+}
+function netRensJson(x, dybde = 0) {
+  if (dybde > 40) return NET_SKJULT;   // et traek, der er dybere end noget aerligt svar
+  if (Array.isArray(x)) return x.map((v) => netRensJson(v, dybde + 1));
+  if (x && typeof x === 'object') {
+    const ud = {};
+    for (const [k, v] of Object.entries(x)) ud[k] = NET_HEMMELIGT_NAVN.test(k) && v != null && v !== '' ? NET_SKJULT : netRensJson(v, dybde + 1);
+    return ud;
+  }
+  return typeof x === 'string' ? netRensVaerdi(x) : x;
+}
+function netRensTekst(tekst, mime = '') {
+  let s = String(tekst == null ? '' : tekst);
+  const m = String(mime || '').toLowerCase();
+  const trimmet = s.trim();
+  if (m.includes('json') || /^[\[{]/.test(trimmet)) {
+    try { s = JSON.stringify(netRensJson(JSON.parse(trimmet))); } catch { s = netRensVaerdi(s); }
+  } else if (m.includes('x-www-form-urlencoded') || /^[^\s<>{}=&]+=[^\s<>{}]*(&[^\s<>{}=&]+=[^\s<>{}]*)*$/.test(trimmet)) {
+    s = netRensParametre(trimmet);
+  } else {
+    s = netRensVaerdi(s);
+  }
+  return s.length > NET_LOFT.bodyTegn ? { tekst: s.slice(0, NET_LOFT.bodyTegn), afkortet: s.length - NET_LOFT.bodyTegn } : { tekst: s, afkortet: 0 };
+}
+
+// tabId -> { aktiv, port, startet, naeste, poster: [], vedRid: Map, droppet, afbrudt }
+const netOptagelser = new Map();
+function netAktiv(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && o.aktiv); }
+
+function netLytter(source, method, p) {
+  const o = source && source.tabId != null ? netOptagelser.get(source.tabId) : null;
+  if (!o || !o.aktiv || !p || typeof method !== 'string' || !method.startsWith('Network.')) return;
+  const nu = Date.now();
+  if (method === 'Network.requestWillBeSent') {
+    const foer = o.vedRid.get(p.requestId);
+    if (foer && p.redirectResponse) {   // en omdirigering: samme requestId, nyt kald
+      foer.status = p.redirectResponse.status ?? null;
+      foer.resHeaders = p.redirectResponse.headers || null;
+      foer.omdirigeretTil = p.request?.url || null;
+      foer.faerdig = true;
+      foer.ms = nu - foer.startMs;
+    }
+    const post = { id: o.naeste++, rid: p.requestId, session: source.sessionId || null, url: p.request?.url || '', method: p.request?.method || 'GET',
+      type: p.type || null, startMs: nu, status: null, mime: null, size: null, ms: null, fejl: null, afbrudtKald: false, faerdig: false,
+      reqHeaders: p.request?.headers || null, resHeaders: null, postData: typeof p.request?.postData === 'string' ? p.request.postData.slice(0, NET_LOFT.bodyTegn * 2) : null,
+      harPostData: p.request?.hasPostData === true, fraCache: false, omdirigeretTil: null };
+    o.poster.push(post);
+    o.vedRid.set(p.requestId, post);
+    while (o.poster.length > NET_LOFT.poster) {
+      const ud = o.poster.shift();
+      if (o.vedRid.get(ud.rid) === ud) o.vedRid.delete(ud.rid);
+      o.droppet++;
+    }
+    return;
+  }
+  const post = o.vedRid.get(p.requestId);
+  if (!post) return;
+  if (method === 'Network.responseReceived') {
+    post.status = p.response?.status ?? null;
+    post.mime = p.response?.mimeType || null;
+    post.resHeaders = p.response?.headers || null;
+    post.fraCache = p.response?.fromDiskCache === true || p.response?.fromPrefetchCache === true;
+    if (!post.type && p.type) post.type = p.type;
+  } else if (method === 'Network.loadingFinished') {
+    post.size = typeof p.encodedDataLength === 'number' ? p.encodedDataLength : null;
+    post.faerdig = true;
+    post.ms = nu - post.startMs;
+  } else if (method === 'Network.loadingFailed') {
+    post.fejl = p.errorText || 'failed';
+    post.afbrudtKald = p.canceled === true;
+    post.faerdig = true;
+    post.ms = nu - post.startMs;
+  }
+}
+chrome.debugger.onEvent.addListener(netLytter);
+
+// status-filtret: 404 · "404" · ">=400" · "<300" · "4xx" · "failed" (kaldet fik aldrig et svar)
+function netStatusPasser(post, filter) {
+  if (filter == null || filter === '') return true;
+  const f = String(filter).trim().toLowerCase();
+  if (f === 'failed') return Boolean(post.fejl);
+  const s = post.status;
+  if (typeof s !== 'number') return false;
+  let m = /^([1-5])xx$/.exec(f);
+  if (m) return Math.floor(s / 100) === Number(m[1]);
+  m = /^(>=|<=|>|<|=)?\s*(\d{3})$/.exec(f);
+  if (!m) return null;   // ukendt filter - kalderen svarer invalid-filter
+  const n = Number(m[2]);
+  return m[1] === '>=' ? s >= n : m[1] === '<=' ? s <= n : m[1] === '>' ? s > n : m[1] === '<' ? s < n : s === n;
+}
+function netUdPost(post, medHeaders) {
+  const ud = { id: post.id, method: post.method, url: netRensUrl(post.url), type: post.type ? String(post.type).toLowerCase() : null,
+    status: post.status, mime: post.mime, size: post.size, ms: post.ms, finished: post.faerdig };
+  if (post.fejl) { ud.failed = post.fejl; if (post.afbrudtKald) ud.canceled = true; }
+  if (post.fraCache) ud.from_cache = true;
+  if (post.omdirigeretTil) ud.redirected_to = netRensUrl(post.omdirigeretTil);
+  if (post.postData != null || post.harPostData) ud.has_request_body = true;
+  if (medHeaders) { ud.request_headers = netRensHeaders(post.reqHeaders); ud.response_headers = netRensHeaders(post.resHeaders); }
+  return ud;
+}
+const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers, ' +
+  'token-like query parameters and JSON keys, and values shaped like a JWT or a Bearer token (shown as REDACTED). The rules go by ' +
+  'name and shape, so a secret under another name is not caught: read a body before you paste it anywhere public.';
+
+async function netStart(tabId, port) {
+  const foer = netOptagelser.get(tabId);
+  if (foer && foer.aktiv) {
+    return { ok: true, capturing: true, already_capturing: true, tab_id: tabId, requests: foer.poster.length, last_id: foer.naeste - 1,
+      note: 'This tab was already being captured; the buffer was kept. Call action "stop" first for an empty one.' };
+  }
+  await debuggerAttach(tabId);
+  await cdpSend(tabId, 'Network.enable', {});
+  netOptagelser.set(tabId, { aktiv: true, port, startet: Date.now(), naeste: 1, poster: [], vedRid: new Map(), droppet: 0, afbrudt: null });
+  return { ok: true, capturing: true, tab_id: tabId, max_requests: NET_LOFT.poster,
+    note: 'Capturing this tab\'s requests from now on (what was sent before is not seen). Do the action, then call action "read" - ' +
+      'with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with ' +
+      'action "stop", when the tab closes, or when the extension restarts. ' + NET_NOTE_RENSET };
+}
+
+async function netLaes(tabId, params = {}) {
+  const o = netOptagelser.get(tabId);
+  if (!o) {
+    const andre = [...netOptagelser].filter(([, x]) => x.aktiv).map(([id]) => id);
+    return { ok: false, error: 'not-capturing', tab_id: tabId,
+      note: 'Nothing is being captured on this tab. Call action "start" before the action whose requests you want to see' +
+        ' (a capture also ends when the extension restarts).' + (andre.length ? ` A capture is running on tab ${andre.join(', ')}: switch to it with browser_switch_tab to read it.` : '') };
+  }
+  const maksLaes = Math.max(1, Math.min(NET_LOFT.laes, Number(params.limit) > 0 ? Math.floor(Number(params.limit)) : NET_LOFT.laesStandard));
+  const urlDel = typeof params.url_contains === 'string' ? params.url_contains.toLowerCase() : null;
+  const metode = typeof params.method === 'string' ? params.method.toUpperCase() : null;
+  const type = typeof params.resource_type === 'string' ? params.resource_type.toLowerCase() : null;
+  const siden = Number(params.since_id) > 0 ? Number(params.since_id) : 0;
+  if (params.status != null && params.status !== '' && netStatusPasser({ status: 200 }, params.status) === null) {
+    return { ok: false, error: 'invalid-filter', filter: 'status', value: params.status,
+      note: 'status takes a code (404), a comparison (">=400", "<300"), a class ("4xx") or "failed" (the request never got a response).' };
+  }
+  const passer = o.poster.filter((p) => p.id > siden
+    && (!urlDel || p.url.toLowerCase().includes(urlDel))
+    && (!metode || p.method.toUpperCase() === metode)
+    && (!type || String(p.type || '').toLowerCase() === type)
+    && netStatusPasser(p, params.status) === true);
+  const valgt = passer.slice(-maksLaes);
+  const svar = { ok: true, capturing: o.aktiv, tab_id: tabId, requests: valgt.map((p) => netUdPost(p, params.include_headers === true)),
+    matched: passer.length, last_id: o.naeste - 1 };
+  if (passer.length > valgt.length) svar.not_shown = passer.length - valgt.length;
+  if (o.droppet) svar.dropped_oldest = o.droppet;
+  if (o.afbrudt) svar.interrupted = o.afbrudt;
+  const noter = [];
+  if (svar.not_shown) noter.push(`${svar.not_shown} older matching requests are not shown: narrow the filters, or read them with a lower since_id and a limit.`);
+  if (o.droppet) noter.push(`The buffer holds the newest ${NET_LOFT.poster} requests; ${o.droppet} older ones were dropped.`);
+  if (o.afbrudt) noter.push(`The capture stopped (${o.afbrudt}); what was seen until then is still here. Call action "start" to capture again.`);
+
+  // Svarets krop, kun for de kald agenten peger paa - og kun renset.
+  const oensket = params.include_body == null ? [] : [].concat(params.include_body).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (oensket.length) {
+    svar.bodies = [];
+    for (const id of oensket.slice(0, NET_LOFT.bodyIds)) {
+      const p = o.poster.find((x) => x.id === id);
+      if (!p) { svar.bodies.push({ id, body: null, body_note: 'No request with this id in the buffer.' }); continue; }
+      const b = { id, status: p.status, mime: p.mime };
+      if (p.postData != null) { const r = netRensTekst(p.postData, (p.reqHeaders && (p.reqHeaders['Content-Type'] || p.reqHeaders['content-type'])) || ''); b.request_body = r.tekst; if (r.afkortet) b.request_body_cut = r.afkortet; }
+      if (!p.faerdig || p.fejl) { b.body = null; b.body_note = p.fejl ? `The request failed (${p.fejl}); there is no body.` : 'The request has not finished yet; read again in a moment.'; svar.bodies.push(b); continue; }
+      let ur;
+      const hentet = await Promise.race([
+        cdpSend(tabId, 'Network.getResponseBody', { requestId: p.rid }, p.session).then((r) => ({ r }), (e) => ({ e })),
+        new Promise((ok) => { ur = setTimeout(() => ok({ e: new Error('Chrome did not answer in time') }), NET_LOFT.bodyVentMs); }),
+      ]).finally(() => clearTimeout(ur));
+      if (hentet.e || !hentet.r) {
+        b.body = null;
+        b.body_note = 'Chrome no longer has this body (' + String(hentet.e?.message || 'no answer').slice(0, 120) + '). Bodies are gone after the page navigates; read them before that.';
+      } else if (hentet.r.base64Encoded) {
+        b.body = null;
+        b.body_note = `Binary content (${String(hentet.r.body || '').length} base64 characters), not shown.`;
+      } else {
+        const r = netRensTekst(hentet.r.body, p.mime || '');
+        b.body = r.tekst;
+        if (r.afkortet) { b.body_cut = r.afkortet; b.body_note = `The body was cut: ${r.afkortet} more characters are not shown.`; }
+      }
+      svar.bodies.push(b);
+    }
+    if (oensket.length > NET_LOFT.bodyIds) noter.push(`include_body takes at most ${NET_LOFT.bodyIds} ids per call; the rest were skipped.`);
+  }
+  noter.push(NET_NOTE_RENSET);
+  svar.note = noter.join(' ');
+  return svar;
+}
+
+async function netStop(tabId) {
+  const o = netOptagelser.get(tabId);
+  if (!o) return { ok: true, capturing: false, tab_id: tabId, was_capturing: false, note: 'Nothing was being captured on this tab.' };
+  netOptagelser.delete(tabId);
+  if (o.aktiv) await cdpSend(tabId, 'Network.disable', {}).catch(() => {});
+  return { ok: true, capturing: false, tab_id: tabId, was_capturing: o.aktiv, requests_seen: o.naeste - 1 + 0,
+    note: 'The capture ended and its buffer was discarded.' };
 }
 
 
@@ -1534,6 +1782,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   dialogFaneMistet(tabId, true);
   const lukketAfAgenten = agentLukkedeFaner.delete(tabId);
   debuggerAttached.delete(tabId);
+  netOptagelser.delete(tabId);   // #134: en lukket fanes optagelse (med dens adresser og headere) gemmes ikke
   // MAALT 8/9 (#15): loekken herunder loeb SYNKRONT paa `sessions`. Vaekker eventet en
   // suspenderet service-worker, er kortet tomt, loekken koerer nul gange, og hverken
   // nedlukningen eller fristen bliver sat — porten holdes saa til 4-timers-tomgangen.
@@ -8609,11 +8858,23 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           chrome.debugger.onEvent.addListener(listener);
         });
 
-        await cdpSend(tab.id, 'Network.disable', {});
+        // #134: koerer browser_network paa fanen, lever dens optagelse af Network-domaenet - det slukkes ikke her.
+        if (!netAktiv(tab.id)) await cdpSend(tab.id, 'Network.disable', {});
         return result;
       } finally {
         await debuggerDetach(tab.id);
       }
+    }
+
+    case 'network': {
+      // #134 (1.35): se netvaerksblokken ved netvaerkFrister. Kun sessionens egen, aktive fane - som de andre vaerktoejer.
+      const tab = await getSessionTab(port);
+      if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+      const handling = params.action;
+      if (handling === 'start') return await netStart(tab.id, port);
+      if (handling === 'read') return await netLaes(tab.id, params);
+      if (handling === 'stop') return await netStop(tab.id);
+      return { ok: false, error: 'invalid-action', action: handling ?? null, note: 'action is "start", "read" or "stop".' };
     }
 
     case 'fetch': {
