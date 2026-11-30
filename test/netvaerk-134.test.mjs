@@ -615,6 +615,7 @@ test('#134 r4 F2: det, der gemmes, holder ikke den raa streng i live (V8 gemmer 
   const { u, send } = sele();
   await u.hent('netStart')(7, 9876);
   gc();
+  gc(); gc();
   const foer = process.memoryUsage().heapUsed;
   for (let i = 0; i < 120; i++) {
     // 120 kald med hver en adresse, en header og en fejltekst paa 200.000 tegn: 72 MB raat. Gemt: nogle faa tusinde tegn pr. kald.
@@ -622,16 +623,17 @@ test('#134 r4 F2: det, der gemmes, holder ikke den raa streng i live (V8 gemmer 
       headers: { 'X-Stor': 'h'.repeat(200000) + i } } });
     send('Network.loadingFailed', { requestId: 'r' + i, errorText: 'e'.repeat(200000) + i });
   }
-  for (let i = 0; i < 40; i++) {
-    // … og de mindre felter: metode, type, headernavn, mime og en data:-adresse - hver 200.000 tegn.
-    send('Network.requestWillBeSent', { requestId: 's' + i, type: 't'.repeat(200000) + i, request: { url: 'data:text/plain,' + 'd'.repeat(200000) + i, method: 'M'.repeat(200000) + i,
-      headers: { ['X-' + 'n'.repeat(200000) + i]: 'v' } } });
-    send('Network.responseReceived', { requestId: 's' + i, response: { status: 200, mimeType: 'm'.repeat(200000) + i, headers: {} } });
+  for (let i = 0; i < 160; i++) {
+    // … og de mindre felter: metode, type, headernavn, mime og en data:-adresse - hver 100.000 tegn. 160 kald, saa ét felt,
+    // der ikke kopieres, alene holder 16 MB og kan ses.
+    send('Network.requestWillBeSent', { requestId: 's' + i, type: 't'.repeat(100000) + i, request: { url: 'data:text/plain,' + 'd'.repeat(100000) + i, method: 'M'.repeat(100000) + i,
+      headers: { ['X-' + 'n'.repeat(100000) + i]: 'v' } } });
+    send('Network.responseReceived', { requestId: 's' + i, response: { status: 200, mimeType: 'm'.repeat(100000) + i, headers: {} } });
   }
-  gc();
+  gc(); gc(); gc();   // én opsamling er ikke nok til at frigive alt (maalt: 15 MB efter én, 0,1 MB efter tre)
   const mb = (process.memoryUsage().heapUsed - foer) / 1048576;
-  assert.ok(mb < 12, `160 kald holder ${Math.round(mb)} MB i live - de raa strenge er ikke sluppet (uden kopien: over 100 MB)`);
-  assert.equal(u.hent('netOptagelser').get(7).poster.length, 160);
+  assert.ok(mb < 12, `280 kald holder ${Math.round(mb)} MB i live - de raa strenge er ikke sluppet (uden kopien: over 100 MB)`);
+  assert.equal(u.hent('netOptagelser').get(7).poster.length, 280);
 });
 
 test('#134 r4 F4-F8: navne med akronymer og tal, koder, tal under hemmelige navne, tekstformer og adresser i fragmenter', () => {
@@ -726,6 +728,9 @@ test('#134 r5 N1-N3: SAMLResponse, objekter under session/auth/authorization, og
     ['.NET headers.authorization', { headers: { authorization: { scheme: 'Bearer', parameter: S } } }],
     ['pass og assertion skjules helt', { pass: { code: S, number: '4111111111111111', phrase: S }, assertion: { saml: S, response: S, xml: S } }],
     ['et staerkt ord i navnet: skjules helt', { tokenAuth: { header: S }, secretSession: { blob: S }, jwtSession: { encoded: S } }],
+    // … ogsaa det, der i et gennemgaaet objekt ville vaere blevet vist (name, type, status):
+    ['tokenAuth gennemgaas ikke', { tokenAuth: { name: S, type: S }, secretSession: { status: S } }],
+    ['pass og assertion gennemgaas ikke', { pass: { name: S, type: S }, assertion: { status: S, description: S } }],
   ]) for (const status of [200, 400]) assert.ok(!/OPAK|4111/.test(J(o, status)), `${navn} (${status}): ${J(o, status)}`);
   assert.deepEqual(JSON.parse(J({ authorization: { status: 'declined', reason: 'insufficient_funds', scheme: 'Bearer', expires_at: '2026-12-01', active: false },
     session: { user: { name: 'Ib', id: 7 }, expires: '2026-12-01', provider: 'github' } })),
@@ -737,6 +742,8 @@ test('#134 r5 N1-N3: SAMLResponse, objekter under session/auth/authorization, og
   assert.ok(!r(`https://app.x/cb#id_token=${S}&return=/a?b=c`).includes(S));
   assert.ok(!J({ next: `https://app.x/cb#access_token=${S}&state=/dash?tab=2` }).includes(S));
   assert.equal(r(`https://app.x/#/callback?code=${S}`), 'https://app.x/#/callback?code=REDACTED', 'ruten med parametre holdt op med at virke');
+  assert.equal(r(`https://app.x/login?next=${encodeURIComponent('/cb?code=' + S)}&lang=da`), 'https://app.x/login?next=REDACTED&lang=da', 'en relativ adresse i en parameter slap igennem');
+  assert.equal(r(`https://app.x/login?next=${encodeURIComponent('/dashboard?tab=2')}`), `https://app.x/login?next=${encodeURIComponent('/dashboard?tab=2')}`, 'en uskyldig relativ adresse blev skjult');
 });
 
 test('#134 r5 N4+F3: det indtastede inde i en besked, en adgangsfrase direkte under navnet, og bibliotekernes ekko-former', () => {
