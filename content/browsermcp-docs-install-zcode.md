@@ -4,7 +4,7 @@
 *Suggested meta description: "Four steps. Your agent works in your real, already-logged-in Chrome instead of a separate browser, so nothing needs logging in twice."*
 
 
-**Give your ZCode agent control of your real, already-logged-in Chrome in four steps.** 43 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
+**Give your ZCode agent control of your real, already-logged-in Chrome in four steps.** 44 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
@@ -147,7 +147,7 @@ This is the reason people install Browser MCP: your ZCode agent hits a login wal
 
 The same real-session advantage is why it works on 2FA- and CAPTCHA-gated sites that block Playwright and Puppeteer - it is not a fresh anonymous session, it is yours. (We do not build detection-evasion; see when-not-to-use.)
 
-### 43 tools
+### 44 tools
 
 | Category | Tools |
 |---|---|
@@ -186,7 +186,7 @@ Full source: [github.com/Agent360dk/browser-mcp](https://github.com/Agent360dk/b
 
 ### Works with any MCP client
 
-Browser MCP is a standard stdio MCP server - it has no idea which agent is driving it, and doesn't need to. The setup is identical for Cursor, VS Code agent mode, Claude Code, or anything else that speaks MCP: point the client at `npx @agent360/browser-mcp` with no arguments, and the 43 tools show up. This ZCode guide and the [Claude Code guide](/docs/install-claude-code) differ only in Step 2 - how each client's UI registers a stdio server.
+Browser MCP is a standard stdio MCP server - it has no idea which agent is driving it, and doesn't need to. The setup is identical for Cursor, VS Code agent mode, Claude Code, or anything else that speaks MCP: point the client at `npx @agent360/browser-mcp` with no arguments, and the 44 tools show up. This ZCode guide and the [Claude Code guide](/docs/install-claude-code) differ only in Step 2 - how each client's UI registers a stdio server.
 
 ### Running more than one agent session at once
 
@@ -200,7 +200,7 @@ Each session gets its own MCP server on its own port (9876-9895), and the extens
 Run `npx @agent360/browser-mcp install` to fetch the extension files, then in ZCode go to Settings → MCP Servers → New MCP Server, set type `stdio`, command `npx`, argument `@agent360/browser-mcp@latest`. Load the Chrome extension once (Step 3), confirm `browser-mcp` shows Enabled, and restart ZCode if the tools don't appear immediately.
 
 **What is Browser MCP?**
-An MCP (Model Context Protocol) server that gives ZCode - or any MCP client that can run local stdio servers, including Claude Code, Cursor, and VS Code agent mode - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 43 tools, MIT-licensed, runs on your own machine.
+An MCP (Model Context Protocol) server that gives ZCode - or any MCP client that can run local stdio servers, including Claude Code, Cursor, and VS Code agent mode - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 44 tools, MIT-licensed, runs on your own machine.
 
 **Is it free?**
 Yes. MIT license, no account, no paid tier.

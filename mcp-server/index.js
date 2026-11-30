@@ -1636,6 +1636,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       browser_close_tab: 'close_tab',
       browser_set_group_label: 'set_group_label',
       browser_network: 'network',
+      browser_pdf: 'pdf',
       browser_upload_file: 'upload_file',
       browser_set_cookies: 'set_cookies',
       browser_set_local_storage: 'set_local_storage',
@@ -1759,6 +1760,24 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       }
     }
 
+    // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
+    // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.
+    if (name === 'browser_pdf') {
+      if (!args || typeof args.path !== 'string' || !args.path.trim()) {
+        throw new Error('path is required: where to save the PDF, inside the working directory (e.g. "pdf/page.pdf"). No PDF was made.');
+      }
+      const oensket = resolve(process.cwd(), String(args.path));
+      if (!/\.pdf$/i.test(oensket)) {
+        throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
+      }
+      let st = null; try { st = lstatSync(oensket); } catch {}
+      if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
+      skaermStiInde(args.path);   // arbejdsmappen og links
+      if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
+        throw new Error(`A file already exists at ${oensket}, and no PDF was made. Pass overwrite: true to replace it, or choose another name.`);
+      }
+    }
+
     // extract_list scrolls a container in a loop (up to 300 rounds × wait_ms), so the 30 s
     // default would kill a long mail list mid-walk and report a partial set as complete.
     // R173 (Opus): wait med en timeout over 30 s ramte serverens frist foer sin egen; fristen foelger nu timeout (hoejst 60 s).
@@ -1768,6 +1787,27 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
                     method === 'extract_list' ? 180000 :
                     AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
     const result = await sendToExtension(method, args || {}, timeout, bane);
+
+    if (name === 'browser_pdf' && result && result.ok === true && typeof result.pdf === 'string') {
+      const targetPath = skaermStiInde(args.path);   // igen lige foer skrivningen: stien kan have aendret sig imens
+      if (!/\.pdf$/i.test(targetPath)) throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data.`);
+      const data = Buffer.from(result.pdf, 'base64');
+      // Kun det, der ER en PDF, skrives: udvidelsen er den anden ende af en lokal forbindelse, ikke en kilde, vi stoler blindt paa.
+      if (data.length < 5 || data.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        throw new Error('The extension answered with data that is not a PDF, and nothing was written.');
+      }
+      mkdirSync(dirname(targetPath), { recursive: true });
+      try {
+        writeFileSync(targetPath, data, { flag: args.overwrite === true ? 'w' : 'wx' });   // wx er atomisk: findes filen, skrives intet
+      } catch (e) {
+        if (e && e.code === 'EEXIST') {
+          throw new Error(`A file already exists at ${targetPath}, and nothing was written. Pass overwrite: true to replace it, or choose another name.`);
+        }
+        throw e;
+      }
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, saved: targetPath, bytes: data.length, url: result.url, title: result.title,
+        format: result.format, landscape: result.landscape }, null, 2) }] };
+    }
 
     if (name === 'browser_screenshot' && result?.image) {
       const isJpeg = result.image.startsWith('data:image/jpeg');
