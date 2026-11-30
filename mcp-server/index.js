@@ -291,7 +291,7 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 // med noeglen sat - som popup'en bad brugeren om. En sikring der ikke sikrer, er vaerre end ingen.
 // BROWSER_MCP_TOKEN ignoreres derfor, og serveren siger det hoejt i stedet for at tie.
 // #95 (1.35): BROWSER_MCP_KEEP_TABS - skal sessionens faner blive staaende, naar forbindelsen ender? Reglerne og hvorfor
-// staar i `beholdFaner` i vagt.js, som `vagter.test.mjs` koerer direkte; her bliver kun vaerdien, der foelger hver kommando.
+// staar i `beholdFaner` i vagt.js, som `behold-faner.test.mjs` koerer direkte; her bliver kun vaerdien, der foelger hver kommando.
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
 
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';

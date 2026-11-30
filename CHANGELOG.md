@@ -10,7 +10,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 LM Studio does - ended a session on every reply, and the extension closed that session's tabs a moment later, because an
 unexpected disconnect is exactly the path that must close them (a chat that is gone may not leave tabs behind in a coloured
 group with no owner). `BROWSER_MCP_KEEP_TABS=1` sends that disconnect down the voluntary-release path that already exists:
-the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and not sent for a
+the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and never on for a
 partition, which greets with no pid and could never adopt the tabs back.
 
 **A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to

@@ -58,6 +58,7 @@ function restoreSessions() {
           label: `Claude ${nummer}`,
           pid: typeof data.pid === 'number' ? data.pid : null,
           keepTabs: data.keepTabs === true,   // #95
+          beholdt: data.beholdt === true,   // #95 review: en beholdt session maa ikke glemme, at den venter paa sin egen klient
           ...generationFraLager(data),
           ...egetNavnFraLager(data),   // #91 (1.34): kun et navn agenten selv har sat, overskriver standardnavnet
         });
@@ -317,6 +318,20 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   persistSessions();
 }
 
+// #95 review (30/11): en beholdt session paa porten gives aldrig til en anden klient. Den flyttes til en negativ noegle (ingen
+// forbindelse bruger den), hvor adoptOrphanedSession stadig kan give den tilbage til sin egen pid; fanerne roeres ikke.
+function parkerBeholdtVedFremmed(port, pid) {
+  const s = sessions.get(port);
+  if (!s || s.beholdt !== true) return false;
+  if (typeof pid === 'number' && s.pid === pid) { s.beholdt = false; persistSessions(); return false; }   // sin egen klient
+  let noegle = -Math.abs(Number(port)) || -1;
+  while (sessions.has(noegle)) noegle -= 100000;
+  sessions.delete(port);
+  sessions.set(noegle, s);
+  persistSessions();
+  return true;
+}
+
 async function releaseSession(port, gen = null) {
   const session = sessions.get(port);
   if (!session) return;
@@ -370,6 +385,9 @@ async function releaseSession(port, gen = null) {
     if (session.tabIds.size) {
       // Sessionen arbejder igen. Behold den, saa naeste binding kan adoptere den
       // (adoptOrphanedSession finder donorer med samme pid OG faner).
+      // #95 review (30/11): beholdt AF KONTAKTEN betyder «forbindelsen er vaek, fanerne venter paa samme klient». En anden
+      // klient, der faar porten imens, maa ikke arve dem (se parkerBeholdt).
+      if (behold) session.beholdt = true;
       persistSessions();
       return;
     }
@@ -435,6 +453,7 @@ function persistSessions() {
       nummer: session.nummer ?? null,   // uden denne mister en gendannet session sin plads og kan kollidere
       pid: session.pid ?? null,   // uden denne adopterer en genstartet service worker paa tvaers af chats igen
       keepTabs: session.keepTabs === true,   // #95: uden denne lukker en frigivelse efter en genstart af service workeren fanerne alligevel
+      beholdt: session.beholdt === true,   // #95 review
       // 1.32 (S4): uden disse kan en frigivelse fra en gammel forbindelse efter en genstart ikke kende sine egne faner
       gen: session.gen ?? null,
       faneGen: Object.fromEntries([...(session.faneGen || [])].filter(([t]) => session.tabIds.has(t))),
@@ -1504,6 +1523,7 @@ async function hydrerSessionerRaat() {
       nummer: d.nummer ?? null,
       pid: d.pid ?? null,
       keepTabs: d.keepTabs === true,   // #95: samme faelde som egetNavn - uden den skriver naeste persistSessions kontakten som false
+      beholdt: d.beholdt === true,   // #95 review: samme faelde
       ...generationFraLager(d),
     });
   }
@@ -1531,6 +1551,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       const aabner = session.tilbageTil.aabner;
       session.tilbageTil = null;
       if (!lukketAfAgenten && session.activeTabId === tabId && session.tabIds.has(aabner)) { skiftAktiv(session, aabner); persistSessions(); }
+    }
+    if (session.tabIds.size === 0 && Number(port) < 0) {
+      // #95 review: en parkeret beholdt session (ingen forbindelse) er slut, naar mennesket lukker dens sidste fane.
+      sessions.delete(port);
+      persistSessions();
+      continue;
     }
     if (session.tabIds.size === 0 && !lukketAfAgenten) {
       // Last tab closed — tell offscreen to terminate the MCP server.
@@ -4561,9 +4587,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then(() => adoptOrphanedSession(port, msg.pid, msg.gen).catch(() => null)) // adoption is best-effort, never fatal; R139: it checks the connection itself
       .then(() => {
         if (fraLukketForbindelse(port, msg.gen)) return { ...LUKKET_SVAR };
+        // #95 review (30/11, Opus): en session beholdt af BROWSER_MCP_KEEP_TABS ventede paa porten, og den naeste server, der
+        // fik porten - ogsaa en ANDEN chat eller en partition - fik dens faner og logins. Nu: kommer kommandoen fra en anden
+        // klient (anden pid, eller ingen), parkeres den beholdte session uden for porten, urort; den rette klient kan stadig
+        // adoptere den (samme pid, porten ikke levende), og den nye klient faar en frisk session. Samme klient: genoptaget.
+        parkerBeholdtVedFremmed(port, msg.pid);
         // Stempl pid'en ÉT sted, foer dispatch. De fem nedstroems getSession(port)-kald
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
-        getSession(port, msg.pid, msg.gen, msg.keepTabs);
+        // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
+        getSession(port, msg.pid, msg.gen, msg.keepTabs === true);
         return dispatch(port, msg.method, msg.params, modtaget, vagt);
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares

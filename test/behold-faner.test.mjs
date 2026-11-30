@@ -186,3 +186,66 @@ test('serveren laeser kontakten gennem beholdFaner og sender den med hver komman
   const besked = bro.slice(i, bro.indexOf('});', i));
   assert.match(besked, /^\s*keepTabs,\s*(\/\/.*)?$/m, 'offscreen.js skal sende keepTabs videre til baggrunden');
 });
+
+// ── #95 review (30/11, Opus): de beholdte faner tilhoerer deres egen klient ────────────────────────────────────────────
+// Mellem to svar ligger en beholdt session paa porten. Fik en ANDEN chat (eller en partition) porten, arvede den fanerne og
+// deres logins, og dens kommando slog kontakten fra, saa LM Studios faner blev lukket, naar den anden chat sluttede.
+
+test('#95 review: en anden klient paa porten faar ikke de beholdte faner - den rette klient adopterer dem bagefter', async () => {
+  const u = indlaesUdvidelse({ svar: { 'tabs.get': (id) => ({ id, url: 'https://x' }) } });
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await sessionPaa(u, 'g1', [41, 42], { keepTabs: true });
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.equal(u.hent('sessions').get(P)?.beholdt, true, 'sessionen blev ikke maerket som beholdt af kontakten');
+  u.optager.ryd();
+
+  await send({ type: 'mcp_command', port: P, pid: 7777, gen: 'h1', keepTabs: false, method: 'list_tabs', params: {} });
+  const ny = u.hent('sessions').get(P);
+  assert.ok(ny, 'den fremmede klient fik ingen session');
+  assert.equal(ny.tabIds.size, 0, `den fremmede klient arvede de beholdte faner: ${[...ny.tabIds]}`);
+  assert.equal(ny.pid, 7777, 'den fremmede klients session baerer ikke dens egen pid');
+  const parkeret = [...u.hent('sessions')].find(([k]) => Number(k) < 0);
+  assert.ok(parkeret, 'de beholdte faner blev ikke parkeret uden for porten');
+  assert.deepEqual([...parkeret[1].tabIds].sort(), [41, 42], 'den parkerede session mistede faner');
+  assert.equal(parkeret[1].keepTabs, true, 'parkeringen slog kontakten fra - fanerne lukkes saa, naar den fremmede chat slutter');
+  assert.deepEqual(lukkede(u), [], `parkeringen lukkede faner: ${lukkede(u)}`);
+
+  const Q = P + 1;
+  await send({ type: 'mcp_command', port: Q, pid: PID, gen: 'g2', keepTabs: true, method: 'list_tabs', params: {} });
+  const tilbage = u.hent('sessions').get(Q);
+  assert.deepEqual([...(tilbage?.tabIds || [])].sort(), [41, 42], 'den rette klient fik ikke sine faner tilbage paa sin nye port');
+  assert.equal(tilbage.beholdt, false, 'den genoptagne session staar stadig som beholdt');
+});
+
+test('#95 review: en partition (ingen pid) faar heller ikke de beholdte faner', async () => {
+  const u = indlaesUdvidelse();
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await sessionPaa(u, 'g1', [41], { keepTabs: true });
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  await send({ type: 'mcp_command', port: P, pid: null, gen: 'p1', keepTabs: false, method: 'list_tabs', params: {} });
+  assert.equal(u.hent('sessions').get(P)?.tabIds.size, 0, 'partitionen arvede den beholdte fane');
+});
+
+test('#95 review: samme klient paa samme port genoptager den beholdte session', async () => {
+  // list_tabs rydder faner, chrome.tabs.get ikke kender - fanerne skal findes i attrappen.
+  const u = indlaesUdvidelse({ svar: { 'tabs.get': (id) => ({ id, url: 'https://x' }) } });
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await sessionPaa(u, 'g1', [41, 42], { keepTabs: true });
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g2', keepTabs: true, method: 'list_tabs', params: {} });
+  const s = u.hent('sessions').get(P);
+  assert.deepEqual([...s.tabIds].sort(), [41, 42], 'samme klient fik ikke sine faner paa samme port');
+  assert.equal(s.beholdt, false, 'den genoptagne session staar stadig som beholdt');
+  assert.equal([...u.hent('sessions').keys()].filter((k) => Number(k) < 0).length, 0, 'sin egen klient blev parkeret');
+});
+
+test('#95 review: en server uden feltet (aeldre end 1.35) slaar kontakten fra', async () => {
+  const u = indlaesUdvidelse();
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g1', keepTabs: true, method: 'list_tabs', params: {} });
+  await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g2', method: 'list_tabs', params: {} });
+  assert.equal(u.hent('sessions').get(P)?.keepTabs, false, 'en aeldre server arvede «behold» - dens faner ville aldrig blive lukket');
+});
