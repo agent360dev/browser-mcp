@@ -6,6 +6,12 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
+[@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
+`button:text(Add photo)` the call failed with only `Error: Uncaught`: both tools put the selector straight into
+`document.querySelector`, which throws on a text selector, and the message was lost on the way back. A text selector now finds
+its target the way `browser_click` does. A text target that is not on the page answers `trigger-not-found` with the selector, and
+an invalid CSS selector answers `invalid-selector`, like the other tools.
 **A session's tabs can stay open when the connection ends (#95).** A client that stops the MCP server between replies -
 LM Studio does - ended a session on every reply, and the extension closed that session's tabs a moment later, because an
 unexpected disconnect is exactly the path that must close them (a chat that is gone may not leave tabs behind in a coloured

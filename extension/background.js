@@ -6105,6 +6105,29 @@ async function setCombobox(tabId, selector, values, opts = {}) {
 
 // ── File Drop Helper (for drop-zones without <input type="file">) ───────────
 
+// #131 (arasmileska, 27/11-2026, 2 af 2 koersler): drop_file og upload_file lagde vaelgeren direkte i document.querySelector.
+// En tekstvaelger («text=Add photo», «button:text(Add photo)») kastede en SyntaxError i siden, og agenten fik kun «Error:
+// Uncaught». Nu findes et tekstmaal med samme finder som browser_click (klikMaal) og maerkes midlertidigt, saa resten af vejen
+// bruger en CSS-vaelger; en ugyldig CSS-vaelger svarer invalid-selector som de andre vaerktoejer.
+// Svar: { css, merke } at bruge, eller { svar } at give agenten (intet er sendt til siden).
+async function filVaelger(tabId, selector, ikkeFundetFejl) {
+  const p = parseSelector(selector);
+  if (p.type === 'text') {
+    const merke = '__bmcp_fil_sel_' + Math.random().toString(36).slice(2, 10);
+    const fundet = await debuggerEval(tabId, `(() => { const el = (${klikMaal})(null, ${JSON.stringify(p.text)}, ${JSON.stringify(p.tag)}, false, true, true);
+      if (!el || typeof el.setAttribute !== 'function') return false; el.setAttribute('data-bmcp-fil-sel', ${JSON.stringify(merke)}); return true; })()`);
+    if (fundet !== true) return { svar: { ok: false, error: ikkeFundetFejl, detail: selector } };
+    return { css: `[data-bmcp-fil-sel="${merke}"]`, merke };
+  }
+  const fejl = await ugyldigSelector(tabId, selector);
+  if (fejl) return { svar: ugyldigSvar(selector, fejl) };
+  return { css: selector, merke: null };
+}
+async function fjernFilMaerke(tabId, v) {
+  if (!v || !v.merke) return;
+  await debuggerEval(tabId, `(() => { const el = document.querySelector(${JSON.stringify(v.css)}); if (el) el.removeAttribute('data-bmcp-fil-sel'); })()`).catch(() => {});
+}
+
 async function dropFileOnTarget(tabId, selector, files) {
   const fileList = Array.isArray(files) ? files : [files];
 
@@ -7717,7 +7740,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const files = Array.isArray(params.files) ? params.files
                   : [params.files || params.file || params.file_path].filter(Boolean);
       if (!files[0]) return { ok: false, error: 'files or file required' };
-      return await dropFileOnTarget(tab.id, params.selector || 'body', files);
+      const v = await filVaelger(tab.id, params.selector || 'body', 'trigger-not-found');   // #131
+      if (v.svar) return v.svar;
+      try { return await dropFileOnTarget(tab.id, v.css, files); } finally { await fjernFilMaerke(tab.id, v); }
     }
 
     case 'wait': {
@@ -9293,7 +9318,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
 
     case 'upload_file': {
       const tab = await getSessionTab(port);
-      const selector = params.selector || 'input[type="file"]';
+      const raaVaelger = params.selector || 'input[type="file"]';
+      const fv = await filVaelger(tab.id, raaVaelger, 'trigger-not-found');   // #131: samme vej som drop_file
+      if (fv.svar) return fv.svar;
+      const selector = fv.css;
       try {
         await debuggerAttach(tab.id);
         // Find the file input element
@@ -9363,6 +9391,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         const filAdgang = await filAdgangsSvar(e.message);
         if (filAdgang) return { ok: false, ...filAdgang };
         return { ok: false, error: e.message };
+      } finally {
+        await fjernFilMaerke(tab.id, fv);   // #131
       }
     }
 

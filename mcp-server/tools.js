@@ -236,7 +236,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        selector: { type: 'string', description: 'CSS selector for the drop-zone target element (e.g. ".upload-area")' },
+        selector: { type: 'string', description: 'CSS or text selector for the drop-zone target or the button that opens the file dialog (e.g. ".upload-area", "text=Add photo", "button:text(Add photo)")' },
         file: { type: 'string', description: 'Single absolute file path. Alias: `file_path`.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Array of absolute file paths' },
       },
@@ -457,7 +457,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        selector: { type: 'string', description: 'CSS selector for the file input (default: input[type="file"])' },
+        selector: { type: 'string', description: 'CSS or text selector for the file input (default: input[type="file"]); an invalid CSS selector answers invalid-selector' },
         files: { type: 'array', items: { type: 'string' }, description: 'Array of absolute file paths to upload. E.g. ["/Users/me/photo.jpg"]' },
         file: { type: 'string', description: 'Single file path (alternative to files array). Alias: `file_path`.' },
       },
