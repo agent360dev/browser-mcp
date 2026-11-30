@@ -978,14 +978,17 @@ test('#134 r6 mutanter: indlejrede, kodede adresser i Location, Link og JSON; en
   // En overskrift med mellemrum er ikke et felt-navn: vaerdien ved siden af vises.
   assert.equal(J({ label: 'Tokens used', value: 1200 }), '{"label":"Tokens used","value":1200}');
   // Stoppes optagelsen, mens den venter paa Chrome, slukkes Network igen.
+  // Stoppet kommer, mens start venter paa DEBUGGEREN (femte review, maalt): stoppets slukning sendes foer startens taending, saa
+  // kun startens egen slukning bagefter efterlader Network slukket.
   const kald = [];
-  let slip;
-  const v = indlaesUdvidelse({ svar: { 'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 7, attached: true }],
-    'debugger.sendCommand': (_m, metode) => { kald.push(metode); return metode === 'Network.enable' ? new Promise((ok) => { slip = ok; }) : {}; } } });
+  let slip, koblet = false;
+  const v = indlaesUdvidelse({ svar: { 'debugger.attach': () => new Promise((ok) => { slip = () => { koblet = true; ok(); }; }),
+    'debugger.getTargets': () => [{ tabId: 7, attached: koblet }],
+    'debugger.sendCommand': (_m, metode) => { if (metode.startsWith('Network.')) kald.push(metode); return {}; } } });
   const start = v.hent('netStart')(7, 'S');
   for (let i = 0; i < 100 && !slip; i++) await new Promise((r) => setTimeout(r, 10));
   await v.hent('netStop')(7, 'S');
-  slip({});
+  slip();
   assert.equal(ren(await start).error, 'not-capturing');
-  assert.ok(kald.includes('Network.disable'), 'Network blev staaende taendt, da optagelsen blev stoppet under start');
+  assert.equal(kald.at(-1), 'Network.disable', `Network blev staaende taendt, da optagelsen blev stoppet under start: ${kald.join(' → ')}`);
 });
