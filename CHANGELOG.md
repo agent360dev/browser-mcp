@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_pdf`: save the page as a PDF file.** What Chrome's Print → Save as PDF gives, without the dialog and without
+bringing Chrome forward: `path` (required, ends in `.pdf`), and optionally `format` (A4, Letter, Legal, A3), `landscape`,
+`scale`, `page_ranges` and `print_background`. The file is written by the server under the same rules as a screenshot path:
+only inside the working directory (also through links), and an existing file is replaced only with `overwrite: true`; all of
+it is checked before Chrome makes the PDF, and only PDF data is written. The page is laid out for print, so it can look
+different from the screen. With `browser_network` below, that makes 44 tools.
+
 **One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
 command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
 navigation, no click, no script, no screenshot, and no session is taken over. What an agent set up beforehand ends too: an
@@ -28,8 +35,7 @@ and keys - also inside `Location` and `Referer`, and in a URL inside a body - a 
 values shaped like a JWT, a Bearer token or a well-known API key show as `REDACTED`. In an error response a message under
 such a name stays readable (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
 is not caught - read a body before you paste it anywhere public. A capture belongs to the chat that started it; a chat can
-hold two at a time, and a capture ends with the chat's connection or when it has not been read for 10 minutes. That makes
-43 tools.
+hold two at a time, and a capture ends with the chat's connection or when it has not been read for 10 minutes.
 
 **`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
 [@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or

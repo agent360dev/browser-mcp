@@ -585,6 +585,28 @@ try {
     }
     skalVaere(/not-capturing/.test(efter), `der kan stadig laeses efter stop: ${efter.slice(0, 120)}`);
   });
+  await proev('browser_pdf', 'gemmer siden som en PDF-fil i arbejdsmappen', async () => {
+    // 1.35: Chrome laver PDF'en (Page.printToPDF), serveren skriver filen. Proeven laeser FILEN, ikke kun svaret.
+    await kald('browser_navigate', { url: BASE });
+    const sti = `flow-pdf-${Date.now()}.pdf`;
+    const r = (await kald('browser_pdf', { path: sti })).data;
+    skalVaere(r?.ok === true && r.bytes > 300 && String(r.saved).endsWith(sti), `PDF'en blev ikke gemt: ${JSON.stringify(r).slice(0, 200)}`);
+    const fil = readFileSync(join(flowMappe, sti));
+    skalVaere(fil.subarray(0, 5).toString('latin1') === '%PDF-' && fil.length === r.bytes, `filen er ikke den PDF, svaret lover: ${fil.length} bytes, begynder med ${JSON.stringify(fil.subarray(0, 8).toString('latin1'))}`);
+    // En fil, der findes, erstattes ikke uden overwrite - og en sti ud af arbejdsmappen afvises.
+    let igen = '';
+    try { await kald('browser_pdf', { path: sti }); } catch (e) {
+      if (e?.baggrundSprang) throw e;
+      igen = e.message;
+    }
+    skalVaere(/already exists/.test(igen), `en eksisterende fil blev ikke beskyttet: ${igen.slice(0, 160)}`);
+    let ude = '';
+    try { await kald('browser_pdf', { path: '../ude-af-mappen.pdf' }); } catch (e) {
+      if (e?.baggrundSprang) throw e;
+      ude = e.message;
+    }
+    skalVaere(/points outside/.test(ude), `en sti ud af arbejdsmappen blev ikke afvist: ${ude.slice(0, 160)}`);
+  });
   await proev('browser_extract_token', 'kender sine udbydere og afviser ukendte pænt', async () => {
     const r = await kald('browser_extract_token', { provider: 'findes-ikke-som-udbyder' });
     skalVaere(/Unknown provider/i.test(r.tekst) && /stripe/i.test(r.tekst), 'listede ikke de kendte udbydere');
