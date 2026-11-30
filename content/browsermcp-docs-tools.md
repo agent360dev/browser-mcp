@@ -1,6 +1,6 @@
 # Tools
 
-Browser MCP exposes **42 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
+Browser MCP exposes **43 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
 
 ---
 
@@ -73,12 +73,13 @@ The list below is what the client has to choose from.
 | `browser_upload_file` | Upload file(s) to an `<input type="file">` via the Chrome Debugger API - no OS file dialog needed. Files must be regular files inside the folder your agent's server runs in; anything else is refused. Chrome only hands a file to the page when "Allow access to file URLs" is on for the Agent360 Browser MCP extension (off by default for Chrome Web Store installs); the switch also lets the extension open any local file as a page, so turning it on is your call. A "Not allowed" error from the handoff is reported as `file-access-off` unless Chrome confirms that file access is on. |
 | `browser_drop_file` | Upload into a drag-drop zone by using the target itself if it is a file input, then a hidden file input inside it; with none it clicks the target and intercepts the native file chooser. Other file inputs on the page do not get the file - the error lists them instead, each with a selector when it has one. The answer describes the input used, and says `cleared_by_page` when the page emptied the field after its change handler saw the file - check the page before attaching again. Use when `browser_upload_file` finds no input. Needs the same switch as `browser_upload_file`. Files must be regular files inside the folder your agent's server runs in; anything else is refused. |
 
-## Network - 3 tools
+## Network - 4 tools
 
 | Tool | Description |
 |---|---|
 | `browser_fetch` | Make an HTTPS request from the extension background - not subject to the page's CORS or CSP. Your browser cookies are not sent and the answer's cookies are not stored, so pass a token in headers. Plain http works only to 127.0.0.1. |
 | `browser_wait_for_network` | Wait for a network request matching a URL substring to complete, via Chrome DevTools Protocol. |
+| `browser_network` | From 1.35: see what the page asked the network for and what came back. `start` captures the tab's requests, `read` lists them (method, URL, status, type, size, time, failed) with filters and returns chosen bodies, `stop` ends it. Secret-looking headers, token-like parameters and keys, and JWT- or Bearer-shaped values are redacted before anything leaves the extension; the rules go by name and shape. |
 | `browser_extract_token` | Opens a known provider's API page and returns instructions for finding or creating the credentials there, for 9 providers (Stripe, HubSpot, Slack, Shopify, Mailchimp, Pipedrive, Calendly, Google, LinkedIn). It reads nothing itself; the agent then reads the page with `browser_get_page_content`. For HubSpot, Slack, Shopify and LinkedIn the page is a settings or app list on the way to the token, not the token page itself. Any other provider answers `Unknown provider`; the agent can still navigate and read the page itself. |
 
 ## CAPTCHA - 1 tool
@@ -96,7 +97,7 @@ The list below is what the client has to choose from.
 ## Frequently asked questions
 
 **How many tools are there?**
-42 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
+43 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
 
 **What does it mean when a tool answers "unverified"?**
 That the action was sent and the effect could not be read back. It is not a failure and not a success. Repeating the action blindly is the one thing you should not do - read the page instead. Nine tools were changed in 1.29.2 to be able to give this answer rather than a false yes.
@@ -123,4 +124,4 @@ Yes. `browser_ask_user` pauses, asks you on your own screen - a 2FA code, a CAPT
 |---|---|
 | `browser_partition` | From 1.33 (idea and first version: [@ugbodagadave](https://github.com/ugbodagadave), [#20](https://github.com/Agent360dk/browser-mcp/pull/20)). `action: "new"` opens a partition with its own port, tab group and active tab, chooses its Chrome profile right away (`profile`, otherwise `BROWSER_MCP_PROFILE`; without either, from 1.34, the installation the chat already drives, never another one) and answers an id like `p1`; ids are never reused while the server runs (after a restart of the server, numbering starts at `p1` again). Pass `partition: "p1"` to every tool that agent calls. `action: "close"` closes its tabs through its own connection and frees its port: `port_released`, and `tabs_closed` is `true` only when the extension confirmed it, or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise `"unknown"`. Errors: `partition-limit` (4 open per server), `port-capacity-exhausted`, the `profile-*` answers (no partition is created), `partition-closed` from `new` when the partition is closed while it is being created, and `partition-not-found` / `partition-closed` on a call with an unknown or closed id (also `partition-not-found` while `new` is still creating the partition) - such a call is never sent to the default partition instead. |
 
-**Total: 42 tools** (5 + 14 + 7 + 5 + 2 + 3 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.
+**Total: 43 tools** (5 + 14 + 7 + 5 + 2 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.

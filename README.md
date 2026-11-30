@@ -5,7 +5,7 @@ make: it asks on your own screen, then carries on in the same signed-in Chrome.
 
 It drives the Chrome you are already signed into: no login step to fail, no API key to wire
 up, no fresh profile that is a stranger to every account you have. Up to 20 agents at once, each
-in its own colour-coded tab group. 42 tools, MIT, runs on your machine.
+in its own colour-coded tab group. 43 tools, MIT, runs on your machine.
 
 → **[What it can and cannot get past](https://browsermcp.dev/docs/capability-matrix/)** - every
 wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones we have not fixed.
@@ -30,7 +30,7 @@ Browser MCP gives Claude Code (and MCP clients that run local servers, such as C
 
 The killer move: it hits a login wall, opens your Gmail, reads the verification code, and continues the sign-in. There is no email API to set up. Operate platforms with no API, QA your own web app end-to-end, or work dashboards, LinkedIn and Reddit at human pace - with you approving the sensitive steps.
 
-42 tools. Auto-clicks the reCAPTCHA v2 checkbox, with a human fallback for the rest. Multi-session color-coded tab groups. **MIT, free, and it runs on your machine - no account, no telemetry, nothing sent to us.**
+43 tools. Auto-clicks the reCAPTCHA v2 checkbox, with a human fallback for the rest. Multi-session color-coded tab groups. **MIT, free, and it runs on your machine - no account, no telemetry, nothing sent to us.**
 
 ## The whole thing, in four steps
 
@@ -93,7 +93,7 @@ It copies the extension to `~/.browser-mcp/extension/` and **prints that path in
    - On Linux: Type `~/.browser-mcp/extension/` in the path field
 5. **Restart Claude Code** so it picks up the new MCP server
 
-That's it. The Browser MCP icon will appear in your toolbar, and 42 browser tools are now available in Claude Code.
+That's it. The Browser MCP icon will appear in your toolbar, and 43 browser tools are now available in Claude Code.
 
 ### Alternative: Manual zip download (no npm)
 
@@ -154,7 +154,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | None: 72 documented tools, none that can ask the person (checked 2026-09-19) | A pairing click at setup; no mid-task prompt documented |
 | **Token-finding guides** | 9 built-in (Stripe, HubSpot, Slack...) | None | Not documented |
 | **CORS bypass** | `browser_fetch` from extension background | N/A | Not documented |
-| **Network monitoring** | `browser_wait_for_network` via CDP | Built-in | `requests` lists a tab's last 500 requests |
+| **Network monitoring** | `browser_network` lists a tab's last 500 requests, redacted; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
 | **CSP-strict sites** | Chrome Debugger API throughout | Works | Chrome Debugger API, via Playwright over CDP |
 | **Custom dropdowns** | Angular Material, React Select support | Works | Not measured |
 | **Install** | `claude mcp add` + extension from the Chrome Web Store | `npx @playwright/mcp` | `npx @browsermcp/mcp` + Chrome Web Store |
@@ -166,7 +166,7 @@ there is nothing to slip past: it is your Chrome, your session, your consent. Wh
 is the hard part - pages that fight *any* automation because of how they are built.
 
 Every release is gated on a flow test against a real Chrome that has to survive exactly
-those: all 42 tools are exercised, and the gate also checks that the extension Chrome is
+those: all 43 tools are exercised, and the gate also checks that the extension Chrome is
 running is the one being released - not another copy with the same version number. The
 failures that do show up are honest ones: mouse events are not delivered to a tab that is
 not in front, and the tools say so instead of reporting success. What the test covers
@@ -233,7 +233,7 @@ All six are optional. None is needed for normal use.
 | `BROWSER_MCP_KEEP_TABS=1` | From 1.34: keep a session's tabs open when the connection ends, instead of closing them. Off by default. Use it with a client that stops the MCP server between replies - LM Studio does - where every reply would otherwise end a session and close its tabs; with the switch on, the next reply starts the server again and it picks the same tabs back up. Accepts `1`, `true` or `yes` (and `0`, `false`, `no`); anything else is refused with a line on stderr and the tabs are closed as usual. If the client is closed or restarted, the tabs stay open and are not picked up again - closing them yourself ends the session. Chats inside the same client share the kept tabs, and on Windows through `npx` the client cannot be found, so the switch is off for that server (it says so on stderr). |
 | `BROWSER_MCP_TOKEN` | **Withdrawn in 1.30.1 and ignored** - the server says so when it starts. Pairing shipped in 1.30.0 but kept nobody out, so it was taken back rather than left as false protection. It will return redesigned. |
 
-## 42 Tools
+## 43 Tools
 
 ### Navigation & Content
 | Tool | Description |
@@ -279,6 +279,7 @@ All six are optional. None is needed for normal use.
 |------|-------------|
 | `browser_fetch` | HTTPS request from the extension (bypasses the page's CORS and CSP), without your browser cookies (none are sent, none are stored) - pass a token in headers; plain http only to 127.0.0.1 |
 | `browser_wait_for_network` | Wait for specific API call to complete |
+| `browser_network` | From 1.35: capture a tab's requests (`start`), list them with status, type and time and read chosen bodies (`read`), end it (`stop`). Secrets are redacted by name and shape before anything leaves the extension |
 | `browser_extract_token` | Open a known provider's API page and get instructions for finding or creating the token there (9 providers, below); it reads nothing itself |
 
 ### CAPTCHA Solving
@@ -449,7 +450,7 @@ extension/
 
 mcp-server/
   index.js            # MCP server (stdio) + WebSocket client
-  tools.js            # 42 tool definitions
+  tools.js            # 43 tool definitions
   bin/cli.js          # Install CLI
 ```
 

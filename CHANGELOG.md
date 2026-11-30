@@ -6,6 +6,16 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_network`: see what the page asked for, and what came back (#134).** Wished for by
+[@arasmileska](https://github.com/arasmileska). When a click or a save "does nothing", the reason is usually in a response that
+never reaches the page - a 4xx with an error message, a validation error in JSON. `action: "start"` captures the active tab's
+requests, `"read"` lists them (method, URL, status, type, size, time, failed) with filters (`url_contains`, `method`, `status`
+as a code, a comparison, a class or `"failed"`, `resource_type`, `since_id`, `limit`) and returns the bodies of up to five chosen
+requests, and `"stop"` ends it. The capture holds the newest 500 requests and follows the tab across page loads. Everything is
+redacted before it leaves the extension: `Authorization`, `Cookie`, `Set-Cookie` and other secret-looking headers, token-like
+query parameters and JSON keys, and values shaped like a JWT or a Bearer token show as `REDACTED`. The rules go by name and
+shape, so a secret under another name is not caught - read a body before you paste it anywhere public. That makes 43 tools.
+
 **`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
 [@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
 `button:text(Add photo)` the call failed with only `Error: Uncaught`: both tools put the selector straight into

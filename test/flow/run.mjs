@@ -549,6 +549,28 @@ try {
     await kald('browser_execute_script', { script: 'String(setTimeout(()=>fetch("/langsom"),150))' });
     await kald('browser_wait_for_network', { url_pattern: 'langsom', timeout: 8000 }, 20000);
   });
+  await proev('browser_network', 'optager fanens kald og viser dem renset', async () => {
+    // #134 (1.35): et kald med en token i adressen skal staa i optagelsen med status og krop - og tokenet maa ikke.
+    await kald('browser_navigate', { url: BASE });
+    const start = await kald('browser_network', { action: 'start' });
+    skalVaere(start.data?.capturing === true, `optagelsen startede ikke: ${start.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
+    await kald('browser_execute_script', { script: 'fetch("/langsom?token=hemmelig123&q=sko").then((r) => r.text()).then(() => "ok")' });
+    let l = null;
+    for (let i = 0; i < 10; i++) {
+      l = (await kald('browser_network', { action: 'read', url_contains: '/langsom' })).data;
+      if (l?.requests?.some((r) => r.finished)) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const r = l?.requests?.[0];
+    skalVaere(r && r.status === 200 && r.method === 'GET' && r.finished === true, `kaldet til /langsom staar ikke faerdigt i optagelsen: ${JSON.stringify(l).slice(0, 200)}`);
+    skalVaere(r.url.includes('token=REDACTED') && r.url.includes('q=sko') && !JSON.stringify(l).includes('hemmelig123'), `adressen er ikke renset: ${r.url}`);
+    const krop = (await kald('browser_network', { action: 'read', include_body: [r.id] })).data?.bodies?.[0];
+    skalVaere(krop && String(krop.body).includes('"ok":true'), `svarets krop kom ikke med: ${JSON.stringify(krop).slice(0, 160)}`);
+    const stop = await kald('browser_network', { action: 'stop' });
+    skalVaere(stop.data?.capturing === false && stop.data?.was_capturing === true, 'optagelsen stoppede ikke');
+    let efter = ''; try { efter = (await kald('browser_network', { action: 'read' })).tekst; } catch (e) { efter = e.message; }
+    skalVaere(/not-capturing/.test(efter), `der kan stadig laeses efter stop: ${efter.slice(0, 120)}`);
+  });
   await proev('browser_extract_token', 'kender sine udbydere og afviser ukendte pænt', async () => {
     const r = await kald('browser_extract_token', { provider: 'findes-ikke-som-udbyder' });
     skalVaere(/Unknown provider/i.test(r.tekst) && /stripe/i.test(r.tekst), 'listede ikke de kendte udbydere');
