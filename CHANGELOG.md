@@ -6,6 +6,19 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
+called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
+deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,
+a path outside the working directory, more than 2 screenshots or a step that cannot fit `budget_ms` (default 50 s), and nothing
+runs. It stops at the first failure (an error, a dialog, a CAPTCHA, a field that does not show the value) and says which steps
+ran and which did not; after an uncertain step (`maybe_landed`, `unknown`, `unverified`) only reading steps still run, and it
+stops before the next action. While a
+batch runs, other calls on its lane answer `lane-busy`. The values you fill in are never repeated in the answer.
+`browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
+`browser_provide_feedback` and `browser_batch` itself cannot be steps. It needs the 1.35 extension, which says so when it
+connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_emulate`, `browser_pdf` and
+`browser_network` below, that makes 46 tools.
+
 **`browser_emulate`: see the page the way a phone sees it (#132).** Wished for by
 [@arasmileska](https://github.com/arasmileska). There was no way to look at a page at phone width: the extension cannot make
 the window narrower than Chrome allows, and a script in the page cannot reach DevTools' emulation. The tool sets Chrome's own
@@ -14,7 +27,7 @@ overrides on the session's tab: viewport size, pixel density, mobile mode, touch
 and `height`. One call replaces the tab's whole emulation and the answer shows what is active, as does `browser_list_tabs`;
 `reset: true` clears it. Only the session's own tab is touched, never the user's tabs. It ends when the tab closes, when the
 chat's connection ends, and when the user presses "Stop all agents"; if Chrome detaches the debugger in between, it is put
-back by the next tool that uses the debugger on the tab. With `browser_pdf` and `browser_network` below, that makes 45 tools.
+back by the next tool that uses the debugger on the tab.
 
 **`browser_pdf`: save the page as a PDF file.** The way Chrome's Print → Save as PDF does, without the dialog and without
 bringing Chrome forward; unlike the dialog's defaults there are no headers or footers, and backgrounds are printed. `path`

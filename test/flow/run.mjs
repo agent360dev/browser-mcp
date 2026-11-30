@@ -604,6 +604,31 @@ try {
     const efter = await maal();
     skalVaere(efter.w === foer.w && efter.sw === foer.sw && efter.dpr === foer.dpr && efter.dark === foer.dark, `siden kom ikke tilbage til sin egen stoerrelse: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
   });
+  await proev('browser_batch', 'koerer flere trin i et kald og stopper ved det foerste, der ikke lykkes', async () => {
+    // 1.35: hvert trin koerer som det samme vaerktoej alene. Proeven laeser FELTET bagefter, ikke kun svaret, og trinnet efter et
+    // stop maa ikke have roert siden. Ingen af trinene kraever fokus (fill, wait, list_tabs), saa proeven roerer ikke skaermen.
+    await kald('browser_navigate', { url: BASE });
+    const felt = async () => (await kald('browser_execute_script', { script: 'document.getElementById("tekstfelt").value' })).data?.result;
+    const v1 = `batchflow${Date.now()}`;
+    const r = await kald('browser_batch', { steps: [
+      { tool: 'browser_fill', args: { selector: '#tekstfelt', value: v1 } },
+      { tool: 'browser_wait', args: { selector: '#tekstfelt' } },
+      { tool: 'browser_list_tabs' },
+    ] });
+    skalVaere(/^✓ 1 browser_fill #tekstfelt$/m.test(r.tekst) && /^✓ 3 browser_list_tabs$/m.test(r.tekst) && /Steps 1-3 ran - do not resend them\./.test(r.tekst),
+      `batchen koerte ikke alle tre trin: ${r.tekst.slice(0, 300)}`);
+    skalVaere(r.tekst.includes(new URL(BASE).host), `laesetrinnets svar (fanelisten) stod ikke i batchens svar: ${r.tekst.slice(0, 300)}`);
+    skalVaere(!r.tekst.includes(v1), 'den udfyldte vaerdi stod i batchens svar');
+    skalVaere(await felt() === v1, `feltet fik ikke vaerdien: ${JSON.stringify(await felt())}`);
+    // Stop: et trin, der ikke finder sit mal, og et udfyldningstrin efter det, som ikke maa koere.
+    const stop = (await rpc('tools/call', { name: 'browser_batch', arguments: { steps: [
+      { tool: 'browser_wait', args: { selector: '#findes-ikke-i-flowet', timeout: 800 } },
+      { tool: 'browser_fill', args: { selector: '#tekstfelt', value: 'maa-ikke-koere' } },
+    ] } })).result;
+    const st = stop?.content?.map((c) => c.text ?? '').join('\n') ?? '';
+    skalVaere(stop?.isError === true && /^✗ 1 browser_wait #findes-ikke-i-flowet/m.test(st) && /Steps 2-2 not run/.test(st), `batchen stoppede ikke ved det foerste trin: ${st.slice(0, 300)}`);
+    skalVaere(await felt() === v1, 'trinnet efter stoppet koerte alligevel');
+  });
   await proev('browser_pdf', 'gemmer siden som en PDF-fil i arbejdsmappen', async () => {
     // 1.35: Chrome laver PDF'en (Page.printToPDF), serveren skriver filen. Proeven laeser FILEN, ikke kun svaret.
     await kald('browser_navigate', { url: BASE });

@@ -577,7 +577,8 @@ else
   # slap igennem, bare filen var nyere end koden. Nu laeses maalingens egne linjer (maal.mjs skriver dem):
   # dommen skal vaere «0 LOEGN», og den maalte commit skal have PRAECIS den kode der udgives, i de filer
   # der bestemmer hvad vaerktoejerne svarer (udvidelsen, vaerktoejslisten og serveren der formidler svaret).
-  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js)
+  # 30/11 (1.35): mcp-server/batch.js bygger browser_batch's svar og hoerer derfor med til den kode, maalingen skal gaelde.
+  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js)
   # 1/10 (Astra runde 3): stderr maa ikke blandes ind i listen over aendrede filer - en harmloes git-advarsel blev laest som en produktforskel.
   AERLIGHED_FEJL="$(mktemp)"
   trap 'rm -f "$AERLIGHED_FEJL"' EXIT   # Astra runde 4: gate() afslutter via die(), saa oprydningen nedenfor naas ikke ved en afvisning under ship

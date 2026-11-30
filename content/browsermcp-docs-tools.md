@@ -1,6 +1,6 @@
 # Tools
 
-Browser MCP exposes **45 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
+Browser MCP exposes **46 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
 
 ---
 
@@ -26,7 +26,7 @@ The list below is what the client has to choose from.
 | `browser_execute_script` | Run arbitrary JavaScript in the page's own context and return the result. It runs through the Chrome debugger, so a page's CSP does not block it; a promise is awaited, and code that throws is not run again. The call answers within 29.5 seconds; if the time runs out before the code is sent, the answer is `call-timeout` with `sent: false` (nothing ran). If no answer reaches the server within 45 seconds (Chrome itself stalled), the answer is `no-answer` with `sent: "unknown"`: the code MAY have run, and it is not repeated. |
 | `browser_extract_list` | Read the rows of a long or virtualised list by scrolling its container until nothing new appears - mail lists, invoice tables, transaction histories. Those UIs keep only a handful of rows in the DOM, so a single page read returns a sliver and looks complete. In the active tab it scrolls with real wheel events, also at the bottom, so feeds that load on wheel (Threads, X) load; a hidden page (a background tab) gets no scroll events, so there a list that loads or renders while scrolling stops at what is already there, and `reached_end` is false. `reached_end` is true only when the list stood at its bottom with nothing new for several rounds. Rows with the same text come back once, so compare the count with what the page says. |
 
-## Interaction - 14 tools
+## Interaction - 15 tools
 
 | Tool | Description |
 |---|---|
@@ -44,6 +44,7 @@ The list below is what the client has to choose from.
 | `browser_set_date` | Set a date input robustly - native value-set, masked-text typing, or calendar-picker navigation (MUI/AntD/react-datepicker/Lexical), with read-back verification. |
 | `browser_dismiss_overlays` | Bulk-dismiss popups, modals, tooltips, and banners via heuristics on close affordances (aria-label, "Skip"/"Ikke nu"/"Got it", × button). |
 | `browser_handle_dialog` | Accept or dismiss a native `alert()`/`confirm()`/`prompt()` or "Leave site?" dialog. A dialog the extension saw open is answered at once, and the answer says what Chrome reported; otherwise it arms for the next dialog, so call it before the action that triggers it. A dialog that opened before anything listened cannot be answered from here (`tab-not-responding`). An arming lasts at most 30 seconds, and it is dropped when a new document loads or becomes active in the tab (a reload or a prerendered page too - not an address change within the same page, and not a frame) or the session moves to another tab; a page that changes while the arming is being set answers `page-changed`, and a tab switch meanwhile `session-changed`. An accept answers "Leave site?" - armed or already open - only with `leave_page: true` (otherwise `leave-page-required`). |
+| `browser_batch` | From 1.35: run several steps in one call to save round trips. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, run exactly as that tool alone, with the same safeguards. The whole list is checked first (unknown tools, wrong arguments, a path outside the working directory, too many screenshots); if a step fails the check nothing is sent. It stops at the first failure or uncertain step (an error, `maybe_landed`, `unverified`, an open dialog, a CAPTCHA) and answers with one line per step that ran, the text of the reading steps, and which steps did not run. Not allowed as steps: `browser_ask_user`, `browser_solve_captcha`, `browser_batch`, `browser_partition`, `browser_extract_token`, `browser_about`, `browser_provide_feedback`. `budget_ms` (default 50000) is the time it may use. The values you fill in are never repeated in the answer. Needs the 1.35 extension. |
 
 ## Tabs & Frames - 7 tools
 
@@ -99,7 +100,7 @@ The list below is what the client has to choose from.
 ## Frequently asked questions
 
 **How many tools are there?**
-45 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
+46 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
 
 **What does it mean when a tool answers "unverified"?**
 That the action was sent and the effect could not be read back. It is not a failure and not a success. Repeating the action blindly is the one thing you should not do - read the page instead. Nine tools were changed in 1.29.2 to be able to give this answer rather than a false yes.
@@ -126,4 +127,4 @@ Yes. `browser_ask_user` pauses, asks you on your own screen - a 2FA code, a CAPT
 |---|---|
 | `browser_partition` | From 1.33 (idea and first version: [@ugbodagadave](https://github.com/ugbodagadave), [#20](https://github.com/Agent360dk/browser-mcp/pull/20)). `action: "new"` opens a partition with its own port, tab group and active tab, chooses its Chrome profile right away (`profile`, otherwise `BROWSER_MCP_PROFILE`; without either, from 1.34, the installation the chat already drives, never another one) and answers an id like `p1`; ids are never reused while the server runs (after a restart of the server, numbering starts at `p1` again). Pass `partition: "p1"` to every tool that agent calls. `action: "close"` closes its tabs through its own connection and frees its port: `port_released`, and `tabs_closed` is `true` only when the extension confirmed it, or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise `"unknown"`. Errors: `partition-limit` (4 open per server), `port-capacity-exhausted`, the `profile-*` answers (no partition is created), `partition-closed` from `new` when the partition is closed while it is being created, and `partition-not-found` / `partition-closed` on a call with an unknown or closed id (also `partition-not-found` while `new` is still creating the partition) - such a call is never sent to the default partition instead. |
 
-**Total: 45 tools** (6 + 14 + 7 + 5 + 3 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.
+**Total: 46 tools** (6 + 15 + 7 + 5 + 3 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.

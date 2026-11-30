@@ -44,7 +44,7 @@ function koer2c({ resultat, efterMaaling = null, gitAdvarsel = false }) {
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: d, encoding: 'utf8', env }).trim();
   try {
-    for (const f of ['extension/background.js', 'extension/offscreen.js', 'mcp-server/tools.js', 'mcp-server/index.js', 'README.md']) {
+    for (const f of ['extension/background.js', 'extension/offscreen.js', 'mcp-server/tools.js', 'mcp-server/index.js', 'mcp-server/batch.js', 'README.md']) {
       mkdirSync(join(d, dirname(f)), { recursive: true }); writeFileSync(join(d, f), `${f}\n`);
     }
     git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'kode');
@@ -98,7 +98,7 @@ test('2c: en maalt commit der ikke findes, stopper', { skip: POSIX_SKRIPT }, () 
 });
 
 test('2c: aendres vaerktoejernes kode efter maalingen, gaelder maalingen ikke laengere', { skip: POSIX_SKRIPT }, () => {
-  for (const f of ['extension/background.js', 'extension/offscreen.js', 'mcp-server/tools.js', 'mcp-server/index.js']) {
+  for (const f of ['extension/background.js', 'extension/offscreen.js', 'mcp-server/tools.js', 'mcp-server/index.js', 'mcp-server/batch.js']) {
     const r = koer2c({ resultat: god, efterMaaling: f });
     assert.match(r.ud, new RegExp(`GATE:aerligheds-maalingen gaelder [0-9a-f]{7}, men koden er aendret siden: ${f.replace(/[./]/g, '\\$&')}`), `${f}: ${r.ud}`);
   }
