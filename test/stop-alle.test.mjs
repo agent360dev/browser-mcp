@@ -136,7 +136,8 @@ test('stop: kan maerket ikke LAESES, koerer kommandoen ikke (fejl lukket)', asyn
 });
 
 test('stop: det, agenten satte i gang paa forhaand, standses ogsaa - armeret dialog, netvaerksoptagelse og ventende spoergsmaal', async () => {
-  const u = indlaesUdvidelse({ svar: { 'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 7, attached: true }], 'debugger.sendCommand': () => ({}) } });
+  const cdp = [];
+  const u = indlaesUdvidelse({ svar: { 'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 7, attached: true }], 'debugger.sendCommand': (_m, metode) => { cdp.push(metode); return {}; } } });
   let dialogSvar = null, spurgt = null;
   u.hent('armeredeDialoger').set(7, { timer: null, opfyld: (r) => { dialogSvar = r; }, action: 'accept' });
   u.hent('pendingAsks').set('a1', { tabId: 7, finish: (r) => { spurgt = r; } });
@@ -148,6 +149,7 @@ test('stop: det, agenten satte i gang paa forhaand, standses ogsaa - armeret dia
   const net = ren(await u.hent('netLaes')(7, {}, 9876));
   assert.equal(net.capturing, false, 'netvaerksoptagelsen koerte videre efter Stop');
   assert.match(net.interrupted, /stopped all agents/);
+  assert.ok(cdp.includes('Network.disable'), 'Network blev staaende taendt efter Stop: Chrome sender stadig fanens trafik til udvidelsen');
   const bg = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
   assert.match(bg, /const gyldig = !!a && !udloebet && !forbeholdt && !flyttet && !pausetNu;/, 'en armering kan stadig besvare en dialog, mens der er standset');
 });

@@ -34,8 +34,10 @@ redacted before it is cut: `Authorization`, `Cookie`, `Set-Cookie` and other sec
 and keys - also inside `Location` and `Referer`, and in a URL inside a body - a value that repeats a secret-named field, and
 values shaped like a JWT, a Bearer token or a well-known API key show as `REDACTED`. In an error response a message under
 such a name stays readable (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
-is not caught - read a body before you paste it anywhere public. A capture belongs to the chat that started it; a chat can
-hold two at a time, and a capture ends with the chat's connection or when it has not been read for 10 minutes.
+is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by
+accident, not a wall: `browser_wait_for_network`, `browser_get_cookies` and `browser_execute_script` return what they are asked
+for. A capture belongs to the chat that started it; a chat can hold two at a time, and a capture ends with the chat's
+connection or when it has not been read for 10 minutes.
 
 **`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
 [@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
