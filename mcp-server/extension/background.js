@@ -364,6 +364,8 @@ async function releaseSession(port, gen = null) {
   }
   // #134 review: forbindelsen er slut, saa sessionens optagelser slutter ogsaa - ellers blev brugerens egne klik optaget videre.
   netRydSession(session);
+  // #132: det samme gaelder emuleringen - fanen skal ikke staa i telefonbredde, naar agenten er vaek.
+  emuRydSession(session);
   // Frigivelsen gaelder sessionen. En frivillig bestilling taeller kun, hvis den blev bestilt for netop denne forbindelse.
   const frivillig = behold || (frivilligtFrigivet.has(port)
     && (!bestiltFor || frivilligtFrigivet.get(port) === null || frivilligtFrigivet.get(port) === bestiltFor));
@@ -637,6 +639,9 @@ async function debuggerAttach(tabId) {
         // foer det naeste kald. Ventede vi, laante vi tid fra kaldets egen frist - og en side, der er
         // travl laengere end porten, ville se fri ud, naar porten endelig maalte (dialog-1303 S7+T4).
         slaaSideDomaeneTil(tabId).catch(() => {});
+        // #132: Chrome glemmer emuleringen ved frakobling. Den saettes paa igen her og VENTES paa (kun naar fanen har en),
+        // saa det kald, der udloeste tilkoblingen, ikke ser siden i fuld bredde.
+        if (emulering.has(tabId)) await emuGenanvend(tabId);
         return;
       }
       // Ghost — detach cleanly so the next attempt starts fresh, then retry.
@@ -810,6 +815,128 @@ function netvaerkFrister() {
   return { budgetMs: SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS, bodyMinMs: CDP_FRIST_MS, bodyMaxMs: CDP_FRIST_TUNG_MS };
 }
 
+// ── #132 (1.35): browser_emulate - se siden som en telefon ser den ────────────────────────────────────────────────
+// Oensket af arasmileska (27/11-2026): der var ingen vej til at se en side i telefonbredde. Vaerktoejet saetter
+// DevTools' egne tilsidesaettelser (Emulation-domaenet) paa SESSIONENS fane: visningens stoerrelse, pixeltaethed,
+// mobil-tilstand, beroering, user agent og lyst/moerkt tema.
+// Reglerne:
+//  - Kun sessionens egen fane. Brugerens faner roeres aldrig.
+//  - Et kald ERSTATTER fanens emulering (det, der ikke naevnes, nulstilles), saa svaret altid viser hele tilstanden.
+//  - Chrome glemmer tilsidesaettelserne, naar debuggeren kobles fra. Tilstanden huskes her og saettes paa igen ved
+//    naeste tilkobling, saa den ikke forsvinder midt i et arbejde.
+//  - Den slutter med reset, naar fanen lukkes, naar chattens forbindelse slutter, og naar brugeren trykker «Stop all agents».
+const EMU_FORVALG = {
+  phone: { width: 390, height: 844, device_scale_factor: 3, mobile: true, touch: true },
+  tablet: { width: 820, height: 1180, device_scale_factor: 2, mobile: true, touch: true },
+  desktop: { width: 1280, height: 800, device_scale_factor: 1, mobile: false, touch: false },
+};
+const EMU_LOFT = { sendMs: 3000, uaTegn: 400 };
+const EMU_NOEGLE = 'bmcpEmulering';
+const emulering = new Map();   // tabId -> { width?, height?, device_scale_factor?, mobile?, touch?, user_agent?, color_scheme?, applied }
+// Tilstanden overlever en genstart af service workeren (tilsidesaettelserne bliver i fanen, saa laenge debuggeren er
+// koblet til), men ikke en genstart af browseren - praecis som storage.session.
+const emuleringKlar = Promise.resolve().then(() => chrome.storage.session.get({ [EMU_NOEGLE]: {} })).then((d) => {
+  for (const [id, ind] of Object.entries((d && d[EMU_NOEGLE]) || {})) if (ind && typeof ind === 'object') emulering.set(Number(id), ind);
+}).catch(() => {});
+function emuGem() {
+  try { Promise.resolve(chrome.storage.session.set({ [EMU_NOEGLE]: Object.fromEntries(emulering) })).catch(() => {}); } catch { /* intet lager i proever */ }
+}
+// Laeser og tjekker parametrene. Svarer { fejl } eller { ind } (ind = null: kaldet beder kun om status).
+function emuLaes(params) {
+  const p = params || {};
+  let ind = {};
+  if (p.preset != null) {
+    const f = EMU_FORVALG[String(p.preset).toLowerCase()];
+    if (!f) return { fejl: { ok: false, error: 'invalid-preset', preset: String(p.preset).slice(0, 20), note: 'preset is "phone" (390x844), "tablet" (820x1180) or "desktop" (1280x800).' } };
+    ind = { ...f };
+  }
+  const tal = (navn, min, max, hel) => {
+    if (p[navn] == null) return null;
+    const v = Number(p[navn]);
+    if (!Number.isFinite(v) || v < min || v > max || (hel && !Number.isInteger(v))) return { fejl: navn };
+    return { v };
+  };
+  for (const [navn, min, max, hel] of [['width', 200, 3840, true], ['height', 200, 4320, true], ['device_scale_factor', 0.5, 4, false]]) {
+    const r = tal(navn, min, max, hel);
+    if (r && r.fejl) return { fejl: { ok: false, error: 'invalid-size', field: navn, note: 'width is a whole number from 200 to 3840, height from 200 to 4320, device_scale_factor from 0.5 to 4.' } };
+    if (r) ind[navn] = r.v;
+  }
+  if ((ind.width == null) !== (ind.height == null)) {
+    return { fejl: { ok: false, error: 'invalid-size', field: ind.width == null ? 'width' : 'height', note: 'width and height go together: pass both, or a preset.' } };
+  }
+  for (const navn of ['mobile', 'touch']) {
+    if (p[navn] == null) continue;
+    if (typeof p[navn] !== 'boolean') return { fejl: { ok: false, error: 'invalid-value', field: navn, note: `${navn} is true or false.` } };
+    ind[navn] = p[navn];
+  }
+  if (ind.width != null) {
+    if (ind.device_scale_factor == null) ind.device_scale_factor = 1;
+    if (ind.mobile == null) ind.mobile = false;
+    if (ind.touch == null) ind.touch = ind.mobile;
+  } else if (ind.mobile != null || ind.device_scale_factor != null) {
+    return { fejl: { ok: false, error: 'invalid-size', field: 'width', note: 'mobile and device_scale_factor need a size: pass width and height, or a preset.' } };
+  }
+  if (p.user_agent != null) {
+    const ua = String(p.user_agent);
+    // En user agent rejser som en HTTP-header: ingen linjeskift eller styretegn, og ikke laengere end en rigtig.
+    if (!ua.trim() || ua.length > EMU_LOFT.uaTegn || /[^\x20-\x7e]/.test(ua)) {
+      return { fejl: { ok: false, error: 'invalid-user-agent', note: `user_agent is 1 to ${EMU_LOFT.uaTegn} printable ASCII characters, on one line.` } };
+    }
+    ind.user_agent = ua;
+  }
+  if (p.color_scheme != null) {
+    if (p.color_scheme !== 'light' && p.color_scheme !== 'dark') return { fejl: { ok: false, error: 'invalid-value', field: 'color_scheme', note: 'color_scheme is "light" or "dark".' } };
+    ind.color_scheme = p.color_scheme;
+  }
+  return { ind: Object.keys(ind).length ? ind : null };
+}
+// Sender direkte til Chrome med en kort frist: kaldes ogsaa INDE fra tilkoblingen, hvor cdpSend ville kalde tilkoblingen igen.
+function emuSend(tabId, method, params) {
+  let ur;
+  return Promise.race([
+    chrome.debugger.sendCommand({ tabId }, method, params),
+    new Promise((_ok, fejl) => { ur = setTimeout(() => fejl(new Error(`Chrome did not answer ${method} within ${EMU_LOFT.sendMs / 1000} s`)), EMU_LOFT.sendMs); }),
+  ]).finally(() => clearTimeout(ur));
+}
+// Saetter HELE tilstanden: det, der ikke staar i ind, nulstilles. ind = {} nulstiller alt.
+async function emuAnvend(tabId, ind) {
+  if (ind.width != null) {
+    await emuSend(tabId, 'Emulation.setDeviceMetricsOverride', { width: ind.width, height: ind.height, deviceScaleFactor: ind.device_scale_factor, mobile: ind.mobile === true });
+  } else {
+    await emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {});
+  }
+  await emuSend(tabId, 'Emulation.setTouchEmulationEnabled', ind.touch === true ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+  await emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: ind.user_agent || '' });   // tom = Chromes egen
+  await emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: ind.color_scheme || '' }] });
+}
+// Efter en NY tilkobling har Chrome glemt alt. Kaldes fra debuggerAttach og ventes paa, saa det naeste kald ser den rigtige side.
+async function emuGenanvend(tabId) {
+  const ind = emulering.get(tabId);
+  if (!ind) return;
+  try { await emuAnvend(tabId, ind); ind.applied = true; } catch { ind.applied = false; }
+  emuGem();
+}
+// Nulstil en fanes emulering. send = false, naar fanen er lukket, eller debuggeren allerede er vaek (Chrome har selv ryddet).
+async function emuRyd(tabId, send = true) {
+  const havde = emulering.delete(tabId);
+  if (havde) emuGem();
+  if (havde && send) { try { await emuAnvend(tabId, {}); } catch { /* fanen er vaek, debuggeren er koblet fra (saa har Chrome selv ryddet), eller den svarer ikke */ } }
+  return havde;
+}
+function emuRydSession(session) {
+  for (const tabId of [...emulering.keys()]) if (session.tabIds.has(tabId)) emuRyd(tabId).catch(() => {});
+}
+function emuRydAlle() {
+  for (const tabId of [...emulering.keys()]) emuRyd(tabId).catch(() => {});
+}
+function emuUd(ind) {
+  if (!ind) return null;
+  const ud = {};
+  for (const k of ['width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme']) if (ind[k] != null) ud[k] = ind[k];
+  if (ind.applied === false) ud.applied = false;
+  return ud;
+}
+
 // ── 1.35: browser_pdf ───────────────────────────────────────────────────────────────────────────────────────────────
 // Papirstoerrelser i tommer (bredde, hoejde), som Page.printToPDF vil have dem.
 const PDF_PAPIR = { a4: [8.27, 11.69], letter: [8.5, 11], legal: [8.5, 14], a3: [11.69, 16.54] };
@@ -833,9 +960,14 @@ const PDF_LOFT = { fristMs: 25000, maksBase64: 32 * 1024 * 1024 };
 //  - Et ekko af det indtastede skjules altid: et «value»/«input»/«rejectedValue» ved siden af et «name»/«field»/«loc»,
 //    der naevner et hemmeligt navn - ogsaa naar det er flere ord (en adgangsfrase).
 //  - Vaerdier med kendt form (JWT, Bearer/Basic/Token, kendte noegle-praefikser) skjules uanset navn, ogsaa inde i adresser.
-// Rensningen gaar paa NAVN og FORM. En hemmelighed under et andet navn fanges ikke, og svaret siger det.
+//  - 4. udgave (tredje review): et ekko kan vaere et helt objekt (FastAPI's «input» med hele formularen, axios' «config»).
+//    Under value/input/body/config/headers/request … vises derfor ingen besked, heller ikke i et fejlsvar; og en streng
+//    med navn=vaerdi-par (en cookie-linje, Digest-felter) er aldrig en besked.
+//  - Det, der gemmes, KOPIERES: V8 lader ellers et udsnit paa 500 tegn holde hele den raa streng i live (maalt: 205 MB).
+// Rensningen gaar paa NAVN og FORM. En hemmelighed under et andet navn fanges ikke, og svaret siger det. Den er et net mod
+// uheld, ikke en mur: browser_wait_for_network, browser_get_cookies og browser_execute_script svarer det, de bliver bedt om.
 const NET_LOFT = { poster: 500, urlRaa: 8000, urlTegn: 2000, bodyTegn: 20000, bodyRaaMaks: 400000, bodyIds: 5, headerNavn: 100, headerRaa: 4000,
-  headerVaerdi: 500, headere: 60, headereIAlt: 8000, laes: 100, laesStandard: 50, laesMedHeadere: 25, bodyVentMs: 4000, prSession: 2, iAlt: 8, tomgangMs: 10 * 60 * 1000 };
+  headerVaerdi: 500, headere: 60, headereIAlt: 6000, headereRaaIAlt: 16000, laes: 100, laesStandard: 50, laesMedHeadere: 25, bodyVentMs: 4000, prSession: 2, iAlt: 8, tomgangMs: 10 * 60 * 1000 };
 const NET_SKJULT = 'REDACTED';
 // Lookbehind i stedet for \b: «eyJaaaa-eyJaaaa-…» gav ellers et forsoeg pr. bindestreg (kvadratisk).
 const NET_JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
@@ -846,8 +978,13 @@ const NET_KENDT_NOEGLE = /(?<![A-Za-z0-9_-])(?:sk_(?:live|test)_[A-Za-z0-9]{10,}
 const NET_ADRESSE_I_TEKST = /[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\x22\x27<>\\]{1,4000}/g;
 const NET_ORD_STAERKE = new Set(['token', 'secret', 'password', 'passwd', 'passphrase', 'passcode', 'cookie', 'credential', 'signature', 'jwt',
   'bearer', 'authorization', 'csrf', 'xsrf', 'mnemonic', 'verifier', 'iban', 'ssn', 'cpr']);
+// Navne, hvor et OBJEKT som vaerdi er almindeligt og uskyldigt ({"authorization":{"status":"declined"}}, {"session":{"user":…}}):
+// vaerdien skjules, naar den er en tekst eller et tal, men et objekt gennemgaas navn for navn.
+const NET_OBJEKT_OK = new Set(['authorization', 'auth', 'session', 'pass', 'assertion']);
+const NET_I_HEMOBJEKT = new Set(['id', 'key', 'value', 'data', 'raw', 'hash', 'sid', 'handle']);
 // Sammenskrevne navne: authtoken, phpsessid, jsessionid, apikey …
-const NET_ENDELSER = ['token', 'secret', 'password', 'passwd', 'apikey', 'sessid', 'sessionid', 'privatekey', 'accesskey', 'secretkey', 'authkey', 'cookie', 'cardnumber'];
+const NET_ENDELSER = ['token', 'secret', 'password', 'passwd', 'apikey', 'sessid', 'sessionid', 'privatekey', 'accesskey', 'secretkey', 'authkey', 'cookie', 'cardnumber',
+  'otpcode', 'smscode', 'authcode', 'mfacode', 'pincode', 'totpcode', 'passcode'];
 const NET_ORD_SVAGE = new Set(['auth', 'sid', 'sig', 'pwd', 'pass', 'pin', 'otp', 'session', 'assertion', 'samlresponse', 'samlrequest', 'cvc', 'cvv']);
 // Et navn, der BESKRIVER en hemmelighed, er ikke en: passwordPolicy, tokenType, cookieConsent, signatureAlgorithm.
 const NET_BESKRIVER = new Set(['algorithm', 'type', 'policy', 'count', 'expiry', 'expire', 'expiration', 'url', 'uri', 'endpoint', 'name', 'length', 'format',
@@ -856,20 +993,33 @@ const NET_BESKRIVER = new Set(['algorithm', 'type', 'policy', 'count', 'expiry',
 const NET_NOEGLE_UFARLIG = new Set(['public', 'primary', 'sort', 'partition', 'cache', 'foreign', 'row', 'order', 'group', 'lookup', 'object', 'idempotency',
   'storage', 'translation', 'error', 'message', 'websocket']);
 const NET_KODE_FORAN = new Set(['verification', 'verify', 'otp', 'mfa', 'recovery', 'backup', 'auth', 'authorization', 'security', 'sms', 'pin', 'access',
-  'reset', 'confirmation', 'confirm', 'activation', 'login', 'totp', 'invite', 'magic', '2fa']);
-const NET_TALNAVN = /(pin|otp|passcode|password|pwd|cvc|cvv|code)$/;
-const NET_FELTNOEGLER = new Set(['name', 'key', 'field', 'param', 'parameter', 'loc', 'path', 'property', 'pointer', 'source', 'attribute']);
-const NET_VAERDINOEGLER = new Set(['value', 'input', 'rejectedvalue', 'rejected', 'given', 'received', 'actual', 'val']);
+  'reset', 'confirmation', 'confirm', 'activation', 'login', 'totp', 'invite', 'magic', '2fa', 'one', 'onetime', 'email', 'device', 'factor', 'pairing']);
+const NET_TALNAVN = /(pin|otp|passcode|password|pwd|cvc|cvv|code|cardnumber|ssn|cpr|iban|secret|token)$/;
+const NET_FELTNOEGLER = new Set(['name', 'key', 'field', 'fieldname', 'param', 'parameter', 'loc', 'path', 'property', 'propertypath', 'pointer', 'source', 'attribute', 'label']);
+const NET_VAERDINOEGLER = new Set(['value', 'input', 'rejectedvalue', 'rejected', 'given', 'received', 'actual', 'val', 'originalvalue', 'oldvalue', 'newvalue']);
+// Under disse navne ligger det, der blev SENDT (et ekko af hele formularen, en fejl med kaldets egne headere): dér er en
+// vaerdi under et hemmeligt navn aldrig en besked. «data» er med vilje ikke med: {"data":{"errors":{"password":["…"]}}}.
+const NET_EKKO_UNDER = new Set(['input', 'value', 'rejectedvalue', 'originalvalue', 'target', 'body', 'config', 'header', 'request', 'param',
+  'payload', 'form', 'cookie', 'variable']);
 // Under disse navne staar fejlbeskeder, ogsaa i et svar med status 200 (GraphQL, «200 med errors»).
-const NET_FEJLNAVNE = new Set(['error', 'errors', 'detail', 'details', 'violations', 'fielderrors', 'validationerrors', 'validation', 'problems', 'issues',
-  'failures', 'invalidparams', 'nonfielderrors']);
+// (Navnene i de fire saet herunder staar, som netNavnDele goer dem: smaa bogstaver, sat sammen, flertals-s fjernet.)
+const NET_FEJLNAVNE = new Set(['error', 'detail', 'violation', 'fielderror', 'validationerror', 'validation', 'problem', 'issue',
+  'failure', 'invalidparam', 'nonfielderror']);
 // navn=vaerdi uden citationstegn i en header eller en tekstlinje: «X-Debug: token=abc; user=1».
 const NET_PAR_I_TEKST = /(?<![\w.\-])([A-Za-z_][\w.\-]{1,60})=(\x22[^\x22\r\n]{0,500}\x22|[^\s;,&\x22\x27<>]{1,500})/g;
 const NET_STI_NOEGLEORD = /^(reset|reset-password|password-reset|verify|verification|confirm|confirmation|activate|activation|invite|invitation|magic|magic-link|token|unsubscribe|recover|recovery)$/i;
 
 function netNavnDele(navn) {
-  return String(navn == null ? '' : navn).slice(0, 200).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    .map((d) => (d.length >= 4 && d.endsWith('s') && !d.endsWith('ss') ? d.slice(0, -1) : d));   // tokens -> token, codes -> code
+  const dele = String(navn == null ? '' : navn).slice(0, 200)
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')    // OTPCode -> OTP Code, APIKey -> API Key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')       // sessionToken -> session Token
+    .replace(/([A-Za-z])([0-9])/g, '$1 $2')       // password1 -> password 1, token2 -> token 2
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    // tokens -> token, codes -> code - men ikke status, alias, analysis, address (et s efter s, u, o, i eller a er sjaeldent et flertal)
+    .map((d) => (d.length >= 4 && /[^suoia]s$/.test(d) ? d.slice(0, -1) : d));
+  // Et nummer eller versionsled til sidst (password1, apiKey2, x-api-key-v2) aendrer ikke, hvad navnet er.
+  while (dele.length > 1 && /^(v?\d+|v)$/.test(dele[dele.length - 1])) dele.pop();
+  return dele;
 }
 // iAdresse: i en adresse eller en formular er ogsaa ?code=… og ?key=… hemmelige; i et JSON-svar er «code» en fejlkode.
 function netHemmeligtNavn(navn, iAdresse = false) {
@@ -887,6 +1037,9 @@ function netHemmeligtNavn(navn, iAdresse = false) {
   if (sidst === 'code' && dele.slice(0, -1).some((d) => NET_KODE_FORAN.has(d))) return true;   // verification_code, mfa_code
   return iAdresse && (samlet === 'key' || samlet === 'code');
 }
+// V8 gemmer et udsnit som en henvisning til HELE den oprindelige streng. Uden en kopi holder en gemt vaerdi paa 500 tegn
+// en raa header paa 200.000 i live (maalt i tredje review: 500 kald = 205 MB) - og med den alt det, der skulle vaere skaaret vaek.
+function netKopi(s) { return typeof s === 'string' && s.length ? (' ' + s).slice(1) : s; }
 // Kun form: JWT, Bearer/Basic/Token og kendte noegle-praefikser.
 function netRensForm(tekst) {
   return String(tekst).replace(NET_JWT, NET_SKJULT).replace(NET_BEARER, (_m, type) => type + ' ' + NET_SKJULT)
@@ -901,6 +1054,9 @@ function netRensVaerdi(tekst, dybde = 0) {
 function netBeskedAgtig(s) {
   if (typeof s !== 'string' || s.length > 2000) return false;
   const t = s.trim();
+  // En cookie-linje («sid=abc; csrftoken=xyz») og Digest-felter («username="bo", response="…"») har ogsaa flere ord.
+  // Et navn=vaerdi-par goer derfor teksten til data, ikke en besked. («must be >= 8» har et mellemrum efter tegnet.)
+  if (/[^\s=<>!]=[^\s=]/.test(t)) return false;
   return /\s/.test(t) && (t.match(/\p{L}{2,}/gu) || []).length >= 2;
 }
 function netRensPar(tekst) {
@@ -926,7 +1082,7 @@ function netRensParametre(raa, dybde = 0) {
 }
 function netRensUrl(url, dybde = 0) {
   let s = String(url == null ? '' : url);
-  if (/^data:/i.test(s)) return s.slice(0, 80) + (s.length > 80 ? '…' : '');
+  if (/^data:/i.test(s)) return netKopi(s.slice(0, 80) + (s.length > 80 ? '…' : ''));
   const forLang = s.length > NET_LOFT.urlRaa;
   if (forLang) s = s.slice(0, NET_LOFT.urlRaa);   // afkortes FOER rensningen
   s = s.replace(/^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i, (_m, skema) => skema + NET_SKJULT + '@');   // bruger:kode@vaert - til det SIDSTE @ (koden kan selv rumme et)
@@ -941,27 +1097,35 @@ function netRensUrl(url, dybde = 0) {
     return netRensForm(led.join('/').replace(/;([^=;/?#]+)=([^;/?#]*)/g, (m, navn) => (netHemmeligtNavn(navn, true) ? `;${navn}=${NET_SKJULT}` : m)));
   };
   s = q >= 0 ? stiDel(s.slice(0, q)) + '?' + netRensParametre(s.slice(q + 1), dybde) : stiDel(s);
-  if (hale != null) s += '#' + (hale.includes('=') ? netRensParametre(hale, dybde) : stiDel(hale));   // #access_token=… og #/reset/<link>
-  return s.length > NET_LOFT.urlTegn || forLang ? s.slice(0, NET_LOFT.urlTegn) + '…' : s;
+  if (hale != null) {   // #access_token=… · #/reset/<link> · #/callback?code=… (en rute med sine egne parametre)
+    const hq = hale.indexOf('?');
+    s += '#' + (hq >= 0 ? stiDel(hale.slice(0, hq)) + '?' + netRensParametre(hale.slice(hq + 1), dybde)
+      : hale.includes('=') ? netRensParametre(hale, dybde) : stiDel(hale));
+  }
+  return netKopi(s.length > NET_LOFT.urlTegn || forLang ? s.slice(0, NET_LOFT.urlTegn) + '…' : s);
 }
 const NET_ADRESSE_HEADER = /^(location|referer|referrer|content-location|origin|link)$/i;
 function netRensHeaders(headers) {
   const ud = {};
-  let n = 0, brugt = 0;
+  let n = 0, gemt = 0, raat = 0;
   for (const [raaNavn, raa] of Object.entries(headers || {})) {
-    // To lofter: antal, og tegn i alt - 500 kald med 60 lange headere hver maa ikke fylde udvidelsens hukommelse.
-    if (++n > NET_LOFT.headere || brugt > NET_LOFT.headereIAlt) { ud['(more headers)'] = `${Object.keys(headers).length - n + 1} not shown`; break; }
-    const navn = String(raaNavn).slice(0, NET_LOFT.headerNavn);
-    brugt += navn.length;
+    // Tre lofter: antal, raa tegn (arbejdet med at rense dem) og gemte tegn (hukommelsen) - 500 kald med 60 lange headere
+    // hver maa hverken optage service workeren eller fylde dens hukommelse.
+    if (++n > NET_LOFT.headere || gemt > NET_LOFT.headereIAlt || raat > NET_LOFT.headereRaaIAlt) { ud['(more headers)'] = `${Object.keys(headers).length - n + 1} not shown`; break; }
+    const navn = netKopi(String(raaNavn).slice(0, NET_LOFT.headerNavn));
+    gemt += navn.length;
     // CORS-headere er ikke hemmelige, selv om «credentials» staar i navnet - og de er, hvad en CORS-fejl skal laeses paa.
     if (!/^access-control-/i.test(navn) && (/^(authorization|proxy-authorization|cookie|set-cookie)$/i.test(navn) || netHemmeligtNavn(navn))) { ud[navn] = NET_SKJULT; continue; }
     let v = String(raa == null ? '' : raa).slice(0, NET_LOFT.headerRaa);   // afkortes FOER rensningen
+    raat += v.length;
     // Location og Referer baerer hele adresser, ogsaa relative: ?code=…, #access_token=…. Refresh: «0; URL=/cb?token=…».
     if (NET_ADRESSE_HEADER.test(navn) && !/\s/.test(v.trim()) && !v.includes('://')) v = netRensUrl(v);
     else if (/^refresh$/i.test(navn)) v = v.replace(/(url\s*=\s*)(\S+)/i, (_m, foran, u) => foran + netRensUrl(u));
+    // Link: </cb?code=…>; rel="next" - hver adresse i vinkler renses som en adresse, ogsaa en relativ.
+    else if (/^link$/i.test(navn)) v = netRensPar(netRensForm(v.replace(/<([^<>\s]{1,4000})>/g, (_m, u) => '<' + netRensUrl(u) + '>')));
     else v = netRensPar(netRensVaerdi(v));
-    ud[navn] = v.length > NET_LOFT.headerVaerdi ? v.slice(0, NET_LOFT.headerVaerdi) + '…' : v;
-    brugt += ud[navn].length;
+    ud[navn] = netKopi(v.length > NET_LOFT.headerVaerdi ? v.slice(0, NET_LOFT.headerVaerdi) + '…' : v);
+    gemt += ud[navn].length;
   }
   return ud;
 }
@@ -980,15 +1144,17 @@ function netNaevnerHemmeligt(x) {
   if (typeof x === 'string') return x.length <= 300 && netHemmeligtNavn(x, true);
   return Array.isArray(x) && x.length <= 20 && x.some((e) => typeof e === 'string' && e.length <= 300 && netHemmeligtNavn(e, true));
 }
-// fejl: vi staar i et fejlsvar (status 400 og op) eller under et fejl-navn - kun dér vises en besked under et hemmeligt navn.
-function netRensJson(x, dybde = 0, fejl = false) {
+// fejl: true = vi staar i et fejlsvar (status 400 og op) eller under et fejl-navn - kun dér vises en besked under et
+// hemmeligt navn. 'ekko' = vi staar i det, der blev sendt (input, body, config, headers …): dér vises ingen besked, og det
+// klaeber i dybden. iHemObjekt: forrige niveau var et objekt under «session»/«auth»/«authorization» - dets id og value skjules.
+function netRensJson(x, dybde = 0, fejl = false, iHemObjekt = false) {
   if (dybde > 60) return NET_SKJULT;   // dybere end noget aerligt svar
   if (Array.isArray(x)) {
     // ["Authorization", "…"] og ["token", "…"]: et navn og dets vaerdi som par.
     if (x.length === 2 && typeof x[0] === 'string' && (typeof x[1] === 'string' || typeof x[1] === 'number') && netNaevnerHemmeligt(x[0])) {
       return [x[0], x[1] === '' ? '' : NET_SKJULT];
     }
-    return x.map((v) => netRensJson(v, dybde + 1, fejl));
+    return x.map((v) => netRensJson(v, dybde + 1, fejl, iHemObjekt));
   }
   if (x && typeof x === 'object') {
     const noegler = Object.keys(x);
@@ -1000,17 +1166,24 @@ function netRensJson(x, dybde = 0, fejl = false) {
     const ud = {};
     noegler.forEach((k, i) => {
       const v = x[k];
-      if (ekko && NET_VAERDINOEGLER.has(lavt[i])) ud[k] = netSkjulAlt(v, true, false);   // et ekko er aldrig en besked
+      const erObjekt = v && typeof v === 'object' && !Array.isArray(v);
+      // Et ekko er aldrig en besked - heller ikke naar vaerdien ligger et lag nede (Yup: path ved siden af params.originalValue).
+      if (ekko && (NET_VAERDINOEGLER.has(lavt[i]) || NET_EKKO_UNDER.has(lavt[i]))) ud[k] = netSkjulAlt(v, true, false);
       else if (tokenPar && (lavt[i] === 'access' || lavt[i] === 'refresh')) ud[k] = netSkjulAlt(v, false, false);
-      else if (netHemmeligtNavn(k)) ud[k] = netSkjulAlt(v, NET_TALNAVN.test(lavt[i]), fejl);
-      else ud[k] = netRensJson(v, dybde + 1, fejl || NET_FEJLNAVNE.has(lavt[i]));
+      else if (iHemObjekt && NET_I_HEMOBJEKT.has(lavt[i]) && !erObjekt) ud[k] = netSkjulAlt(v, true, false);
+      else if (netHemmeligtNavn(k)) {
+        const dele = netNavnDele(k);
+        // {"authorization":{"status":"declined"}}, {"session":{"user":…}}: objektet gennemgaas navn for navn.
+        if (erObjekt && NET_OBJEKT_OK.has(dele[dele.length - 1])) ud[k] = netRensJson(v, dybde + 1, fejl, true);
+        else ud[k] = netSkjulAlt(v, NET_TALNAVN.test(String(k).toLowerCase().replace(/[^a-z0-9]/g, '')), fejl === true);
+      } else ud[k] = netRensJson(v, dybde + 1, fejl === 'ekko' || NET_EKKO_UNDER.has(lavt[i]) ? 'ekko' : (fejl || NET_FEJLNAVNE.has(lavt[i])));
     });
     return ud;
   }
   if (typeof x === 'string') {
-    // JSON i en streng («d»: "{\"access_token\":…}") renses som JSON.
+    // JSON i en streng («d»: "{\"access_token\":…}", axios' config.data) renses som JSON.
     const t = x.trim();
-    if (dybde < 8 && t.length > 1 && t.length <= NET_LOFT.bodyRaaMaks && /^[\[{]/.test(t)) { try { return JSON.stringify(netRensJson(JSON.parse(t), dybde + 1, fejl)); } catch { /* ikke JSON */ } }
+    if (dybde < 8 && t.length > 1 && t.length <= NET_LOFT.bodyRaaMaks && /^[\[{]/.test(t) && /[\]}]$/.test(t)) { try { return JSON.stringify(netRensJson(JSON.parse(t), dybde + 1, fejl)); } catch { /* ikke JSON */ } }
     return netRensVaerdi(x);
   }
   return x;
@@ -1019,15 +1192,21 @@ function netRensJson(x, dybde = 0, fejl = false) {
 function netRensFritekst(tekst, beskederOk = false) {
   let s = String(tekst);
   const skjul = (navn, vaerdi) => netHemmeligtNavn(navn) && vaerdi !== '' && !(beskederOk && netBeskedAgtig(vaerdi));
-  // "navn": "vaerdi" · navn = 'vaerdi'
-  s = s.replace(/([\x22\x27]?)([A-Za-z_][\w.\-\[\]]{1,60})\1(\s*[:=]\s*)([\x22\x27])((?:\\.|(?!\4)[^\\]){0,4000})\4/g,
+  // "navn": "vaerdi" · navn = 'vaerdi' · 'navn' => 'vaerdi' (PHP, Ruby)
+  s = s.replace(/([\x22\x27]?)([A-Za-z_][\w.\-\[\]]{1,60})\1(\s*(?:=>|[:=])\s*)([\x22\x27])((?:\\.|(?!\4)[^\\]){0,4000})\4/g,
     (m, q1, navn, skille, q2, vaerdi) => (skjul(navn, vaerdi) ? `${q1}${navn}${q1}${skille}${q2}${NET_SKJULT}${q2}` : m));
-  // <password>vaerdi</password>
-  s = s.replace(/<([A-Za-z_][\w.\-:]{1,60})>([^<>]{1,4000})<\/\1>/g, (m, navn, vaerdi) => (skjul(navn, vaerdi) ? `<${navn}>${NET_SKJULT}</${navn}>` : m));
-  // <input name="csrf_token" value="…"> · <meta name="csrf-token" content="…">
+  // \"navn\":\"vaerdi\" - JSON, der er skrevet ind i en side som tekst (fx Next.js' data til server-komponenter)
+  s = s.replace(/\\\x22([A-Za-z_][\w.\-]{1,60})\\\x22(\s*:\s*)\\\x22([^\x22\\]{0,4000})\\\x22/g,
+    (m, navn, skille, vaerdi) => (skjul(navn, vaerdi) ? `\\\x22${navn}\\\x22${skille}\\\x22${NET_SKJULT}\\\x22` : m));
+  // <password>vaerdi</password> · <AccessToken expires="3600">vaerdi</AccessToken> · <wsse:Password Type="…">vaerdi</wsse:Password>
+  s = s.replace(/<([A-Za-z_][\w.\-:]{1,60})(\s[^<>]{0,500})?>([^<>]{1,4000})<\/\1>/g,
+    (m, navn, attr, vaerdi) => (skjul(navn, vaerdi) ? `<${navn}${attr || ''}>${NET_SKJULT}</${navn}>` : m));
+  // <input name="csrf_token" value="…"> · <meta name="csrf-token" content="…"> · ogsaa uden anfoerselstegn (minificeret HTML)
   s = s.replace(/<(?:input|meta)\b[^<>]{0,2000}>/gi, (tag) => {
     const navn = /\bname\s*=\s*[\x22\x27]?([^\x22\x27\s>]{1,100})/i.exec(tag);
-    return navn && netHemmeligtNavn(navn[1]) ? tag.replace(/\b(value|content)(\s*=\s*)([\x22\x27])[^\x22\x27]{0,4000}\3/i, (_m, a, lig, q) => `${a}${lig}${q}${NET_SKJULT}${q}`) : tag;
+    return navn && netHemmeligtNavn(navn[1])
+      ? tag.replace(/\b(value|content)(\s*=\s*)(?:([\x22\x27])[^\x22\x27]{0,4000}\3|[^\s\x22\x27<>]{1,4000})/i, (_m, a, lig, q) => `${a}${lig}${q || ''}${NET_SKJULT}${q || ''}`)
+      : tag;
   });
   // navn: vaerdi (YAML, .properties) - kun hele linjer
   s = s.replace(/^([ \t]*)([A-Za-z_][\w.\-]{1,60})([ \t]*[:=][ \t]*)([^\s\x22\x27#<>{}\[\]][^\r\n]{0,2000})$/gm,
@@ -1046,9 +1225,14 @@ function netRensTekst(tekst, mime = '', status = null) {
   const trimmet = s.trim();
   if (m.includes('json') || /^[\[{]/.test(trimmet)) {
     let laest = false;
-    try { s = JSON.stringify(netRensJson(JSON.parse(trimmet), 0, fejl)); laest = true; } catch { /* maaske linjer af JSON */ }
+    const lignerJson = (t) => /^[\[{]/.test(t) && /[\]}]$/.test(t);
+    if (lignerJson(trimmet)) { try { s = JSON.stringify(netRensJson(JSON.parse(trimmet), 0, fejl)); laest = true; } catch { /* maaske linjer af JSON */ } }
     if (!laest) {
-      try { s = trimmet.split(/\r?\n/).map((l) => (l.trim() ? JSON.stringify(netRensJson(JSON.parse(l), 0, fejl)) : l)).join('\n'); laest = true; } catch { /* ikke NDJSON */ }
+      // Linjer af JSON - men kun hvis HVER linje ligner JSON: ellers kostede en krop paa 400.000 tegn 79.000 fejlede forsoeg (maalt).
+      const linjer = trimmet.split(/\r?\n/);
+      if (linjer.length > 1 && linjer.every((l) => !l.trim() || lignerJson(l.trim()))) {
+        try { s = linjer.map((l) => (l.trim() ? JSON.stringify(netRensJson(JSON.parse(l), 0, fejl)) : l)).join('\n'); laest = true; } catch { /* ikke NDJSON */ }
+      }
     }
     if (!laest) s = netRensFritekst(s, fejl);
   } else if (m.includes('x-www-form-urlencoded') || /^[^\s<>{}=&]+=[^\s<>{}&]*(&[^\s<>{}=&]+=[^\s<>{}&]*)*$/.test(trimmet)) {
@@ -1100,7 +1284,8 @@ function malPauseMaerke() {
 // ventende spoergsmaal (ellers gik et svar, fx en kode, til agenten efter Stop).
 function standsForhaandsarbejde() {
   for (const tabId of [...armeredeDialoger.keys()]) afvaebnDialog(tabId, 'the user stopped all agents');
-  for (const [tabId] of [...netOptagelser]) netAfbryd(tabId, 'the user stopped all agents');
+  for (const [tabId] of [...netOptagelser]) { netAfbryd(tabId, 'the user stopped all agents'); netSluk(tabId); }   // og Network slukkes (#134 r4)
+  emuRydAlle();   // #132: brugeren tager over - fanerne skal se ud, som de plejer
   for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
 }
 pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
@@ -1124,6 +1309,14 @@ chrome.storage.onChanged.addListener((aendringer, omraade) => {
 // Posterne rummer KUN rensede adresser og headere. Ingen kroppe.
 const netOptagelser = new Map();
 function netAktiv(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && o.aktiv); }
+// Network-domaenet slukkes, naar ingen bruger det: ellers bliver Chrome ved med at sende brugerens senere trafik til
+// service workeren og gemme svarenes kroppe. tabId -> antal wait_for_network i gang (de taender og slukker selv).
+const netVenter = new Map();
+function netSluk(tabId) {
+  if (netAktiv(tabId) || netVenter.has(tabId)) return;
+  // Direkte til Chrome, uden om cdpSend: den ville koble debuggeren til igen, og er den vaek, er Network allerede slukket.
+  try { Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Network.disable', {})).catch(() => {}); } catch { /* intet at slukke */ }
+}
 // Optagelsen lever af debugger-forbindelsen. Mister fanen den - ogsaa naar vi selv kobler fra (reattach_debugger, en
 // frigivet session) - er optagelsen afbrudt: det sete bliver staaende, og naeste laesning siger det.
 function netAfbryd(tabId, grund) {
@@ -1133,14 +1326,14 @@ function netAfbryd(tabId, grund) {
 // En session, hvis forbindelse er slut, optager ikke videre: ellers blev brugerens egne klik i fanen optaget, efter at
 // agenten var vaek, og den naeste, der fik fanen, kunne laese dem.
 function netRydSession(session) {
-  for (const [tabId, o] of [...netOptagelser]) if (o.ejer === session) netOptagelser.delete(tabId);
+  for (const [tabId, o] of [...netOptagelser]) if (o.ejer === session) { netOptagelser.delete(tabId); netSluk(tabId); }
 }
 // En optagelse, ingen har laest i 10 minutter, standser sig selv, og en standset optagelse smides vaek 10 minutter senere.
 // Det lukker de veje, hvor en forbindelse ender, uden at nogen siger det (en erstattet bro, en parkeret session).
-// Network slukkes ikke her: et wait_for_network paa samme fane kan vaere i gang, og lytteren smider alt vaek i sin foerste linje.
+// Network slukkes med netSluk, som lader det vaere, mens et wait_for_network paa samme fane er i gang.
 function netRydGamle(nu = Date.now()) {
   for (const [tabId, o] of [...netOptagelser]) {
-    if (o.aktiv && nu - o.brugt > NET_LOFT.tomgangMs) netAfbryd(tabId, 'it was not read for 10 minutes');
+    if (o.aktiv && nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(tabId, 'it was not read for 10 minutes'); netSluk(tabId); }
     else if (!o.aktiv && nu - (o.afbrudtVed || 0) > NET_LOFT.tomgangMs) netOptagelser.delete(tabId);
   }
 }
@@ -1149,7 +1342,7 @@ function netLytter(source, method, p) {
   const o = source && source.tabId != null ? netOptagelser.get(source.tabId) : null;
   if (!o || !o.aktiv || !p || typeof method !== 'string' || !method.startsWith('Network.')) return;
   const nu = Date.now();
-  if (nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(source.tabId, 'it was not read for 10 minutes'); return; }
+  if (nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(source.tabId, 'it was not read for 10 minutes'); netSluk(source.tabId); return; }
   if (method === 'Network.requestWillBeSent') {
     const foer = o.vedRid.get(p.requestId);
     if (foer && p.redirectResponse) {   // en omdirigering: samme requestId, nyt kald
@@ -1160,12 +1353,12 @@ function netLytter(source, method, p) {
       foer.ms = nu - foer.startMs;
     }
     const url = netRensUrl(p.request?.url || '');
-    const post = { id: o.naeste++, rid: p.requestId, session: source.sessionId || null, url, urlSoeg: url.toLowerCase(), method: String(p.request?.method || 'GET').slice(0, 20),
-      type: p.type || null, startMs: nu, status: null, mime: null, size: null, ms: null, fejl: null, afbrudtKald: false, faerdig: false,
+    const post = { id: o.naeste++, rid: netKopi(String(p.requestId)), session: source.sessionId || null, url, urlSoeg: url.toLowerCase(), method: netKopi(String(p.request?.method || 'GET').slice(0, 20)),
+      type: p.type ? netKopi(String(p.type).slice(0, 30)) : null, startMs: nu, status: null, mime: null, size: null, ms: null, fejl: null, afbrudtKald: false, faerdig: false,
       reqHeaders: netRensHeaders(p.request?.headers), resHeaders: null, harKrop: typeof p.request?.postData === 'string' || p.request?.hasPostData === true,
       fraCache: false, omdirigeretTil: null };
     o.poster.push(post);
-    o.vedRid.set(p.requestId, post);
+    o.vedRid.set(post.rid, post);
     while (o.poster.length > NET_LOFT.poster) {
       const ud = o.poster.shift();
       if (o.vedRid.get(ud.rid) === ud) o.vedRid.delete(ud.rid);
@@ -1177,16 +1370,16 @@ function netLytter(source, method, p) {
   if (!post) return;
   if (method === 'Network.responseReceived') {
     post.status = p.response?.status ?? null;
-    post.mime = p.response?.mimeType ? String(p.response.mimeType).slice(0, 100) : null;
+    post.mime = p.response?.mimeType ? netKopi(String(p.response.mimeType).slice(0, 100)) : null;
     post.resHeaders = netRensHeaders(p.response?.headers);
     post.fraCache = p.response?.fromDiskCache === true || p.response?.fromPrefetchCache === true;
-    if (!post.type && p.type) post.type = p.type;
+    if (!post.type && p.type) post.type = netKopi(String(p.type).slice(0, 30));
   } else if (method === 'Network.loadingFinished') {
     post.size = typeof p.encodedDataLength === 'number' ? p.encodedDataLength : null;
     post.faerdig = true;
     post.ms = nu - post.startMs;
   } else if (method === 'Network.loadingFailed') {
-    post.fejl = String(p.errorText || 'failed').slice(0, 200);
+    post.fejl = netKopi(String(p.errorText || 'failed').slice(0, 200));
     post.afbrudtKald = p.canceled === true;
     post.faerdig = true;
     post.ms = nu - post.startMs;
@@ -1223,7 +1416,8 @@ function netUdPost(post, medHeaders) {
 const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
   'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
   'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
-  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public.';
+  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. A JSON body is ' +
+  'parsed and written out again, so its formatting and very large numbers can differ from what was sent.';
 const NET_NOTE_DAEKNING = 'Requests made by frames from another site and by workers may not be captured.';
 
 // Sessionens optagelse til read og stop: den paa tab_id, ellers den paa den aktive fane, ellers sessionens eneste.
@@ -1357,7 +1551,7 @@ async function netStop(tabId, ejer = undefined) {
   const o = netOptagelser.get(tabId);
   if (!o || (ejer !== undefined && o.ejer !== ejer)) return { ok: true, capturing: false, tab_id: tabId, was_capturing: false, note: 'Nothing was being captured on this tab.' };
   netOptagelser.delete(tabId);
-  if (o.aktiv) await cdpSend(tabId, 'Network.disable', {}).catch(() => {});
+  netSluk(tabId);   // ogsaa efter en optagelse, der var standset af tomgang: Network stod stadig taendt
   return { ok: true, capturing: false, tab_id: tabId, was_capturing: o.aktiv, requests_seen: o.naeste - 1,
     note: 'The capture ended and its buffer was discarded.' };
 }
@@ -2090,6 +2284,7 @@ async function hydrerSessionerRaat() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
   dialogFaneMistet(tabId, true);
   const lukketAfAgenten = agentLukkedeFaner.delete(tabId);
@@ -9135,6 +9330,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const budgetSlut = Date.now() + netFrister.budgetMs;
 
       await debuggerAttach(tab.id);
+      netVenter.set(tab.id, (netVenter.get(tab.id) || 0) + 1);   // #134: en optagelse, der udloeber imens, slukker ikke Network under os
       try {
         await cdpSend(tab.id, 'Network.enable', {});
 
@@ -9189,11 +9385,50 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         });
 
         // #134: koerer browser_network paa fanen, lever dens optagelse af Network-domaenet - det slukkes ikke her.
-        if (!netAktiv(tab.id)) await cdpSend(tab.id, 'Network.disable', {});
+        if (!netAktiv(tab.id) && netVenter.get(tab.id) === 1) await cdpSend(tab.id, 'Network.disable', {});
         return result;
       } finally {
+        const tilbage = (netVenter.get(tab.id) || 1) - 1;
+        if (tilbage > 0) netVenter.set(tab.id, tilbage); else netVenter.delete(tab.id);
         await debuggerDetach(tab.id);
       }
+    }
+
+    case 'emulate': {
+      // #132 (1.35): se emuleringsblokken ved EMU_FORVALG. Kun sessionens egen fane.
+      await emuleringKlar;
+      const tab = await getSessionTab(port, false);
+      if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+      const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
+      if (params.reset === true) {
+        const havde = await emuRyd(tab.id);
+        return { ok: true, tab_id: tab.id, emulating: null, was_emulating: havde,
+          note: havde ? 'The emulation was cleared: the tab shows the page at its own size again.' : 'Nothing was being emulated on this tab.' };
+      }
+      const laest = emuLaes(params);
+      if (laest.fejl) return laest.fejl;
+      if (!laest.ind) {   // ingen parametre: kun status
+        const nu = emuUd(emulering.get(tab.id));
+        return { ok: true, tab_id: tab.id, emulating: nu, note: nu ? 'This tab is being emulated. ' + SLUT
+          : 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.' };
+      }
+      await debuggerAttach(tab.id);
+      const ind = { ...laest.ind, applied: true };
+      try {
+        await emuAnvend(tab.id, ind);
+      } catch (e) {
+        // Halvt sat er vaerre end ikke sat: proev at nulstille, og glem tilstanden.
+        emulering.delete(tab.id); emuGem();
+        try { await emuAnvend(tab.id, {}); } catch { /* fanen svarer ikke */ }
+        return { ok: false, error: 'emulation-failed', tab_id: tab.id, emulating: null, detail: String(e?.message || e).slice(0, 200),
+          note: 'Chrome did not accept the emulation, and it was cleared again. Nothing is being emulated on this tab.' };
+      }
+      emulering.set(tab.id, ind);
+      emuGem();
+      return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
+        note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
+          (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
+          ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
     }
 
     case 'pdf': {
@@ -9295,11 +9530,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'list_tabs': {
       // Return only this session's tabs
       const session = getSession(port);
+      await emuleringKlar;
       const tabs = [];
       for (const tabId of session.tabIds) {
         try {
           const tab = await chrome.tabs.get(tabId);
-          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active });
+          const emu = emuUd(emulering.get(tab.id));   // #132: saa agenten kan se, at fanen stadig vises som en telefon
+          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(emu ? { emulating: emu } : {}) });
         } catch {
           session.tabIds.delete(tabId);
         }

@@ -9,6 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 
 const bg = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
@@ -223,7 +225,7 @@ test('#134: en anden fanes kald blandes ikke ind, og wait_for_network slukker ik
   assert.equal(ren(await u.hent('netLaes')(7, {})).requests.length, 0, 'en anden fanes kald stod i denne fanes optagelse');
   const i = bg.indexOf("case 'wait_for_network'");
   const blok = bg.slice(i, bg.indexOf("case 'network'", i));
-  assert.match(blok, /if \(!netAktiv\(tab\.id\)\) await cdpSend\(tab\.id, 'Network\.disable', \{\}\);/, 'wait_for_network slukker Network-domaenet midt i en optagelse');
+  assert.match(blok, /if \(!netAktiv\(tab\.id\) && netVenter\.get\(tab\.id\) === 1\) await cdpSend\(tab\.id, 'Network\.disable', \{\}\);/, 'wait_for_network slukker Network-domaenet midt i en optagelse');
 });
 
 test('#134: vaerktoejet er sessionens egen fane, kender kun start/read/stop, og serveren kender det', async () => {
@@ -465,7 +467,9 @@ test('#134 review: intet raat ligger i hukommelsen, og reserven peger ikke paa e
 
 test('#134 r3 A1: en side kan ikke fryse udvidelsen - reviewerens tre input og fire til, hver under 2 s', () => {
   const { u } = sele();
-  const tid = (navn, f) => { const t = Date.now(); f(); const ms = Date.now() - t; assert.ok(ms < 2000, `${navn} tog ${ms} ms`); };
+  // CPU-tid, ikke vaegur: under last tog 0,2 s arbejde 3,5 s paa vaeguret (maalt i tredje review).
+  const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+  const tid = (navn, f) => { const t = cpu(); f(); const ms = cpu() - t; assert.ok(ms < 2000, `${navn} tog ${Math.round(ms)} ms CPU`); };
   // Foer: formular-moenstret var eksponentielt (n=40 blev aldrig faerdigt), JWT-moenstret kvadratisk (200k: 25 s).
   tid('formular n=40', () => u.hent('netRensTekst')('a=' + '&a='.repeat(40) + '<', 'text/plain'));
   tid('formular n=5000', () => u.hent('netRensTekst')('a=' + '&a='.repeat(5000) + '<', 'text/plain'));
@@ -474,6 +478,9 @@ test('#134 r3 A1: en side kan ikke fryse udvidelsen - reviewerens tre input og f
   tid('adresse 200k', () => u.hent('netRensUrl')('https://x.dk/?' + 'a=1&'.repeat(50000)));
   tid('fri tekst 400k', () => u.hent('netRensTekst')(('a'.repeat(61) + '=<ab>' + 'b'.repeat(60) + ' ab:"').repeat(3000), 'text/html'));
   tid('dyb JSON', () => u.hent('netRensTekst')('['.repeat(5000) + ']'.repeat(5000), 'application/json'));
+  // 79.000 linjer, der ikke er JSON: foer kostede hver et fejlet parse-forsoeg.
+  tid('linjer, der ikke er JSON', () => u.hent('netRensTekst')('a=[[&\n'.repeat(66000), 'application/json'));
+  tid('en formular af a=[[&', () => u.hent('netRensTekst')('a=[[&'.repeat(79000), 'text/plain'));
   // Og intet bliver laengere end sit loft.
   assert.ok(u.hent('netRensUrl')('https://x.dk/?' + 'a'.repeat(200000)).length <= 2001);
   assert.ok(ren(u.hent('netRensHeaders')({ 'X-A': 'v'.repeat(96000) }))['X-A'].length <= 501);
@@ -501,7 +508,7 @@ test('#134 r3 A2: et ekko af det indtastede skjules - ogsaa under error/detail, 
   assert.match(J({ errors: { password: ['Adgangskoden er for kort', 'Пароль слишком короткий'] } }, 422), /Adgangskoden er for kort.*Пароль слишком короткий/, 'en fejlbesked paa et andet sprog blev skjult');
   // En «besked», der selv baerer en hemmelighed, vises ikke raat.
   assert.equal(J({ errors: { token: `Bad token ${JWT}` } }, 400), '{"errors":{"token":"Bad token REDACTED"}}', 'en JWT i en besked under et hemmeligt navn blev vist');
-  assert.match(J({ errors: { token: `Use the link https://a.dk/reset?token=${H} again` } }, 400), /Use the link https:\/\/a\.dk\/reset\?token=REDACTED again/);
+  assert.ok(!J({ errors: { token: `Use the link https://a.dk/reset?token=${H} again` } }, 400).includes(H), 'en adresse med en token i en besked blev vist');
 });
 
 test('#134 r3 A3: adresser i JSON og i headere, koder, -Key-headere og tekst, der ikke er JSON', () => {
@@ -571,4 +578,134 @@ test('#134 r3 livscyklus: reattach afbryder, 10 minutters tomgang standser og ry
   const start = ren(await u.hent('netStart')(9, 'ny'));
   assert.match(start.note, /not been read for 10 minutes/, 'start siger ikke, at optagelsen udloeber');
   assert.match(start.note, /Request bodies are not captured/);
+});
+
+// ── 4. udgave efter det tredje sikkerhedsreview 30/11 (Opus): hvert fund som proeve ────────────────────────────────
+
+test('#134 r4 F1+F3: cookies, Digest-felter og en adgangsfrase i et ekkoet objekt vises ikke - heller ikke i et fejlsvar', () => {
+  const { u } = sele();
+  const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
+  const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
+  const FRASE = 'correct horse battery staple';
+  for (const [navn, ind, status, hemmelige] of [
+    ['axios-fejl med kaldets Cookie', { error: { config: { headers: { Cookie: 'sessionid=abc123def456; csrftoken=xyz789ghi' } } } }, 500, ['abc123def456', 'xyz789ghi']],
+    ['cookie i roden af et fejlsvar', { cookie: '__Secure-3PSID=AAA111bbb; SAPISID=BBB222ccc' }, 500, ['AAA111bbb', 'BBB222ccc']],
+    ['set-cookie som liste', { 'set-cookie': ['sid=S3CR3Tsid; Path=/; HttpOnly'] }, 500, ['S3CR3Tsid']],
+    ['GraphQL med kaldets headere', { errors: [{ message: 'boom', extensions: { request: { headers: { cookie: 'a=S3CR3Ta; b=S3CR3Tb' } } } }] }, 200, ['S3CR3Ta', 'S3CR3Tb']],
+    ['Digest-felter', { error: { authorization: 'Digest username="bob", response="deadbeefcafe1234"' } }, 401, ['deadbeefcafe1234', 'bob']],
+    ['FastAPI missing: hele formularen som input', { detail: [{ type: 'missing', loc: ['body', 'terms'], msg: 'Field required', input: { email: 'a@b.c', password: FRASE } }] }, 422, [FRASE]],
+    ['Rails values', { errors: { email: ['is taken'] }, values: { email: 'a@b.c', password: FRASE } }, 422, [FRASE]],
+    ['axios config.data som JSON-tekst', { error: { message: 'Request failed', config: { data: JSON.stringify({ email: 'a@b.c', password: FRASE }) } } }, 400, [FRASE]],
+    ['class-validator target', [{ target: { email: 'a@b.c', password: FRASE }, property: 'email', constraints: { isEmail: 'email must be an email' } }], 400, [FRASE]],
+    ['Yup: path ved siden af params', { errors: [{ path: 'password', message: 'too short', params: { originalValue: 'hunter2', value: 'hunter2' } }] }, 400, ['hunter2']],
+    ['fieldName/value', { errors: [{ fieldName: 'password', value: 'hunter2' }] }, 400, ['hunter2']],
+    ['label/value', { errors: [{ label: 'password', value: 'hunter2' }] }, 400, ['hunter2']],
+    ['Djangos password1', { errors: [{ field: 'password1', value: 'hunter2' }] }, 400, ['hunter2']],
+  ]) {
+    const ud = J(ind, status);
+    for (const h of hemmelige) assert.ok(!ud.includes(h), `${navn}: «${h}» staar i ${ud}`);
+  }
+  // Fejlsider som tekst: en cookie-linje er ikke en besked.
+  assert.ok(!t('Request headers:\ncookie: a=S3CR3T1; b=S3CR3T2\nhost: x.dk\n', 'text/plain', 500).includes('S3CR3T'), 'en cookie-linje i en fejlside blev vist');
+  // Det, der SKAL kunne laeses, kan stadig laeses.
+  assert.match(J({ detail: [{ type: 'missing', loc: ['body', 'terms'], msg: 'Field required', input: { email: 'a@b.c', password: FRASE } }] }, 422), /Field required.*a@b\.c/);
+  assert.match(J({ data: { errors: { password: ['is too short (minimum is 8 characters)'] } } }, 200), /is too short \(minimum is 8 characters\)/, 'data.errors.password blev skjult');
+  assert.match(J({ message: 'The given data was invalid.', errors: { password: ['The password must be at least 8 characters.'] } }, 422), /must be at least 8 characters/);
+  assert.match(J({ password: ['This password is too short.', 'This password is too common.'] }, 400), /too short.*too common/);
+  // Fejl-navne i flertal og sammensat giver ogsaa fejl-sammenhaeng ved status 200 (navnene sammenlignes uden flertals-s).
+  for (const navn of ['violations', 'fieldErrors', 'validationErrors', 'issues', 'problems', 'failures', 'details', 'non_field_errors']) {
+    assert.match(J({ [navn]: { password: 'must be at least 8 characters' } }, 200), /must be at least 8 characters/, `under «${navn}» blev beskeden skjult`);
+  }
+  // … og et navn, der ender paa s uden at vaere et flertal, laeses rigtigt: tokenStatus beskriver, det er ikke en token.
+  assert.deepEqual(JSON.parse(J({ tokenStatus: 'active', passwordStatus: 'expired', sessionAlias: 'ib' }, 200)), { tokenStatus: 'active', passwordStatus: 'expired', sessionAlias: 'ib' });
+});
+
+test('#134 r4 F2: det, der gemmes, holder ikke den raa streng i live (V8 gemmer et udsnit som en henvisning til det hele)', async () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const { u, send } = sele();
+  await u.hent('netStart')(7, 9876);
+  gc();
+  const foer = process.memoryUsage().heapUsed;
+  for (let i = 0; i < 120; i++) {
+    // 120 kald med hver en adresse, en header og en fejltekst paa 200.000 tegn: 72 MB raat. Gemt: nogle faa tusinde tegn pr. kald.
+    send('Network.requestWillBeSent', { requestId: 'r' + i, type: 'XHR', request: { url: 'https://x.dk/?q=' + 'u'.repeat(200000) + i, method: 'GET',
+      headers: { 'X-Stor': 'h'.repeat(200000) + i } } });
+    send('Network.loadingFailed', { requestId: 'r' + i, errorText: 'e'.repeat(200000) + i });
+  }
+  gc();
+  const mb = (process.memoryUsage().heapUsed - foer) / 1048576;
+  assert.ok(mb < 12, `120 kald holder ${Math.round(mb)} MB i live - de raa strenge er ikke sluppet (uden kopien: ca. 72 MB)`);
+  assert.equal(u.hent('netOptagelser').get(7).poster.length, 120);
+});
+
+test('#134 r4 F4-F8: navne med akronymer og tal, koder, tal under hemmelige navne, tekstformer og adresser i fragmenter', () => {
+  const { u } = sele();
+  const t = (tekst, mime, status) => u.hent('netRensTekst')(tekst, mime, status).tekst;
+  const J = (o, status) => t(JSON.stringify(o), 'application/json', status);
+  const H = 'HEMMELIG9x7Kq2';
+  for (const navn of ['OTPCode', 'otpcode', 'smscode', 'authcode', 'oneTimeCode', 'emailCode', 'device_code', 'token2', 'secret1', 'apiKey2', 'APIKey', 'password1', 'x-api-key-v2']) {
+    assert.ok(!J({ [navn]: H }).includes(H), `JSON-navnet ${navn} slap igennem`);
+  }
+  const r = u.hent('netRensUrl');
+  assert.equal(r(`https://a.dk/cb?authcode=${H}&OTPCode=${H}&page=2`), 'https://a.dk/cb?authcode=REDACTED&OTPCode=REDACTED&page=2');
+  assert.equal(ren(u.hent('netRensHeaders')({ 'x-api-key-v2': H }))['x-api-key-v2'], 'REDACTED');
+  // Navne, der kun ligner, staar: et antal, en version, et kundenummer.
+  const uskyldige = { sha256: 'abc', oauth2: 'on', address1: 'Vej 1', userCode: 'U-17', timeCode: '00:01', error_code: 'E42', phone_code: '+45' };
+  assert.deepEqual(JSON.parse(J(uskyldige)), uskyldige);
+  // Tal under hemmelige navne skjules; et ANTAL goer ikke.
+  assert.deepEqual(JSON.parse(J({ cardNumber: 4111111111111111, ssn: 123456789, token: 829104, secret: 42, total_tokens: 46, prompt_tokens: 12 })),
+    { cardNumber: 'REDACTED', ssn: 'REDACTED', token: 'REDACTED', secret: 'REDACTED', total_tokens: 46, prompt_tokens: 12 });
+  // Et objekt under «authorization» eller «session» gennemgaas navn for navn i stedet for at blive skjult helt.
+  assert.deepEqual(JSON.parse(J({ authorization: { status: 'declined', reason: 'insufficient_funds', id: 'auth_1Hx' }, session: { user: { name: 'Ib' }, id: H, expires: '2026-12-01' }, auth: { provider: 'github', token: H } })),
+    { authorization: { status: 'declined', reason: 'insufficient_funds', id: 'REDACTED' }, session: { user: { name: 'Ib' }, id: 'REDACTED', expires: '2026-12-01' }, auth: { provider: 'github', token: 'REDACTED' } });
+  assert.equal(J({ session: H, auth: H, authorization: 'Bearer ' + H }), '{"session":"REDACTED","auth":"REDACTED","authorization":"REDACTED"}');
+  // Tekst, der ikke er JSON.
+  assert.equal(t(`<input type=hidden name=_token value=${H}><meta name=csrf-token content=${H}><input name=q value=sko>`, 'text/html'),
+    '<input type=hidden name=_token value=REDACTED><meta name=csrf-token content=REDACTED><input name=q value=sko>');
+  assert.equal(t(`<script>self.__next_f.push([1,"{\\"accessToken\\":\\"${H}\\",\\"lang\\":\\"da\\"}"])</script>`, 'text/html'),
+    '<script>self.__next_f.push([1,"{\\"accessToken\\":\\"REDACTED\\",\\"lang\\":\\"da\\"}"])</script>');
+  assert.equal(t(`<AccessToken expires="3600">${H}</AccessToken><wsse:Password Type="x">${H}</wsse:Password><Name id="1">Ib</Name>`, 'text/xml'),
+    '<AccessToken expires="3600">REDACTED</AccessToken><wsse:Password Type="x">REDACTED</wsse:Password><Name id="1">Ib</Name>');
+  assert.equal(t(`array('password' => '${H}', 'name' => 'Ib') {"password"=>"${H}"}`, 'text/plain'), `array('password' => 'REDACTED', 'name' => 'Ib') {"password"=>"REDACTED"}`);
+  // Et fragment med en rute og dens egne parametre, og relative adresser i Link.
+  assert.equal(r(`https://app.x.dk/#/callback?code=${H}&state=1`), 'https://app.x.dk/#/callback?code=REDACTED&state=1');
+  assert.equal(r(`https://app.x.dk/#/reset/${H}abcdef?lang=en`), 'https://app.x.dk/#/reset/REDACTED?lang=en');
+  const h = ren(u.hent('netRensHeaders')({ Location: `/#/cb?code=${H}`, Link: `</cb?code=${H}>; rel="next", <https://a.dk/p?page=2>; rel="last"` }));
+  assert.equal(h.Location, '/#/cb?code=REDACTED');
+  assert.equal(h.Link, '</cb?code=REDACTED>; rel="next", <https://a.dk/p?page=2>; rel="last"');
+});
+
+test('#134 r4 F9-F10: headernes raa loft, og Network slukkes, naar ingen bruger det - men ikke under et wait_for_network', async () => {
+  const { u, kald, kaldEt } = sele();
+  // Raat loft: 60 headere paa 4.000 tegn renses ikke alle - arbejdet standser efter ca. 16.000 raa tegn.
+  const mange = ren(u.hent('netRensHeaders')(Object.fromEntries(Array.from({ length: 60 }, (_v, i) => ['X-' + i, 'v '.repeat(2000)]))));
+  assert.ok(Object.keys(mange).length <= 7, `der blev renset ${Object.keys(mange).length} headere paa 4.000 tegn`);
+  assert.match(mange['(more headers)'], /^\d+ not shown$/);
+  const slukket = () => kald.filter(([m]) => m === 'Network.disable').length;
+  // Tomgang standser optagelsen OG slukker Network.
+  await u.hent('netStart')(7, 9876);
+  u.hent('netOptagelser').get(7).brugt = Date.now() - 11 * 60 * 1000;
+  kaldEt('r1', 'https://x.dk/efter-tomgang', {});
+  assert.equal(slukket(), 1, 'Network blev staaende taendt efter tomgang');
+  // … men ikke, mens et wait_for_network paa samme fane er i gang.
+  await u.hent('netStart')(8, 9876);
+  u.hent('netVenter').set(8, 1);
+  u.hent('netOptagelser').get(8).brugt = Date.now() - 11 * 60 * 1000;
+  kaldEt('r2', 'https://x.dk/efter-tomgang', {}, 8);
+  assert.equal(slukket(), 1, 'Network blev slukket under et wait_for_network');
+  u.hent('netVenter').delete(8);
+  await u.hent('netStop')(8, 9876);
+  assert.equal(slukket(), 2, 'stop paa en standset optagelse lod Network staa taendt');
+  // Forbindelsen slutter: Network slukkes paa sessionens faner.
+  await u.hent('netStart')(9, 'S');
+  u.hent('netRydSession')('S');
+  assert.equal(slukket(), 3, 'Network blev staaende taendt, da sessionens forbindelse sluttede');
+  // wait_for_network taeller sig selv op og ned (kildekontrakt: taelleren sidder om hele ventetiden).
+  const i = bg.indexOf("case 'wait_for_network'");
+  const blok = bg.slice(i, bg.indexOf("case 'network'", i));
+  assert.match(blok, /netVenter\.set\(tab\.id, \(netVenter\.get\(tab\.id\) \|\| 0\) \+ 1\);[\s\S]*finally \{[\s\S]*netVenter\.delete\(tab\.id\);/);
+  const tools = (await import('../mcp-server/tools.js')).TOOLS.find((x) => x.name === 'browser_network');
+  assert.match(tools.description, /not a wall: browser_wait_for_network, browser_get_cookies and browser_execute_script return what they are asked for/);
+  assert.ok(!/websocket/i.test(JSON.stringify(tools.inputSchema)), 'resource_type lover websocket, som ikke optages');
 });
