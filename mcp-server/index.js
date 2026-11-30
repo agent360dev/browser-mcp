@@ -1248,10 +1248,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
           'installation on its own. To choose, name each Chrome profile in the extension popup and set BROWSER_MCP_PROFILE.';
       }
     }
-    // #95: keepTabs foelger kommandoen, saa udvidelsen kender kontakten uanset hvornaar forbindelsen ender - ogsaa efter en
-    // genstart af dens service worker. Den sendes ALTID som sand/falsk, saa kontakten kan slaas fra igen uden at rydde noget.
-    // Bundet til `medPid` som pid'en selv: en partition hilser med pid null, og saa kan ingen senere start adoptere fanerne
-    // igen - at beholde dem ville efterlade faner, ingen kan tage tilbage.
+    // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? process.ppid : null,
       keepTabs: bane.medPid ? BEHOLD_FANER : false }));
   });
