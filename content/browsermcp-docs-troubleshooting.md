@@ -171,6 +171,23 @@ So v1.25.0 does both: `fill` now sends one `Input.insertText`, verifies the fiel
 
 **Status: fixed in 1.31.0.** `browser_execute_script` and `browser_select_frame` run your agent's JavaScript only through the Chrome debugger (`Runtime.evaluate`), in the page's or frame's own context, and a page's CSP does not stop that. What is left: when Chrome refuses the debugger (an enterprise policy, or the debugging notice was cancelled), the call fails with an error that says the code was not run. The purpose-built tools - `fill`, `click`, `set_date`, `set_combobox`, `get_page_content` - are still the better first choice, because they check what happened on the page.
 
+## My tabs close every time the chat finishes a reply
+
+**Symptom:** the agent works, you get your answer, and a second later its tabs disappear. Next reply it opens
+new ones and starts over, so nothing you were logged into or scrolled to survives from one reply to the next.
+Reported with LM Studio (#95).
+
+**Cause.** Some clients stop the MCP server when a reply is finished and start it again for the next one. The
+extension cannot tell that apart from "the chat is gone": an unexpectedly dropped connection is exactly the case
+where its tabs must be closed, or every abandoned chat would leave tabs behind in a coloured group with no owner.
+So every reply ended a session, and the session's tabs went with it.
+
+**Status: a switch in 1.34.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
+The tabs then stay open when the connection ends and the session is kept, so the next reply picks the same tabs
+back up instead of opening new ones. It is off by default, because a chat that is really over should not leave
+tabs behind. One thing to know: if you close the client for good, the tabs stay open - closing them yourself ends
+the session.
+
 ## Why publish our own bug list?
 
 Because we use Browser MCP all day on real work, the failure modes above are facts of the product today, and a docs page that pretends otherwise costs more trust than it buys. This page changes when the fixes ship - every claim on it is dated.

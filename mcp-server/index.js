@@ -11,7 +11,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede, tomgangMs } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
@@ -290,6 +290,10 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 // server; og en 1.30.0-udvidelse (der aldrig kunne laese sin noegle) blev laast ude af en server
 // med noeglen sat - som popup'en bad brugeren om. En sikring der ikke sikrer, er vaerre end ingen.
 // BROWSER_MCP_TOKEN ignoreres derfor, og serveren siger det hoejt i stedet for at tie.
+// #95 (1.35): BROWSER_MCP_KEEP_TABS - skal sessionens faner blive staaende, naar forbindelsen ender? Reglerne og hvorfor
+// staar i `beholdFaner` i vagt.js, som `vagter.test.mjs` koerer direkte; her bliver kun vaerdien, der foelger hver kommando.
+const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
+
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
@@ -1244,7 +1248,12 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
           'installation on its own. To choose, name each Chrome profile in the extension popup and set BROWSER_MCP_PROFILE.';
       }
     }
-    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? process.ppid : null }));
+    // #95: keepTabs foelger kommandoen, saa udvidelsen kender kontakten uanset hvornaar forbindelsen ender - ogsaa efter en
+    // genstart af dens service worker. Den sendes ALTID som sand/falsk, saa kontakten kan slaas fra igen uden at rydde noget.
+    // Bundet til `medPid` som pid'en selv: en partition hilser med pid null, og saa kan ingen senere start adoptere fanerne
+    // igen - at beholde dem ville efterlade faner, ingen kan tage tilbage.
+    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? process.ppid : null,
+      keepTabs: bane.medPid ? BEHOLD_FANER : false }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,

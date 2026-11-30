@@ -1,0 +1,188 @@
+/**
+ * #95: BROWSER_MCP_KEEP_TABS - fanerne bliver staaende, naar forbindelsen ender.
+ *
+ * Rapportoeren koerer serveren under LM Studio og MAALTE selv aarsagen (3/11): «it does seem that the server stops after
+ * each reply.» LM Studio stopper serveren, naar et svar er faerdigt, saa HVERT svar ender en session - og udvidelsen lukker
+ * sessionens faner et oejeblik efter, fordi en afbrydelse uden varsel er netop den vej, der SKAL lukke dem (en chat der er
+ * vaek, maa ikke efterlade faner i en farvet gruppe uden ejer).
+ *
+ * Kontakten laader den uventede vej gaa ud ad den FRIVILLIGE, der allerede findes i releaseSession: fanerne bliver,
+ * sessionen beholdes, og naeste start adopterer den (adoptOrphanedSession matcher paa klientens pid, som er den samme saa
+ * laenge LM Studio koerer). Standard forbliver slukket.
+ *
+ * Hver proeve her er verificeret ved at braekke praecis den linje den vogter og se den blive roed (mutations-tabellen i
+ * ~/.claude/plans/browsermcp-133/i95/MUTATIONER.md).
+ */
+import { test as nodeTest } from 'node:test';
+const test = (navn, fn) => nodeTest(navn, { timeout: 60000 }, fn);
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+
+const srv = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
+const bro = readFileSync(new URL('../extension/offscreen.js', import.meta.url), 'utf8');
+
+const P = 19874;
+const PID = 4242;
+const vent = (ms = 30) => new Promise((ok) => setTimeout(ok, ms));
+const lukkede = (u) => u.optager.til('tabs.remove').map((b) => b.args[0]);
+
+// En session paa P, ejet af generationen `gen`, med fanerne `faner` - som en kommando paa forbindelsen ville lave den.
+async function sessionPaa(u, gen, faner, { keepTabs = undefined, pid = PID } = {}) {
+  u.hent('getSession')(P, pid, gen, keepTabs);
+  for (const f of faner) await u.hent('addTabToSession')(P, f);
+}
+
+// ── Kontaktens tolkning ───────────────────────────────────────────────────────
+
+test('kontakten er slukket som standard og taendes kun af et ja', async () => {
+  const { beholdFaner } = await import('../mcp-server/vagt.js');
+
+  // Slukket er standarden: en chat der er forbi, skal ikke efterlade faner.
+  for (const d of [undefined, null, '', '   ']) {
+    assert.equal(beholdFaner(d), false, `"${d}" taendte kontakten - standarden skal vaere slukket`);
+  }
+  for (const d of ['1', 'true', 'TRUE', ' yes ', 'Yes']) {
+    assert.equal(beholdFaner(d), true, `"${d}" taendte ikke kontakten`);
+  }
+  for (const d of ['0', 'false', 'NO', ' no ']) {
+    assert.equal(beholdFaner(d), false, `"${d}" slukkede ikke kontakten`);
+  }
+  // En stavefejl maa ALDRIG se ud som taendt - og brugeren skal have det at vide.
+  for (const d of ['ja', 'on', '2', 'keep', 'tru']) {
+    const sagt = [];
+    assert.equal(beholdFaner(d, (m) => sagt.push(m)), false, `"${d}" blev laest som et ja`);
+    assert.equal(sagt.length, 1, `"${d}" blev kasseret i tavshed`);
+    assert.match(sagt[0], /BROWSER_MCP_KEEP_TABS/, 'linjen skal naevne kontakten ved navn');
+  }
+  for (const d of [undefined, '', '1', 'true', '0', 'no']) {
+    const sagt = [];
+    beholdFaner(d, (m) => sagt.push(m));
+    assert.equal(sagt.length, 0, `"${d}" blev brugt som den var og skal ikke advare`);
+  }
+});
+
+// ── Selve loeftet ─────────────────────────────────────────────────────────────
+
+test('med kontakten taget lukker en uventet afbrydelse INGEN faner, og sessionen beholdes', async () => {
+  const u = indlaesUdvidelse();
+  await sessionPaa(u, 'g1', [41, 42], { keepTabs: true });
+  u.optager.ryd();
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.deepEqual(lukkede(u), [], `kontakten var taget, og fanerne blev lukket alligevel: ${lukkede(u)}`);
+  const s = u.hent('sessions').get(P);
+  assert.ok(s, 'sessionen blev slettet - naeste start kan ikke adoptere den, og fanerne staar uden ejer');
+  assert.deepEqual([...s.tabIds].sort(), [41, 42], 'sessionen beholdt ikke sine faner');
+  assert.equal(s.pid, PID, 'pid\'en skal blive paa sessionen - adoptionen matcher paa den');
+});
+
+// Positiv kontrol: UDEN kontakten gaar samme vej som foer. Uden denne maalte proeven ovenfor
+// maaske slet ikke kontakten, men en frigivelse der i forvejen ikke lukkede noget.
+test('uden kontakten lukker samme afbrydelse fanerne og sletter sessionen', async () => {
+  const u = indlaesUdvidelse();
+  await sessionPaa(u, 'g1', [41, 42], { keepTabs: false });
+  u.optager.ryd();
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.deepEqual(lukkede(u).sort(), [41, 42], 'standarden lukker fanerne - det er den adfaerd kontakten slaar fra');
+  assert.equal(u.hent('sessions').get(P), undefined, 'sessionen skulle vaere slettet uden kontakten');
+});
+
+test('kontakten gaelder ogsaa en frigivelse fra en TIDLIGERE forbindelse paa samme port', async () => {
+  // Kaploebet: LM Studio starter serveren igen til naeste svar, FOER den forrige forbindelses
+  // session_disconnect er behandlet. Sessionen ejes nu af g2, og frigivelsen for g1 ville ellers
+  // lukke netop de faner, forrige tur aabnede - dem vi lovede at beholde.
+  const u = indlaesUdvidelse();
+  await sessionPaa(u, 'g1', [41], { keepTabs: true });
+  await sessionPaa(u, 'g2', [99], { keepTabs: true });
+  u.optager.ryd();
+  await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.deepEqual(lukkede(u), [], `den gamle forbindelses frigivelse lukkede faner trods kontakten: ${lukkede(u)}`);
+  const s = u.hent('sessions').get(P);
+  assert.deepEqual([...s.tabIds].sort(), [41, 99], 'begge turs faner skal staa tilbage');
+
+  // Positiv kontrol paa samme vej: uden kontakten lukkes den gamle generations fane - og kun den.
+  const v = indlaesUdvidelse();
+  await sessionPaa(v, 'g1', [41], { keepTabs: false });
+  await sessionPaa(v, 'g2', [99], { keepTabs: false });
+  v.optager.ryd();
+  await v.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.deepEqual(lukkede(v), [41], 'uden kontakten lukkes den doede forbindelses egen fane - ellers maaler proeven ingenting');
+});
+
+test('kontakten overlever en genstart af service-workeren', async () => {
+  // Uden at kontakten gemmes, lukker en frigivelse efter en genstart fanerne alligevel - og en service
+  // worker suspenderes rutinemaessigt mellem to svar, altsaa praecis i det vindue, #95 handler om.
+  const u = indlaesUdvidelse();
+  await sessionPaa(u, 'g1', [41], { keepTabs: true });
+  // Det SIDSTE storage.local.set kan vaere handlingsloggen; vi vil have den sidste, der gemte sessioner.
+  const skrevne = u.optager.til('storage.local.set').map((b) => b.args[0]).filter((d) => d && d.sessions);
+  assert.ok(skrevne.length, 'sessionerne blev aldrig gemt');
+  const gemt = skrevne[skrevne.length - 1].sessions[String(P)];
+  assert.equal(gemt.keepTabs, true, 'kontakten blev ikke gemt - en genstart glemmer den');
+
+  const v = indlaesUdvidelse({ svar: {
+    'storage.local.get': { sessions: { [String(P)]: gemt } },
+    'tabs.get': (id) => ({ id, url: 'https://x' }),
+  } });
+  await v.hent('restoreSessions')();
+  assert.equal(v.hent('sessions').get(P)?.keepTabs, true, 'gendannelsen tabte kontakten');
+  v.optager.ryd();
+  await v.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
+  await vent();
+  assert.deepEqual(lukkede(v), [], `efter en genstart lukkede frigivelsen fanerne trods kontakten: ${lukkede(v)}`);
+});
+
+test('den raa hydrering (en fane lukket af mennesket) baerer ogsaa kontakten', async () => {
+  // hydrerSessionerRaat laeser lageret uden at filtrere paa om fanerne findes - og dens egenskaber
+  // skrives tilbage af naeste persistSessions. Glemmes kontakten her, slaas den tavst fra. Samme
+  // faelde som #91's egetNavn.
+  const u = indlaesUdvidelse({ svar: {
+    'storage.local.get': { sessions: { [String(P)]: { tabIds: [41], pid: PID, gen: 'g1', keepTabs: true } } },
+  } });
+  await u.hent('hydrerSessionerRaat')();
+  assert.equal(u.hent('sessions').get(P)?.keepTabs, true, 'den raa hydrering tabte kontakten');
+});
+
+// ── Vejen hele vejen igennem ──────────────────────────────────────────────────
+
+test('kontakten foelger kommandoen og kan slaas baade til og fra', async () => {
+  const u = indlaesUdvidelse();
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g1', keepTabs: true, method: 'list_tabs', params: {} });
+  assert.equal(u.hent('sessions').get(P)?.keepTabs, true, 'kommandoens keepTabs naaede ikke sessionen');
+
+  // En genstartet server UDEN variablen skal lukke faner igen - ikke arve et «behold» fra den forrige.
+  await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g1', keepTabs: false, method: 'list_tabs', params: {} });
+  assert.equal(u.hent('sessions').get(P)?.keepTabs, false, 'kontakten kunne ikke slaas fra igen');
+});
+
+test('et bart getSession(port) nedstroems maa ikke nulstille kontakten', async () => {
+  // De fem nedstroems kald naevner ikke kontakten. Stemplede getSession paa hvert kald, ville det
+  // foerste vaerktoej efter stemplingen slaa den fra - og fejlen ville kun vise sig ved frigivelsen.
+  const u = indlaesUdvidelse();
+  await sessionPaa(u, 'g1', [41], { keepTabs: true });
+  u.hent('getSession')(P);
+  assert.equal(u.hent('sessions').get(P)?.keepTabs, true, 'et bart getSession(port) slog kontakten fra');
+});
+
+// ── Serveren og broen ─────────────────────────────────────────────────────────
+
+test('serveren laeser kontakten gennem beholdFaner og sender den med hver kommando', () => {
+  assert.match(srv, /beholdFaner\(process\.env\.BROWSER_MCP_KEEP_TABS/, 'index.js skal laese kontakten gennem beholdFaner');
+  assert.match(srv, /keepTabs: bane\.medPid \? BEHOLD_FANER : false/,
+    'kontakten skal foelge kommandoen og vaere bundet til medPid: en partition hilser med pid null, og saa kan ingen senere ' +
+    'start adoptere fanerne - at beholde dem ville efterlade faner, ingen kan tage tilbage');
+  assert.ok(!/keepTabs: true\b/.test(srv), 'kontakten maa ikke vaere haardkodet taendt nogen steder i serveren');
+  // Broen skal baere feltet videre - ellers naar det aldrig baggrunden, uanset hvad serveren sender.
+  // MAALT 3/11: `/keepTabs,/` var groen med linjen UDKOMMENTERET - ordet stod der stadig. Paastanden
+  // bindes derfor til STRUKTUREN: feltet skal staa paa sin egen linje INDE i beskeden til baggrunden.
+  assert.match(bro, /const \{[^}]*\bkeepTabs\b[^}]*\} = cmd;/, 'offscreen.js skal laese keepTabs ud af kommandoen');
+  const i = bro.indexOf("type: 'mcp_command'");
+  assert.ok(i > 0, "beskeden til baggrunden blev ikke fundet i offscreen.js");
+  const besked = bro.slice(i, bro.indexOf('});', i));
+  assert.match(besked, /^\s*keepTabs,\s*(\/\/.*)?$/m, 'offscreen.js skal sende keepTabs videre til baggrunden');
+});

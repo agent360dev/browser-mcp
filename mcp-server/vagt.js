@@ -110,3 +110,30 @@ export function tomgangMs(raa, advar = () => {}) {
   }
   return Math.round(n * time);
 }
+
+/**
+ * Skal en sessions faner blive staaende, naar forbindelsen ender? (#95)
+ *
+ * Rapportoeren (#95) koerer serveren under LM Studio, som STOPPER den naar et svar er
+ * faerdigt. Hvert svar ender dermed en session, og udvidelsen lukker sessionens faner et
+ * oejeblik efter. Med kontakten taget er en uventet afbrydelse behandlet som den FRIVILLIGE
+ * frigivelse, der allerede findes: fanerne bliver, sessionen beholdes, og naeste start
+ * adopterer den (samme klient-pid).
+ *
+ *   (ingen/tom)      slukket - en chat der er forbi, skal ikke efterlade faner
+ *   1 / true / yes   taendt (ogsaa med store bogstaver og mellemrum omkring)
+ *   0 / false / no   slukket, udtrykkeligt
+ *   alt andet        slukket, med en linje paa stderr - en stavefejl maa ikke se ud som taendt
+ *
+ * @param raa    vaerdien af BROWSER_MCP_KEEP_TABS (eller undefined)
+ * @param advar  injicerbar; kaldes med en engelsk linje til brugeren
+ * @returns true naar fanerne skal blive staaende
+ */
+export function beholdFaner(raa, advar = () => {}) {
+  if (raa === undefined || raa === null || String(raa).trim() === '') return false;
+  const t = String(raa).trim().toLowerCase();
+  if (t === '1' || t === 'true' || t === 'yes') return true;
+  if (t === '0' || t === 'false' || t === 'no') return false;
+  advar(`BROWSER_MCP_KEEP_TABS="${String(raa).trim()}" is not a yes/no value. Tabs will be closed when a connection ends. Use 1 to keep them.`);
+  return false;
+}

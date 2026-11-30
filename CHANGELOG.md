@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**A session's tabs can stay open when the connection ends (#95).** A client that stops the MCP server between replies -
+LM Studio does - ended a session on every reply, and the extension closed that session's tabs a moment later, because an
+unexpected disconnect is exactly the path that must close them (a chat that is gone may not leave tabs behind in a coloured
+group with no owner). `BROWSER_MCP_KEEP_TABS=1` sends that disconnect down the voluntary-release path that already exists:
+the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and not sent for a
+partition, which greets with no pid and could never adopt the tabs back.
+
 **A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
 [@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is
 not in front, `browser_click` falls back to a script click and judges it in the same instant as the click, so a page that
