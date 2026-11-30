@@ -566,9 +566,23 @@ try {
     skalVaere(r.url.includes('token=REDACTED') && r.url.includes('q=sko') && !JSON.stringify(l).includes('hemmelig123'), `adressen er ikke renset: ${r.url}`);
     const krop = (await kald('browser_network', { action: 'read', include_body: [r.id] })).data?.bodies?.[0];
     skalVaere(krop && String(krop.body).includes('"ok":true'), `svarets krop kom ikke med: ${JSON.stringify(krop).slice(0, 160)}`);
+    // 3. udgave: kaldets EGEN krop optages ikke - det er dér, adgangskoder rejser.
+    await kald('browser_execute_script', { script: 'fetch("/langsom?post=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "flowhemmelig77" }) }).then((r) => r.text(), () => "").then(() => "ok")' });
+    let post = null;
+    for (let i = 0; i < 10 && !post; i++) {
+      post = (await kald('browser_network', { action: 'read', method: 'POST' })).data?.requests?.find((x) => x.finished);
+      if (!post) await new Promise((r) => setTimeout(r, 300));
+    }
+    skalVaere(post && post.has_request_body === true, `POST-kaldet staar ikke i optagelsen med has_request_body: ${JSON.stringify(post).slice(0, 160)}`);
+    const medAlt = (await kald('browser_network', { action: 'read', include_headers: true, include_body: [post.id] })).tekst;
+    skalVaere(!medAlt.includes('flowhemmelig77'), 'kaldets egen krop stod i svaret');
     const stop = await kald('browser_network', { action: 'stop' });
     skalVaere(stop.data?.capturing === false && stop.data?.was_capturing === true, 'optagelsen stoppede ikke');
-    let efter = ''; try { efter = (await kald('browser_network', { action: 'read' })).tekst; } catch (e) { efter = e.message; }
+    let efter = '';
+    try { efter = (await kald('browser_network', { action: 'read' })).tekst; } catch (e) {
+      if (e?.baggrundSprang) throw e;   // et bevidst spring er ikke en fejl (flow-anden-skaerm vogter det)
+      efter = e.message;
+    }
     skalVaere(/not-capturing/.test(efter), `der kan stadig laeses efter stop: ${efter.slice(0, 120)}`);
   });
   await proev('browser_extract_token', 'kender sine udbydere og afviser ukendte pænt', async () => {
