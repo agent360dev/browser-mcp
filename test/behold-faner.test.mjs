@@ -173,7 +173,7 @@ test('et bart getSession(port) nedstroems maa ikke nulstille kontakten', async (
 
 test('serveren laeser kontakten gennem beholdFaner og sender den med hver kommando', () => {
   assert.match(srv, /beholdFaner\(process\.env\.BROWSER_MCP_KEEP_TABS/, 'index.js skal laese kontakten gennem beholdFaner');
-  assert.match(srv, /keepTabs: bane\.medPid \? BEHOLD_FANER : false/,
+  assert.match(srv, /keepTabs: bane\.medPid \? BEHOLD\.virker : false/,
     'kontakten skal foelge kommandoen og vaere bundet til medPid: en partition hilser med pid null, og saa kan ingen senere ' +
     'start adoptere fanerne - at beholde dem ville efterlade faner, ingen kan tage tilbage');
   assert.ok(!/keepTabs: true\b/.test(srv), 'kontakten maa ikke vaere haardkodet taendt nogen steder i serveren');
@@ -315,4 +315,17 @@ test('#95 review: en parkeret eller beholdt session slutter, naar mennesket lukk
   await v.fyr('tabs.onRemoved', 42);
   await vent();
   assert.equal(v.hent('sessions').get(P), undefined, 'den beholdte session paa sin egen port blev staaende uden faner');
+});
+
+test('#95 delta-review: kontakten slaas kun fra gennem npx, naar processerne ikke kan laeses', async () => {
+  const { beholdVirker } = await import('../mcp-server/vagt.js');
+  assert.deepEqual(beholdVirker(false, 'exec', false), { virker: false, advarsel: null }, 'en slukket kontakt skal ikke advare');
+  assert.equal(beholdVirker(true, undefined, true).virker, true, 'node direkte skal holde kontakten taendt');
+  const arvet = beholdVirker(true, 'exec', true);
+  assert.equal(arvet.virker, true, 'npm_command arvet fra en klient, der selv blev startet med npx, slog kontakten fra');
+  assert.equal(arvet.advarsel, null, 'npm_command arvet fra klienten gav en falsk advarsel');
+  const win = beholdVirker(true, 'exec', false);
+  assert.equal(win.virker, false, 'gennem npx uden laesbare processer blev kontakten staaende - hvert svar efterlader en gruppe');
+  assert.match(win.advarsel, /BROWSER_MCP_KEEP_TABS is off for this server/, 'brugeren faar ikke at vide, at kontakten er slaaet fra');
+  assert.match(srv, /keepTabs: bane\.medPid \? BEHOLD\.virker : false/, 'sendelinjen bruger ikke afgoerelsen');
 });

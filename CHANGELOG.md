@@ -13,10 +13,11 @@ group with no owner). `BROWSER_MCP_KEEP_TABS=1` sends that disconnect down the v
 the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and never on for a
 partition, which greets with no pid and could never adopt the tabs back. The client is the process that started the
 server, also through `npx` (which puts a new `npm exec` process in between on every start) on macOS and Linux; on Windows
-through `npx` the client cannot be found, and the server says so. Another program or a partition that gets the port in
+through `npx` the client cannot be found, so the switch is off for that server and it says so on stderr. Another program or a partition that gets the port in
 between gets a session of its own; the kept tabs wait for their own client. Chats inside the same client share them - MCP
 gives the server no chat id. Recognising the client through `npx` also lets a chat whose server restarts find its own tabs
-again without the switch, which until now worked only when the server was started with `node` directly.
+again without the switch (not on Windows through `npx`), which until now worked only when the server was started with
+`node` directly.
 
 **A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
 [@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is

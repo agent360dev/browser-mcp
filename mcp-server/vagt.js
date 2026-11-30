@@ -168,3 +168,23 @@ export function klientPid(start, laesPpid, laesArgs) {
   } catch { return start; }
   return start;
 }
+
+/**
+ * Virker BROWSER_MCP_KEEP_TABS for denne server? (#95 delta-review, 30/11-2026)
+ *
+ * Gennem npx paa et system, hvor processerne ikke kan laeses (Windows, ingen ps), kan klienten ikke findes: pid'en er
+ * npx-laget, ny ved hver start, saa hvert svar ville efterlade en fanegruppe, ingen kan tage op igen. Da er kontakten slaaet
+ * FRA for denne server, og det siges. `npm_command` alene beviser intet - den arves af en klient, der selv blev startet
+ * med npx og starter serveren med node direkte - derfor kun naar processerne IKKE kan laeses.
+ *
+ * @returns { virker, advarsel } - advarsel er en engelsk linje til stderr eller null
+ */
+export function beholdVirker(behold, npmCommand, kanLaeseProcesser) {
+  if (!behold) return { virker: false, advarsel: null };
+  if (npmCommand === 'exec' && !kanLaeseProcesser) {
+    return { virker: false, advarsel: 'BROWSER_MCP_KEEP_TABS is off for this server: it was started through npx on a system ' +
+      'where the client cannot be found, so kept tabs could never be picked up again. Start the server with node directly ' +
+      'to keep tabs across replies.' };
+  }
+  return { virker: true, advarsel: null };
+}

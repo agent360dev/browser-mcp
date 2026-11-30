@@ -11,7 +11,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, klientPid } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, klientPid, beholdVirker } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
@@ -295,11 +295,10 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
 // #95 review (30/11): klientens pid, ikke npx' mellemled - se klientPid i vagt.js. Beregnes én gang ved start.
 const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p));
-// Review 30/11: gennem npx paa Windows (eller uden ps) kan klienten ikke findes - pid'en er npx-laget, nyt ved hver start.
-if (BEHOLD_FANER && process.env.npm_command === 'exec' && KLIENT_PID === process.ppid) {
-  process.stderr.write('[MCP] BROWSER_MCP_KEEP_TABS: the client could not be found above npx on this system, so kept tabs are ' +
-    'not picked up by the next start. Start the server with node directly to keep them across replies.\n');
-}
+// Delta-review 30/11: kan processerne ikke laeses (Windows, ingen ps) og er serveren startet gennem npx, slaas kontakten fra
+// for denne server - ellers efterlod hvert svar en fanegruppe, ingen kan tage op. Se beholdVirker i vagt.js.
+const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
+if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
@@ -1257,7 +1256,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     }
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
-      keepTabs: bane.medPid ? BEHOLD_FANER : false }));
+      keepTabs: bane.medPid ? BEHOLD.virker : false }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,
