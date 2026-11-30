@@ -20,6 +20,7 @@ import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
+import { valider, afvisning, koerTrin, byggSvar, afbrudtNote, LAES_TEGN } from './batch.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -143,6 +144,11 @@ function lavBane(navn, medPid = true) {
     // ventetiden foer foerste valg); lukningen vaekker dem, saa de faar partition-closed straks og ikke binder porten igen.
     lukket: false,
     vaekkere: new Set(),
+    // 1.35 (browser_batch): `batch` er den batch, der koerer paa banen lige nu ({ start, antal }) - et andet kald paa banen svarer
+    // lane-busy imens (§6.10). `batchRest` er svaret fra en batch, som klienten opgav, mens den koerte: det lægges én gang foran
+    // banens naeste svar (§6.1).
+    batch: null,
+    batchRest: null,
   };
 }
 const standardBane = lavBane('default');
@@ -736,7 +742,7 @@ function createWSS(bane, port = BASE_PORT) {
     }
 
     const conn = { ws, seq: ++connSeq, extensionId: fraOrigin, version: null, name: null,
-      harHilst: false, helloId: null, since: Date.now(), instance: null, profile: null };
+      harHilst: false, helloId: null, since: Date.now(), instance: null, profile: null, batchSafe: false };
     bane.connections.add(conn);
     // En nytilkommen udvidelse maa gerne komme i betragtning igen, saa laenge ingen kommando er sendt. Er der sendt én, er
     // banen laast til installationen (bane.laas), og den afgoer valget i activeConnection - saa nulstillingen er altid sikker.
@@ -793,6 +799,9 @@ function createWSS(bane, port = BASE_PORT) {
         conn.version = typeof msg.version === 'string' ? msg.version : null;
         // R190 (Opus): evnen, ikke nummeret - en 1.33-udvidelse fra grenen hedder 1.31.0, til --prepare haever manifestet.
         conn.dialogVaern = msg.dialog_leave_page === true;
+        // 1.35 (browser_batch, §6.3): evnen, ikke nummeret. Kun en udvidelse, der har pausen («Stop all agents») og dialogvagten,
+        // melder batch_safe: true; en batch hviler paa dem, og uden dem afviser serveren browser_batch. Sat af den FOERSTE hilsen.
+        conn.batchSafe = msg.batch_safe === true;
         conn.name = typeof msg.name === 'string' ? msg.name : null;
         // Fingeraftryk af udvidelsens egen background.js (plan 1.10 / R2): versionsnummeret siger ikke hvilken KODE der
         // koerer. Udgivelsens flowtest sammenligner det med repoets fil, saa en gammel kopi med samme nummer ikke kan
@@ -1043,6 +1052,11 @@ let KALD_FRIST_MS = proeveFrist('BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 30000);
 // (no-answer, sent:'unknown') - se sendTilBane. (`let` + miljoe som KALD_FRIST_MS: BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS.)
 let AGENTKODE_MARGEN_MS = proeveFrist('BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 15000);
 const AGENTKODE_SERVER = new Set(['execute_script', 'select_frame']);
+
+// 1.35 (browser_batch): hvor laenge en batch venter paa, at udvidelsen paa banen har forbundet og hilst, foer den afvises uden at
+// sende noget. Samme maade som det foerste kald paa en bane (porten bindes, udvidelsen skanner hvert 2. sekund). (`let` + miljoe: proever.)
+let BATCH_FORBINDELSE_MS = proeveFrist('BROWSER_MCP_TEST_BATCH_CONNECT_MS', 12000);
+const BATCH_FRA = '1.35.0';   // den foerste udvidelse, der melder batch_safe (pausen og dialogvagten); nummeret staar kun i teksten
 
 // R121 (Astra, MAALT i model): close stoppede ikke et kald, der ventede paa forbindelse. Naar installationen kom tilbage, bandt
 // kaldet den lukkede partitions port igen og sendte sin kommando - efter at close havde svaret port_released: true. Et kald paa
@@ -1601,10 +1615,152 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
 // R63 (Astra, maalt): #58-advarslen manglede paa de tidlige svar (en afvist upload, et ukendt vaerktoej, browser_about), fordi
 // hver svarvej selv skulle huske den. Nu gaar ALLE svar gennem én indpakning.
 // 1.32 (S5): et kald paa en partition faar partitionens noter (dens bane), ikke standardbanens - kaldVaerktoej siger hvilken.
-mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const kald = { bane: standardBane };
-  return medForbindelsesNote(await kaldVaerktoej(request, kald), kald.bane);
+// 1.35 (browser_batch): SDK'et giver `extra.signal`, som afbrydes, naar klienten opgiver kaldet (§6.1). Et trin i en batch gaar
+// gennem kaldVaerktoej, ikke gennem denne indpakning - saa medForbindelsesNote lægges paa batchens svar ÉN gang, ikke pr. trin.
+mcpServer.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  const kald = { bane: standardBane, signal: extra?.signal };
+  const svar = await kaldVaerktoej(request, kald);
+  // Svaret fra en batch, som klienten opgav, mens den koerte, lægges én gang foran banens naeste svar (§6.1). Et lane-busy-svar
+  // bruger den ikke (banen er optaget af en ny batch), og et kald, der selv er afbrudt, mister den ikke.
+  const rest = kald.bane.batchRest;
+  if (rest && !kald.laneBusy && !kald.signal?.aborted) {
+    kald.bane.batchRest = null;
+    svar.content.unshift(...rest);
+  }
+  return medForbindelsesNote(svar, kald.bane);
 });
+
+// Kaldets egen frist hos serveren (ét sted: kaldVaerktoej og browser_batch bruger den samme, saa en batch aldrig regner en anden
+// frist end det enkelte kald). `method` er udvidelsens metodenavn (vaerktoejsnavnet uden browser_).
+function kaldFrist(method, args) {
+  return method === 'ask_user' ? (args?.timeout || 120000) + 5000 :
+         method === 'wait' ? Math.max(KALD_FRIST_MS, Math.min(Number(args?.timeout) || 10000, 60000) + 5000) :
+         method === 'solve_captcha' ? 60000 :
+         method === 'extract_list' ? 180000 :
+         AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
+}
+
+// Stiens regler for upload, skaermbillede og PDF - ÉN ren funktion, som kaldVaerktoej koerer lige foer trinnet OG browser_batch
+// koerer ved valideringen (§6.7: en forkert sti i trin 5 maa ikke koste de fire foerste). Giver null, naar stierne er i orden;
+// upload svarer med det svar, kaldet skal give, og skaermbillede/PDF kaster (kaldVaerktoejs catch goer kastet til et fejlsvar).
+// Upload SKRIVER de kanoniske stier ind i `args`, saa kalderen giver den en kopi.
+function stiTjek(name, method, args) {
+  // MAALT 10/9: skaermbilledets `path` fik en indeslutning 23/8, med begrundelsen
+  // "argumenterne kommer fra en model der laeser FREMMEDE websider". Praecis samme
+  // argument gaelder upload - og DER forlader filen faktisk maskinen. Stien gik raat
+  // videre til DOM.setFileInputFiles, saa upload_file({files:["~/.ssh/id_rsa"]}) paa en
+  // vilkaarlig side med et filfelt lagde noeglen i en upload. Vagten manglede netop hvor
+  // konsekvensen var stoerst.
+  if (method === 'upload_file' || method === 'drop_file') {
+    const raa = Array.isArray(args?.files) ? args.files
+              // Astra, tredje runde: aliaserne blev lagt SAMMEN, saa file + file_path sendte to filer.
+              // Udvidelsen valgte altid den foerste der fandtes - samme prioritet her.
+              : [args?.files || args?.file || args?.file_path].filter(Boolean);
+    const rod = resolve(process.cwd());
+    // MAALT 10/9 af Astra (anden runde), reproduceret paa denne maskine: resolve() fjerner
+    // "link/.." som TEKST foer symlinket er fulgt. Med link -> /ude/dir blev "link/../secret"
+    // tjekket som <cwd>/secret, mens den UAENDREDE sti blev sendt videre, og operativsystemet
+    // laeste /ude/secret. Node's egen realpathSync normaliserer ogsaa foerst - den gav ENOENT,
+    // og saa blev den leksikalske sti godkendt. realpathSync.native spoerger operativsystemet,
+    // der foelger links foer "..". Det svar tjekkes, og det er DET der sendes videre: ellers kan
+    // det der godkendes og det der aabnes vaere to forskellige filer. (Den giver ogsaa den rigtige
+    // bogstavstoerrelse, saa /users/... ikke afvises paa macOS.)
+    // Tilbage staar et smalt vindue: en proces med skriveadgang til arbejdsmappen kan bytte en
+    // mappe ud med et symlink mellem tjekket og det oejeblik Chrome aabner filen.
+    let rodReel = rod; try { rodReel = realpathSync.native(rod); } catch {}
+    // MAALT 11/9 af Astra (R5 F10): med arbejdsmappen "/" blev praefikset "//", og enhver almindelig fil
+    // blev afvist som "udenfor". En rod der allerede ender paa skilletegnet faar ikke et til.
+    const medSkille = (r) => (r.endsWith(sep) ? r : r + sep);
+    const inde = (p, r) => p === r || p.startsWith(medSkille(r));
+    const kanoniske = [];
+    for (const f of raa) {
+      const udfoldet = String(f).replace(/^~(?=\/|$)/, homedir());
+      const raaSti = isAbsolute(udfoldet) ? udfoldet : medSkille(rod) + udfoldet;
+      let reel = null; try { reel = realpathSync.native(raaSti); } catch {}
+      const afvis = (hvorfor) => ({
+        content: [{ type: 'text', text:
+          `The file must be inside the working directory (${rod}). "${f}" ${hvorfor}.\n` +
+          `Uploads send the file to a foreign site, and the path comes from a model that ` +
+          `reads those pages. Copy the file into the working directory first if it must go.` }],
+        isError: true,
+      });
+      if (!reel) return afvis(inde(resolve(raaSti), rod) ? 'does not exist (or cannot be read)' : 'points outside');
+      if (!inde(reel, rodReel)) return afvis('points outside');
+      // Astra, tredje runde: en MAPPE blev godkendt ud fra mappens egen sti - men Chrome gennemloeber
+      // mappen og foelger links i den, saa bundle/key -> ~/.ssh/id_rsa kom med. Og en HARDLINK inde i
+      // mappen er samme fil som en fil udenfor; realpath kan ikke se det.
+      let st = null; try { st = statSync(reel); } catch {}
+      if (!st || !st.isFile()) return afvis('is not a regular file (directories are not uploaded - they can contain links out of the working directory)');
+      if (st.nlink > 1) return afvis('has several names on disk (hardlink) and may be a file outside the working directory');
+      kanoniske.push(reel);
+    }
+    if (args && kanoniske.length) {
+      args.files = kanoniske;
+      delete args.file;
+      delete args.file_path;
+    }
+  }
+
+  // R173 (Opus, MAALT gennem den aegte server): stien blev foerst kontrolleret EFTER optagelsen, og billedet blev smidt vaek
+  // ved afvisning. Navnet og en almindelig fil, der findes, afgoeres nu, foer der tages et billede. Links og hardlinks gaar
+  // videre til sikkerhedstjekket nedenfor. Billedet er altid PNG (udvidelsen laver intet andet), saa kun .png.
+  if (name === 'browser_screenshot' && args && args.path) {
+    const oensket = resolve(process.cwd(), String(args.path));
+    if (!/\.png$/i.test(oensket)) {
+      throw new Error(`path must end in .png ("${args.path}"): a screenshot is PNG data, and it is only saved as a .png file. No screenshot was taken.`);
+    }
+    let st = null; try { st = lstatSync(oensket); } catch {}
+    // R174 (Opus): en MAPPE ved navn x.png fik teksten «points outside (through a link)» (en mappe har nlink > 1).
+    if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no screenshot was taken. Choose a file name.`);
+    skaermStiInde(args.path);   // arbejdsmappen og links - foer optagelsen
+    // 1.35 (review af browser_pdf 30/11, maalt): overwrite paa en navngiven pipe frøs hele serveren - skrivningen ventede paa
+    // en laeser, der aldrig kom. Noget, der findes og ikke er en almindelig fil, skrives der aldrig til.
+    if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no screenshot was taken. Choose another name.`);
+    if (args.overwrite !== true) {
+      if (st && st.isFile() && st.nlink === 1) {
+        throw new Error(`A file already exists at ${oensket}, and no screenshot was taken. Pass overwrite: true to replace it, or ` +
+          'choose another name.');
+      }
+    }
+  }
+
+  // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
+  // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.
+  // Alt, der kan afgoeres uden Chrome, afgoeres her (review 30/11): ogsaa NUL, for lange navne, en fil som forfader og et
+  // maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse hele serveren.
+  if (name === 'browser_pdf') {
+    if (!args || typeof args.path !== 'string' || !args.path.trim()) {
+      throw new Error('path is required: where to save the PDF, inside the working directory (e.g. "pdf/page.pdf"). No PDF was made.');
+    }
+    const raa = String(args.path);
+    if (raa.includes('\0')) throw new Error('path contains a NUL character. No PDF was made.');
+    if (/^~(?:[\\/]|$)/.test(raa)) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
+    if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raa)) throw new Error(`"${raa}" is a Windows path, and this server runs on ${process.platform}: give a path inside the working directory. No PDF was made.`);
+    const oensket = resolve(process.cwd(), raa);
+    if (!/\.pdf$/i.test(oensket)) {
+      throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
+    }
+    // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
+    const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
+    if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. No PDF was made.`);
+    let st = null; try { st = lstatSync(oensket); } catch {}
+    if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
+    skaermStiInde(args.path);   // arbejdsmappen og links
+    if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no PDF was made. Choose another name.`);
+    // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
+    let forfader = dirname(oensket);
+    for (;;) {
+      let fst = null; try { fst = statSync(forfader); } catch {}
+      if (fst) { if (!fst.isDirectory()) throw new Error(`${forfader} is a file, not a folder, so nothing can be saved under it. No PDF was made.`); break; }
+      if (dirname(forfader) === forfader) break;
+      forfader = dirname(forfader);
+    }
+    if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
+      throw new Error(`A file already exists at ${oensket}, and no PDF was made. Pass overwrite: true to replace it, or choose another name.`);
+    }
+  }
+  return null;
+}
 
 async function kaldVaerktoej(request, kald = { bane: standardBane }) {
   const { name } = request.params;
@@ -1668,13 +1824,26 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       return await handlePartition(args);
     }
 
+    // 1.35: en batch vaelger selv sin bane (partition staar oeverst paa batchen) og koerer sine trin gennem dette kald igen.
+    if (name === 'browser_batch') {
+      return await handleBatch(args, kald);
+    }
+
     // 1.32 (S5, #20): `partition` vaelger banen og sendes ikke videre til udvidelsen. Et ukendt eller lukket id kaster
     // partition-not-found / partition-closed (sent:false) - kaldet gaar aldrig til standardbanen i stedet.
-    const bane = baneForKald(args?.partition);
+    // 1.35: et trin i en batch faar batchens bane med (kald.batchBane) - trinnets argumenter har ingen partition (valideringen
+    // afviser den), og uden dette ville trinnet ende paa standardbanen.
+    const bane = kald.batchBane ?? baneForKald(args?.partition);
     kald.bane = bane;
     if (args && Object.hasOwn(args, 'partition')) {
       args = { ...args };
       delete args.partition;
+    }
+    // 1.35 (§6.10): imens en batch koerer paa banen, koerer intet andet kald paa den - det ville komme ind midt i batchen, og et
+    // kald i koe taeller mod klientens frist. Svaret er et afslag, der ikke har sendt noget.
+    if (bane.batch && !kald.batchBane) {
+      kald.laneBusy = true;
+      return laneOptaget(bane);
     }
 
     if (name === 'browser_extract_token') {
@@ -1687,129 +1856,13 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       return { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true };
     }
 
-    // MAALT 10/9: skaermbilledets `path` fik en indeslutning 23/8, med begrundelsen
-    // "argumenterne kommer fra en model der laeser FREMMEDE websider". Praecis samme
-    // argument gaelder upload - og DER forlader filen faktisk maskinen. Stien gik raat
-    // videre til DOM.setFileInputFiles, saa upload_file({files:["~/.ssh/id_rsa"]}) paa en
-    // vilkaarlig side med et filfelt lagde noeglen i en upload. Vagten manglede netop hvor
-    // konsekvensen var stoerst.
-    if (method === 'upload_file' || method === 'drop_file') {
-      const raa = Array.isArray(args?.files) ? args.files
-                // Astra, tredje runde: aliaserne blev lagt SAMMEN, saa file + file_path sendte to filer.
-                // Udvidelsen valgte altid den foerste der fandtes - samme prioritet her.
-                : [args?.files || args?.file || args?.file_path].filter(Boolean);
-      const rod = resolve(process.cwd());
-      // MAALT 10/9 af Astra (anden runde), reproduceret paa denne maskine: resolve() fjerner
-      // "link/.." som TEKST foer symlinket er fulgt. Med link -> /ude/dir blev "link/../secret"
-      // tjekket som <cwd>/secret, mens den UAENDREDE sti blev sendt videre, og operativsystemet
-      // laeste /ude/secret. Node's egen realpathSync normaliserer ogsaa foerst - den gav ENOENT,
-      // og saa blev den leksikalske sti godkendt. realpathSync.native spoerger operativsystemet,
-      // der foelger links foer "..". Det svar tjekkes, og det er DET der sendes videre: ellers kan
-      // det der godkendes og det der aabnes vaere to forskellige filer. (Den giver ogsaa den rigtige
-      // bogstavstoerrelse, saa /users/... ikke afvises paa macOS.)
-      // Tilbage staar et smalt vindue: en proces med skriveadgang til arbejdsmappen kan bytte en
-      // mappe ud med et symlink mellem tjekket og det oejeblik Chrome aabner filen.
-      let rodReel = rod; try { rodReel = realpathSync.native(rod); } catch {}
-      // MAALT 11/9 af Astra (R5 F10): med arbejdsmappen "/" blev praefikset "//", og enhver almindelig fil
-      // blev afvist som "udenfor". En rod der allerede ender paa skilletegnet faar ikke et til.
-      const medSkille = (r) => (r.endsWith(sep) ? r : r + sep);
-      const inde = (p, r) => p === r || p.startsWith(medSkille(r));
-      const kanoniske = [];
-      for (const f of raa) {
-        const udfoldet = String(f).replace(/^~(?=\/|$)/, homedir());
-        const raaSti = isAbsolute(udfoldet) ? udfoldet : medSkille(rod) + udfoldet;
-        let reel = null; try { reel = realpathSync.native(raaSti); } catch {}
-        const afvis = (hvorfor) => ({
-          content: [{ type: 'text', text:
-            `The file must be inside the working directory (${rod}). "${f}" ${hvorfor}.\n` +
-            `Uploads send the file to a foreign site, and the path comes from a model that ` +
-            `reads those pages. Copy the file into the working directory first if it must go.` }],
-          isError: true,
-        });
-        if (!reel) return afvis(inde(resolve(raaSti), rod) ? 'does not exist (or cannot be read)' : 'points outside');
-        if (!inde(reel, rodReel)) return afvis('points outside');
-        // Astra, tredje runde: en MAPPE blev godkendt ud fra mappens egen sti - men Chrome gennemloeber
-        // mappen og foelger links i den, saa bundle/key -> ~/.ssh/id_rsa kom med. Og en HARDLINK inde i
-        // mappen er samme fil som en fil udenfor; realpath kan ikke se det.
-        let st = null; try { st = statSync(reel); } catch {}
-        if (!st || !st.isFile()) return afvis('is not a regular file (directories are not uploaded - they can contain links out of the working directory)');
-        if (st.nlink > 1) return afvis('has several names on disk (hardlink) and may be a file outside the working directory');
-        kanoniske.push(reel);
-      }
-      if (args && kanoniske.length) {
-        args.files = kanoniske;
-        delete args.file;
-        delete args.file_path;
-      }
-    }
-
-    // R173 (Opus, MAALT gennem den aegte server): stien blev foerst kontrolleret EFTER optagelsen, og billedet blev smidt vaek
-    // ved afvisning. Navnet og en almindelig fil, der findes, afgoeres nu, foer der tages et billede. Links og hardlinks gaar
-    // videre til sikkerhedstjekket nedenfor. Billedet er altid PNG (udvidelsen laver intet andet), saa kun .png.
-    if (name === 'browser_screenshot' && args && args.path) {
-      const oensket = resolve(process.cwd(), String(args.path));
-      if (!/\.png$/i.test(oensket)) {
-        throw new Error(`path must end in .png ("${args.path}"): a screenshot is PNG data, and it is only saved as a .png file. No screenshot was taken.`);
-      }
-      let st = null; try { st = lstatSync(oensket); } catch {}
-      // R174 (Opus): en MAPPE ved navn x.png fik teksten «points outside (through a link)» (en mappe har nlink > 1).
-      if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no screenshot was taken. Choose a file name.`);
-      skaermStiInde(args.path);   // arbejdsmappen og links - foer optagelsen
-      // 1.35 (review af browser_pdf 30/11, maalt): overwrite paa en navngiven pipe frøs hele serveren - skrivningen ventede paa
-      // en laeser, der aldrig kom. Noget, der findes og ikke er en almindelig fil, skrives der aldrig til.
-      if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no screenshot was taken. Choose another name.`);
-      if (args.overwrite !== true) {
-        if (st && st.isFile() && st.nlink === 1) {
-          throw new Error(`A file already exists at ${oensket}, and no screenshot was taken. Pass overwrite: true to replace it, or ` +
-            'choose another name.');
-        }
-      }
-    }
-
-    // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
-    // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.
-    // Alt, der kan afgoeres uden Chrome, afgoeres her (review 30/11): ogsaa NUL, for lange navne, en fil som forfader og et
-    // maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse hele serveren.
-    if (name === 'browser_pdf') {
-      if (!args || typeof args.path !== 'string' || !args.path.trim()) {
-        throw new Error('path is required: where to save the PDF, inside the working directory (e.g. "pdf/page.pdf"). No PDF was made.');
-      }
-      const raa = String(args.path);
-      if (raa.includes('\0')) throw new Error('path contains a NUL character. No PDF was made.');
-      if (/^~(?:[\\/]|$)/.test(raa)) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
-      if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raa)) throw new Error(`"${raa}" is a Windows path, and this server runs on ${process.platform}: give a path inside the working directory. No PDF was made.`);
-      const oensket = resolve(process.cwd(), raa);
-      if (!/\.pdf$/i.test(oensket)) {
-        throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
-      }
-      // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
-      const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
-      if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. No PDF was made.`);
-      let st = null; try { st = lstatSync(oensket); } catch {}
-      if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
-      skaermStiInde(args.path);   // arbejdsmappen og links
-      if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no PDF was made. Choose another name.`);
-      // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
-      let forfader = dirname(oensket);
-      for (;;) {
-        let fst = null; try { fst = statSync(forfader); } catch {}
-        if (fst) { if (!fst.isDirectory()) throw new Error(`${forfader} is a file, not a folder, so nothing can be saved under it. No PDF was made.`); break; }
-        if (dirname(forfader) === forfader) break;
-        forfader = dirname(forfader);
-      }
-      if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
-        throw new Error(`A file already exists at ${oensket}, and no PDF was made. Pass overwrite: true to replace it, or choose another name.`);
-      }
-    }
+    const stiSvar = stiTjek(name, method, args);
+    if (stiSvar) return stiSvar;
 
     // extract_list scrolls a container in a loop (up to 300 rounds × wait_ms), so the 30 s
     // default would kill a long mail list mid-walk and report a partial set as complete.
     // R173 (Opus): wait med en timeout over 30 s ramte serverens frist foer sin egen; fristen foelger nu timeout (hoejst 60 s).
-    const timeout = method === 'ask_user' ? (args?.timeout || 120000) + 5000 :
-                    method === 'wait' ? Math.max(KALD_FRIST_MS, Math.min(Number(args?.timeout) || 10000, 60000) + 5000) :
-                    method === 'solve_captcha' ? 60000 :
-                    method === 'extract_list' ? 180000 :
-                    AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
+    const timeout = kaldFrist(method, args);
     const result = await sendToExtension(method, args || {}, timeout, bane);
 
     if (name === 'browser_pdf') {
@@ -1931,6 +1984,100 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       content: [{ type: 'text', text: forklarSkaevhed(err.message) }],
       isError: true,
     };
+  }
+}
+
+// ── 1.35: browser_batch ─────────────────────────────────────────────────────────────────────────────────────────────────
+// Mange trin i ét kald. Hvert trin gaar gennem kaldVaerktoej - SAMME indgang som et enkeltkald, med batchens bane - saa stiens
+// regler, pausen, dialogvagten, fristerne og de aerlige fejlkoder gaelder uaendret. Valideringen, stopreglerne og svaret bor i
+// batch.js (ren logik, proevet uden server); her er det, der kraever serveren: banen, banelaasen, forbindelsen og afbrydelsen.
+// Designet: ~/.claude/plans/browsermcp-133/DESIGN-BATCH-VAERKTOEJ.md (afsnit 6 vinder over 2-5).
+
+const jsonFejl = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 2) }], isError: true });
+
+function laneOptaget(bane) {
+  return jsonFejl({ ok: false, error: 'lane-busy', sent: false,
+    note: `A browser_batch of ${bane.batch.antal} steps has been running on this lane for ${Math.round((Date.now() - bane.batch.start) / 1000)} s. ` +
+      'Nothing was sent: a call in the middle of a batch would change the page under it. Call again when the batch has answered.' });
+}
+
+// Valideringen kalder de samme sti-regler som trinnet (stiTjek) - paa en KOPI, for upload skriver de kanoniske stier ind i args.
+function stiTjekTilBatch(tool, args) {
+  try {
+    const svar = stiTjek(tool, tool.replace(/^browser_/, ''), structuredClone(args));
+    return svar ? String(svar.content?.[0]?.text || 'the path was refused').replace(/\s+/g, ' ').trim() : null;
+  } catch (e) {
+    return String(e?.message || e).replace(/\s+/g, ' ').trim();
+  }
+}
+
+// Banens forbindelse, som flaget batch_safe laeses paa: den, det foerste trin faar. Samme ventetid som det foerste kald paa en bane
+// (sendTilBane), saa valget er afgjort, foer der laeses. Giver null, naar ingen udvidelse forbandt inden fristen.
+async function batchForbindelse(bane, signal) {
+  await sikrePort(bane);
+  stopHvisLukket(bane, false);
+  if (!bane.laas && bane.portBundetTid) {
+    const rest = bane.portBundetTid + FOERSTE_VALG_MS - Date.now();
+    if (rest > 0) await ventPaaBane(bane, rest);
+    stopHvisLukket(bane, false);
+  }
+  const slut = Date.now() + BATCH_FORBINDELSE_MS;
+  for (;;) {
+    const c = activeConnection(bane);
+    // En udvidelse fra foer 1.28 hilser aldrig: efter 3 s uden hilsen er svaret afgjort (den melder ikke batch_safe).
+    if (c && (c.harHilst || Date.now() - c.since > 3000)) return c;
+    if (Date.now() >= slut || signal?.aborted) return c;
+    await ventPaaBane(bane, 250);
+    stopHvisLukket(bane, false);
+  }
+}
+
+async function handleBatch(args, kald) {
+  const bane = baneForKald(args?.partition);   // kaster partition-not-found / partition-closed (sent:false)
+  kald.bane = bane;
+  if (bane.batch) { kald.laneBusy = true; return laneOptaget(bane); }
+  // Hele kaldet tjekkes, foer noget sendes (§2.3, §6.6, §6.7, §6.11). Et afslag har sent:false.
+  const v = valider(args, { frist: (tool, a) => kaldFrist(tool.replace(/^browser_/, ''), a), stiTjek: stiTjekTilBatch });
+  if (!v.ok) return jsonFejl(afvisning(v.fejl));
+
+  const start = Date.now();
+  bane.batch = { start, antal: v.trin.length };   // banelaasen: SYNKRONT efter valideringen, foer den foerste await
+  try {
+    const conn = await batchForbindelse(bane, kald.signal);
+    if (!conn) {
+      return jsonFejl({ ok: false, error: 'extension-not-connected', sent: false,
+        note: `No Browser MCP extension is connected to this lane (waited ${Math.round(BATCH_FORBINDELSE_MS / 1000)} s). Nothing was sent. ` +
+          'Call any single browser tool (for example browser_list_tabs): its answer says what is missing, and it connects the extension. Then send the batch again.' });
+    }
+    if (!conn.batchSafe) {
+      return jsonFejl({ ok: false, error: 'batch-not-supported', sent: false, extension_version: conn.version || null, needs: BATCH_FRA,
+        note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) does not report batch support. ` +
+          `browser_batch relies on the pause ("Stop all agents") and the dialog guard that extension ${BATCH_FRA} and newer have. Nothing was sent. ` +
+          'Use the single browser tools meanwhile, or update the extension (Chrome Web Store; for an unpacked copy, reload it at chrome://extensions).' });
+    }
+    const aborteret = () => kald.signal?.aborted === true;
+    const r = await koerTrin(v.trin, {
+      // Trinnet faar en KOPI af sine argumenter (upload skriver i dem), og en laesning faar max_chars med, saa vaerktoejet selv siger,
+      // at det skar (§6.12).
+      udfoer: (t) => {
+        const a = structuredClone(t.args);
+        if (t.tool === 'browser_get_page_content' && a.max_chars === undefined) a.max_chars = LAES_TEGN;
+        return kaldVaerktoej({ params: { name: t.tool, arguments: a } }, { bane, batchBane: bane, signal: kald.signal });
+      },
+      aborteret,
+      // Armeringer og optagelser bor i udvidelsens service worker: skifter banens forbindelse, er det ikke den samme udvidelse mere.
+      forbindelseFejl: () => (bane.lukket || !baner.has(bane) ? 'the partition was closed'
+        : activeConnection(bane) !== conn ? 'the extension connection on this lane is no longer the one the batch started with (arming and recordings do not carry over)'
+        : null),
+      nu: Date.now, budget: v.budget, start,
+    });
+    const svar = byggSvar(r, v.trin.length);
+    // Klienten opgav kaldet, mens det koerte: dens svar kommer ikke frem. Det gemmes paa banen og lægges én gang foran det naeste (§6.1).
+    // Billeder gemmes ikke (højst 2, og de kan tages igen); teksten er hele batch-svaret.
+    if (r.afbrudt) bane.batchRest = [{ type: 'text', text: afbrudtNote(r, v.trin.length) }, ...svar.content.filter((c) => c?.type === 'text')];
+    return svar;
+  } finally {
+    bane.batch = null;
   }
 }
 

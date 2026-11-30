@@ -38,7 +38,8 @@ const readme = laes('README.md');
 //   browser_provide_feedback  - selv-diagnose af installationen, spoerger npm, ikke Chrome
 //   browser_extract_token     - sammensat: kalder selv 'navigate' og returnerer vejledning
 //   browser_partition         - 1.32: opretter og lukker serverens baner (list_tabs/close_tab gaar via sendTilBane)
-const SERVER_LOKALE = new Set(['browser_about', 'browser_provide_feedback', 'browser_extract_token', 'browser_partition']);
+//   browser_batch             - 1.35: serveren koerer selv trinene, hvert gennem kaldVaerktoej (som et enkeltkald); batchen er ikke ÉN kommando til udvidelsen
+const SERVER_LOKALE = new Set(['browser_about', 'browser_provide_feedback', 'browser_extract_token', 'browser_partition', 'browser_batch']);
 
 const navne = TOOLS.map(t => t.name);
 

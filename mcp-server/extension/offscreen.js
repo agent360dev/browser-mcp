@@ -266,12 +266,14 @@ function tryConnect(port) {
     // MAALT 12/9 af Astra (efterproevning): fristen paa 1 s var et kaploeb. Tog hentningen 1,3 s, sendte vi `kode: null`,
     // og udgivelsens gate afviste sin EGEN kandidat - et langsomt svar er ikke et forkert svar. Hilsenen sendes derfor
     // med det aftryk der allerede ER beregnet (som regel intet ved foerste forbindelse), og aftrykket EFTERSENDES.
+    // 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch
+    // hviler paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
     const kode = kodeAftrykCache;
     let hilsen = { type: 'hello', extensionId: null, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-      dialog_leave_page: true };
+      dialog_leave_page: true, batch_safe: true };
     try {
       hilsen = { type: 'hello', extensionId: chrome.runtime.id, version: minVersion(), name: null, kode,
-        instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true };
+        instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true, batch_safe: true };
     } catch (e) {
       console.warn('[Offscreen] could not build the handshake:', e?.message || e);
     }
@@ -395,7 +397,7 @@ chrome.runtime.onMessage.addListener((msg) => {
   let id = null;
   try { id = chrome.runtime.id; } catch {}
   const hilsen = JSON.stringify({ type: 'hello', extensionId: id, version: minVersion(), name: null, kode: kodeAftrykCache,
-    instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true });
+    instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true, batch_safe: true });
   for (const ws of connections.values()) {
     if (ws.readyState !== WebSocket.OPEN) continue;
     try { ws.send(hilsen); } catch (e) { console.warn('[Offscreen] kunne ikke sende den nye hilsen:', e?.message || e); }

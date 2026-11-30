@@ -623,6 +623,38 @@ export const TOOLS = [
       required: ['action'],
     },
   },
+  // 1.35 (design 30/11, afsnit 6): mange trin i ét kald - én modeltur i stedet for én pr. trin.
+  {
+    name: 'browser_batch',
+    description: 'Run several browser steps in ONE call, to save round trips: steps is a list of { tool, args }, each a browser_ tool with its own arguments (for example browser_navigate, browser_fill, browser_click, browser_wait, browser_get_page_content). ' +
+      'Every step runs exactly as the same tool called alone, on the same lane, with the same safeguards (Stop all agents, dialog guard, file path rules, per-tool deadlines). ' +
+      'The whole batch is checked BEFORE anything runs: unknown or excluded tools, arguments that do not fit the tool\'s own schema, too many steps or screenshots, a path outside the working directory, a step whose own deadline is longer than the budget. If any step fails the check, nothing is sent to the browser (sent: false) and the answer lists the bad steps and why. ' +
+      'It STOPS at the first failure or uncertain step and does not go on: a step answers ok:true (or found:true for browser_wait) and nothing else is a green light. An error, an answer that cannot be read, maybe_landed, unknown, unverified, a dialog that opened (dialog_open), a CAPTCHA (captcha_detected), a fill whose field does not show the value (differs, unchanged), paused-by-user, session-changed, tab-closed, navigation-in-progress and page-changed all stop it. After an uncertain action (maybe_landed) only reading steps still run (browser_wait, browser_get_page_content, browser_screenshot, browser_list_tabs, browser_console_logs, browser_network with action read ...), and the batch stops before the next action. browser_get_new_tab ends a batch too, because the new tab is not active until browser_switch_tab. ' +
+      'Not allowed as steps: browser_ask_user, browser_solve_captcha, browser_batch, browser_provide_feedback, browser_about, browser_partition, browser_extract_token, and browser_handle_dialog with wait: true. A browser_handle_dialog step (without wait) arms the NEXT dialog, so the step that opens the dialog must come right after it. partition goes at the top level of browser_batch only, never inside a step. ' +
+      'Limits: at most 25 steps and at most 2 screenshots. budget_ms (default 50000, at most 240000) is the time the batch may use: a step is not started when its own deadline (usually 30 s) no longer fits, so the batch stops before a step, never in the middle of one; a client that gives up on a call after about 60 s sees nothing of what ran. ' +
+      'While a batch runs, any other call on the same lane answers lane-busy (nothing sent). If the client cancels the call, the batch stops before its next step, and the next answer on that lane starts with what the batch had done. ' +
+      'The answer has one line per step that ran (✓ n tool selector-or-url, or ✗ n tool - code), then the text of the reading steps under their line (each cut at 10000 characters, the whole answer at 80000), then "Steps 1-k ran - do not resend them" and "Steps k+1-n not run (reason)". The stopping step\'s full answer is at the end, unchanged. The values you fill in are never repeated in the answer. isError is true when the batch stopped on a failure. ' +
+      'Needs the Browser MCP extension 1.35 or newer; with an older one the answer is batch-not-supported (sent: false) and nothing runs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          description: 'The steps, in order: 1 to 25 objects { tool, args }. tool is the name of a browser_ tool; args are that tool\'s own arguments, checked against its schema (args may be left out when the tool needs none).',
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string', description: 'A browser_ tool name, e.g. "browser_click".' },
+              args: { type: 'object', description: 'The tool\'s arguments, exactly as when you call it alone (without partition).' },
+            },
+            required: ['tool'],
+          },
+        },
+        budget_ms: { type: 'number', description: 'The time the batch may use, in milliseconds (default 50000, 1000 to 240000). A step whose own deadline is longer than this is refused when the batch is checked; during the run a step is not started when its deadline no longer fits.' },
+      },
+      required: ['steps'],
+    },
+  },
 ];
 
 // 1.32 (#20): `partition` paa hvert vaerktoej, der naar browseren - ogsaa browser_extract_token, som selv navigerer. De

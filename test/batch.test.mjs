@@ -1,0 +1,913 @@
+/**
+ * 1.35: browser_batch - mange trin i ét kald. Designet: ~/.claude/plans/browsermcp-133/DESIGN-BATCH-VAERKTOEJ.md (afsnit 6 vinder).
+ *
+ * To halvdele, begge med den AEGTE kode:
+ *  - batch.js uden server: valideringen, stopreglerne, loebet (med en udfoerer, der svarer, som vi bestemmer) og svaret;
+ *  - serveren (mcp-server/index.js som barneproces) + en falsk udvidelse over WebSocket, som i pdf.test.mjs. Den falske udvidelse
+ *    hilser MED og UDEN batch_safe og svarer paa hver metode, som den rigtige gor (samme form: { id, result }).
+ *
+ * Hver regel har en proeve, der KAN blive roed: et trin efter et stopsignal maa ikke naa udvidelsen (den falske udvidelse taeller
+ * hver kommando), og en validering maa ikke have sendt noget som helst. Et positivt kontrolsvar staar foer hver afvisningsrække,
+ * saa en vagt, der afviser ALT, ikke bestaar.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtempSync, mkdirSync, symlinkSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
+import {
+  valider, vurder, laesSvar, koerTrin, byggSvar, klipJson, etiket, afbrudtNote, erLaesende, normaliser, UDELUKKEDE,
+  MAKS_TRIN, LAES_TEGN, SVAR_TEGN, BUDGET_STANDARD_MS,
+} from '../mcp-server/batch.js';
+import { TOOLS } from '../mcp-server/tools.js';
+
+const rod = fileURLToPath(new URL('..', import.meta.url));
+const ren = (x) => JSON.parse(JSON.stringify(x));
+const txt = (svar) => (svar.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+const tekstSvar = (obj, fejl = false) => ({ content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }], ...(fejl ? { isError: true } : {}) });
+
+// ── Del 1: batch.js uden server ──────────────────────────────────────────────────────────────────────────────────────────
+
+const hj = { frist: () => 30000, stiTjek: () => null };
+const trin = (...t) => ({ steps: t.map(([tool, args]) => ({ tool, args })) });
+const problemer = (r) => r.fejl.flatMap((f) => f.problems).join(' | ');
+
+test('valider: et gyldigt kald giver trin, budget og partition - positiv kontrol foer afvisningerne', () => {
+  const r = valider({ steps: [{ tool: 'browser_navigate', args: { url: 'https://x.dk' } }, { tool: 'browser_list_tabs' }], partition: 'p1' }, hj);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.trin.length, 2);
+  assert.equal(r.budget, BUDGET_STANDARD_MS);
+  assert.equal(r.partition, 'p1');
+  assert.deepEqual(r.trin[1].args, {}, 'args der mangler, er et tomt objekt');
+});
+
+test('valider: de syv udelukkede vaerktoejer og handle_dialog med wait:true afvises, og hvert afslag nævner hvilket trin', () => {
+  assert.deepEqual(Object.keys(UDELUKKEDE).sort(), ['browser_about', 'browser_ask_user', 'browser_batch', 'browser_extract_token',
+    'browser_partition', 'browser_provide_feedback', 'browser_solve_captcha']);
+  for (const tool of Object.keys(UDELUKKEDE)) {
+    const r = valider(trin(['browser_list_tabs', {}], [tool, {}]), hj);
+    assert.equal(r.ok, false, `${tool} blev godtaget`);
+    assert.equal(r.fejl[0].step, 2, `${tool}: forkert trinnummer`);
+    assert.match(problemer(r), /cannot be a step/);
+  }
+  const wait = valider(trin(['browser_handle_dialog', { action: 'accept', wait: true }], ['browser_click', { selector: 'a' }]), hj);
+  assert.equal(wait.ok, false);
+  assert.match(problemer(wait), /"wait": true/);
+  // …men uden wait er det en armering, og den staar lige foer det trin, der aabner dialogen.
+  assert.equal(valider(trin(['browser_handle_dialog', { action: 'accept' }], ['browser_click', { selector: 'a' }]), hj).ok, true);
+  const sidst = valider(trin(['browser_click', { selector: 'a' }], ['browser_handle_dialog', { action: 'accept' }]), hj);
+  assert.equal(sidst.ok, false, 'en armering som sidste trin blev godtaget');
+  assert.match(problemer(sidst), /right after it/);
+});
+
+test('valider: ukendt vaerktoej, manglende og forkerte argumenter, enum, antal trin og skaermbilleder', () => {
+  const tabel = [
+    [trin(['browser_nope', {}]), /unknown tool/],
+    [{ steps: [{ args: {} }] }, /"tool" must be the name/],
+    [{ steps: ['browser_click'] }, /a step is an object/],
+    [trin(['browser_click', {}]), /"selector" is required/],
+    [trin(['browser_click', { selector: 5 }]), /"selector" must be a string/],
+    [trin(['browser_click', { selector: null }]), /"selector" must be a string/],
+    [trin(['browser_wait', { selector: 'a', state: 'hidden' }]), /"state" must be one of "visible", "attached"/],
+    [trin(['browser_press_key', { key: 'a', ctrl: 'yes' }]), /"ctrl" must be true or false/],
+    [trin(['browser_click_xy', { x: 1 }]), /"y" is required/],
+    [trin(['browser_click_xy', { x: 1, y: '2' }]), /"y" must be a number/],
+    [trin(['browser_upload_file', { files: [1] }]), /item 1 must be a string/],
+    [trin(['browser_click', 'a']), /"args" must be an object/],
+    [{ steps: [] }, /nothing to run/],
+    [{ steps: 'x' }, /"steps" is required and must be an array/],
+    [{}, /"steps" is required/],
+    [{ steps: Array.from({ length: MAKS_TRIN + 1 }, () => ({ tool: 'browser_list_tabs' })) }, /at most 25 steps/],
+    [{ ...trin(['browser_list_tabs', {}]), budget_ms: 'x' }, /"budget_ms" must be a number/],
+    [{ ...trin(['browser_list_tabs', {}]), budget_ms: 500 }, /"budget_ms" must be between/],
+    [{ ...trin(['browser_list_tabs', {}]), budget_ms: 240001 }, /"budget_ms" must be between/],
+    [{ ...trin(['browser_list_tabs', {}]), partition: 7 }, /"partition" must be a string/],
+    [trin(['browser_screenshot', {}], ['browser_screenshot', {}], ['browser_screenshot', {}]), /at most 2 screenshots/],
+    [trin(['browser_click', { selector: 'a', partition: 'p1' }]), /belongs at the top level/],
+  ];
+  for (const [kald, moenster] of tabel) {
+    const r = valider(kald, hj);
+    assert.equal(r.ok, false, `blev godtaget: ${JSON.stringify(kald).slice(0, 120)}`);
+    assert.match(problemer(r), moenster, JSON.stringify(kald).slice(0, 120));
+  }
+  assert.equal(valider(trin(['browser_screenshot', {}], ['browser_screenshot', {}]), hj).ok, true, 'to skaermbilleder er lovlige');
+  assert.equal(valider({ steps: Array.from({ length: MAKS_TRIN }, () => ({ tool: 'browser_list_tabs' })) }, hj).ok, true, '25 trin er lovligt');
+});
+
+test('valider: aliasserne i design 6.6 normaliseres, FOER required tjekkes (select_option, execute_script, select_frame, upload_file, set_cookies, drop_file)', () => {
+  const ok = [
+    ['browser_select_option', { selector: 's', value: 'x' }], ['browser_select_option', { selector: 's', label: 'x' }],
+    ['browser_execute_script', { script: '1+1' }], ['browser_select_frame', { frame_index: 1, script: '1' }],
+    ['browser_upload_file', { file: 'a.txt' }], ['browser_upload_file', { file_path: 'a.txt' }], ['browser_upload_file', { files: 'a.txt' }],
+    ['browser_set_cookies', { cookies: [{ name: 'a', value: 'b', domain: 'x.dk' }] }],
+    ['browser_drop_file', { selector: 'd', file: 'a.txt' }], ['browser_drop_file', { selector: 'd', file_path: 'a.txt' }],
+  ];
+  for (const [tool, args] of ok) { const r = valider(trin([tool, args]), hj); assert.equal(r.ok, true, `${tool} ${JSON.stringify(args)} blev afvist: ${r.ok ? '' : problemer(r)}`); }
+  // Uden aliasset mangler feltet stadig, og en cookie uden vaerdi i listen afvises.
+  const nej = [
+    ['browser_select_option', { selector: 's' }, /"option" is required/], ['browser_execute_script', {}, /"code" is required/],
+    ['browser_upload_file', {}, /"files" is required/], ['browser_upload_file', { files: [] }, /"files" is required/],
+    ['browser_set_cookies', { name: 'a' }, /"value" is required/], ['browser_set_cookies', { cookies: [{ name: 'a' }] }, /string name and a string value/],
+    ['browser_drop_file', { selector: 'd' }, /"files" \(or "file", "file_path"\) is required/],
+  ];
+  for (const [tool, args, m] of nej) assert.match(problemer(valider(trin([tool, args]), hj)), m, `${tool} ${JSON.stringify(args)}`);
+  // normaliser aendrer kun kopien: den oprindelige args er uroert (trinnet sendes uaendret).
+  const a = { selector: 's', label: 'x' };
+  const { n } = normaliser('browser_select_option', a);
+  assert.equal(n.option, 'x');
+  assert.deepEqual(a, { selector: 's', label: 'x' });
+});
+
+test('valider: et trin, hvis egen frist er laengere end budgettet, afvises - ogsaa naar budgettet haeves, men ikke over loftet', () => {
+  const frister = { frist: (tool) => (tool === 'browser_extract_list' ? 180000 : 30000), stiTjek: () => null };
+  const el = trin(['browser_extract_list', { selector: 'tr' }]);
+  const r = valider(el, frister);
+  assert.equal(r.ok, false);
+  assert.match(problemer(r), /browser_extract_list can take up to 180 s, more than the batch budget of 50 s; send it alone/);
+  assert.equal(valider({ ...el, budget_ms: 179000 }, frister).ok, false);
+  assert.equal(valider({ ...el, budget_ms: 180000 }, frister).ok, true);
+  // Det andet trin faar sit eget afslag, og det foerste (gyldige) sendes ikke.
+  const to = valider(trin(['browser_list_tabs', {}], ['browser_extract_list', { selector: 'tr' }]), frister);
+  assert.deepEqual(to.fejl.map((f) => f.step), [2]);
+});
+
+test('valider: stiens regler koeres ved valideringen (en forkert sti i trin 3 afviser hele kaldet) og faar en KOPI af argumenterne', () => {
+  const set = [];
+  const med = { frist: () => 30000, stiTjek: (tool, args) => { set.push([tool, args]); return args.path === 'daarlig.png' ? 'path points outside' : null; } };
+  const r = valider(trin(['browser_navigate', { url: 'https://x.dk' }], ['browser_list_tabs', {}], ['browser_screenshot', { path: 'daarlig.png' }]), med);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.fejl.map((f) => [f.step, f.tool]), [[3, 'browser_screenshot']]);
+  assert.match(problemer(r), /path points outside/);
+  assert.equal(set.length, 3, 'stiTjek kaldes for hvert gyldigt trin');
+});
+
+test('vurder: positive svar pr. vaerktoej, og hvert andet svar stopper - en tabel over formerne i udvidelsen', () => {
+  const pos = [
+    ['browser_navigate', { ok: true, url: 'u', title: 't' }], ['browser_click', { ok: true, landed: true }], ['browser_fill', { ok: true, value: 'v', actual: 'v' }],
+    ['browser_wait', { found: true, visible: true }], ['browser_get_page_content', { content: 'x', url: 'u', title: 't' }],
+    ['browser_extract_list', { rows: ['a'], count: 1 }], ['browser_execute_script', { result: 1, method: 'debugger' }], ['browser_execute_script', { method: 'debugger' }],
+    ['browser_select_frame', { result: 'x', method: 'debugger', frame_url: 'u' }], ['browser_list_tabs', { tabs: [] }], ['browser_list_frames', { frames: [] }],
+    ['browser_get_cookies', { cookies: [] }], ['browser_get_local_storage', { value: null }], ['browser_console_logs', { logs: [] }],
+    ['browser_get_new_tab', { id: 7, url: 'u', title: 't' }], ['browser_set_cookies', { results: [{ ok: true, name: 'a' }] }],
+    ['browser_upload_file', { ok: true, attached: ['a.txt'] }], ['browser_handle_dialog', { ok: true, armed: true }],
+    ['browser_switch_tab', { id: 3, url: 'u', title: 't', windowFocused: null, visibility: 'visible' }], ['browser_close_tab', { ok: true, remaining: 1 }], ['browser_fetch', { ok: true, status: 200, body: 'x' }],
+    ['browser_pdf', { ok: true, saved: '/x.pdf' }], ['browser_emulate', { ok: true }], ['browser_network', { ok: true, capturing: true }],
+  ];
+  for (const [tool, svar] of pos) assert.equal(vurder(tool, laesSvar(tekstSvar(svar))).positiv, true, `${tool} ${JSON.stringify(svar)} er ikke positivt`);
+  assert.equal(vurder('browser_screenshot', laesSvar({ content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] })).positiv, true);
+
+  const stop = [
+    ['browser_wait', { found: false }, 'not-confirmed'], ['browser_select_frame', { error: 'Frame 3 not found' }, 'Frame 3 not found'],
+    ['browser_get_new_tab', { error: 'no-new-tab-yet' }, 'no-new-tab-yet'], ['browser_upload_file', { found: false, error: 'File input not found' }, 'File input not found'],
+    ['browser_upload_file', { found: true }, 'not-confirmed'], ['browser_click', { ok: false, error: 'covered' }, 'covered'], ['browser_click', { ok: true, error: 'x' }, 'x'],
+    ['browser_click', { ok: false }, 'ok-false'], ['browser_click', {}, 'not-confirmed'], ['browser_navigate', { ok: true, captcha_detected: 'recaptcha' }, 'captcha_detected'],
+    ['browser_click', { ok: true, dialog_open: { type: 'confirm' } }, 'dialog_open'], ['browser_click', { ok: false, maybe_landed: true, dialog_open: { type: 'alert' } }, 'dialog_open'],
+    ['browser_fill', { ok: true, unchanged: true }, 'unchanged'], ['browser_fill', { ok: true, differs: true, actual: 'x' }, 'differs'],
+    ['browser_upload_file', { ok: true, differs: true }, 'differs'], ['browser_set_cookies', { results: [{ ok: true }, { ok: false, error: 'domain-not-in-session' }] }, 'not-confirmed'],
+    ['browser_console_logs', { logs: [], error: 'x' }, 'x'], ['browser_get_page_content', { ok: false, error: 'Element not found: #a' }, 'Element not found: #a'],
+    ['browser_list_tabs', { ok: true }, 'not-confirmed'], ['browser_fetch', { ok: false, status: 404 }, 'ok-false'],
+    ['browser_switch_tab', { ok: true }, 'not-confirmed'],
+    // navigate i en NY fane svarer uden ok-noegle (udvidelsen har ikke bevist indlaesningen): det er ikke et groent lys
+    ['browser_navigate', { title: 'T', url: 'u', tab_id: 5, session: 's', active: false }, 'not-confirmed'],
+  ];
+  for (const [tool, svar, kode] of stop) {
+    const v = vurder(tool, laesSvar(tekstSvar(svar)));
+    assert.equal(v.positiv, false, `${tool} ${JSON.stringify(svar)} blev regnet som positivt`);
+    assert.equal(v.haard, kode, `${tool} ${JSON.stringify(svar)}`);
+  }
+  // usikre svar: handlingen er sendt, virkningen er ikke bevist
+  for (const [svar, kode] of [[{ ok: false, landed: null, maybe_landed: true }, 'maybe_landed'], [{ ok: true, maybe_landed: true }, 'maybe_landed'],
+    [{ ok: true, unknown: true }, 'unknown'], [{ ok: true, unverified: true }, 'unverified']]) {
+    const v = vurder('browser_click', laesSvar(tekstSvar(svar)));
+    assert.deepEqual([v.positiv, v.haard, v.usikker], [false, null, kode], JSON.stringify(svar));
+  }
+  // en rulning, der staar stille (bunden er naaet), er ikke usikker - men et fill, der ikke kunne laeses bagefter, er
+  assert.equal(vurder('browser_scroll', laesSvar(tekstSvar({ ok: true, unknown: true, note: 'The bottom has been reached.' }))).positiv, true);
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: true, unknown: true }))).usikker, 'unknown');
+  // isError, tekst der ikke er JSON, et JSON-svar der ikke er et objekt, et tomt svar
+  assert.equal(vurder('browser_click', laesSvar({ content: [{ type: 'text', text: 'Error: boom' }], isError: true })).haard, 'error');
+  assert.equal(vurder('browser_click', laesSvar({ content: [{ type: 'text', text: 'ok' }] })).haard, 'unreadable-answer');
+  assert.equal(vurder('browser_click', laesSvar({ content: [{ type: 'text', text: '"banan"' }] })).haard, 'unreadable-answer');
+  assert.equal(vurder('browser_click', laesSvar({ content: [] })).haard, 'unreadable-answer');
+  assert.equal(vurder('browser_screenshot', laesSvar(tekstSvar({ ok: false, error: 'window-covered' }))).haard, 'window-covered');
+  assert.equal(vurder('browser_click', laesSvar(tekstSvar({ ok: true }, true))).positiv, false, 'isError vinder over ok:true');
+});
+
+test('erLaesende: den eksplicitte liste - laesninger ja, handlinger, execute_script, fetch og network start/stop nej', () => {
+  for (const t of ['browser_wait', 'browser_get_page_content', 'browser_screenshot', 'browser_list_tabs', 'browser_console_logs', 'browser_list_frames',
+    'browser_get_cookies', 'browser_get_local_storage', 'browser_wait_for_network']) assert.equal(erLaesende(t, {}), true, t);
+  assert.equal(erLaesende('browser_network', { action: 'read' }), true);
+  for (const [t, a] of [['browser_click', {}], ['browser_fill', {}], ['browser_navigate', {}], ['browser_execute_script', {}], ['browser_fetch', {}], ['browser_extract_list', {}],
+    ['browser_network', { action: 'start' }], ['browser_network', { action: 'stop' }], ['browser_handle_dialog', {}], ['browser_set_cookies', {}], ['browser_pdf', {}]]) {
+    assert.equal(erLaesende(t, a), false, t);
+  }
+});
+
+// En udfoerer, der svarer fra en tabel, taeller hvad der blev sendt, og lader uret gaa 1 s pr. trin.
+function koer(trinListe, svar, { aborteret = () => false, forbindelseFejl = () => null, budget = 50000 } = {}) {
+  const sendt = [];
+  let nu = 0;
+  return koerTrin(trinListe, {
+    udfoer: async (t) => { sendt.push(t.nr); nu += 1000; const s = svar[t.nr]; return typeof s === 'function' ? s() : s; },
+    aborteret, forbindelseFejl, nu: () => nu, budget,
+  }).then((r) => ({ r, sendt }));
+}
+const mk = (...liste) => valider({ steps: liste.map(([tool, args]) => ({ tool, args })) }, hj).trin;
+const ok = (o = { ok: true }) => tekstSvar(o);
+
+test('koerTrin: en kaede af positive svar koerer alle, og et stopsignal efterlader resten uden at kalde udfoereren', async () => {
+  const t = mk(['browser_navigate', { url: 'https://x.dk' }], ['browser_click', { selector: 'a' }], ['browser_press_key', { key: 'Enter' }]);
+  const alle = await koer(t, { 1: ok(), 2: ok(), 3: ok() });
+  assert.deepEqual(alle.sendt, [1, 2, 3]);
+  assert.equal(alle.r.aarsag, null);
+  assert.equal(alle.r.fejl, false);
+  const stop = await koer(t, { 1: ok(), 2: tekstSvar({ ok: false, error: 'covered' }), 3: ok() });
+  assert.deepEqual(stop.sendt, [1, 2], 'trin 3 blev kaldt efter et stop');
+  assert.match(stop.r.aarsag, /step 2 stopped the batch \(covered\)/);
+  assert.equal(stop.r.fejl, true);
+});
+
+test('koerTrin: efter maybe_landed koerer kun laesninger - og batchen stopper foer den naeste handling', async () => {
+  const t = mk(['browser_click', { selector: 'pay' }], ['browser_wait', { selector: 'text=Thanks' }], ['browser_get_page_content', {}], ['browser_click', { selector: 'again' }], ['browser_get_page_content', {}]);
+  const { r, sendt } = await koer(t, {
+    1: tekstSvar({ ok: false, landed: null, maybe_landed: true, note: 'check the page' }),
+    2: tekstSvar({ found: true }), 3: tekstSvar({ content: 'Thanks' }), 4: ok(), 5: ok(),
+  });
+  assert.deepEqual(sendt, [1, 2, 3], 'en handling eller et trin efter den blev kaldt');
+  assert.match(r.aarsag, /step 1 answered maybe_landed.*only reading steps may follow it, and step 4 is an action/);
+  assert.deepEqual(r.koert.map((k) => k.v.positiv), [false, true, true]);
+  // Foerste trin er en laesning efter en handling uden usikkerhed: ingen begraensning.
+  const fri = await koer(mk(['browser_click', { selector: 'a' }], ['browser_click', { selector: 'b' }]), { 1: ok(), 2: ok() });
+  assert.deepEqual(fri.sendt, [1, 2]);
+  // unknown og unverified er samme klasse som maybe_landed
+  for (const felt of ['unknown', 'unverified']) {
+    const s = await koer(mk(['browser_fill', { selector: 'a', value: 'v' }], ['browser_click', { selector: 'b' }]), { 1: tekstSvar({ ok: true, [felt]: true }), 2: ok() });
+    assert.deepEqual(s.sendt, [1], felt);
+  }
+});
+
+test('koerTrin: afbrydelse, budget og skiftet forbindelse stopper FOER et trin - aldrig midt i et', async () => {
+  const t = mk(['browser_click', { selector: 'a' }], ['browser_click', { selector: 'b' }], ['browser_click', { selector: 'c' }]);
+  let stoppet = false;
+  const afbrudt = await koer(t, { 1: () => { stoppet = true; return ok(); }, 2: ok(), 3: ok() }, { aborteret: () => stoppet });
+  assert.deepEqual(afbrudt.sendt, [1]);
+  assert.match(afbrudt.r.aarsag, /client cancelled/);
+  assert.equal(afbrudt.r.afbrudt, true);
+  assert.equal(afbrudt.r.fejl, false, 'en afbrydelse er ikke en fejl i et trin');
+
+  // Hvert trin koster 1 s paa uret, og hvert trins egen frist er 30 s: med 31 s budget naas to trin, og det tredje faar for lidt tid.
+  const budget = await koer(t, { 1: ok(), 2: ok(), 3: ok() }, { budget: 31000 });
+  assert.deepEqual(budget.sendt, [1, 2]);
+  assert.match(budget.r.aarsag, /time budget of 31 s is used \(step 3 can take up to 30 s\)/);
+  assert.equal(budget.r.fejl, false);
+  // Praecis nok tid: trin 3 koeres.
+  assert.deepEqual((await koer(t, { 1: ok(), 2: ok(), 3: ok() }, { budget: 32000 })).sendt, [1, 2, 3]);
+
+  let forbindelse = null;
+  const skiftet = await koer(t, { 1: () => { forbindelse = 'the extension connection on this lane is no longer the one the batch started with'; return ok(); }, 2: ok(), 3: ok() }, { forbindelseFejl: () => forbindelse });
+  assert.deepEqual(skiftet.sendt, [1]);
+  assert.match(skiftet.r.aarsag, /no longer the one the batch started with/);
+  assert.equal(skiftet.r.fejl, true);
+});
+
+test('koerTrin: en armering og dens udloeser tjekkes samlet - en afbrydelse eller et udloebet budget mellem dem stopper dem ikke', async () => {
+  const t = mk(['browser_handle_dialog', { action: 'accept' }], ['browser_click', { selector: 'open' }], ['browser_click', { selector: 'after' }]);
+  let stoppet = false;
+  const { r, sendt } = await koer(t, {
+    1: () => { stoppet = true; return tekstSvar({ ok: true, armed: true }); },   // klienten opgiver, LIGE efter armeringen
+    2: ok(), 3: ok(),
+  }, { aborteret: () => stoppet });
+  assert.deepEqual(sendt, [1, 2], 'udloeseren blev ikke koert, eller trin 3 blev det');
+  assert.equal(r.armet, null, 'udloeseren er koert, saa armeringen er brugt');
+  // Afbrudt FOER armeringen: hverken armering eller udloeser koerer.
+  const foer = await koer(t, { 1: ok(), 2: ok(), 3: ok() }, { aborteret: () => true });
+  assert.deepEqual(foer.sendt, []);
+  // Budgettet tjekkes for parret samlet, FOER armeringen: med akkurat den laengste frist tilbage koerer begge (udloeseren tjekkes
+  // ikke igen, selv om der efter armeringen er under 30 s), og med mindre end det koerer ingen af dem.
+  const lige = await koer(t, { 1: tekstSvar({ ok: true, armed: true }), 2: ok(), 3: ok() }, { budget: 30000 });
+  assert.deepEqual(lige.sendt, [1, 2], 'parret fik ikke lov at koere, selv om budgettet rummer dets laengste frist');
+  const for2 = await koer(t, { 1: ok(), 2: ok(), 3: ok() }, { budget: 29000 });
+  assert.deepEqual(for2.sendt, [], 'en armering blev sendt uden plads til sin udloeser');
+  // Er armeringen ikke positiv, koerer udloeseren ikke.
+  const fejl = await koer(t, { 1: tekstSvar({ ok: false, error: 'dialog-open' }), 2: ok(), 3: ok() });
+  assert.deepEqual(fejl.sendt, [1]);
+  // Skifter forbindelsen mellem dem, stoppes udloeseren, og svaret siger, at armeringen staar.
+  let skiftet = null;
+  const skift = await koer(t, { 1: () => { skiftet = 'connection changed'; return tekstSvar({ ok: true, armed: true }); }, 2: ok(), 3: ok() }, { forbindelseFejl: () => skiftet });
+  assert.deepEqual(skift.sendt, [1]);
+  assert.equal(skift.r.armet, 1);
+  assert.match(txt(byggSvar(skift.r, 3)), /step 1 armed a dialog handler, and the step that should open the dialog did not run/);
+});
+
+test('koerTrin: get_new_tab afslutter batchen, og en netvaerksoptagelse uden stop nævnes', async () => {
+  const t = mk(['browser_network', { action: 'start' }], ['browser_get_new_tab', {}], ['browser_click', { selector: 'a' }]);
+  const { r, sendt } = await koer(t, { 1: tekstSvar({ ok: true, capturing: true }), 2: tekstSvar({ id: 4, url: 'u', title: 't' }), 3: ok() });
+  assert.deepEqual(sendt, [1, 2]);
+  assert.match(r.aarsag, /browser_get_new_tab ends a batch/);
+  assert.equal(r.fejl, false);
+  assert.equal(r.netStart, 1);
+  assert.match(txt(byggSvar(r, 3)), /network capture started in step 1 is still running/);
+  const stoppet = await koer(mk(['browser_network', { action: 'start' }], ['browser_network', { action: 'stop' }]), { 1: tekstSvar({ ok: true }), 2: tekstSvar({ ok: true }) });
+  assert.equal(stoppet.r.netStart, null);
+});
+
+test('byggSvar: én linje pr. trin, hvidlistet etiket, ingen fill-vaerdi, bevarede felter, og to afsluttende linjer', async () => {
+  const t = mk(['browser_navigate', { url: 'https://x.dk/login' }], ['browser_fill', { selector: 'text=Email', value: 'hunter2-SECRET' }], ['browser_click', { selector: 'button:text(Go)' }],
+    ['browser_execute_script', { code: 'document.title /* TOPHEMMELIGT */' }]);
+  const { r } = await koer(t, {
+    1: tekstSvar({ ok: true, url: 'https://x.dk/login', title: 'Log ind', active: false, active_note: 'opened in the background' }),
+    2: tekstSvar({ ok: true, method: 'debugger', value: 'hunter2-SECRET', actual: 'hunter2-SECRET', expected: 'hunter2-SECRET' }),
+    3: tekstSvar({ ok: true, landed: true, note: 'The page navigated on the action.', hint: 'maybe wait', stale: true, tag: 'BUTTON' }),
+    4: tekstSvar({ result: 'Log ind', method: 'debugger' }),
+  });
+  const s = byggSvar(r, 4);
+  const tekst = txt(s);
+  assert.equal(s.isError, undefined);
+  assert.match(tekst, /^✓ 1 browser_navigate https:\/\/x\.dk\/login$/m);
+  assert.match(tekst, /^   active_note: opened in the background$/m);
+  assert.match(tekst, /^✓ 2 browser_fill text=Email$/m);
+  assert.match(tekst, /^✓ 3 browser_click button:text\(Go\)$/m);
+  assert.match(tekst, /^   note: The page navigated on the action\.$/m);
+  assert.match(tekst, /^   hint: maybe wait$/m);
+  assert.match(tekst, /^   stale: true$/m);
+  assert.match(tekst, /^✓ 4 browser_execute_script$/m);
+  assert.match(tekst, /"result": "Log ind"/, 'et laesetrins tekst staar under dets linje');
+  assert.ok(!tekst.includes('hunter2-SECRET'), 'en fill-vaerdi staar i svaret');
+  assert.ok(!tekst.includes('TOPHEMMELIGT'), 'koden fra execute_script staar i svaret');
+  assert.match(tekst, /^Steps 1-4 ran - do not resend them\.$/m);
+  assert.ok(!/not run/.test(tekst));
+  assert.ok(!/[—–]/.test(tekst), 'en lang tankestreg i svaret (repoets regel: kun bindestreg)');
+  assert.equal(etiket({ selector: 'a\nb\u0000c', value: 'x' }), 'a b c');
+  assert.equal(etiket({ value: 'x' }), '');
+  assert.equal(etiket({ selector: 'x'.repeat(200) }).length, 80);
+});
+
+test('byggSvar: det stoppende trins HELE svar staar uaendret til sidst, isError er sat, og resten meldes «not run» med aarsag', async () => {
+  const hel = { ok: false, error: 'covered', sent: true, note: 'x'.repeat(200), actual: 'AKTUEL-VAERDI', extra: { a: 1 } };
+  const t = mk(['browser_click', { selector: 'a' }], ['browser_fill', { selector: 'b', value: 'v' }], ['browser_click', { selector: 'c' }], ['browser_click', { selector: 'd' }]);
+  const { r } = await koer(t, { 1: ok(), 2: tekstSvar(hel), 3: ok(), 4: ok() });
+  const s = byggSvar(r, 4);
+  assert.equal(s.isError, true);
+  const tekst = txt(s);
+  assert.match(tekst, /^✗ 2 browser_fill b - covered$/m);
+  assert.match(tekst, /^Steps 1-2 ran - do not resend them\.$/m);
+  assert.match(tekst, /^Steps 3-4 not run \(step 2 stopped the batch \(covered\)\)\.$/m);
+  const sidste = s.content.slice(-2);
+  assert.equal(sidste[0].text, 'Full answer of step 2 (browser_fill), unchanged:');
+  assert.deepEqual(JSON.parse(sidste[1].text), hel, 'det stoppende svar er ikke uaendret');
+  assert.equal(sidste[1], r.koert[1].svar.content[0], 'det er ikke selve elementet');
+});
+
+test('byggSvar: 10.000 tegn pr. laesning (gyldig JSON med afkortet/tegn_i_alt bevaret), 80.000 i alt, billeder bevaret, intet roeres i stoppesvaret', async () => {
+  const stor = { content: 'Aa\n"'.repeat(20000), url: 'https://x.dk', title: 'T', afkortet: true, tegn_i_alt: 90000, note: 'The page is 90000 characters.' };
+  const k = klipJson(JSON.stringify(stor, null, 2), LAES_TEGN);
+  assert.equal(k.afkortet, true);
+  assert.ok(k.tekst.length <= LAES_TEGN, `${k.tekst.length} tegn`);
+  const j = JSON.parse(k.tekst);   // stadig gyldig JSON
+  assert.equal(j.afkortet, true);
+  assert.equal(j.tegn_i_alt, 90000);
+  assert.equal(j.url, 'https://x.dk');
+  assert.deepEqual(klipJson('kort', 100), { tekst: 'kort', afkortet: false, laengde: 4 });
+  assert.equal(klipJson('x'.repeat(500), 100).tekst.length, 100, 'ikke-JSON klippes haardt');
+
+  // 12 laesninger a 30.000 tegn: hver max 10.000, i alt max 80.000.
+  const trin12 = mk(...Array.from({ length: 12 }, () => ['browser_get_page_content', {}]));
+  const svar = {};
+  for (let i = 1; i <= 12; i++) svar[i] = tekstSvar({ content: 'x'.repeat(30000), url: 'u', title: 't' });
+  const { r } = await koer(trin12, svar);
+  const s = byggSvar(r, 12);
+  const alt = txt(s);
+  assert.ok(alt.length <= SVAR_TEGN + 3000, `svaret er ${alt.length} tegn (loft ${SVAR_TEGN}; linjer og noter oven i)`);
+  assert.ok(s.content.filter((c) => c.type === 'text').reduce((x, c) => x + c.text.length, 0) < SVAR_TEGN + 3000);
+  assert.match(alt, /\[cut: \d+ of \d+ characters shown/);
+  assert.match(alt, /^Steps 1-12 ran - do not resend them\.$/m);
+  // et billede foelger sit trin, og et stoppende svar over 80.000 tegn roeres ikke
+  const png = { type: 'image', data: 'AAAA', mimeType: 'image/png' };
+  const sk = await koer(mk(['browser_screenshot', {}], ['browser_click', { selector: 'a' }]), { 1: { content: [png, { type: 'text', text: 'stale: true - older than the request' }] }, 2: ok() });
+  const ss = byggSvar(sk.r, 2);
+  assert.ok(ss.content.some((c) => c.type === 'image' && c.data === 'AAAA'));
+  assert.ok(ss.content.some((c) => c.type === 'text' && c.text.includes('stale: true')));
+  const kaempe = { ok: false, error: 'big', note: 'y'.repeat(100000) };
+  const st = await koer(mk(['browser_get_page_content', {}], ['browser_click', { selector: 'a' }]), { 1: tekstSvar({ content: 'z'.repeat(5000) }), 2: tekstSvar(kaempe) });
+  const sst = byggSvar(st.r, 2);
+  assert.equal(sst.content.at(-1).text, JSON.stringify(kaempe, null, 2), 'et stort stoppesvar blev klippet');
+});
+
+test('byggSvar: serverens engangsadvarsel i et handlingstrins svar gaar ikke tabt, og afbrudtNote siger hvor mange trin der koerte', async () => {
+  const med = { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }, { type: 'text', text: '\n⚠️ Extension was updated on startup.' }] };
+  const { r } = await koer(mk(['browser_click', { selector: 'a' }]), { 1: med });
+  assert.ok(byggSvar(r, 1).content.some((c) => c.text === '\n⚠️ Extension was updated on startup.'));
+  assert.match(afbrudtNote({ koert: [1, 2, 3] }, 5), /ran steps 1-3 of 5; its answer did not reach you - do not resend them/);
+  assert.match(afbrudtNote({ koert: [] }, 5), /ran no steps/);
+});
+
+// ── Del 2: serveren og en falsk udvidelse ────────────────────────────────────────────────────────────────────────────────
+
+const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));
+const { WebSocket } = createRequire(new URL('../mcp-server/package.json', import.meta.url))('ws');
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const ORIGIN = 'chrome-extension://' + 'a'.repeat(32);
+const vent = (ms) => new Promise((ok2) => setTimeout(ok2, ms));
+
+const arbejd = mkdtempSync(join(tmpdir(), 'bmcp-batch-'));
+const udenfor = mkdtempSync(join(tmpdir(), 'bmcp-batch-ude-'));
+symlinkSync(udenfor, join(arbejd, 'ud'));
+mkdirSync(join(arbejd, 'inde'));
+writeFileSync(join(arbejd, 'inde', 'a.txt'), 'hej');
+writeFileSync(join(udenfor, 'hemmelig.txt'), 'BRUGERENS-FIL');
+
+const boern = [];
+const sokler = [];
+const lukkere = [];
+after(async () => {
+  for (const l of lukkere) try { l(); } catch {}
+  for (const s of sokler) try { s.terminate(); } catch {}
+  await Promise.all(boern.map((b) => new Promise((ok2) => {
+    if (b.exitCode !== null || b.signalCode !== null) return ok2();
+    b.once('exit', ok2); setTimeout(ok2, 5000);
+    try { b.kill('SIGKILL'); } catch { ok2(); }
+  })));
+  for (const d of [arbejd, udenfor]) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+// Hver metode svarer, som den rigtige udvidelse gør (samme form, samme felter) - med mindre en proeve ændrer det.
+const STANDARD = {
+  navigate: () => ({ ok: true, title: 'Side', url: 'https://x.dk/', tab_id: 1, session: 'Claude 1' }),
+  click: () => ({ method: 'debugger', tag: 'BUTTON', text: 'Go', landed: true, ok: true }),
+  fill: (p) => ({ ok: true, method: 'debugger', value: p.value, actual: p.value }),
+  wait: () => ({ found: true, visible: true }),
+  get_page_content: () => ({ content: 'Hej verden', url: 'https://x.dk/', title: 'Side' }),
+  list_tabs: () => ({ tabs: [{ id: 1, url: 'https://x.dk/', title: 'Side', active: true }], session: 'Claude 1', color: 'blue' }),
+  screenshot: () => ({ image: 'data:image/png;base64,' + PNG }),
+  handle_dialog: () => ({ ok: true, armed: true, action: 'accept', expires_in_ms: 30000, note: 'Now click whatever opens it.' }),
+  press_key: (p) => ({ ok: true, key: p.key, landed: true }),
+  execute_script: () => ({ result: 'Side', method: 'debugger' }),
+  upload_file: (p) => ({ ok: true, attached: (p.files || []).map((f) => f.split('/').pop()) }),
+  get_new_tab: () => ({ id: 9, url: 'https://x.dk/popup', title: 'Popup' }),
+  select_option: () => ({ ok: true, type: 'native_select', selected: 'A', value: 'a' }),
+};
+
+/** En falsk udvidelse, der forbinder til serverens spaend, hilser (med eller uden batch_safe) og svarer paa hver kommando. */
+function falskUdvidelse(base, max, { batchSafe = true, version = '1.35.0', instance = null, udenPort = [] } = {}) {
+  const ext = { sendt: [], handlers: { ...STANDARD }, ws: null, lukEfterSvar: false, forbindelser: 0, spaend: [base, max] };
+  let stop = false;
+  ext.afbryd = () => { stop = true; try { ext.ws?.terminate(); } catch {} };
+  ext.nulstil = () => { ext.sendt.length = 0; ext.handlers = { ...STANDARD }; ext.lukEfterSvar = false; };
+  ext.metoder = () => ext.sendt.map((k) => k.method);
+  const proev = () => {
+    if (stop) return;
+    if (!ext.ws) {
+      for (let p = base; p <= max; p++) {
+        if (udenPort.includes(p)) continue;   // en partitions udvidelse forbinder til partitionens port, ikke til chattens
+        const ws = new WebSocket(`ws://127.0.0.1:${p}`, { origin: ORIGIN });
+        ws.on('error', () => {});
+        ws.on('open', () => {
+          if (ext.ws) { ws.terminate(); return; }
+          ext.ws = ws; ext.port = p; ext.forbindelser++; sokler.push(ws);
+          ws.send(JSON.stringify({ type: 'hello', extensionId: 'a'.repeat(32), version, name: 'falsk', dialog_leave_page: true, ...(instance ? { instance } : {}), ...(batchSafe ? { batch_safe: true } : {}) }));
+        });
+        ws.on('close', () => { if (ext.ws === ws) ext.ws = null; });
+        ws.on('message', async (d) => {
+          let m; try { m = JSON.parse(d); } catch { return; }
+          if (m.id === undefined) return;
+          ext.sendt.push({ method: m.method, params: m.params });
+          const h = ext.handlers[m.method];
+          let svar;
+          try { svar = h ? await h(m.params || {}, m) : { ok: true }; } catch (e) { ws.send(JSON.stringify({ id: m.id, error: String(e.message || e) })); return; }
+          ws.send(JSON.stringify({ id: m.id, result: svar }));
+          if (ext.lukEfterSvar) { ext.lukEfterSvar = false; ws.close(); }   // i samme taek som svaret: serveren ser lukningen, foer naeste trin
+        });
+      }
+    }
+    setTimeout(proev, 300);
+  };
+  proev();
+  lukkere.push(() => { stop = true; });
+  return ext;
+}
+
+/** En MCP-klient over stdio mod en aegte server. kald() giver et loefte med .id; annuller(id) sender notifications/cancelled. */
+async function startServer({ base, max, env = {} }) {
+  const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(max), ...env } });
+  boern.push(p);
+  p.stderr.on('data', () => {});
+  const ventende = new Map();
+  let buf = '';
+  p.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i); buf = buf.slice(i + 1);
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      if (m.id !== undefined && ventende.has(m.id)) { ventende.get(m.id)(m); ventende.delete(m.id); }
+    }
+  });
+  const send = (o) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+  let nr = 1;
+  const rpc = (method, params, frist = 60000) => {
+    const id = ++nr;
+    const lov = new Promise((ok2, fejl) => {
+      const ur = setTimeout(() => { ventende.delete(id); fejl(new Error(`intet svar paa ${method} efter ${frist} ms`)); }, frist);
+      ur.unref();
+      ventende.set(id, (m) => { clearTimeout(ur); ok2(m); });
+    });
+    lov.id = id;
+    send({ id, method, params });
+    return lov;
+  };
+  const init = new Promise((ok2) => ventende.set(1, ok2));
+  send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+  await init;
+  send({ method: 'notifications/initialized' });
+  const kald = (name, args, frist) => {
+    const lov = rpc('tools/call', { name, arguments: args }, frist);
+    const ud = lov.then((m) => { if (m.error) throw new Error(JSON.stringify(m.error)); return m.result; });
+    ud.id = lov.id;
+    return ud;
+  };
+  const annuller = (id) => send({ method: 'notifications/cancelled', params: { requestId: id, reason: 'test' } });
+  return { kald, annuller, proces: p, ventende };
+}
+
+// Serverne startes i before(): top-level await her lod node:test koere de foerste proever og rydde arbejdsmappen, mens modulet endnu
+// ventede (spawn ENOENT). Server A: udvidelsen melder batch_safe, og serverens egen kaldfrist er kort, saa budgettet kan proeves med
+// faa sekunder. Server B: en udvidelse, der IKKE melder batch_safe (en 1.34-udvidelse).
+let A, B, extA, extB;
+before(async () => {
+  const baseA = await ledigtSpaend(5);
+  A = await startServer({ base: baseA, max: baseA + 4, env: { BROWSER_MCP_TEST_CALL_TIMEOUT_MS: '2500' } });
+  extA = falskUdvidelse(baseA, baseA + 4, { batchSafe: true, instance: '0123456789abcdef' });   // en udvidelse fra 1.31 og frem melder altid sin installation
+  const baseB = await ledigtSpaend(5);
+  B = await startServer({ base: baseB, max: baseB + 4, env: { BROWSER_MCP_TEST_BATCH_CONNECT_MS: '4000' } });
+  extB = falskUdvidelse(baseB, baseB + 4, { batchSafe: false, version: '1.34.0', instance: 'fedcba9876543210' });
+});
+
+const json = (svar) => JSON.parse(svar.content[0].text);
+const batch = (steps, ekstra = {}) => ({ steps: steps.map(([tool, args]) => ({ tool, args })), ...ekstra });
+
+test('server: et enkeltkald virker som foer (positiv kontrol af serveren og den falske udvidelse) - og varmer banen op', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  const svar = await A.kald('browser_list_tabs', {});
+  assert.equal(svar.isError, undefined, txt(svar));
+  assert.equal(json(svar).tabs[0].id, 1);
+  assert.deepEqual(extA.metoder(), ['list_tabs']);
+  extB.nulstil();
+  const b = await B.kald('browser_list_tabs', {});
+  assert.equal(json(b).tabs[0].id, 1, 'serveren B (uden batch_safe) svarer ikke paa et enkeltkald');
+});
+
+test('server: uden batch_safe i hilsenen afviser serveren browser_batch med sent:false, og intet naar udvidelsen', { timeout: 60000 }, async () => {
+  extB.nulstil();
+  const svar = await B.kald('browser_batch', batch([['browser_navigate', { url: 'https://x.dk' }], ['browser_click', { selector: 'a' }]]));
+  assert.equal(svar.isError, true);
+  const j = json(svar);
+  assert.equal(j.error, 'batch-not-supported');
+  assert.equal(j.sent, false);
+  assert.equal(j.extension_version, '1.34.0');
+  assert.match(j.note, /does not report batch support/);
+  assert.match(j.note, /Nothing was sent/);
+  assert.deepEqual(extB.metoder(), [], 'et kommando naaede udvidelsen, selv om den ikke kan en batch');
+  // Banen er ikke laast bagefter: et enkeltkald virker stadig.
+  assert.equal(json(await B.kald('browser_list_tabs', {})).tabs[0].id, 1);
+});
+
+test('server: en batch uden en forbundet udvidelse afvises med sent:false efter ventetiden (ikke et hang)', { timeout: 60000 }, async () => {
+  const baseC = await ledigtSpaend(5);
+  const C = await startServer({ base: baseC, max: baseC + 4, env: { BROWSER_MCP_TEST_BATCH_CONNECT_MS: '1500' } });
+  const t0 = Date.now();
+  const svar = await C.kald('browser_batch', batch([['browser_list_tabs', {}]]));
+  const j = json(svar);
+  assert.equal(svar.isError, true);
+  assert.equal(j.error, 'extension-not-connected');
+  assert.equal(j.sent, false);
+  assert.ok(Date.now() - t0 < 20000);
+});
+
+test('server: en gyldig batch koerer alle trin gennem den aegte indgang, med en KOPI af argumenterne, og svaret er linjer', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  const svar = await A.kald('browser_batch', batch([
+    ['browser_navigate', { url: 'https://x.dk/login' }], ['browser_fill', { selector: 'text=Email', value: 'hunter2-SECRET' }],
+    ['browser_click', { selector: 'button:text(Go)' }], ['browser_wait', { selector: 'text=Velkommen' }], ['browser_get_page_content', {}],
+  ]));
+  const t = txt(svar);
+  assert.equal(svar.isError, undefined, t);
+  assert.deepEqual(extA.metoder(), ['navigate', 'fill', 'click', 'wait', 'get_page_content']);
+  // get_page_content faar max_chars med (§6.12); resten er uroert, og partition sendes aldrig videre
+  assert.equal(extA.sendt[4].params.max_chars, LAES_TEGN);
+  assert.deepEqual(extA.sendt[1].params, { selector: 'text=Email', value: 'hunter2-SECRET' });
+  assert.match(t, /^✓ 1 browser_navigate https:\/\/x\.dk\/login$/m);
+  assert.match(t, /^✓ 2 browser_fill text=Email$/m);
+  assert.match(t, /^✓ 5 browser_get_page_content$/m);
+  assert.match(t, /"content": "Hej verden"/);
+  assert.match(t, /^Steps 1-5 ran - do not resend them\.$/m);
+  assert.ok(!t.includes('hunter2-SECRET'), 'fill-vaerdien staar i batch-svaret');
+  // en agentens egen max_chars bevares
+  extA.nulstil();
+  await A.kald('browser_batch', batch([['browser_get_page_content', { max_chars: 500 }]]));
+  assert.equal(extA.sendt[0].params.max_chars, 500);
+});
+
+test('server: validering - hver afvisning har sent:false, nævner trinnet, og INTET naar udvidelsen (heller ikke de gyldige trin foer det)', { timeout: 120000 }, async () => {
+  const gyldig = ['browser_navigate', { url: 'https://x.dk' }];
+  const tabel = [
+    ['ukendt vaerktoej', [gyldig, ['browser_nope', {}]], 2, /unknown tool/],
+    ['browser_ask_user', [gyldig, ['browser_ask_user', { message: 'hej' }]], 2, /cannot be a step/],
+    ['browser_batch i en batch', [gyldig, ['browser_batch', { steps: [] }]], 2, /cannot contain a batch/],
+    ['browser_solve_captcha', [gyldig, ['browser_solve_captcha', {}]], 2, /cannot be a step/],
+    ['browser_partition', [gyldig, ['browser_partition', { action: 'new' }]], 2, /cannot be a step/],
+    ['browser_extract_token', [gyldig, ['browser_extract_token', { provider: 'stripe' }]], 2, /cannot be a step/],
+    ['handle_dialog wait:true', [gyldig, ['browser_handle_dialog', { action: 'accept', wait: true }], ['browser_click', { selector: 'a' }]], 2, /"wait": true/],
+    ['manglende argument', [gyldig, ['browser_click', {}]], 2, /"selector" is required/],
+    ['forkert type', [gyldig, ['browser_fill', { selector: 'a', value: 5 }]], 2, /"value" must be a string/],
+    ['forkert enum', [gyldig, ['browser_wait', { selector: 'a', state: 'gone' }]], 2, /"state" must be one of/],
+    ['partition i et trin', [gyldig, ['browser_click', { selector: 'a', partition: 'p1' }]], 2, /belongs at the top level/],
+    ['for mange skaermbilleder', [gyldig, ['browser_screenshot', {}], ['browser_screenshot', {}], ['browser_screenshot', {}]], 4, /at most 2 screenshots/],
+    ['skaermbilledsti udenfor', [gyldig, ['browser_screenshot', { path: '../uden.png' }]], 2, /outside|points/],
+    ['skaermbilledsti gennem et link', [gyldig, ['browser_screenshot', { path: 'ud/x.png' }]], 2, /outside|points/],
+    ['skaermbilledsti uden .png', [gyldig, ['browser_screenshot', { path: 'inde/x.txt' }]], 2, /must end in \.png/],
+    ['pdf-sti udenfor', [gyldig, ['browser_pdf', { path: '../uden.pdf' }]], 2, /outside|points/],
+    ['pdf uden sti', [gyldig, ['browser_pdf', {}]], 2, /"path" is required/],
+    ['upload udenfor (files)', [gyldig, ['browser_upload_file', { selector: 'input', files: ['../hemmelig.txt'] }]], 2, /must be inside the working directory/],
+    ['upload udenfor (alias file)', [gyldig, ['browser_upload_file', { file: 'ud/hemmelig.txt' }]], 2, /must be inside the working directory/],
+    ['upload der ikke findes', [gyldig, ['browser_upload_file', { file: 'inde/findes-ikke.txt' }]], 2, /does not exist/],
+    ['drop_file udenfor', [gyldig, ['browser_drop_file', { selector: 'd', file_path: '../hemmelig.txt' }]], 2, /must be inside the working directory/],
+    ['frist laengere end budgettet', [gyldig, ['browser_extract_list', { selector: 'tr' }]], 2, /extract_list can take up to 180 s, more than the batch budget of 50 s; send it alone/],
+    ['wait over budgettet', [gyldig, ['browser_wait', { selector: 'a', timeout: 60000 }]], 2, /browser_wait can take up to 65 s/],
+    ['armering som sidste trin', [gyldig, ['browser_handle_dialog', { action: 'accept' }]], 2, /right after it/],
+  ];
+  for (const [navn, steps, trinNr, moenster] of tabel) {
+    extA.nulstil();
+    const svar = await A.kald('browser_batch', batch(steps));
+    assert.equal(svar.isError, true, `${navn}: ikke afvist - ${txt(svar).slice(0, 200)}`);
+    const j = json(svar);
+    assert.equal(j.error, 'invalid-batch', navn);
+    assert.equal(j.sent, false, navn);
+    assert.ok(j.steps.some((f) => f.step === trinNr), `${navn}: trin ${trinNr} er ikke nævnt: ${JSON.stringify(j.steps)}`);
+    assert.match(j.steps.flatMap((f) => f.problems).join(' | '), moenster, navn);
+    assert.deepEqual(extA.metoder(), [], `${navn}: ${extA.metoder().join(', ')} naaede udvidelsen, selv om kaldet var afvist`);
+  }
+  // Selve kaldet: tomt, for langt, forkert budget og en partition, serveren ikke kender (sent:false, aldrig standardbanen).
+  for (const [kald, m] of [[{ steps: [] }, /nothing to run/], [{ steps: Array.from({ length: 26 }, () => ({ tool: 'browser_list_tabs' })) }, /at most 25 steps/],
+    [{ steps: [{ tool: 'browser_list_tabs' }], budget_ms: 999999 }, /"budget_ms" must be between/], [{ steps: [{ tool: 'browser_list_tabs' }], partition: 'p9' }, /partition-not-found/]]) {
+    extA.nulstil();
+    const svar = await A.kald('browser_batch', kald);
+    assert.equal(svar.isError, true);
+    assert.match(txt(svar).replace(/\\"/g, '"'), m);
+    assert.equal(json(svar).sent, false);
+    assert.deepEqual(extA.metoder(), []);
+  }
+  // Positiv kontrol: de samme tre vagter (sti, upload, frist) slipper en lovlig batch igennem og sender den.
+  extA.nulstil();
+  const lovlig = await A.kald('browser_batch', batch([gyldig, ['browser_upload_file', { file: 'inde/a.txt' }], ['browser_screenshot', { path: 'inde/sk.png' }], ['browser_wait', { selector: 'a', timeout: 20000 }]]));
+  assert.equal(lovlig.isError, undefined, txt(lovlig));
+  assert.deepEqual(extA.metoder(), ['navigate', 'upload_file', 'screenshot', 'wait']);
+  assert.equal(extA.sendt[1].params.file, undefined, 'upload: aliasset er erstattet af de kanoniske stier');
+  assert.match(extA.sendt[1].params.files[0], /inde[\\/]a\.txt$/);
+});
+
+test('server: stopsignaler - hvert svar stopper batchen, trinnet efter naar ALDRIG udvidelsen, og det stoppende svar staar uaendret til sidst', { timeout: 120000 }, async () => {
+  const tabel = [
+    ['paused-by-user', 'browser_click', { selector: 'a' }, { ok: false, error: 'paused-by-user', sent: false, note: 'stopped' }, 'paused-by-user'],
+    ['stop-state-unreadable', 'browser_click', { selector: 'a' }, { ok: false, error: 'stop-state-unreadable', sent: false }, 'stop-state-unreadable'],
+    ['session-changed', 'browser_navigate', { url: 'https://x.dk' }, { ok: false, error: 'session-changed', sent: false }, 'session-changed'],
+    ['tab-closed', 'browser_navigate', { url: 'https://x.dk' }, { ok: false, error: 'tab-closed', sent: true }, 'tab-closed'],
+    ['navigation-in-progress', 'browser_navigate', { url: 'https://x.dk' }, { ok: false, error: 'navigation-in-progress', sent: false }, 'navigation-in-progress'],
+    ['page-changed', 'browser_click', { selector: 'a' }, { ok: false, error: 'page-changed', sent: false }, 'page-changed'],
+    ['dialog_open', 'browser_click', { selector: 'a' }, { ok: false, landed: null, maybe_landed: true, dialog_open: { type: 'confirm', message: 'Sure?' }, note: 'A dialog opened' }, 'dialog_open'],
+    ['captcha_detected', 'browser_navigate', { url: 'https://x.dk' }, { ok: true, title: 'T', url: 'u', captcha_detected: 'recaptcha', hint: 'CAPTCHA detected' }, 'captcha_detected'],
+    ['fill unchanged', 'browser_fill', { selector: 'a', value: 'v' }, { ok: true, method: 'debugger', unchanged: true, actual: 'v' }, 'unchanged'],
+    ['fill differs', 'browser_fill', { selector: 'a', value: 'v' }, { ok: true, method: 'debugger', differs: true, actual: 'andet' }, 'differs'],
+    ['ok:false med fejlkode', 'browser_click', { selector: 'a' }, { ok: false, error: 'Element not found: a' }, 'Element not found: a'],
+    ['wait found:false', 'browser_wait', { selector: 'a' }, { found: false }, 'not-confirmed'],
+    ['select_frame error', 'browser_select_frame', { frame_index: 3 }, { error: 'Frame 3 not found. Available: 1 frames' }, 'Frame 3 not found. Available: 1 frames'],
+    ['upload found:false', 'browser_upload_file', { file: 'inde/a.txt' }, { found: false, error: 'File input not found: input' }, 'File input not found: input'],
+    ['upload differs', 'browser_upload_file', { file: 'inde/a.txt' }, { ok: true, attached: [], differs: true }, 'differs'],
+    ['ulaeseligt svar', 'browser_click', { selector: 'a' }, 'banan', 'unreadable-answer'],
+  ];
+  for (const [navn, tool, args, svarFraUdvidelsen, kode] of tabel) {
+    extA.nulstil();
+    extA.handlers[tool.replace('browser_', '')] = () => svarFraUdvidelsen;
+    const svar = await A.kald('browser_batch', batch([[tool, args], ['browser_press_key', { key: 'Enter' }], ['browser_get_page_content', {}]]));
+    const t = txt(svar);
+    assert.equal(svar.isError, true, `${navn}: ${t.slice(0, 300)}`);
+    assert.deepEqual(extA.metoder(), [tool.replace('browser_', '')], `${navn}: trinnet efter stopsignalet naaede udvidelsen (${extA.metoder().join(', ')})`);
+    assert.ok(t.includes(`✗ 1 ${tool}`) && t.includes(` - ${kode}`), `${navn}: linjen mangler: ${t.slice(0, 300)}`);
+    assert.match(t, /^Steps 1-1 ran - do not resend them\.$/m, navn);
+    assert.match(t, /^Steps 2-3 not run \(step 1 stopped the batch/m, navn);
+    // det stoppende svar staar sidst, uaendret
+    const sidste = svar.content.at(-1).text;
+    assert.equal(sidste, JSON.stringify(svarFraUdvidelsen, null, 2), `${navn}: det stoppende svar er ikke uaendret`);
+    assert.equal(svar.content.at(-2).text, `Full answer of step 1 (${tool}), unchanged:`, navn);
+  }
+  // Positiv kontrol: samme tre trin med normale svar koerer alle (ellers beviser ovenstaaende intet om stopreglerne).
+  extA.nulstil();
+  const fint = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_press_key', { key: 'Enter' }], ['browser_get_page_content', {}]]));
+  assert.equal(fint.isError, undefined, txt(fint));
+  assert.deepEqual(extA.metoder(), ['click', 'press_key', 'get_page_content']);
+});
+
+test('server: maybe_landed - kun laesninger koerer bagefter, handlingen efter dem naar ikke udvidelsen, og isError er sat', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  extA.handlers.click = () => ({ ok: false, landed: null, maybe_landed: true, method: 'debugger', note: 'The click was sent, but its effect could not be confirmed.' });
+  const svar = await A.kald('browser_batch', batch([
+    ['browser_click', { selector: 'button:text(Pay)' }], ['browser_wait', { selector: 'text=Thanks' }], ['browser_get_page_content', {}],
+    ['browser_click', { selector: 'button:text(Pay)' }], ['browser_get_page_content', {}],
+  ]));
+  const t = txt(svar);
+  assert.equal(svar.isError, true);
+  assert.deepEqual(extA.metoder(), ['click', 'wait', 'get_page_content'], 'handlingen efter laesningerne naaede udvidelsen');
+  assert.match(t, /^✗ 1 browser_click button:text\(Pay\) - maybe_landed$/m);
+  assert.match(t, /^✓ 2 browser_wait text=Thanks$/m);
+  assert.match(t, /^✓ 3 browser_get_page_content$/m);
+  assert.match(t, /^Steps 1-3 ran - do not resend them\.$/m);
+  assert.match(t, /^Steps 4-5 not run \(step 1 answered maybe_landed: whether it took effect is not proven, so only reading steps may follow it, and step 4 is an action\)\.$/m);
+  assert.match(svar.content.at(-1).text, /could not be confirmed/, 'det usikre svars fulde indhold staar til sidst');
+  // en handling lige efter maybe_landed: den koerer ikke
+  extA.nulstil();
+  extA.handlers.click = () => ({ ok: false, landed: null, maybe_landed: true, note: 'x' });
+  const to = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_fill', { selector: 'b', value: 'v' }]]));
+  assert.deepEqual(extA.metoder(), ['click']);
+  assert.equal(to.isError, true);
+});
+
+test('server: get_new_tab afslutter batchen uden at vaere en fejl', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  const svar = await A.kald('browser_batch', batch([['browser_click', { selector: 'a[target=_blank]' }], ['browser_get_new_tab', {}], ['browser_click', { selector: 'b' }]]));
+  assert.deepEqual(extA.metoder(), ['click', 'get_new_tab']);
+  assert.equal(svar.isError, undefined, txt(svar));
+  assert.match(txt(svar), /^Steps 3-3 not run \(browser_get_new_tab ends a batch/m);
+});
+
+test('server: budgettet stopper FOER et trin, der ikke kan naa sin frist - aldrig midt i et', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  extA.handlers.click = async () => { await vent(1500); return { ok: true, landed: true }; };
+  // serverens kaldfrist er 2,5 s her; 3 s budget rummer det foerste trin, men efter 1,5 s er der kun 1,5 s tilbage.
+  const svar = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_click', { selector: 'b' }], ['browser_click', { selector: 'c' }]], { budget_ms: 3000 }));
+  assert.deepEqual(extA.metoder(), ['click']);
+  assert.match(txt(svar), /^Steps 2-3 not run \(the time budget of 3 s is used \(step 2 can take up to 2\.5 s\)\)\.$/m);
+  assert.equal(svar.isError, undefined, 'et udloebet budget er ikke en fejl i et trin');
+});
+
+test('server: banelaas - et andet kald paa banen svarer lane-busy (sent:false) imens en batch koerer, og banen er fri bagefter', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  extA.handlers.wait = async () => { await vent(1200); return { found: true }; };
+  const lang = A.kald('browser_batch', batch([['browser_wait', { selector: 'a' }], ['browser_click', { selector: 'b' }]]));
+  await vent(300);
+  const enkelt = await A.kald('browser_list_tabs', {});
+  assert.equal(enkelt.isError, true);
+  assert.equal(json(enkelt).error, 'lane-busy');
+  assert.equal(json(enkelt).sent, false);
+  const toende = await A.kald('browser_batch', batch([['browser_list_tabs', {}]]));
+  assert.equal(json(toende).error, 'lane-busy', 'en anden batch paa samme bane blev ikke afvist');
+  const fra = await lang;
+  assert.equal(fra.isError, undefined, txt(fra));
+  assert.deepEqual(extA.metoder(), ['wait', 'click'], 'lane-busy-kaldene naaede udvidelsen');
+  extA.nulstil();
+  assert.equal(json(await A.kald('browser_list_tabs', {})).tabs[0].id, 1, 'banen blev ikke frigivet efter batchen');
+  assert.deepEqual(extA.metoder(), ['list_tabs']);
+});
+
+test('server: klienten opgiver kaldet midt i batchen - ingen flere trin, og naeste svar paa banen foeres af «previous batch ran steps 1-k» (én gang)', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  extA.handlers.navigate = async () => { await vent(900); return { ok: true, title: 'T', url: 'https://x.dk/' }; };
+  const lang = A.kald('browser_batch', batch([['browser_navigate', { url: 'https://x.dk' }], ['browser_click', { selector: 'a' }], ['browser_click', { selector: 'b' }]]), 15000);
+  lang.catch(() => {});
+  await vent(300);
+  A.annuller(lang.id);
+  await vent(1600);   // navigate svarer efter 900 ms; serveren ser afbrydelsen foer trin 2
+  assert.deepEqual(extA.metoder(), ['navigate'], 'et trin efter afbrydelsen naaede udvidelsen');
+  const naeste = await A.kald('browser_list_tabs', {});
+  assert.equal(naeste.isError, undefined, txt(naeste));
+  assert.match(naeste.content[0].text, /^The previous batch on this lane ran steps 1-1 of 3; its answer did not reach you - do not resend them\./);
+  assert.ok(naeste.content.some((c) => c.type === 'text' && /✓ 1 browser_navigate https:\/\/x\.dk/.test(c.text)), 'det gemte svar følger ikke med');
+  assert.ok(naeste.content.some((c) => c.type === 'text' && /Steps 2-3 not run \(the client cancelled the call\)/.test(c.text)));
+  assert.equal(json({ content: [naeste.content.find((c) => c.text.includes('"tabs"'))] }).tabs[0].id, 1, 'selve svaret er med');
+  const igen = await A.kald('browser_list_tabs', {});
+  assert.ok(!txt(igen).includes('previous batch'), 'noten blev vist to gange');
+});
+
+test('server: skifter udvidelsens forbindelse paa banen midt i batchen, stopper batchen foer det naeste trin', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  // Trin 1 tager 1,5 s. Imens forbinder en ANDEN forbindelse fra samme installation: banen har to forbindelser til den, og
+  // activeConnection svarer ikke laengere med den, batchen startede med (laasen siger, at det ikke kan afgoeres hvilken).
+  extA.handlers.click = async () => { await vent(1500); return { ok: true, landed: true }; };
+  const lang = A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_click', { selector: 'b' }], ['browser_press_key', { key: 'Enter' }]]));
+  await vent(300);
+  const kopi = falskUdvidelse(...extA.spaend, { batchSafe: true, instance: '0123456789abcdef' });
+  try {
+    const svar = await lang;
+    assert.deepEqual(extA.metoder(), ['click'], 'et trin efter skiftet naaede udvidelsen');
+    assert.equal(svar.isError, true);
+    assert.match(txt(svar), /^Steps 2-3 not run \(the extension connection on this lane is no longer the one the batch started with/m);
+    assert.match(txt(svar), /^Steps 1-1 ran - do not resend them\.$/m);
+  } finally {
+    kopi.afbryd();
+  }
+  // Kopien er vaek, banen er den samme igen, og den naeste batch koerer (positiv kontrol).
+  await vent(500);
+  extA.nulstil();
+  const igen = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_press_key', { key: 'Enter' }]]));
+  assert.equal(igen.isError, undefined, txt(igen));
+  assert.deepEqual(extA.metoder(), ['click', 'press_key']);
+});
+
+test('server: partition - trinnene gaar til batchens EGEN bane (aldrig standardbanen), og banelaasen gaelder kun den bane', { timeout: 90000 }, async () => {
+  extA.nulstil();
+  assert.ok(extA.port, 'standardbanens forbindelse kender ikke sin port');
+  // Partitionens udvidelse er samme installation (samme instans) paa partitionens egen port - som den rigtige udvidelse.
+  const extP = falskUdvidelse(...extA.spaend, { batchSafe: true, instance: '0123456789abcdef', udenPort: [extA.port] });
+  try {
+    const ny = await A.kald('browser_partition', { action: 'new' });
+    assert.equal(ny.isError, undefined, txt(ny));
+    const id = json(ny).partition;
+    assert.match(id, /^p\d+$/);
+    extA.nulstil(); extP.nulstil();
+    const svar = await A.kald('browser_batch', batch([['browser_navigate', { url: 'https://x.dk/p' }], ['browser_click', { selector: 'a' }]], { partition: id }));
+    assert.equal(svar.isError, undefined, txt(svar));
+    assert.deepEqual(extP.metoder(), ['navigate', 'click'], 'trinnene naaede ikke partitionens udvidelse');
+    assert.deepEqual(extA.metoder(), [], 'et trin i en partitions batch landede paa standardbanen');
+    assert.ok(extP.sendt.every((k) => k.params.partition === undefined), 'partition blev sendt videre til udvidelsen');
+    // Laasen er pr. bane: imens en batch koerer paa partitionen, er standardbanen fri, og partitionen er optaget.
+    extA.nulstil(); extP.nulstil();
+    extP.handlers.wait = async () => { await vent(1200); return { found: true }; };
+    const lang = A.kald('browser_batch', batch([['browser_wait', { selector: 'a' }], ['browser_click', { selector: 'b' }]], { partition: id }));
+    await vent(300);
+    const paaStandard = await A.kald('browser_list_tabs', {});
+    assert.equal(paaStandard.isError, undefined, 'standardbanen blev laast af en batch paa en partition');
+    const paaPartition = await A.kald('browser_list_tabs', { partition: id });
+    assert.equal(json(paaPartition).error, 'lane-busy');
+    assert.equal((await lang).isError, undefined);
+    assert.deepEqual(extP.metoder(), ['wait', 'click']);
+    assert.deepEqual(extA.metoder(), ['list_tabs'], 'kun standardbanens eget kald naaede standardbanens udvidelse');
+    await A.kald('browser_partition', { action: 'close', partition: id });
+  } finally {
+    extP.afbryd();
+  }
+});
+
+test('server: batchens svar gaar gennem medForbindelsesNote ÉN gang - en advarsel om dobbelt forbindelse staar i svaret, ikke tabt i et trin', { timeout: 90000 }, async () => {
+  const baseD = await ledigtSpaend(5);
+  const D = await startServer({ base: baseD, max: baseD + 4 });
+  const e1 = falskUdvidelse(baseD, baseD + 4);
+  // Foerste kald binder porten; kun e1 er forbundet, saa der er endnu ingen advarsel at bruge op. Saa kommer en anden forbindelse
+  // fra SAMME udvidelse, og advarslen om det er ny - den maa staa i batchens svar, ikke tabe i et trins svar.
+  await D.kald('browser_list_tabs', {});
+  const e2 = falskUdvidelse(baseD, baseD + 4);
+  for (let i = 0; i < 40 && !(e1.ws && e2.ws); i++) await vent(250);
+  assert.ok(e1.ws && e2.ws, 'begge forbindelser skal vaere oppe');
+  const svar = await D.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_press_key', { key: 'Enter' }]]));
+  const advarsler = svar.content.filter((c) => c.type === 'text' && c.text.includes('⚠️'));
+  assert.equal(svar.isError, undefined, txt(svar));
+  assert.equal(advarsler.length, 1, `advarslen staar ${advarsler.length} gange: ${txt(svar).slice(0, 500)}`);
+  assert.match(advarsler[0].text, /same extension/);
+  assert.match(txt(svar), /^Steps 1-2 ran - do not resend them\.$/m);
+});
+
+test('server: en laesning over 10.000 tegn klippes, og to skaermbilleder bevares som billeder', { timeout: 60000 }, async () => {
+  extA.nulstil();
+  extA.handlers.get_page_content = (p) => ({ content: 'ABCDEFGHIJ'.repeat(5000).slice(0, p.max_chars || 30000), url: 'https://x.dk/', title: 'Stor', afkortet: true, tegn_i_alt: 50000, note: 'The page is 50000 characters.' });
+  const svar = await A.kald('browser_batch', batch([['browser_get_page_content', {}], ['browser_screenshot', {}], ['browser_screenshot', {}]]));
+  assert.equal(svar.isError, undefined, txt(svar));
+  assert.equal(svar.content.filter((c) => c.type === 'image').length, 2);
+  const tekst = svar.content.find((c) => c.type === 'text' && c.text.includes('"afkortet"')).text;
+  assert.ok(tekst.length < LAES_TEGN + 1500, `${tekst.length} tegn`);
+  assert.match(tekst, /"tegn_i_alt": 50000/);
+});
+
+// ── Del 3: fladerne ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('hilsenen: alle tre steder i offscreen.js melder batch_safe, og mcp-server/extension er en byteidentisk kopi', () => {
+  const kilde = readFileSync(join(rod, 'extension/offscreen.js'), 'utf8');
+  const hilsner = kilde.match(/dialog_leave_page: true[^}]*\}/g) || [];
+  assert.equal(hilsner.length, 3, 'der er ikke tre steder, der bygger hilsenen');
+  for (const h of hilsner) assert.match(h, /batch_safe: true/);
+  assert.equal(readFileSync(join(rod, 'mcp-server/extension/offscreen.js'), 'utf8'), kilde, 'npm-pakkens kopi af udvidelsen er ikke ens');
+});
+
+test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foerste fejl, hvad der er udelukket, lofterne og at den kraever 1.35', () => {
+  const d = TOOLS.find((t) => t.name === 'browser_batch');
+  assert.ok(d, 'browser_batch findes ikke i tools.js');
+  assert.deepEqual(d.inputSchema.required, ['steps']);
+  assert.ok(d.inputSchema.properties.budget_ms && d.inputSchema.properties.steps && d.inputSchema.properties.partition);
+  const t = d.description;
+  assert.match(t, /STOPS at the first failure or uncertain step/);
+  for (const n of Object.keys(UDELUKKEDE)) assert.ok(t.includes(n), `beskrivelsen naevner ikke at ${n} er udelukket`);
+  assert.match(t, /browser_handle_dialog with wait: true/);
+  assert.match(t, /at most 25 steps and at most 2 screenshots/);
+  assert.match(t, /budget_ms \(default 50000, at most 240000\)/);
+  assert.match(t, /10000 characters/);
+  assert.match(t, /80000/);
+  assert.match(t, /extension 1\.35 or newer/);
+  assert.match(t, /lane-busy/);
+  assert.equal(TOOLS.length, 46);
+});
+
+test('npm-pakken: batch.js er med i files, og MCPB-bygget kopierer den', () => {
+  assert.ok(JSON.parse(readFileSync(join(rod, 'mcp-server/package.json'), 'utf8')).files.includes('batch.js'));
+  assert.match(readFileSync(join(rod, 'scripts/byg-mcpb.sh'), 'utf8'), /mcp-server\/batch\.js/);
+});
