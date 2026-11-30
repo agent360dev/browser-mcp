@@ -10,6 +10,11 @@ Dates are when the version was published on GitHub. The full notes for each rele
 itself once no command is running and 30 seconds have passed since the last command finished, without restarting Chrome.
 The pending update is remembered across service-worker suspensions, and the heartbeat retries it.
 
+**A clear answer when the extension's background part does not answer.** When Chrome says «Could not establish connection.
+Receiving end does not exist.», the command never reached the extension's service worker and was not run. The bridge now
+tries once more after half a second, and if that fails too, the agent is told that the command was not run and to reload the
+extension in chrome://extensions or restart Chrome, instead of only Chrome's own words. Other errors pass through unchanged.
+
 ## 1.33.0 (2026-11-27)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

@@ -306,7 +306,7 @@ function tryConnect(port) {
 
     try {
       // Include port so background.js knows which session owns this command
-      const result = await chrome.runtime.sendMessage({
+      const result = await sendTilBaggrund({
         type: 'mcp_command',
         port,
         pid,
@@ -340,6 +340,28 @@ function tryConnect(port) {
     clearTimeout(connectTimeout);
     ws.close();
   };
+}
+
+// 30/11-2026: «Could not establish connection. Receiving end does not exist.» betyder, at Chrome ikke fandt en lytter i
+// udvidelsens baggrundsdel (service workeren). Beskeden er altsaa IKKE leveret, og kommandoen er IKKE udfoert. Maalt 29/11 i
+// Gustavs Chrome: hvert kald fra tre chats svarede saadan i ni timer, til Chrome blev genstartet, og agenterne fik kun Chromes
+// raa ord. Et nyt forsoeg efter en kort pause er derfor sikkert (intet kan blive udfoert to gange); lykkes det heller ikke,
+// faar agenten en forklaring og et naeste skridt. Alle andre fejl sendes uaendret videre.
+const BAGGRUND_IKKE_NAAET = /Receiving end does not exist/i;
+async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await chrome.runtime.sendMessage(besked);
+    } catch (err) {
+      const tekst = (err && err.message) || String(err);
+      if (!BAGGRUND_IKKE_NAAET.test(tekst)) throw err;
+      if (i >= forsoeg) {
+        throw new Error('Browser MCP\'s background part in Chrome did not answer (Chrome: "' + tekst + '"), so the command was NOT run. '
+          + 'Reload the extension in chrome://extensions (the reload arrow on Agent360 Browser MCP) or restart Chrome, then try again.');
+      }
+      await new Promise((r) => setTimeout(r, pauseMs));
+    }
+  }
 }
 
 function updateStatus() {
