@@ -494,6 +494,7 @@ test('#132 delta M1-M9: de overlevende mutanter - det, der ellers ville slippe i
   await vent();
   assert.equal(m8.u.hent('emulering').get(1).applied, false, 'vores egen frakobling glemte at sige, at emuleringen ikke er paa');
   const bg9 = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+  // Udsnittet slutter ved naeste case (husets kildeskive-vagt: en skive maa ikke naa ind i nabo-blokken).
   const i = bg9.indexOf("case 'reattach_debugger'");
-  assert.match(bg9.slice(i, i + 1500), /emuFrakoblet\(tab\.id\)/, 'reattach_debugger siger ikke, at emuleringen er faldet af');
+  assert.match(bg9.slice(i, bg9.indexOf("\n    case '", i + 10)), /emuFrakoblet\(tab\.id\)/, 'reattach_debugger siger ikke, at emuleringen er faldet af');
 });

@@ -588,18 +588,21 @@ try {
   await proev('browser_emulate', 'viser siden i telefonbredde og saetter den tilbage', async () => {
     // #132 (1.35): Chromes egen emulering paa sessionens fane. Proeven maaler i SIDEN (innerWidth, beroering, tema), ikke kun i svaret.
     await kald('browser_navigate', { url: BASE });
-    const maal = async () => JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ w: window.innerWidth, dpr: window.devicePixelRatio, touch: navigator.maxTouchPoints, dark: matchMedia("(prefers-color-scheme: dark)").matches })' })).tekst.match(/\{.*\}/)[0]);
+    // Scriptets vaerdi staar i svarets result (som de andre tjek laeser den) - ikke i svarteksten, hvor den er escapet.
+    const maal = async () => JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ w: window.innerWidth, sw: screen.width, dpr: window.devicePixelRatio, touch: navigator.maxTouchPoints, dark: matchMedia("(prefers-color-scheme: dark)").matches })' })).data.result);
     const foer = await maal();
     const r = (await kald('browser_emulate', { preset: 'phone', color_scheme: 'dark' })).data;
     skalVaere(r?.ok === true && r.emulating?.width === 390 && r.emulating?.mobile === true, `emuleringen blev ikke sat: ${JSON.stringify(r).slice(0, 200)}`);
     const tlf = await maal();
-    skalVaere(tlf.w === 390 && tlf.dpr === 3 && tlf.touch > 0 && tlf.dark === true, `siden ser ikke en telefon: ${JSON.stringify(tlf)} (foer: ${JSON.stringify(foer)})`);
+    // Skaermen er 390 bred; layoutet kan vaere bredere (980), naar siden ikke har <meta name=viewport>, praecis som paa en rigtig
+    // telefon (maalt 30/11 i isoleret Chrome paa flow-siden). Derfor maales skaermens bredde, ikke layoutets.
+    skalVaere(tlf.sw === 390 && tlf.dpr === 3 && tlf.touch > 0 && tlf.dark === true, `siden ser ikke en telefon: ${JSON.stringify(tlf)} (foer: ${JSON.stringify(foer)})`);
     const liste = (await kald('browser_list_tabs', {})).data;
     skalVaere(liste?.tabs?.some((t) => t.emulating?.width === 390), 'list_tabs viser ikke, at fanen emuleres');
     const nul = (await kald('browser_emulate', { reset: true })).data;
     skalVaere(nul?.was_emulating === true && nul.emulating === null, `nulstillingen svarede forkert: ${JSON.stringify(nul).slice(0, 160)}`);
     const efter = await maal();
-    skalVaere(efter.w === foer.w && efter.dpr === foer.dpr && efter.dark === foer.dark, `siden kom ikke tilbage til sin egen stoerrelse: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
+    skalVaere(efter.w === foer.w && efter.sw === foer.sw && efter.dpr === foer.dpr && efter.dark === foer.dark, `siden kom ikke tilbage til sin egen stoerrelse: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
   });
   await proev('browser_pdf', 'gemmer siden som en PDF-fil i arbejdsmappen', async () => {
     // 1.35: Chrome laver PDF'en (Page.printToPDF), serveren skriver filen. Proeven laeser FILEN, ikke kun svaret.
