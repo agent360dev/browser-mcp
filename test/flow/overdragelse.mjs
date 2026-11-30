@@ -12,7 +12,8 @@
  *   4  switch_tab uden bring_to_front                                     -> ok, samme fane, Chrome viser den
  *   5  modproeve: en almindelig fejl paa en almindelig side (click paa en selector, der ikke findes) -> INGEN opskrift
  * Koeres i den isolerede browser: node scripts/flow-isoleret.mjs --koer test/flow/overdragelse.mjs
- * Exit 0 = alt groent · 1 = mindst én FEJL · 2 = IKKE MAALT (butikken kunne ikke naas - intet net).
+ * Exit 0 = alt groent · 1 = mindst én FEJL · 2 = IKKE MAALT (butikken kunne ikke naas, eller ikke en isoleret koersel) ·
+ * 3 = proeven selv kastede.
  * Computer MCP's halvdel (find vinduet, laes siden gennem tilgaengelighedstraeet) er Computer MCP-chattens; se
  * ~/.claude/plans/browsermcp-133/x5-overdragelse-3011/TIL-COMPUTER-MCP.md.
  */
@@ -24,6 +25,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROD = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+// Review 30/11: hele proeven hoerer til den isolerede browser. Koert direkte mod en persons Chrome ville den aabne butikken der,
+// goere fanen aktiv og afvise et samtykke paa vedkommendes vegne.
+if (!process.env.FLOW_CDP_PORT) {
+  console.log('IKKE MAALT: koer proeven i den isolerede browser (node scripts/flow-isoleret.mjs --koer test/flow/overdragelse.mjs).');
+  process.exit(2);
+}
 const BUTIK = 'https://chromewebstore.google.com/detail/jdehgalffmffhfhmmhaokfbfnafnmgcl';
 const vent = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -108,15 +115,27 @@ try {
       `fanen ${fane} mangler titel eller adresse: ${JSON.stringify(f)}`);
     dom('3 list_tabs giver sessionens navn (opskriftens ekstra spor)', typeof liste.data?.session === 'string' && liste.data.session.length > 0,
       `intet session-felt: ${liste.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
-    // 4 · switch_tab uden at tage skaermen
+    // 4 · switch_tab uden at tage skaermen. Review 30/11: butiksfanen var allerede den aktive, saa et switch_tab, der intet
+    // gjorde, bestod. Nu aabnes en anden fane foerst, og bagefter skal butiksfanen vaere den aktive i sit vindue.
+    const anden = (await kald('browser_navigate', { url: BASE, new_tab: true })).data?.tab_id;   // nye faner foedes inaktive
+    if (anden != null) await kald('browser_switch_tab', { tab_id: anden });
+    const foerSkift = ((await kald('browser_list_tabs', {})).data?.tabs || []).find((t) => t.id === fane);
+    dom('4 forudsaetning: butiksfanen er ikke aktiv, foer switch_tab kaldes', foerSkift && foerSkift.active === false,
+      `butiksfanen er stadig aktiv efter en ny fane: ${JSON.stringify(foerSkift)}`);
     const sk = await kald('browser_switch_tab', { tab_id: fane });
+    const efterSkift = ((await kald('browser_list_tabs', {})).data?.tabs || []).find((t) => t.id === fane);
+    dom('4 switch_tab goer butiksfanen synlig i sit vindue (aktiv)', efterSkift && efterSkift.active === true,
+      `butiksfanen blev ikke aktiv: ${JSON.stringify(efterSkift)}`);
     dom('4 switch_tab virker paa butiksfanen uden bring_to_front', !sk.fejl && sk.data?.id === fane, `svar: ${sk.tekst.replace(/\s+/g, ' ').slice(0, 200)}`);
     dom('4 switch_tab tog ikke vinduet frem', sk.data?.windowFocused !== true, `windowFocused ${sk.data?.windowFocused}`);
   }
   // 5 · modproeve: opskriften maa kun komme ved butikkens spaerre. MAALT 30/11 04.20: et klik paa en manglende selector svarer
   // med et JSON-fejlsvar, der aldrig gaar gennem forklarSkaevhed, saa mutanten «raad ved enhver fejl» bestod. En fane, der ikke
   // er sessionens, KASTER i udvidelsen og gaar samme vej som butikkens spaerre.
-  await kald('browser_navigate', { url: BASE });
+  // Review 30/11: opskriften lover, at navigate virker HERFRA - ogsaa vaek fra butiksfanen (en anden kodevej).
+  const vaek = await kald('browser_navigate', { url: BASE });
+  if (kode !== 2) dom('5 navigate virker fra butiksfanen og vaek fra den', !vaek.fejl && vaert(vaek.data?.url) === '127.0.0.1',
+    `svar: ${vaek.tekst.replace(/\s+/g, ' ').slice(0, 200)}`);
   const alm = await kald('browser_switch_tab', { tab_id: 999999999 }, 30000);
   dom('5 modproeve: en almindelig kastet fejl faar ingen overdragelse', alm.fejl && /does not belong to this session|No tab with id/i.test(alm.tekst) && !/HAND OVER/.test(alm.tekst),
     `svar: ${alm.tekst.replace(/\s+/g, ' ').slice(0, 200)}`);
