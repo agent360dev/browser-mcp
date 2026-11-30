@@ -18,7 +18,7 @@ command from every agent in this Chrome profile with `paused-by-user` (`sent: fa
 navigation, no click, no script, no screenshot, and no session is taken over. What an agent set up beforehand ends too: an
 armed `browser_handle_dialog` no longer answers a dialog, a `browser_network` capture stops, and a waiting `browser_ask_user`
 question is withdrawn. A long `browser_extract_list` stops at its next round with the rows it had; a short step that was
-already running may still finish. It holds across a restart of the extension, the toolbar icon shows `II`, and only you end
+already running may still finish. It holds across a restart of the extension, the extension's badge in the toolbar shows `II`, and only you end
 it, with **Resume agents**. If the extension cannot read whether you stopped, it does not run the command
 (`stop-state-unreadable`). The agent is told not to retry or work around it, and to carry on only after you resume.
 
