@@ -223,25 +223,28 @@ test('#132 review 1: «Stop all agents», forbindelsens slut eller reset, MENS e
     const s = sele({ langsom: (m) => (m === 'Emulation.setDeviceMetricsOverride' && !slip ? new Promise((ok) => { slip = () => ok({}); }) : {}) });
     const kald = s.emuler({ preset: 'phone' });
     for (let i = 0; i < 100 && !slip; i++) await vent(5);
-    await afbryd(s);
+    // (Ikke ventet paa: en nulstilling staar i fanens koe efter det kald, der koerer, og venter derfor paa det.)
+    const afbrudt = afbryd(s);
     await vent();
     slip();
     const r = ren(await kald);
+    await afbrudt;
     await vent();
     assert.equal(r.error, 'emulation-cleared', `${navn}: kaldet svarede ${JSON.stringify(r).slice(0, 160)}`);
     assert.equal(s.u.hent('emulering').size, 0, `${navn}: emuleringen blev husket`);
     assert.deepEqual(s.emu().slice(-4).map(([m]) => m), ['clearDeviceMetricsOverride', 'setTouchEmulationEnabled', 'setUserAgentOverride', 'setEmulatedMedia'], `${navn}: Chrome blev ikke nulstillet til sidst`);
     assert.deepEqual(s.emu().at(-3), ['setTouchEmulationEnabled', { enabled: false }]);
   }
-  // Et nyere kald, der kommer imens, vinder - og det gamle svarer, at det blev erstattet.
+  // Et nyere kald, der kommer imens, venter paa det gamle og vinder (fanens skrivninger koerer i én raekkefoelge).
   let slip = null;
   const s = sele({ langsom: (m, p) => (m === 'Emulation.setDeviceMetricsOverride' && p.width === 390 && !slip ? new Promise((ok) => { slip = () => ok({}); }) : {}) });
   const gammelt = s.emuler({ preset: 'phone' });
   for (let i = 0; i < 100 && !slip; i++) await vent(5);
-  const nyt = ren(await s.emuler({ preset: 'tablet' }));
+  const nyt = s.emuler({ preset: 'tablet' });
+  await vent();
   slip();
-  assert.equal(ren(await gammelt).error, 'emulation-cleared');
-  assert.equal(nyt.ok, true);
+  assert.equal(ren(await gammelt).ok, true);
+  assert.equal(ren(await nyt).ok, true);
   assert.equal(s.u.hent('emulering').get(1).width, 820, 'det nyeste kald vandt ikke');
 });
 
@@ -351,4 +354,136 @@ test('#132 review 7+10: forvalg er kun egne navne, reset staar alene, beroering 
   const r = ren(await boks.emuler({ preset: 'phone' }));
   assert.equal(r.error, 'dialog-open');
   assert.equal(boks.emu().length, 0, 'emuleringen blev sendt, mens en boks stod aaben');
+});
+
+// ── Efter delta-reviewet 30/11 (Opus): vinduet foer tilstanden saettes, to kald paa én gang, og det, der ikke blev sat paa igen ──
+
+test('#132 delta E1: Stop eller forbindelsens slut, mens kaldet venter paa debuggeren, saetter intet', async () => {
+  for (const [navn, afbryd] of [
+    ['Stop', (u) => u.fyr('storage.onChanged', { bmcpPauset: { newValue: { siden: 1 } } }, 'local')],
+    ['forbindelsens slut', (u) => u.hent('emuRydSession')(u.hent('sessions').get(9876))],
+  ]) {
+    let slip = null, koblet = false;
+    const emu = [];
+    const u = indlaesUdvidelse({ svar: {
+      // Tilkoblingen holdes tilbage: kaldet staar og venter paa debuggeren, da brugeren trykker Stop.
+      'debugger.attach': () => new Promise((ok) => { slip = () => { koblet = true; ok(); }; }),
+      'debugger.getTargets': () => [{ tabId: 1, attached: koblet }],
+      'tabs.get': (id) => ({ id, url: 'https://x.dk/', windowId: 1, active: true }), 'tabs.query': [{ id: 1, url: 'https://x.dk/', windowId: 1, active: true }],
+      'storage.session.get': () => ({}),
+      'debugger.sendCommand': (_m, metode) => { if (metode.startsWith('Emulation.')) emu.push(metode); return {}; },
+    } });
+    u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
+    const kald = u.hent('dispatch')(9876, 'emulate', { preset: 'phone' });
+    for (let i = 0; i < 100 && !slip; i++) await vent(5);
+    assert.ok(slip, `${navn}: kaldet naaede aldrig til tilkoblingen`);
+    await afbryd(u);
+    await vent();
+    slip();
+    const r = ren(await kald);
+    await vent(40);
+    assert.equal(r.error, 'emulation-cleared', `${navn}: et kald, der ventede paa debuggeren, satte emuleringen alligevel: ${JSON.stringify(r).slice(0, 160)}`);
+    assert.equal(u.hent('emulering').size, 0, `${navn}: tilstanden blev gemt`);
+    assert.ok(!emu.includes('Emulation.setDeviceMetricsOverride'), `${navn}: Chrome fik emuleringen efter Stop`);
+  }
+});
+
+test('#132 delta E2+E3: to kald paa én gang ender i det nyeste - ogsaa naar det aeldste fejler', async () => {
+  // E2: A er langsom paa sit foerste kald; B kommer imens. Chrome skal ende med B og intet af A.
+  let slip = null;
+  const s = sele({ langsom: (m, p) => (m === 'Emulation.setDeviceMetricsOverride' && p.width === 390 && !slip ? new Promise((ok) => { slip = () => ok({}); }) : {}) });
+  const a = s.emuler({ preset: 'phone', color_scheme: 'dark', user_agent: 'ProbeUA/1' });
+  for (let i = 0; i < 100 && !slip; i++) await vent(5);
+  const b = s.emuler({ preset: 'tablet' });
+  await vent();
+  slip();
+  const [ra, rb] = [ren(await a), ren(await b)];
+  assert.equal(ra.ok, true, 'det aeldste kald blev ikke faerdigt foer det nyeste');
+  assert.equal(rb.ok, true);
+  const sidste = s.emu().slice(-4);
+  assert.deepEqual(sidste, [['setDeviceMetricsOverride', { width: 820, height: 1180, deviceScaleFactor: 2, mobile: true }], ['setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }],
+    ['setUserAgentOverride', { userAgent: '' }], ['setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }]], 'Chrome endte i en blanding af de to kald');
+  assert.equal(s.u.hent('emulering').get(1).width, 820);
+  // E3: A fejler senere end B lykkes - A maa ikke nulstille B.
+  let afvis = null;
+  const f = sele({ langsom: (m, p) => (m === 'Emulation.setDeviceMetricsOverride' && p.width === 390 ? new Promise((_ok, nej) => { afvis = () => nej(new Error('nej')); }) : {}) });
+  const fa = f.emuler({ preset: 'phone' });
+  for (let i = 0; i < 100 && !afvis; i++) await vent(5);
+  const fb = f.emuler({ preset: 'tablet' });
+  await vent();
+  afvis();
+  assert.equal(ren(await fa).error, 'emulation-failed');
+  assert.equal(ren(await fb).ok, true);
+  assert.equal(f.u.hent('emulering').get(1).width, 820, 'det fejlede kald slettede det nyeste kalds tilstand');
+  assert.deepEqual(f.emu().at(-4)[0], 'setDeviceMetricsOverride', 'det fejlede kald nulstillede Chrome efter det nyeste');
+});
+
+test('#132 delta E4-E7: genanvendelse, der ikke blev faerdig, ingen aktiv fane, en frisk service worker, og reset som tekst', async () => {
+  // E4: budgettet slipper op midt i genanvendelsen - Chrome nulstilles, status siger det, og naeste vaerktoej proever igen.
+  const h = sele({ langsom: (m) => (h.langsomTouch && m === 'Emulation.setTouchEmulationEnabled' && h.langsomTouch-- ? new Promise((ok) => setTimeout(() => ok({}), 300)) : {}) });
+  await h.emuler({ preset: 'phone', color_scheme: 'dark' });
+  h.langsomTouch = 1; h.losriv();
+  h.u.hent('EMU_LOFT').genMs = 100;
+  h.ryd();
+  await h.u.hent('debuggerAttach')(1);
+  await vent(400);
+  assert.ok(h.emu().some(([m]) => m === 'clearDeviceMetricsOverride'), 'en halv genanvendelse blev ikke nulstillet');
+  const st = ren(await h.emuler({}));
+  assert.equal(st.emulating.applied, false);
+  assert.match(st.note, /putting it back did not finish/);
+  h.u.hent('EMU_LOFT').genMs = 1500;
+  h.ryd();
+  await h.u.hent('debuggerAttach')(1);   // hurtigvejen: debuggeren er koblet til, men emuleringen er ikke paa
+  assert.equal(h.emu()[0]?.[0], 'setDeviceMetricsOverride', 'det naeste vaerktoej proevede ikke igen');
+  assert.equal(ren(await h.emuler({})).emulating.applied, undefined, 'efter et lykket forsoeg staar den stadig som ikke paa');
+  // … og efter tre mislykkede forsoeg holder hurtigvejen op med at proeve.
+  const t = sele({ langsom: (m) => (t.nej && m.startsWith('Emulation.set') ? Promise.reject(new Error('nej')) : {}) });
+  await t.emuler({ preset: 'phone' });
+  t.nej = true; t.losriv();
+  await t.u.hent('debuggerAttach')(1);
+  for (let i = 0; i < 5; i++) await t.u.hent('debuggerAttach')(1);
+  assert.equal(t.u.hent('emulering').get(1).forsoeg, 3, 'hurtigvejen bliver ved med at proeve');
+  // E5: ingen aktiv fane - status viser sessionens emulerede faner, og reset rydder dem.
+  const e = sele({ faner: [1, 2] });
+  await e.emuler({ preset: 'phone' });
+  e.u.hent('sessions').get(9876).activeTabId = null;
+  const status = ren(await e.emuler({}));
+  assert.deepEqual(status.emulating_tabs, [{ tab_id: 1, emulating: { width: 390, height: 844, device_scale_factor: 3, mobile: true, touch: true } }]);
+  const nul = ren(await e.emuler({ reset: true }));
+  assert.deepEqual([nul.was_emulating, nul.cleared_tabs], [true, [1]]);
+  assert.equal(e.u.hent('emulering').size, 0);
+  // E6: en frakobling og en tilkobling, foer den gemte tilstand er laest.
+  let aflever;
+  const f = sele({ lager: new Promise((ok) => { aflever = () => ok({ bmcpEmulering: { 1: { ...TELEFON, applied: true } } }); }) });
+  f.losriv();
+  const attach = f.u.hent('debuggerAttach')(1);
+  await vent();
+  aflever();
+  await attach;
+  assert.equal(f.emu()[0]?.[0], 'setDeviceMetricsOverride', 'en tilkobling foer laesningen satte ikke emuleringen paa igen');
+  // E7: reset som tekst.
+  assert.equal(ren(await sele().emuler({ reset: 'true' })).error, 'invalid-value');
+});
+
+test('#132 delta M1-M9: de overlevende mutanter - det, der ellers ville slippe igennem', async () => {
+  // M4: den aktive fane skal vaere sessionens egen.
+  const m4 = sele();
+  m4.u.hent('emulering').set(2, { ...TELEFON, applied: true });
+  m4.u.hent('sessions').get(9876).activeTabId = 2;   // en fane, sessionen ikke ejer
+  assert.equal(ren(await m4.emuler({})).emulating, null, 'status viste en fremmed fanes emulering');
+  await m4.emuler({ reset: true });
+  assert.equal(m4.u.hent('emulering').has(2), true, 'reset ryddede en fremmed fane');
+  // M6-M7: enhedspixel-loftet, praecis paa graensen og i hoejden.
+  const m6 = sele();
+  assert.equal(ren(await m6.emuler({ width: 2048, height: 1024, device_scale_factor: 4 })).ok, true, 'praecis 8192 enhedspixels blev afvist');
+  assert.equal(ren(await m6.emuler({ width: 1000, height: 3000, device_scale_factor: 3 })).error, 'invalid-size', 'hoejden har intet loft');
+  // M8-M9: vores egen frakobling og reattach siger applied: false.
+  const m8 = sele();
+  await m8.emuler({ preset: 'phone' });
+  m8.u.hent('debuggerForceDetach')(1);
+  await vent();
+  assert.equal(m8.u.hent('emulering').get(1).applied, false, 'vores egen frakobling glemte at sige, at emuleringen ikke er paa');
+  const bg9 = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+  const i = bg9.indexOf("case 'reattach_debugger'");
+  assert.match(bg9.slice(i, i + 1500), /emuFrakoblet\(tab\.id\)/, 'reattach_debugger siger ikke, at emuleringen er faldet af');
 });

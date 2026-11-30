@@ -617,7 +617,12 @@ async function debuggerAttach(tabId) {
   // First check local cache — fast path
   if (debuggerAttached.has(tabId)) {
     // Verify with Chrome before trusting cache (cheap, ~1ms)
-    if (await verifyAttachedWithChrome(tabId)) return;
+    if (await verifyAttachedWithChrome(tabId)) {
+      // #132: lykkedes det ikke at saette emuleringen paa igen ved tilkoblingen, proeves det her (hoejst tre gange i alt).
+      const emu = emulering.get(tabId);
+      if (emu && emu.applied === false && (emu.forsoeg || 0) < 3) await emuGenanvend(tabId);
+      return;
+    }
     // Cache was stale — Chrome doesn't actually have us attached
     debuggerAttached.delete(tabId);
   }
@@ -641,6 +646,7 @@ async function debuggerAttach(tabId) {
         slaaSideDomaeneTil(tabId).catch(() => {});
         // #132: Chrome glemmer emuleringen ved frakobling. Den saettes paa igen her og VENTES paa (kun naar fanen har en),
         // saa det kald, der udloeste tilkoblingen, ikke ser siden i fuld bredde.
+        await emuleringKlar;   // en frisk service worker har maaske ikke laest den gemte tilstand endnu
         if (emulering.has(tabId)) await emuGenanvend(tabId);
         return;
       }
@@ -923,25 +929,50 @@ async function emuAnvend(tabId, ind, budgetMs = null) {
   await emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: ind.color_scheme || '' }] }, ms());
 }
 // Nulstil alt i Chrome - hvert kald for sig, saa ét, der fejler, ikke lader de andre staa.
-function emuNulstil(tabId) {
+function emuNulstil(tabId, ms = EMU_LOFT.sendMs) {
   return Promise.allSettled([
-    emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {}),
-    emuSend(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }),
-    emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }),
-    emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }),
+    emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {}, ms),
+    emuSend(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }, ms),
+    emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }, ms),
+    emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }, ms),
   ]);
 }
+// Alt, der skriver til en fanes emulering (et kald, en nulstilling, at saette den paa igen), koerer i én raekkefoelge pr. fane.
+// Review 30/11: to samtidige kald kunne ellers efterlade Chrome i en blanding, som hverken svarene eller tilstanden viste.
+const emuKaeder = new Map();   // tabId -> den seneste skrivning
+function emuKoe(tabId, fn) {
+  const nu = (emuKaeder.get(tabId) || Promise.resolve()).then(fn, fn);
+  const hale = nu.catch(() => {});
+  emuKaeder.set(tabId, hale);
+  hale.then(() => { if (emuKaeder.get(tabId) === hale) emuKaeder.delete(tabId); });
+  return nu;
+}
+// Taelles op, hver gang brugeren standser alle agenter (emuRydAlle) - og pr. session, naar dens forbindelse slutter. Et kald,
+// der ser taellingen skifte, mens det venter paa fanen eller debuggeren, saetter intet.
+let emuRydGen = 0;
 // Efter en NY tilkobling har Chrome glemt alt. Kaldes fra debuggerAttach og ventes paa, saa det naeste kald ser den rigtige side.
 async function emuGenanvend(tabId) {
-  const ind = emulering.get(tabId);
-  if (!ind) return;
-  try { await emuAnvend(tabId, ind, EMU_LOFT.genMs); if (emulering.get(tabId) === ind) ind.applied = true; } catch { ind.applied = false; }
-  emuGem();
+  return emuKoe(tabId, async () => {
+    const ind = emulering.get(tabId);
+    if (!ind) return;
+    const slut = Date.now() + EMU_LOFT.genMs;
+    try {
+      await emuAnvend(tabId, ind, EMU_LOFT.genMs);
+      if (emulering.get(tabId) === ind) { ind.applied = true; ind.forsoeg = 0; }
+    } catch {
+      // Halvt paa er vaerre end af: nulstil i resten af budgettet, og sig applied: false (naeste vaerktoej proever igen).
+      ind.applied = false; ind.forsoeg = (ind.forsoeg || 0) + 1;
+      await emuNulstil(tabId, Math.max(200, slut - Date.now()));
+    }
+    emuGem();
+  });
 }
 // Debuggeren er koblet fra: Chrome har glemt tilsidesaettelserne. Tilstanden huskes, men er ikke paa lige nu.
 function emuFrakoblet(tabId) {
-  const ind = emulering.get(tabId);
-  if (ind && ind.applied !== false) { ind.applied = false; emuGem(); }
+  emuleringKlar.then(() => {   // ogsaa naar den gemte tilstand endnu ikke er laest
+    const ind = emulering.get(tabId);
+    if (ind && ind.applied !== false) { ind.applied = false; ind.forsoeg = 0; emuGem(); }
+  });
 }
 // Nulstil en fanes emulering. send = false, naar fanen er lukket, eller debuggeren allerede er vaek (Chrome har selv ryddet).
 // altid: send nulstillingen, ogsaa naar intet huskes (reset - en nulstilling, der engang loeb tør for tid, kan have ladet noget staa).
@@ -949,14 +980,16 @@ async function emuRyd(tabId, send = true, altid = false) {
   await emuleringKlar;   // en frisk service worker har maaske ikke laest den gemte tilstand endnu
   const havde = emulering.delete(tabId);
   if (havde) emuGem();
-  if (send && (havde || altid)) await emuNulstil(tabId);   // er fanen vaek eller debuggeren koblet fra, fejler kaldene uden skade
+  if (send && (havde || altid)) await emuKoe(tabId, () => emuNulstil(tabId));   // er fanen vaek eller debuggeren koblet fra, fejler kaldene uden skade
   return havde;
 }
 function emuRydSession(session) {
+  session.emuRydGen = (session.emuRydGen || 0) + 1;   // et kald i gang for denne session saetter intet bagefter
   const egne = [...session.tabIds];   // som de er NU: sessionen kan vaere vaek, naar den gemte tilstand er laest
   emuleringKlar.then(() => { for (const tabId of egne) if (emulering.has(tabId)) emuRyd(tabId).catch(() => {}); });
 }
 function emuRydAlle() {
+  emuRydGen++;   // et kald i gang saetter intet bagefter
   emuleringKlar.then(() => { for (const tabId of [...emulering.keys()]) emuRyd(tabId).catch(() => {}); });
 }
 function emuUd(ind) {
@@ -9510,49 +9543,65 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
       const session = getSession(port);
       const ingenParametre = !['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'].some((k) => params[k] != null);
+      if (params.reset != null && typeof params.reset !== 'boolean') return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset is true or false.' };
       if (params.reset === true || ingenParametre) {
-        // Status og nulstilling slaar ikke fanen op (det kan oprette en tom fane): de gaelder sessionens aktive fane, som den er.
+        // Status og nulstilling slaar ikke fanen op (det kan oprette en tom fane): de gaelder sessionens aktive fane, som den er
+        // - og er der ingen aktiv fane, alle sessionens faner med en emulering.
         const tabId = session.activeTabId != null && session.tabIds.has(session.activeTabId) ? session.activeTabId : null;
+        const andre = tabId != null ? [] : [...session.tabIds].filter((id) => emulering.has(id));
         if (params.reset === true) {
           if (!ingenParametre) return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset: true stands alone: call once to clear, then again with the new emulation.' };
-          if (tabId == null) return { ok: true, tab_id: null, emulating: null, was_emulating: false, note: 'This session has no tab yet, so nothing was being emulated.' };
+          if (tabId == null) {
+            for (const id of andre) await emuRyd(id, true, true);
+            return { ok: true, tab_id: null, emulating: null, was_emulating: andre.length > 0, ...(andre.length ? { cleared_tabs: andre } : {}),
+              note: andre.length ? `No tab is active; the emulation was cleared on tab ${andre.join(' and ')}.` : 'This session has no active tab, and none of its tabs was being emulated.' };
+          }
           const havde = await emuRyd(tabId, true, true);
           return { ok: true, tab_id: tabId, emulating: null, was_emulating: havde,
             note: havde ? 'The emulation was cleared: the tab shows the page at its own size again.' : 'Nothing was being emulated on this tab.' };
         }
-        const nu = tabId == null ? null : emuUd(emulering.get(tabId));
+        if (tabId == null) {
+          return { ok: true, tab_id: null, emulating: null, ...(andre.length ? { emulating_tabs: andre.map((id) => ({ tab_id: id, emulating: emuUd(emulering.get(id)) })) } : {}),
+            note: andre.length ? `No tab is active; tab ${andre.join(' and ')} of this session ${andre.length > 1 ? 'are' : 'is'} emulated (emulating_tabs).` : 'This session has no active tab, and none of its tabs is being emulated.' };
+        }
+        const nu = emuUd(emulering.get(tabId));
         return { ok: true, tab_id: tabId, emulating: nu, note: !nu ? 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.'
-          : nu.applied === false ? 'This tab has an emulation, but Chrome detached the debugger, so it is not on right now. It is put back by the next tool that uses the debugger on this tab (browser_navigate, browser_screenshot, browser_click …). ' + SLUT
+          : nu.applied === false ? 'This tab has an emulation, but it is not on right now (Chrome detached the debugger, or putting it back did not finish). It is put back by the next tool that uses the debugger on this tab (browser_navigate, browser_screenshot, browser_click …). ' + SLUT
             : 'This tab is being emulated. ' + SLUT };
       }
       const laest = emuLaes(params);
       if (laest.fejl) return laest.fejl;
+      // Taellingerne laeses FOER fanen og debuggeren: trykkes Stop, eller slutter forbindelsen, mens vi venter paa dem, saettes intet.
+      const genFoer = emuRydGen, sessGenFoer = session.emuRydGen || 0;
       const tab = await getSessionTab(port, false);
       if (dialogFaner.get(tab.id)?.boks) {
         return { ok: false, error: 'dialog-open', tab_id: tab.id, note: 'A JavaScript dialog is open on this tab, and the emulation was not changed. Answer it with browser_handle_dialog first.' };
       }
       await debuggerAttach(tab.id);
       const ind = { ...laest.ind, applied: true };
-      // Tilstanden saettes FOER kaldene til Chrome: trykker brugeren «Stop all agents», eller slutter forbindelsen, mens de
-      // koerer, rydder de fanen ud af tabellen - og saa maa dette kald ikke lade emuleringen staa bagefter.
-      emulering.set(tab.id, ind);
-      emuGem();
-      try {
-        await emuAnvend(tab.id, ind);
-      } catch (e) {
-        // Halvt sat er vaerre end ikke sat: nulstil, og glem tilstanden (hvis den stadig er vores).
-        if (emulering.get(tab.id) === ind) { emulering.delete(tab.id); emuGem(); }
-        await emuNulstil(tab.id);
-        return { ok: false, error: 'emulation-failed', tab_id: tab.id, emulating: null, detail: String(e?.message || e).slice(0, 200),
+      const RYDDET = { ok: false, error: 'emulation-cleared', tab_id: tab.id,
+        note: 'The emulation was cleared while this call was running (the user stopped all agents, or the connection ended), so this one was not kept and nothing is being emulated by it.' };
+      const udfald = await emuKoe(tab.id, async () => {
+        if (pausetNu || emuRydGen !== genFoer || (session.emuRydGen || 0) !== sessGenFoer) return { ryddet: true };
+        // Tilstanden saettes FOER kaldene til Chrome: rydder Stop eller forbindelsens slut den imens, ser vi det bagefter - og
+        // deres nulstilling staar i koeen efter os, saa den vinder i Chrome.
+        emulering.set(tab.id, ind);
+        emuGem();
+        try {
+          await emuAnvend(tab.id, ind);
+        } catch (e) {
+          // Halvt sat er vaerre end ikke sat: er tilstanden stadig vores, nulstilles den (et nyere kald kan ikke vaere kommet imellem).
+          if (emulering.get(tab.id) === ind) { emulering.delete(tab.id); emuGem(); await emuNulstil(tab.id); }
+          return { fejl: e };
+        }
+        return { beholdt: emulering.get(tab.id) === ind };
+      });
+      if (udfald.ryddet) return { ...RYDDET, emulating: null };
+      if (udfald.fejl) {
+        return { ok: false, error: 'emulation-failed', tab_id: tab.id, emulating: null, detail: String(udfald.fejl?.message || udfald.fejl).slice(0, 200),
           note: 'Chrome did not accept the emulation, and it was cleared again. Nothing is being emulated on this tab.' };
       }
-      if (emulering.get(tab.id) !== ind) {
-        // Ryddet imens (Stop, forbindelsens slut, reset, eller et nyere kald, som saa har sat sin egen): er fanen ude af
-        // tabellen, sendes nulstillingen igen EFTER vores egne kald, saa den vinder i Chrome.
-        if (!emulering.has(tab.id)) await emuNulstil(tab.id);
-        return { ok: false, error: 'emulation-cleared', tab_id: tab.id, emulating: emuUd(emulering.get(tab.id)),
-          note: 'The emulation was cleared or replaced while this call was running (the user stopped all agents, the connection ended, or another call came in), so this one was not kept.' };
-      }
+      if (!udfald.beholdt) return { ...RYDDET, emulating: emuUd(emulering.get(tab.id)) };
       return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
         note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
           (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
