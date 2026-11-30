@@ -965,3 +965,27 @@ test('#134 r6 W1+W3+V21-V24: wait_for_network - binaert, for stort, status med, 
   const beskrivelse = (await import('../mcp-server/tools.js')).TOOLS.find((x) => x.name === 'browser_wait_for_network').description;
   assert.match(beskrivelse, /a binary body or one over 400,000 characters is not shown/);
 });
+
+test('#134 r6 mutanter: indlejrede, kodede adresser i Location, Link og JSON; en overskrift ved siden af en vaerdi; stop under start', async () => {
+  const { u } = sele();
+  const S = 'S3CR3Tindlejret';
+  const indlejret = '/cb?next=' + encodeURIComponent('/x?token=' + S);   // kun adresse-reglen afkoder parametrene
+  const h = ren(u.hent('netRensHeaders')({ Location: indlejret, Link: `<${indlejret}>; rel="next"` }));
+  assert.ok(!h.Location.includes(S), `Location: ${h.Location}`);
+  assert.ok(!h.Link.includes(S), `Link: ${h.Link}`);
+  const J = (o) => u.hent('netRensTekst')(JSON.stringify(o), 'application/json').tekst;
+  assert.ok(!J({ next: indlejret }).includes(S), J({ next: indlejret }));
+  // En overskrift med mellemrum er ikke et felt-navn: vaerdien ved siden af vises.
+  assert.equal(J({ label: 'Tokens used', value: 1200 }), '{"label":"Tokens used","value":1200}');
+  // Stoppes optagelsen, mens den venter paa Chrome, slukkes Network igen.
+  const kald = [];
+  let slip;
+  const v = indlaesUdvidelse({ svar: { 'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 7, attached: true }],
+    'debugger.sendCommand': (_m, metode) => { kald.push(metode); return metode === 'Network.enable' ? new Promise((ok) => { slip = ok; }) : {}; } } });
+  const start = v.hent('netStart')(7, 'S');
+  for (let i = 0; i < 100 && !slip; i++) await new Promise((r) => setTimeout(r, 10));
+  await v.hent('netStop')(7, 'S');
+  slip({});
+  assert.equal(ren(await start).error, 'not-capturing');
+  assert.ok(kald.includes('Network.disable'), 'Network blev staaende taendt, da optagelsen blev stoppet under start');
+});
