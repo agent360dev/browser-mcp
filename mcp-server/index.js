@@ -1872,7 +1872,10 @@ function forklarSkaevhed(besked) {
   // bare afvisningen - og den skal sige HVORDAN det andet vaerktoej finder den rigtige fane.
   // Unwrap only the debuggerAttach wrapper emitted by this extension. A path or
   // another error that merely quotes the diagnostic must keep its own meaning.
-  const butikBesked = String(besked || '').replace(
+  // X5 (30/11-2026, MAALT i isoleret Chrome paa butikkens side): browser_execute_script saetter sin egen saetning foran
+  // («The code was not run (nothing was sent): Debugger attach failed …»), saa raadet udeblev netop for det vaerktoej, og
+  // agenten fik de raa ord. Saetningen skrælles af foer genkendelsen; svaret bærer stadig hele beskeden, «not run» med.
+  const butikBesked = String(besked || '').replace(/^The code was not run \(nothing was sent\): /, '').replace(
     /^Debugger attach failed after 3 attempts \(tab \d+\)\. Last: (.*?)\. If persistent: [\s\S]*$/, '$1');
   if (/^(?:Debugger attach failed:\s*)?The extensions gallery cannot be scripted\.?$/i.test(butikBesked)) {
     return `Error: ${besked}\n\n` +

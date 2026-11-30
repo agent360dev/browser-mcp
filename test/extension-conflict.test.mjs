@@ -554,6 +554,14 @@ test('butiks-raadet kun ved Chromes egen fejl, og trin 1 lover ikke gruppenavnet
   // Udvidelsens egen indpakning af debuggerAttach skal stadig genkendes.
   const indpakket = f('Debugger attach failed after 3 attempts (tab 12). Last: The extensions gallery cannot be scripted.. If persistent: reload the tab');
   assert.match(indpakket, /HAND OVER/, 'udvidelsens debugger-indpakning genkendes ikke laengere');
+  // X5 (30/11, MAALT i isoleret Chrome): execute_script saetter «The code was not run (nothing was sent): » foran indpakningen,
+  // og raadet udeblev. Det skal komme, og svaret skal stadig sige, at koden ikke koerte.
+  const ikkeKoert = f('The code was not run (nothing was sent): Debugger attach failed after 3 attempts (tab 12). Last: The extensions gallery cannot be scripted.. If persistent: reload the tab');
+  assert.match(ikkeKoert, /HAND OVER/, 'execute_script paa butikken faar ikke overdragelsen');
+  assert.match(ikkeKoert, /The code was not run \(nothing was sent\)/, 'svaret mister, at koden ikke koerte');
+  // Og kun den ene saetning skrælles: en anden fejl, der citerer spaerren, er stadig sin egen.
+  assert.doesNotMatch(f('The code was not run (nothing was sent): EACCES The extensions gallery cannot be scripted. here'), /HAND OVER/,
+    'en fremmed fejl med saetningen midt i gav butiksraadet');
   // F3: en fane aabnet med eget_vindue har ingen gruppe, saa gruppenavnet alene finder ikke vinduet.
   assert.match(f('The extensions gallery cannot be scripted.'), /the group label alone does not identify the window/,
     'trin 1 lover stadig, at gruppenavnet udpeger vinduet');

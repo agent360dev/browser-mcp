@@ -177,6 +177,14 @@ async function main() {
     '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${join(d, 'profil')}`, `--load-extension=${join(d, 'ext')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
+    // MAALT 24/11-2026: uden dette flag spoerger test-Chrome Mac'ens noeglering om noeglen til cookie-lageret.
+    // Paa en Mac, hvor det opslag haenger, bliver cookie-lageret aldrig klar, og hvert kald fra offscreen-dokumentet
+    // til 127.0.0.1 staar stille (de baerer cookies, fordi udvidelsen har adgang til vaerten): harServer() svarer
+    // «false» efter sine 400 ms, og broen finder aldrig serveren - «Udvidelsen forbandt ikke», set lokalt fra 21/11.
+    // Maalt begge veje i samme browser: fetch med credentials:'omit' svarede 426 paa 2 ms, mens standardkaldet hang
+    // i 6 s; med flaget svarede harServer() true paa 2 ms. GitHubs Mac har en frisk noeglering og maerker intet.
+    // Flaget aendrer kun test-browseren, ikke udvidelsen, og er det samme, Puppeteer og Playwright altid saetter.
+    '--use-mock-keychain',
     // ⛔ HER STOD tre flag mod Chromes lokalnetvaerks-tilladelse. De var et GAET, og de gjorde
     // det VAERRE: koerslen foer dem var groen, og 0 af 6 efter. Fjernet igen.
     // Laeren staar i MISSION-filen: en aendring der ikke er maalt til at hjaelpe, skal ud igen -
@@ -364,6 +372,8 @@ async function main() {
   // Aftrykket skal tages af den kopi Chrome faktisk koerer, ikke af repoet - de afviger i
   // PRAECIS ét tal, standard-portomraadet. Det siges hoejt her, saa ingen tror det er repoet.
   miljoe.BMCP_UDVIDELSE_MAPPE = join(d, 'ext');
+  // BM23 (30/11-2026): flowet spoerger browserens egen faneliste (close_tab skal lukke fanen i Chrome, ikke kun i sessionen).
+  miljoe.FLOW_CDP_PORT = String(CDP_PORT);
   console.log('⚠️  Maales paa repoets extension/ med ÉN linje aendret: standard-portomraadet.');
   delete miljoe.FLOW_VINDUE_X;
   console.log('── ' + (KOER ? KOER.join(' ') : 'Flow-spaerren') + ', isoleret ' + '─'.repeat(30) + '\n');
