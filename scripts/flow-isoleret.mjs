@@ -372,6 +372,8 @@ async function main() {
   // Aftrykket skal tages af den kopi Chrome faktisk koerer, ikke af repoet - de afviger i
   // PRAECIS ét tal, standard-portomraadet. Det siges hoejt her, saa ingen tror det er repoet.
   miljoe.BMCP_UDVIDELSE_MAPPE = join(d, 'ext');
+  // BM23 (30/11-2026): flowet spoerger browserens egen faneliste (close_tab skal lukke fanen i Chrome, ikke kun i sessionen).
+  miljoe.FLOW_CDP_PORT = String(CDP_PORT);
   console.log('⚠️  Maales paa repoets extension/ med ÉN linje aendret: standard-portomraadet.');
   delete miljoe.FLOW_VINDUE_X;
   console.log('── ' + (KOER ? KOER.join(' ') : 'Flow-spaerren') + ', isoleret ' + '─'.repeat(30) + '\n');
