@@ -362,6 +362,8 @@ test('#132 delta E1: Stop eller forbindelsens slut, mens kaldet venter paa debug
   for (const [navn, afbryd] of [
     ['Stop', (u) => u.fyr('storage.onChanged', { bmcpPauset: { newValue: { siden: 1 } } }, 'local')],
     ['forbindelsens slut', (u) => u.hent('emuRydSession')(u.hent('sessions').get(9876))],
+    // Stop og straks Fortsæt, mens kaldet venter: brugeren standsede det, der var i gang - det maa ikke tage effekt bagefter.
+    ['Stop og Fortsaet', async (u) => { await u.fyr('storage.onChanged', { bmcpPauset: { newValue: { siden: 1 } } }, 'local'); await u.fyr('storage.onChanged', { bmcpPauset: { newValue: null } }, 'local'); }],
   ]) {
     let slip = null, koblet = false;
     const emu = [];
@@ -461,6 +463,14 @@ test('#132 delta E4-E7: genanvendelse, der ikke blev faerdig, ingen aktiv fane, 
   aflever();
   await attach;
   assert.equal(f.emu()[0]?.[0], 'setDeviceMetricsOverride', 'en tilkobling foer laesningen satte ikke emuleringen paa igen');
+  // … og en FRAKOBLING, foer den gemte tilstand er laest, siger bagefter applied: false.
+  let aflever2;
+  const g = sele({ lager: new Promise((ok) => { aflever2 = () => ok({ bmcpEmulering: { 1: { ...TELEFON, applied: true } } }); }) });
+  await g.u.fyr('debugger.onDetach', { tabId: 1 }, 'canceled_by_user');
+  await vent();
+  aflever2();
+  await vent(40);
+  assert.equal(ren(await g.emuler({})).emulating.applied, false, 'en frakobling foer laesningen blev glemt');
   // E7: reset som tekst.
   assert.equal(ren(await sele().emuler({ reset: 'true' })).error, 'invalid-value');
 });
