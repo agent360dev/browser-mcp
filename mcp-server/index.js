@@ -74,6 +74,8 @@ function skaermStiInde(sti) {
   }  return targetPath;
 }
 
+// 1.35 browser_pdf: serverens eget loft (ca. 24 MB PDF) - det samme som udvidelsens, men afgjort her igen.
+const PDF_MAKS_BASE64 = proeveFrist('BROWSER_MCP_TEST_PDF_MAX_BASE64', 32 * 1024 * 1024);   // kan saenkes i proever, som kaldets frist
 const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
   'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed']);
@@ -1763,17 +1765,32 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
 
     // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
     // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.
+    // Alt, der kan afgoeres uden Chrome, afgoeres her (review 30/11): ogsaa NUL, for lange navne, en fil som forfader og et
+    // maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse hele serveren.
     if (name === 'browser_pdf') {
       if (!args || typeof args.path !== 'string' || !args.path.trim()) {
         throw new Error('path is required: where to save the PDF, inside the working directory (e.g. "pdf/page.pdf"). No PDF was made.');
       }
-      const oensket = resolve(process.cwd(), String(args.path));
+      const raa = String(args.path);
+      if (raa.includes('\0')) throw new Error('path contains a NUL character. No PDF was made.');
+      if (raa.startsWith('~')) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
+      const oensket = resolve(process.cwd(), raa);
       if (!/\.pdf$/i.test(oensket)) {
         throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
       }
+      if (oensket.split(sep).some((del) => Buffer.byteLength(del) > 255)) throw new Error('A name in path is longer than 255 bytes, which no file system here takes. No PDF was made.');
       let st = null; try { st = lstatSync(oensket); } catch {}
       if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
       skaermStiInde(args.path);   // arbejdsmappen og links
+      if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no PDF was made. Choose another name.`);
+      // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
+      let forfader = dirname(oensket);
+      for (;;) {
+        let fst = null; try { fst = statSync(forfader); } catch {}
+        if (fst) { if (!fst.isDirectory()) throw new Error(`${forfader} is a file, not a folder, so nothing can be saved under it. No PDF was made.`); break; }
+        if (dirname(forfader) === forfader) break;
+        forfader = dirname(forfader);
+      }
       if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
         throw new Error(`A file already exists at ${oensket}, and no PDF was made. Pass overwrite: true to replace it, or choose another name.`);
       }
@@ -1789,24 +1806,39 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
                     AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
     const result = await sendToExtension(method, args || {}, timeout, bane);
 
-    if (name === 'browser_pdf' && result && result.ok === true && typeof result.pdf === 'string') {
-      const targetPath = skaermStiInde(args.path);   // igen lige foer skrivningen: det, stien peger paa, kan vaere skiftet imens
-      const data = Buffer.from(result.pdf, 'base64');
-      // Kun det, der ER en PDF, skrives: udvidelsen er den anden ende af en lokal forbindelse, ikke en kilde, vi stoler blindt paa.
-      if (data.length < 5 || data.subarray(0, 5).toString('latin1') !== '%PDF-') {
-        throw new Error('The extension answered with data that is not a PDF, and nothing was written.');
-      }
-      mkdirSync(dirname(targetPath), { recursive: true });
-      try {
-        writeFileSync(targetPath, data, { flag: args.overwrite === true ? 'w' : 'wx' });   // wx er atomisk: findes filen, skrives intet
-      } catch (e) {
-        if (e && e.code === 'EEXIST') {
-          throw new Error(`A file already exists at ${targetPath}, and nothing was written. Pass overwrite: true to replace it, or choose another name.`);
+    if (name === 'browser_pdf') {
+      if (result && result.ok === true) {
+        // Udvidelsen er den anden ende af en lokal forbindelse, ikke en kilde, vi stoler blindt paa: stoerrelse og indhold
+        // afgoeres her igen, og intet af det gaar ud til modellen.
+        if (typeof result.pdf !== 'string' || !result.pdf) throw new Error('The extension answered without PDF data, and nothing was written.');
+        if (result.pdf.length > PDF_MAKS_BASE64) {
+          throw new Error(`The extension answered with about ${Math.round(result.pdf.length * 3 / 4 / 1048576)} MB, more than this tool carries (${Math.round(PDF_MAKS_BASE64 * 3 / 4 / 1048576)} MB), and nothing was written.`);
         }
-        throw e;
+        const targetPath = skaermStiInde(args.path);   // igen lige foer skrivningen: det, stien peger paa, kan vaere skiftet imens
+        let st = null; try { st = lstatSync(targetPath); } catch {}
+        if (st && !st.isFile()) throw new Error(`${targetPath} is not a regular file, and nothing was written. Choose another name.`);
+        const data = Buffer.from(result.pdf, 'base64');
+        // Kun det, der ER en PDF ved sin begyndelse og sin slutning, skrives.
+        if (data.length < 12 || data.subarray(0, 5).toString('latin1') !== '%PDF-' || !data.subarray(Math.max(0, data.length - 1024)).includes('%%EOF')) {
+          throw new Error('The extension answered with data that is not a PDF, and nothing was written.');
+        }
+        mkdirSync(dirname(targetPath), { recursive: true });
+        try {
+          writeFileSync(targetPath, data, { flag: args.overwrite === true ? 'w' : 'wx' });   // wx er atomisk: findes filen, skrives intet
+        } catch (e) {
+          if (e && e.code === 'EEXIST') {
+            throw new Error(`A file already exists at ${targetPath}, and nothing was written. Pass overwrite: true to replace it, or choose another name.`);
+          }
+          throw e;
+        }
+        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, saved: targetPath, bytes: data.length, url: result.url, title: result.title,
+          format: result.format, landscape: result.landscape }, null, 2) }] };
       }
-      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, saved: targetPath, bytes: data.length, url: result.url, title: result.title,
-        format: result.format, landscape: result.landscape }, null, 2) }] };
+      // Alt andet er en fejl: udvidelsens fejlkode gaar videre som fejl, og PDF-data gaar aldrig ud til modellen.
+      const ud = result && typeof result === 'object' ? { ...result } : { ok: false, error: 'pdf-failed', note: 'The extension answered without a result, and nothing was saved.' };
+      delete ud.pdf;
+      if (ud.ok !== false) { ud.ok = false; if (!ud.error) ud.error = 'pdf-failed'; }
+      return { content: [{ type: 'text', text: JSON.stringify(ud, null, 2) }], isError: true };
     }
 
     if (name === 'browser_screenshot' && result?.image) {

@@ -16,19 +16,20 @@ and `height`. One call replaces the tab's whole emulation and the answer shows w
 chat's connection ends, and when the user presses "Stop all agents"; if Chrome detaches the debugger in between, it is put
 back on the next call. With `browser_pdf` and `browser_network` below, that makes 45 tools.
 
-**`browser_pdf`: save the page as a PDF file.** What Chrome's Print → Save as PDF gives, without the dialog and without
-bringing Chrome forward: `path` (required, ends in `.pdf`), and optionally `format` (A4, Letter, Legal, A3), `landscape`,
-`scale`, `page_ranges` and `print_background`. The file is written by the server under the same rules as a screenshot path:
-only inside the working directory (also through links), and an existing file is replaced only with `overwrite: true`; all of
-it is checked before Chrome makes the PDF, and only PDF data is written. The page is laid out for print, so it can look
-different from the screen.
+**`browser_pdf`: save the page as a PDF file.** The way Chrome's Print → Save as PDF does, without the dialog and without
+bringing Chrome forward; unlike the dialog's defaults there are no headers or footers, and backgrounds are printed. `path`
+is required and ends in `.pdf`; `format` (A4, Letter, Legal, A3), `landscape`, `scale`, `page_ranges`, `print_background` and
+`prefer_css_page_size` are optional. The file is written by the server under the same rules as a screenshot path: only inside
+the working directory (also through links), an existing file is replaced only with `overwrite: true`, and something that is
+not a regular file is never written to. The path is checked before Chrome makes the PDF and again right before the write, and
+only data that begins and ends as a PDF is written. The page is laid out for print, so it can look different from the screen.
 
 **One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
 command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
 navigation, no click, no script, no screenshot, and no session is taken over. What an agent set up beforehand ends too: an
 armed `browser_handle_dialog` no longer answers a dialog, a `browser_network` capture stops, and a waiting `browser_ask_user`
 question is withdrawn. A long `browser_extract_list` stops at its next round with the rows it had; a short step that was
-already running may still finish. It holds across a restart of the extension, the toolbar icon shows `II`, and only you end
+already running may still finish. It holds across a restart of the extension, the extension's badge in the toolbar shows `II`, and only you end
 it, with **Resume agents**. If the extension cannot read whether you stopped, it does not run the command
 (`stop-state-unreadable`). The agent is told not to retry or work around it, and to carry on only after you resume.
 
@@ -43,11 +44,12 @@ passwords travel. URLs and headers are redacted when a request is captured, so n
 redacted before it is cut: `Authorization`, `Cookie`, `Set-Cookie` and other secret-looking headers, token-like parameters
 and keys - also inside `Location` and `Referer`, and in a URL inside a body - a value that repeats a secret-named field, and
 values shaped like a JWT, a Bearer token or a well-known API key show as `REDACTED`. In an error response a message under
-such a name stays readable (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
+such a name stays readable when it stands in a list or under `error`, `errors` or `detail` (`"password": ["is too short"]`). The rules go by name and shape, so a secret under another name
 is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by
-accident, not a wall: `browser_wait_for_network`, `browser_get_cookies` and `browser_execute_script` return what they are asked
-for. A capture belongs to the chat that started it; a chat can hold two at a time, and a capture ends with the chat's
-connection or when it has not been read for 10 minutes.
+accident, not a wall: `browser_get_cookies`, `browser_get_local_storage` and `browser_execute_script` return what they are
+asked for. **Changed:** `browser_wait_for_network` now redacts the URL and the body it returns by the same rules; before, a
+token in the response it waited for came back as it was. A capture belongs to the chat that started it; a chat can hold two
+at a time, and a capture ends with the chat's connection or when it has not been read for 10 minutes.
 
 **`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
 [@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
