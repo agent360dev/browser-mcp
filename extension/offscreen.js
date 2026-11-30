@@ -344,8 +344,9 @@ function tryConnect(port) {
 
 // 30/11-2026: «Could not establish connection. Receiving end does not exist.» betyder, at Chrome ikke fandt en lytter i
 // udvidelsens baggrundsdel (service workeren). Beskeden er altsaa IKKE leveret, og kommandoen er IKKE udfoert. Maalt 29/11 i
-// Gustavs Chrome: hvert kald fra tre chats svarede saadan i ni timer, til Chrome blev genstartet, og agenterne fik kun Chromes
-// raa ord. Et nyt forsoeg efter en kort pause er derfor sikkert (intet kan blive udfoert to gange); lykkes det heller ikke,
+// Gustavs Chrome: hvert kald fra denne og mindst én anden chat, og fra en frisk 1.33.0-server, svarede saadan fra 12.55, til Chrome
+// genstartede 21.42, og agenterne fik kun Chromes raa ord. Chrome melder kun dette, naar ingen lytter fik beskeden (Chromium:
+// extension_message_port.cc, CloseChannel uden port_was_created_), saa et nyt forsoeg efter en kort pause er sikkert; lykkes det heller ikke,
 // faar agenten en forklaring og et naeste skridt. Alle andre fejl sendes uaendret videre.
 const BAGGRUND_IKKE_NAAET = /Receiving end does not exist/i;
 async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {

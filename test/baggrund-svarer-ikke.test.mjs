@@ -23,13 +23,15 @@ function udklip(navn) {
 }
 const KONST = (kilde.match(/const BAGGRUND_IKKE_NAAET = [^\n]+/) || [])[0];
 
-async function koer(svar) {
+async function koer(svar, { valg = { pauseMs: 0 } } = {}) {
   assert.ok(KONST, 'BAGGRUND_IKKE_NAAET findes ikke i offscreen.js');
   const kald = [];
   const chrome = { runtime: { sendMessage: async (b) => { kald.push(b); const s = svar[Math.min(kald.length - 1, svar.length - 1)]; if (s instanceof Error) throw s; return s; } } };
-  const fn = new Function('chrome', 'setTimeout', `${KONST}\n${udklip('sendTilBaggrund')}\nreturn sendTilBaggrund;`)(chrome, (f) => f());
-  try { return { resultat: await fn({ type: 'mcp_command', method: 'browser_list_tabs' }, { pauseMs: 0 }), kald }; }
-  catch (e) { return { fejl: e.message, kald }; }
+  const pauser = [];
+  const fn = new Function('chrome', 'setTimeout', `${KONST}\n${udklip('sendTilBaggrund')}\nreturn sendTilBaggrund;`)(chrome, (f, ms) => { pauser.push(ms); f(); });
+  const besked = { type: 'mcp_command', method: 'browser_list_tabs' };
+  try { return { resultat: await (valg === null ? fn(besked) : fn(besked, valg)), kald, pauser }; }   // null = produktets standardvaerdier
+  catch (e) { return { fejl: e.message, kald, pauser }; }
 }
 const RAA = new Error('Could not establish connection. Receiving end does not exist.');
 
@@ -61,7 +63,30 @@ test('andre fejl fra baggrundsdelen gives uaendret videre uden nyt forsoeg (de k
   assert.equal(r.kald.length, 1);
 });
 
+// review R 30/11: de farlige fejl er dem, der kommer EFTER levering - de maa aldrig proeves igen (dobbelt klik eller udfyldning)
+test('fejl efter levering proeves aldrig igen: Chromes tekster for en lukket kanal og en ugyldig udvidelse gives uaendret videre', async () => {
+  for (const tekst of [
+    'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received',
+    'The message port closed before a response was received.',
+    'Extension context invalidated.',
+  ]) {
+    const r = await koer([new Error(tekst), { tabs: [] }]);
+    assert.equal(r.fejl, tekst, tekst);
+    assert.equal(r.kald.length, 1, 'proevet igen efter: ' + tekst);
+  }
+});
+
+test('pausen foer det nye forsoeg er en halv sekund som standard', async () => {
+  const r = await koer([new Error('Could not establish connection. Receiving end does not exist.'), { ok: 1 }], { valg: null });
+  assert.deepEqual(r.resultat, { ok: 1 });
+  assert.deepEqual(r.pauser, [500]);
+});
+
 test('broen bruger sendTilBaggrund til kommandoer', () => {
+  const m = kilde.match(/const result = await sendTilBaggrund\((\{[\s\S]*?\})\);/);
+  assert.ok(m, 'broen kalder sendTilBaggrund med én besked');
+  assert.doesNotMatch(m[1].replace(/params: params \|\| \{\}/, ''), /forsoeg|pauseMs/, 'broen maa ikke aendre antal forsoeg eller pausen');
+  assert.match(m[1], /^\{\s*type: 'mcp_command',[\s\S]*\}$/);
   assert.match(kilde, /const result = await sendTilBaggrund\(\{\n\s+type: 'mcp_command',/);
   assert.doesNotMatch(kilde, /const result = await chrome\.runtime\.sendMessage\(\{\n\s+type: 'mcp_command'/);
 });
