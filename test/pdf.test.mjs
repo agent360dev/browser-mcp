@@ -20,7 +20,8 @@ import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
 const ren = (x) => JSON.parse(JSON.stringify(x));   // objekter fra selens VM har en anden prototype
-const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'latin1');
+// 49 bytes med vilje: ikke deleligt med 3, saa base64 slutter paa «==», og stoerrelsen kun er rigtig, hvis fyldet traekkes fra.
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n\n', 'latin1');
 const PDF64 = PDF.toString('base64');
 
 // ── Udvidelsen ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -166,7 +167,8 @@ function falskUdvidelse(svarPaaPdf) {
   proev();
   return () => { stop = true; };
 }
-const godtSvar = () => ({ ok: true, pdf: PDF64, bytes: PDF.length, url: 'https://x.dk/faktura', title: 'Faktura 42', format: 'A4', landscape: false });
+// bytes er med vilje forkert her: serveren skal selv maale filen, ikke tro paa udvidelsens tal.
+const godtSvar = () => ({ ok: true, pdf: PDF64, bytes: 1, url: 'https://x.dk/faktura', title: 'Faktura 42', format: 'A4', landscape: false });
 
 function gemPdf(args, svarPaaPdf = godtSvar) {
   const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
@@ -230,6 +232,19 @@ test('pdf-serveren: en fil, der findes, erstattes kun med overwrite: true', { ti
   assert.equal(readFileSync(join(arbejd, 'findes.pdf'), 'utf8'), 'GAMMEL');
   const svar = await gemPdf({ path: 'findes.pdf', overwrite: true });
   assert.deepEqual(readFileSync(join(arbejd, 'findes.pdf')), PDF, `overwrite: true erstattede ikke filen: ${svar.slice(0, 200)}`);
+});
+
+// Mellem tjekket og skrivningen gaar der et helt Chrome-kald. Det, stien peger paa, kan vaere skiftet imens.
+test('pdf-serveren: bliver stien til et link eller en fil, MENS Chrome arbejder, skrives der hverken udenfor eller ovenpaa', { timeout: 90000 }, async () => {
+  const link = await gemPdf({ path: 'inde/kaploeb.pdf', overwrite: true }, () => {
+    symlinkSync(join(udenfor, 'kaploeb.pdf'), join(arbejd, 'inde', 'kaploeb.pdf'));   // et link ud af arbejdsmappen, plantet under kaldet
+    return godtSvar();
+  });
+  assert.match(link, /points outside/, `skrev gennem et link, der kom til under kaldet: ${link.slice(0, 200)}`);
+  assert.ok(!existsSync(join(udenfor, 'kaploeb.pdf')), 'PDF-data blev skrevet uden for arbejdsmappen');
+  const fil = await gemPdf({ path: 'inde/kaploeb2.pdf' }, () => { writeFileSync(join(arbejd, 'inde', 'kaploeb2.pdf'), 'NY-FIL'); return godtSvar(); });
+  assert.match(fil, /already exists/, `overskrev en fil, der kom til under kaldet: ${fil.slice(0, 200)}`);
+  assert.equal(readFileSync(join(arbejd, 'inde', 'kaploeb2.pdf'), 'utf8'), 'NY-FIL');
 });
 
 test('pdf-serveren: data, der ikke er en PDF, skrives ikke, og udvidelsens fejlkode gaar uaendret videre', { timeout: 90000 }, async () => {

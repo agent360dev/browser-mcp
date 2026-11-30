@@ -1789,8 +1789,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
     const result = await sendToExtension(method, args || {}, timeout, bane);
 
     if (name === 'browser_pdf' && result && result.ok === true && typeof result.pdf === 'string') {
-      const targetPath = skaermStiInde(args.path);   // igen lige foer skrivningen: stien kan have aendret sig imens
-      if (!/\.pdf$/i.test(targetPath)) throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data.`);
+      const targetPath = skaermStiInde(args.path);   // igen lige foer skrivningen: det, stien peger paa, kan vaere skiftet imens
       const data = Buffer.from(result.pdf, 'base64');
       // Kun det, der ER en PDF, skrives: udvidelsen er den anden ende af en lokal forbindelse, ikke en kilde, vi stoler blindt paa.
       if (data.length < 5 || data.subarray(0, 5).toString('latin1') !== '%PDF-') {
