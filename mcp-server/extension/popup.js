@@ -17,10 +17,14 @@ function paintStatus(connected, count, sessionCount) {
   document.getElementById('try').classList.toggle('show', connected && sessionCount === 0);
 }
 
+// #95 (30/11): en session beholdt af BROWSER_MCP_KEEP_TABS - paa sin egen port eller parkeret under en negativ noegle - har
+// ingen forbindelse. Den taeller ikke som aktiv, og den vises som beholdt, ikke som «port -9876».
+const levende = ([port, s]) => Number(port) > 0 && !(s && s.beholdt === true);
+
 function refreshStatus() {
   chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {} }, (result) => {
     paintStatus(result.mcpConnected === true, result.mcpCount || 0,
-                Object.keys(result.sessions || {}).length);
+                Object.entries(result.sessions || {}).filter(levende).length);
   });
 }
 
@@ -64,7 +68,7 @@ function renderSessions() {
           : '<div>No tabs</div>';
         return `
           <div class="session-card color-${esc(color)}">
-            <div class="session-header">${esc(session.label)} <span style="font-weight:normal;font-size:10px;color:#64748b">port ${port}</span></div>
+            <div class="session-header">${esc(session.label)} <span style="font-weight:normal;font-size:10px;color:#64748b">${levende([port, session]) ? `port ${esc(port)}` : 'kept for its client'}</span></div>
             <div class="session-tabs">${tabHtml}</div>
           </div>`;
       }).join('');

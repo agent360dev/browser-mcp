@@ -302,7 +302,7 @@ function tryConnect(port) {
     // intet andet; en 1.30.0-servers parringskvittering ignoreres dermed ogsaa).
     if (!cmd || typeof cmd !== 'object' || typeof cmd.method !== 'string') return;
 
-    const { id, method, params, pid } = cmd;
+    const { id, method, params, pid, keepTabs } = cmd;
 
     try {
       // Include port so background.js knows which session owns this command
@@ -310,6 +310,7 @@ function tryConnect(port) {
         type: 'mcp_command',
         port,
         pid,
+        keepTabs,   // #95: serverens BROWSER_MCP_KEEP_TABS - sand/falsk; en aeldre server sender ingenting, og det er falsk
         gen,
         method,
         params: params || {},

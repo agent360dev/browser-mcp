@@ -43,6 +43,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     // 1.31 (R134): lytteren lægger én ydre frist om agentkodens to vaerktoejer.
     'AGENTKODE_METODER', 'agentKodeSlut',
     'fraLukketForbindelse', 'forbindelsenLukket', 'LUKKET_SVAR', 'kommandoFraDokument',   // R138: kald fra lukkede forbindelser
+    'parkerBeholdtVedFremmed',   // #95 review (30/11): en beholdt session gives kun til sin egen klient
     `return (${udklipLytter(0)});`,
   )(
     async () => {},
@@ -59,6 +60,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     () => {},
     { ok: false, error: 'connection-closed', sent: false },
     () => {},
+    () => false,
   );
 
   const retur = fn(besked, {}, sendResponse);
