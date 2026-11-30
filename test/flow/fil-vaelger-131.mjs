@@ -54,6 +54,13 @@ async function kald(navn, args = {}) {
   let data = null; try { data = JSON.parse(tekst); } catch { /* tekstsvar */ }
   return { fejl: Boolean(r.result?.isError || data?.ok === false), tekst, data };
 }
+// drop_file klikker med musen, og Chrome leverer ikke mus til en fane, der ikke er den viste (maalt 30/11: alle tre
+// klik svarede «CDP did not respond … the tab is probably in the background», ogsaa den rene CSS-vaelger). Som i
+// run.mjs: hent fanen frem, og vent til den er tegnet.
+const frem = async (nav) => {
+  if (nav?.data?.tab_id != null) await kald('browser_switch_tab', { tab_id: nav.data.tab_id });
+  await vent(300);
+};
 const domme = [];
 const dom = (navn, ok, detalje) => { domme.push(ok); console.log(`  ${ok ? '✓' : '✗'} ${navn}${ok ? '' : ' - ' + detalje}`); };
 const kort = (t) => String(t).replace(/\s+/g, ' ').slice(0, 220);
@@ -68,14 +75,14 @@ try {
   if (!/extension connected/i.test(log)) throw new Error('udvidelsen forbandt ikke paa 40 s');
 
   for (const [nr, vaelger] of [[1, 'text=Add photo'], [2, 'button:text(Add photo)'], [4, '#f_btn']]) {
-    await kald('browser_navigate', { url: BASE + '?' + nr });
+    await frem(await kald('browser_navigate', { url: BASE + '?' + nr }));
     const r = await kald('browser_drop_file', { selector: vaelger, file: fil });
     dom(`${nr} drop_file ${vaelger}: svarer ok, ikke «Uncaught»`, !r.fejl && !/Uncaught/.test(r.tekst), kort(r.tekst));
     const s = await sidenSiger();
     dom(`${nr} drop_file ${vaelger}: siden selv fik filen`, s === 'fik:foto-131.txt', `siden siger ${JSON.stringify(s)}`);
     dom(`${nr} drop_file ${vaelger}: det midlertidige maerke er fjernet`, (await maerker()) === 0, `maerker tilbage: ${await maerker()}`);
   }
-  await kald('browser_navigate', { url: BASE + '?3' });
+  await frem(await kald('browser_navigate', { url: BASE + '?3' }));
   const ingen = await kald('browser_drop_file', { selector: '#no-such-element', file: fil });
   dom('3 drop_file #no-such-element: trigger-not-found', ingen.fejl && ingen.data?.error === 'trigger-not-found', kort(ingen.tekst));
   const tekstIngen = await kald('browser_drop_file', { selector: 'text=Findes ikke her', file: fil });
