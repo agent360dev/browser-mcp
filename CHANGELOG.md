@@ -7,10 +7,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 ## 1.34.0 (not released yet)
 
 **One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
-command from every agent with `paused-by-user` (`sent: false`) and sends nothing to the browser: no navigation, no click, no
-script, no screenshot, and no session is taken over. It holds across a restart of the extension, the toolbar icon shows `II`,
-and only you end it, with **Resume agents**. A step that was already running when you clicked may still finish. The agent is
-told not to retry or work around it, and to carry on only after you resume.
+command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
+navigation, no click, no script, no screenshot, and no session is taken over. What an agent set up beforehand ends too: an
+armed `browser_handle_dialog` no longer answers a dialog, a `browser_network` capture stops, and a waiting `browser_ask_user`
+question is withdrawn. A long `browser_extract_list` stops at its next round with the rows it had; a short step that was
+already running may still finish. It holds across a restart of the extension, the toolbar icon shows `II`, and only you end
+it, with **Resume agents**. If the extension cannot read whether you stopped, it does not run the command
+(`stop-state-unreadable`). The agent is told not to retry or work around it, and to carry on only after you resume.
 
 **`browser_network`: see what the page asked for, and what came back (#134).** Wished for by
 [@arasmileska](https://github.com/arasmileska). When a click or a save "does nothing", the reason is usually in a response that

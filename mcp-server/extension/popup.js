@@ -141,20 +141,35 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
 // One switch for every agent: while it is set, the extension answers every command with paused-by-user and sends nothing
 // to the browser. It lives in chrome.storage.local, so it holds across a restart of the extension's service worker.
 const PAUSE_KEY = 'bmcpPauset';
+// Stop and Resume are two buttons in two places, so a double click on Stop cannot land on Resume; Resume also ignores
+// clicks for a moment after a stop. The popup always paints what storage says, never what it meant to write: if the
+// write failed, it must not say "stopped" while agents still run.
+let stoppedAt = 0;
 function paintStop(paused) {
   document.getElementById('stopbar').className = paused ? 'stopbar paused' : 'stopbar';
   document.getElementById('stopNote').hidden = !paused;
-  document.getElementById('stopAll').textContent = paused ? 'Resume agents' : 'Stop all agents';
+  document.getElementById('stopAll').hidden = paused;
+  document.getElementById('resumeAll').hidden = !paused;
 }
 function readStop(then) {
-  chrome.storage.local.get({ [PAUSE_KEY]: null }, (r) => then(Boolean(r[PAUSE_KEY] && typeof r[PAUSE_KEY].siden === 'number')));
-}
-readStop(paintStop);
-document.getElementById('stopAll').addEventListener('click', () => {
-  readStop((paused) => {
-    chrome.storage.local.set({ [PAUSE_KEY]: paused ? null : { siden: Date.now() } }, () => paintStop(!paused));
+  chrome.storage.local.get({ [PAUSE_KEY]: null }, (r) => {
+    const failed = Boolean(chrome.runtime && chrome.runtime.lastError) || !r;
+    then(Boolean(!failed && r[PAUSE_KEY] && typeof r[PAUSE_KEY].siden === 'number'), failed);
   });
-});
+}
+function writeStop(value) {
+  document.getElementById('stopError').hidden = true;
+  chrome.storage.local.set({ [PAUSE_KEY]: value }, () => {
+    const failed = Boolean(chrome.runtime && chrome.runtime.lastError);
+    readStop((paused, readFailed) => {
+      paintStop(paused);
+      document.getElementById('stopError').hidden = !(failed || readFailed || paused !== Boolean(value));
+    });
+  });
+}
+readStop((paused) => paintStop(paused));
+document.getElementById('stopAll').addEventListener('click', () => { stoppedAt = Date.now(); writeStop({ siden: Date.now() }); });
+document.getElementById('resumeAll').addEventListener('click', () => { if (Date.now() - stoppedAt < 700) return; writeStop(null); });
 
 document.getElementById('reconnect').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'reconnect' });

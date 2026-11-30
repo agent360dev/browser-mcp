@@ -74,7 +74,7 @@ function skaermStiInde(sti) {
   }  return targetPath;
 }
 
-const NAV_DIALOG_FEJL = new Set(['navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
+const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
   'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed']);
 
@@ -2351,6 +2351,8 @@ async function handleExtractToken(args, bane) {   // bane: den bane kaldet er re
   }
 
   const nav = await sendToExtension('navigate', { url: info.url }, 30000, bane);
+  // Review 30/11: et afslag (fx paused-by-user) blev svaret som «Navigated to … (undefined)». Intet blev sendt - sig det.
+  if (nav && nav.ok === false) return { content: [{ type: 'text', text: JSON.stringify(nav, null, 2) }], isError: true };
   return {
     content: [
       { type: 'text', text: `Navigated to ${info.url} (${nav.title})\n\nInstructions: ${info.instructions}\n\nUse browser_get_page_content or browser_screenshot to find the token, then use browser_execute_script to extract it.` },

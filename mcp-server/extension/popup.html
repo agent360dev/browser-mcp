@@ -66,8 +66,9 @@
     .ident code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2e8f0; }
     .ident .fejl { color: #f59e0b; }
     .stopbar { margin: 8px 0; }
-    .stopbar p { margin: 0 0 6px; font-size: 12px; color: #b91c1c; }
-    .stopbar.paused button { background: #16a34a; color: #fff; }
+    .stopbar p { margin: 6px 0; font-size: 12px; color: #fecaca; }
+    #stopAll { border: 1px solid #f87171; }
+    #resumeAll { background: #15803d; color: #fff; }
     </style>
 </head>
 <body>
@@ -79,8 +80,10 @@
   </div>
 
   <div class="stopbar" id="stopbar">
-    <p id="stopNote" hidden>Stopped by you. Agents can do nothing in this browser until you resume. A step that was already running may still finish.</p>
     <button id="stopAll">Stop all agents</button>
+    <p id="stopNote" role="status" aria-live="polite" hidden>Stopped by you. Agents can do nothing in this Chrome profile until you resume. A step that was already running may still finish.</p>
+    <p id="stopError" role="alert" hidden>Could not save that. Nothing changed - try again.</p>
+    <button id="resumeAll" hidden>Resume agents</button>
   </div>
 
   <div class="setup" id="setup">

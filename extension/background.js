@@ -970,10 +970,16 @@ async function pauseTilstand() {
     const p = (await chrome.storage.local.get({ [PAUSE_NOEGLE]: null }))[PAUSE_NOEGLE];
     return p && typeof p.siden === 'number' ? p : null;
   } catch {
-    return null;
+    // Review 30/11: kan maerket ikke laeses, vides det ikke, om brugeren har standset - saa koeres der ikke.
+    return { ulaeselig: true };
   }
 }
 function pauseSvar(p) {
+  if (p.ulaeselig) {
+    return { ok: false, error: 'stop-state-unreadable', sent: false,
+      note: 'The extension could not read whether the user has stopped all agents, so nothing was sent to the browser. ' +
+        'Try again in a moment; if it keeps happening, ask the user to reload the extension on chrome://extensions.' };
+  }
   return { ok: false, error: 'paused-by-user', sent: false, paused_since: new Date(p.siden).toISOString(),
     note: 'The user stopped all agents in the Browser MCP popup. Nothing was sent to the browser. Do not call again on your ' +
       'own and do not work around it: tell the user in the chat that Browser MCP is stopped, and carry on only after they ' +
@@ -981,15 +987,35 @@ function pauseSvar(p) {
 }
 function malPauseMaerke() {
   if (!pausetNu) return false;
-  try { chrome.action.setBadgeText({ text: 'II' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' }); } catch { /* intet ikon i proever */ }
+  try {
+    chrome.action.setBadgeText({ text: 'II' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - all agents stopped by you' });
+  } catch { /* intet ikon i proever */ }
   return true;
+}
+// Review 30/11: Stop standser ogsaa det, en agent har sat i gang paa forhaand - en armeret dialog-besvarelse (ellers blev
+// brugerens EGET «Slet?» accepteret i agentens navn), en netvaerksoptagelse (ellers blev brugerens egne kald optaget) og et
+// ventende spoergsmaal (ellers gik et svar, fx en kode, til agenten efter Stop).
+function standsForhaandsarbejde() {
+  for (const tabId of [...armeredeDialoger.keys()]) afvaebnDialog(tabId, 'the user stopped all agents');
+  for (const [tabId] of [...netOptagelser]) netAfbryd(tabId, 'the user stopped all agents');
+  for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
 }
 pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
 chrome.storage.onChanged.addListener((aendringer, omraade) => {
   if (omraade !== 'local' || !(PAUSE_NOEGLE in aendringer)) return;
   const ny = aendringer[PAUSE_NOEGLE].newValue;
   pausetNu = Boolean(ny && typeof ny.siden === 'number');
-  if (!malPauseMaerke()) { try { chrome.action.setBadgeText({ text: '' }); } catch { /* intet ikon i proever */ } }
+  if (pausetNu) { standsForhaandsarbejde(); malPauseMaerke(); return; }
+  // Resume: ikonet faar sit antal forbundne agenter tilbage (broen melder det kun, naar det aendrer sig).
+  try {
+    chrome.action.setTitle({ title: '' });
+    chrome.action.setBadgeText({ text: '' });
+    Promise.resolve(chrome.storage.local.get({ mcpCount: 0 })).then((r) => {
+      const antal = Number(r && r.mcpCount) || 0;
+      if (antal > 0 && !pausetNu) { chrome.action.setBadgeText({ text: String(antal) }); chrome.action.setBadgeBackgroundColor({ color: '#22c55e' }); }
+    }).catch(() => {});
+  } catch { /* intet ikon i proever */ }
 });
 
 // tabId -> { aktiv, ejer (sessionens objekt), startet, naeste, poster: [], vedRid: Map, droppet, afbrudt }
@@ -1491,7 +1517,7 @@ function dialogKoordinator(source, method, p) {
     let ejer = null;
     for (const [, sess] of sessions) if (sess.tabIds.has(tabId)) { ejer = sess; break; }
     const flyttet = !!a && !!ejer && ejer.activeTabId !== tabId;
-    const gyldig = !!a && !udloebet && !forbeholdt && !flyttet;
+    const gyldig = !!a && !udloebet && !forbeholdt && !flyttet && !pausetNu;   // Stop: intet besvares i agentens navn
     if (gyldig) {
       afvaebnDialog(tabId);   // forbruges - uden grund, for vi svarer selv lige her
       boks.armering = a;
@@ -6354,6 +6380,8 @@ async function setCombobox(tabId, selector, values, opts = {}) {
   }
 
   for (const val of valueList) {
+    // Review 30/11: «Stop all agents» midt i en raekke vaerdier - resten vaelges ikke.
+    if (pausetNu) { results.push({ value: val, ok: false, error: 'paused-by-user', sent: false }); continue; }
     try {
       const inputEl = await resolveElement(tabId, selector);
       if (!inputEl) {
@@ -7012,6 +7040,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
   if (erInput(method)) noterInput(port);   // 1.34 (#89): foer kaldet koerer - en fane, det aabner, er «ny» for get_new_tab
   switch (method) {
     case 'navigate': {
+      // Review 30/11: et script paa udvidelsens EGEN side koerer med adgang til dens lager og kunne fjerne «Stop all agents».
+      if (typeof params.url === 'string' && params.url.trim().toLowerCase().startsWith('chrome-extension://' + chrome.runtime.id)) {
+        return { ok: false, error: 'own-extension-page', sent: false, requested_url: String(params.url),
+          note: 'Browser MCP does not open or act on its own extension pages. Nothing was sent.' };
+      }
       const session = getSession(port);
       // R73 (Astra, maalt i model): med new_tab og eget_vindue oprettede getSessionTab() stadig en tom about:blank, foer vinduet
       // blev aabnet med adressen - to faner i sessionen. Et eget vindue bruger ikke sessionens fane, saa der hentes ingen.
@@ -7352,7 +7385,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       let lastHeight = null, lastPos = null;
       const MAX_ROUNDS = 300; // backstop: a list that never stabilises must not spin forever
 
+      let stoppetAfBruger = false;
       while (seen.size < maxRows && rounds < MAX_ROUNDS) {
+        // Review 30/11: listen blev rullet i op til to minutter efter «Stop all agents». Maerket ses mellem runderne.
+        if (pausetNu) { stoppetAfBruger = true; break; }
         rounds++;
         const r = await safeExecuteScript(tab.id, (rs, cs, keep, medScript) => {
           const rows = Array.from(document.querySelectorAll(rs));
@@ -7471,6 +7507,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         truncated: seen.size >= maxRows,
         scroll_method: metoder.size > 1 ? 'wheel, then script' : [...metoder][0] || (hjul ? 'wheel' : 'script'),
         ...(varSkjult ? { note: SKJULT } : note ? { note } : {}),
+        ...(stoppetAfBruger ? { reached_end: false, stopped_by_user: true,
+          note: 'The user stopped all agents while the list was being read. These are the rows read until then; the list was not read to its end. Do not call again until the user resumes.' } : {}),
       };
     }
 
