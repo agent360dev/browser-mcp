@@ -66,6 +66,9 @@ test('#132: egne maal, user agent og tema - og et forvalg kan justeres', async (
   ]);
   const justeret = ren(await s.emuler({ preset: 'phone', width: 412, height: 915, touch: false }));
   assert.deepEqual(justeret.emulating, { width: 412, height: 915, device_scale_factor: 3, mobile: true, touch: false });
+  // Beroering foelger mobil, naar den ikke er naevnt: en mobil visning uden beroering er sjaeldent det, man mener.
+  assert.equal(ren(await s.emuler({ width: 400, height: 800, mobile: true })).emulating.touch, true, 'mobile: true gav ikke beroering');
+  assert.equal(ren(await s.emuler({ width: 400, height: 800, mobile: true, touch: false })).emulating.touch, false);
   // Kun tema: ingen stoerrelse saettes, og en gammel fjernes.
   s.ryd();
   assert.deepEqual(ren(await s.emuler({ color_scheme: 'light' })).emulating, { color_scheme: 'light' });
