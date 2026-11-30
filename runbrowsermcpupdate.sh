@@ -368,7 +368,10 @@ elif printf '%s' "$VAGT_OUT" | grep -qiE 'urlerror|httperror|http error|timed ou
   # svarer raw.githubusercontent 429/503, hedder fejlen "HTTP Error 429" - den matchede ikke,
   # og udgivelsen blev spaerret med diagnosen "en paastand kan vaere blevet usand". Forkert
   # aarsag paa et netproblem er dyrere end ingen diagnose: man leder det forkerte sted.
-  warn "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket"
+  # 30/11 (review B2): en NY udgivelse maa ikke fortsaette uden en dom - ellers kan en genoptagelse (der kun advarer) udgive en
+  # commit, vagten aldrig har doemt. Proevekoersel og genoptagelse advarer som foer.
+  if [[ "$GENOPTAG" == 1 ]]; then warn "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket (genoptagelse: foerste koersel doemte commit'en)"
+  else gate "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket. En ny udgivelse kraever en dom: proev igen, naar nettet svarer"; fi
 else
   printf '%s\n' "$VAGT_OUT" | tail -20
   if [[ "$GENOPTAG" == 1 ]]; then
@@ -886,7 +889,7 @@ else
     BUTIK_OK=1
     ok "butikken udleverer v${NEW_VERSION}, byte for byte lig maerket"
   else
-    BUTIK_GRUND="$(grep -E '^(butikken udleverer |butikkens pakke er ikke tagget|IKKE MAALT)' <<<"$BUTIK_SVAR" | tail -1 || true)"   # || true: under pipefail ville et svar uden kendt linje ellers stoppe scriptet tavst
+    BUTIK_GRUND="$(grep -E -A8 '^(butikken udleverer |butikkens pakke er ikke tagget|IKKE MAALT)' <<<"$BUTIK_SVAR" | tail -9 | paste -sd ' ' - || true)"   # -A8: afvigelseslisten foelger med (review B2)   # || true: under pipefail ville et svar uden kendt linje ellers stoppe scriptet tavst
     [[ -n "$BUTIK_GRUND" ]] || BUTIK_GRUND="IKKE MAALT: $(tail -1 <<<"$BUTIK_SVAR")"
     if [[ "$SHIP" != 1 ]]; then
       warn "butikken udleverer ikke v${NEW_VERSION} endnu: ${BUTIK_GRUND} ${Y}(dry-run: en rigtig koersel standser her)${Z}"
@@ -897,7 +900,7 @@ else
       else
         warn "INDSENDT til Chrome Web Store, men butikken udleverer ikke v${NEW_VERSION} endnu: ${BUTIK_GRUND}"
       fi
-      warn "GitHub-udgivelsen, npm, registret og den lokale udvidelse er IKKE koert. Naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag."
+      warn "GitHub-udgivelsen, npm, registret og den lokale udvidelse er IKKE koert. Naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag$([[ "$MAERKE_SKUBBET" == 1 ]] || echo " - maerket blev ikke skubbet (--skip-github), saa koer foerst med --skip-cws uden --skip-github")."
       if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::warning::v${NEW_VERSION} venter paa Chrome Web Store: GitHub-udgivelse, npm og registret er ikke koert. Genoptag, naar butikken udleverer versionen."; fi
     else
       die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu (${BUTIK_GRUND}) - GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
@@ -1166,7 +1169,8 @@ if [[ "$SHIP" == 1 && "${VENTER_PAA_BUTIK:-0}" == 1 ]]; then
   else warn "${B}v${NEW_VERSION} er INDSENDT til Chrome Web Store og venter paa Google.${Z}"; fi
   [[ "$MAERKE_SKUBBET" == 1 ]] && echo "   • maerket v${NEW_VERSION} er skubbet" || echo "   • maerket er IKKE skubbet (--skip-github)"
   echo "   • GitHub-udgivelsen, npm og MCP-registret er IKKE koert"
-  echo "   • naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag (workflow-feltet genoptag / --genoptag)"
+  if [[ "$MAERKE_SKUBBET" == 1 ]]; then echo "   • naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag (workflow-feltet genoptag / --genoptag)"
+  else echo "   • naar butikken udleverer v${NEW_VERSION}: koer med --skip-cws uden --skip-github (genoptag kraever maerket, og det er ikke skubbet)"; fi
   echo "   • afviser Google pakken: ret og indsend igen samme dag (ny version)"
 elif [[ "$SHIP" == 1 ]]; then
   if [[ "$REGISTRY_EGET_JOB" == 1 ]]; then
@@ -1178,8 +1182,9 @@ elif [[ "$SHIP" == 1 ]]; then
   echo "   • npm: live next \`npx ...@latest\` run"
   if [[ "${BUTIK_OK:-0}" == 1 ]]; then echo "   • CWS: udleverer v${NEW_VERSION} offentligt (maalt i trin 3b)"
   elif [[ "$SKIP_CWS" == 1 ]]; then echo "   • CWS: sprunget over"
+  elif [[ "$CWS_DRAFT" == 1 ]]; then echo "   • CWS: lagt som kladde (--cws-draft), ikke sendt til gennemgang"
   else echo "   • CWS: indsendt (1-3 dage hos Google)"; fi
-  echo "   • GitHub: tag + release pushed"
+  if [[ "$SKIP_GITHUB" == 1 ]]; then echo "   • GitHub: sprunget over"; else echo "   • GitHub: tag + release pushed"; fi
   echo "   • local: reload chrome://extensions to pick it up"
 else
   echo "${Y}${B}Dry-run complete - nothing changed.${Z}"

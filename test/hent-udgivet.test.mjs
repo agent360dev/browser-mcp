@@ -116,7 +116,7 @@ ${krop}
 try: print(h.hent_bytes('https://x/crx'), kald)
 except Exception as e: print('FEJL', e, kald)`], { encoding: 'utf8' });
   const curlOk = py(`h.shutil.which = lambda n: '/usr/bin/curl'
-h.subprocess.run = lambda a, **k: (kald.append(a[0]), R(0, b'CURL'))[1]
+h.subprocess.run = lambda a, **k: (kald.append(a[0] if '-fsSL' in a else 'curl UDEN -f'), R(0, b'CURL'))[1]
 h.urllib.request.urlopen = lambda *a, **k: (kald.append('urllib'), Svar())[1]`);
   assert.match(curlOk.stdout, /^b'CURL' \['\/usr\/bin\/curl'\]/, curlOk.stdout + curlOk.stderr);
   const curlFejl = py(`h.shutil.which = lambda n: '/usr/bin/curl'
