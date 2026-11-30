@@ -1440,7 +1440,7 @@ function netLytter(source, method, p) {
   const nu = Date.now();
   if (nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(source.tabId, 'it was not read for 10 minutes'); netSluk(source.tabId); return; }
   if (method === 'Network.requestWillBeSent') {
-    const foer = o.vedRid.get(p.requestId);
+    const foer = o.vedRid.get(String(p.requestId).slice(0, 100));
     if (foer && p.redirectResponse) {   // en omdirigering: samme requestId, nyt kald
       foer.status = p.redirectResponse.status ?? null;
       foer.resHeaders = netRensHeaders(p.redirectResponse.headers);
@@ -1449,7 +1449,7 @@ function netLytter(source, method, p) {
       foer.ms = nu - foer.startMs;
     }
     const url = netRensUrl(p.request?.url || '');
-    const post = { id: o.naeste++, rid: netKopi(String(p.requestId)), session: source.sessionId || null, url, urlSoeg: url.toLowerCase(), method: netKopi(String(p.request?.method || 'GET').slice(0, 20)),
+    const post = { id: o.naeste++, rid: netKopi(String(p.requestId).slice(0, 100)), session: source.sessionId || null, url, urlSoeg: url.toLowerCase(), method: netKopi(String(p.request?.method || 'GET').slice(0, 20)),
       type: p.type ? netKopi(String(p.type).slice(0, 30)) : null, startMs: nu, status: null, mime: null, size: null, ms: null, fejl: null, afbrudtKald: false, faerdig: false,
       reqHeaders: netRensHeaders(p.request?.headers), resHeaders: null, harKrop: typeof p.request?.postData === 'string' || p.request?.hasPostData === true,
       fraCache: false, omdirigeretTil: null };
@@ -1462,7 +1462,7 @@ function netLytter(source, method, p) {
     }
     return;
   }
-  const post = o.vedRid.get(p.requestId);
+  const post = o.vedRid.get(String(p.requestId).slice(0, 100));
   if (!post) return;
   if (method === 'Network.responseReceived') {
     post.status = p.response?.status ?? null;
