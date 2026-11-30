@@ -31,6 +31,8 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 
 ⭐ **If it saves you a login dance, [star it on GitHub](https://github.com/agent360dev/browser-mcp)** - it helps the next person find it. Weighing it up? See [how it compares with Playwright MCP and BrowserMCP.io](#why-this-over-playwright-mcp--browsermcp).
 
+🖥️ **Beyond the browser:** [Agent360 Computer MCP](https://github.com/agent360dev/computerMCP) is the sister project for the rest of your Mac - Finder, Mail, System Settings, any app's accessibility tree - with password fields blacked out before a screenshot is written. Run both and let each do its half: [how they split the work](https://computermcp.dev/use-cases/with-browser-mcp/).
+
 Agent360 Browser MCP gives Claude Code (and MCP clients that run local servers, such as Cursor and VS Code agent mode) control of your actual Chrome: your cookies, your sessions, your 2FA. So it works on CAPTCHA, 2FA and anti-bot sites where Playwright and Puppeteer get blocked - because it's *you* browsing.
 
 The killer move: it hits a login wall, opens your Gmail, reads the verification code, and continues the sign-in. There is no email API to set up. Operate platforms with no API, QA your own web app end-to-end, or work dashboards, LinkedIn and Reddit at human pace - with you approving the sensitive steps.
@@ -89,7 +91,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
 | **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension | Your real Chrome |
-| **Maintained** | Actively - latest release v1.33.0 (2026-11-27) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
+| **Maintained** | Actively - latest release v1.34.0 (2026-11-30) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |
 | **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | 72 documented tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | A pairing click at setup; no mid-task prompt documented |
