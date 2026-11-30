@@ -14,7 +14,7 @@ overrides on the session's tab: viewport size, pixel density, mobile mode, touch
 and `height`. One call replaces the tab's whole emulation and the answer shows what is active, as does `browser_list_tabs`;
 `reset: true` clears it. Only the session's own tab is touched, never the user's tabs. It ends when the tab closes, when the
 chat's connection ends, and when the user presses "Stop all agents"; if Chrome detaches the debugger in between, it is put
-back on the next call. With `browser_pdf` and `browser_network` below, that makes 45 tools.
+back by the next tool that uses the debugger on the tab. With `browser_pdf` and `browser_network` below, that makes 45 tools.
 
 **`browser_pdf`: save the page as a PDF file.** The way Chrome's Print → Save as PDF does, without the dialog and without
 bringing Chrome forward; unlike the dialog's defaults there are no headers or footers, and backgrounds are printed. `path`
