@@ -588,7 +588,8 @@ try {
   await proev('browser_emulate', 'viser siden i telefonbredde og saetter den tilbage', async () => {
     // #132 (1.35): Chromes egen emulering paa sessionens fane. Proeven maaler i SIDEN (innerWidth, beroering, tema), ikke kun i svaret.
     await kald('browser_navigate', { url: BASE });
-    const maal = async () => JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ w: window.innerWidth, dpr: window.devicePixelRatio, touch: navigator.maxTouchPoints, dark: matchMedia("(prefers-color-scheme: dark)").matches })' })).tekst.match(/\{.*\}/)[0]);
+    // Scriptets vaerdi staar i svarets result (som de andre tjek laeser den) - ikke i svarteksten, hvor den er escapet.
+    const maal = async () => JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ w: window.innerWidth, dpr: window.devicePixelRatio, touch: navigator.maxTouchPoints, dark: matchMedia("(prefers-color-scheme: dark)").matches })' })).data.result);
     const foer = await maal();
     const r = (await kald('browser_emulate', { preset: 'phone', color_scheme: 'dark' })).data;
     skalVaere(r?.ok === true && r.emulating?.width === 390 && r.emulating?.mobile === true, `emuleringen blev ikke sat: ${JSON.stringify(r).slice(0, 200)}`);
