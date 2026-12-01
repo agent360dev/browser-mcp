@@ -167,7 +167,7 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
   const intervaller = [];
   const proceser = new Map();      // port -> serverproces, som en ny sokkel paa porten tilsluttes automatisk
   const persistKald = [];
-  const b = { sokler, lyttere, tilBaggrund, logs, idb, persistKald, proceser };
+  const b = { sokler, lyttere, tilBaggrund, logs, idb, persistKald, proceser, probeAktiv: false };
 
   const aabnSokkel = async (s) => {
     if (s.proces) s.proces.tilslut(s, s.port);
@@ -203,7 +203,7 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
     fetch: async (u, opt) => {
       if (/^chrome-extension:/.test(String(u))) return hentFil(u);
       const m = /^http:\/\/127\.0\.0\.1:(\d+)\//.exec(String(u));
-      if (m && probe) return { status: await probe(Number(m[1])) };
+      if (m && probe && b.probeAktiv) return { status: await probe(Number(m[1])) };
       if (aegte) return fetch(u, opt);
       throw new Error('ingen server');
     },
@@ -228,6 +228,10 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
   const fil = join(ROD, 'extension', 'offscreen.js');
   runInContext(readFileSync(fil, 'utf8'), ctx, { filename: fil, importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
   Object.assign(b, { ctx });
+  // Scriptets egen scanning ved indlaesning goer sine probes SYNKRONT (foer denne linje), og de faar intet svar: en proeve, der vil have
+  // scanneren i gang, faar den, naar den selv kalder scanPorts (eller broen goer det). Ellers lavede indlaesningen sokler paa alle portene,
+  // som proeven ikke selv havde aabnet.
+  b.probeAktiv = true;
 
   // Interne navne, som scriptet selv har (const paa topniveau er synlige for et senere script i samme kontekst).
   const indre = (navn) => runInContext(navn, ctx);
