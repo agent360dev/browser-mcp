@@ -6,6 +6,12 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**`npx @agent360/browser-mcp install` registers with Claude Desktop too (#124).** It merges `browser-mcp` into Claude Desktop's
+`claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`
+or the same folder under `$XDG_CONFIG_HOME`) the way it already does with Cursor's file: the app's own settings and every other
+server stay, an entry that is already there is left alone, a file it cannot read is never overwritten, and when Claude Desktop is
+not installed nothing is created. Restart Claude Desktop afterwards; it reads the file when it starts.
+
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
 deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,

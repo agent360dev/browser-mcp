@@ -198,13 +198,12 @@ function registerWithVSCode() {
   }
 }
 
-// Cursor har ingen kommando. Dens globale fil er ~/.cursor/mcp.json; den flettes, og alt andet i den bevares.
-function registerWithCursor() {
-  const mappe = join(homedir(), '.cursor');
-  if (!existsSync(mappe)) return null;   // Cursor er ikke installeret
-  const fil = join(mappe, 'mcp.json');
+// En klient uden egen kommando: dens JSON-fil med `mcpServers` flettes, og alt andet i den bevares. Findes klientens mappe
+// ikke, er klienten ikke installeret, og intet roeres (null). En fil, der ikke kan laeses som et objekt, overskrives aldrig.
+function fletMcpFil(klient, mappe, fil) {
+  if (!existsSync(mappe)) return null;
   const roerIkke = () => {
-    console.log(`⚠️  Cursor found, but ${fil} could not be read, so it was left untouched. Add browser-mcp there yourself.`);
+    console.log(`⚠️  ${klient} found, but ${fil} could not be read, so it was left untouched. Add browser-mcp there yourself.`);
     return false;
   };
   let cfg = {};
@@ -215,13 +214,33 @@ function registerWithCursor() {
   }
   cfg.mcpServers = cfg.mcpServers || {};
   if (cfg.mcpServers[SERVER_NAVN]) {
-    console.log('✅ Already registered with Cursor - nothing to do');
+    console.log(`✅ Already registered with ${klient} - nothing to do`);
     return true;
   }
   cfg.mcpServers[SERVER_NAVN] = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
   writeFileSync(fil, JSON.stringify(cfg, null, 2) + '\n');
-  console.log(`✅ Registered with Cursor (${fil})`);
+  console.log(`✅ Registered with ${klient} (${fil})`);
   return true;
+}
+
+// Cursor har ingen kommando. Dens globale fil er ~/.cursor/mcp.json.
+function registerWithCursor() {
+  const mappe = join(homedir(), '.cursor');
+  return fletMcpFil('Cursor', mappe, join(mappe, 'mcp.json'));
+}
+
+// #124: Claude Desktop har heller ingen kommando. Filen ligger i Electrons appData-mappe under «Claude»: macOS
+// ~/Library/Application Support, Windows %APPDATA%, Linux $XDG_CONFIG_HOME eller ~/.config (Electrons egen regel).
+// Filen indeholder ogsaa appens egne indstillinger; de bevares. Appen laeser den kun ved start, saa den skal genstartes.
+function claudeDesktopMappe() {
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Claude');
+  if (process.platform === 'win32') return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Claude');
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Claude');
+}
+
+function registerWithClaudeDesktop() {
+  const mappe = claudeDesktopMappe();
+  return fletMcpFil('Claude Desktop', mappe, join(mappe, 'claude_desktop_config.json'));
 }
 
 function install({ skipExtension = false } = {}) {
@@ -251,6 +270,7 @@ function install({ skipExtension = false } = {}) {
   registerWithCodex();
   registerWithVSCode();
   registerWithCursor();
+  registerWithClaudeDesktop();
 
   // 3. Print next steps - only the ones that still apply
   if (skipExtension) {

@@ -60,7 +60,7 @@ If you want the full walkthrough, keep reading. If you just needed the config bl
 npx @agent360/browser-mcp install
 ```
 
-This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it, you'll need it in Step 3. It also registers the server with every client it finds - Claude Code, Codex, VS Code and Cursor - so Step 2 may already be done; check `~/.cursor/mcp.json`.
+This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it, you'll need it in Step 3. It also registers the server with every client it finds - Claude Code, Codex, VS Code, Cursor and Claude Desktop - so Step 2 may already be done; check `~/.cursor/mcp.json`.
 
 ### Step 2 - Point Cursor at the MCP server
 
