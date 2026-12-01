@@ -56,6 +56,10 @@ async function installation(p, navn, { instance = null, profile = null, version 
 }
 const hilst = (m, antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal);
 
+// 1.35 (#188, del 2a): en gammel udvidelse (en falsk, der hilser uden `pairing`) faar sin egen advarsel i HVERT svar. Proeverne her
+// handler om valget af installation, ikke om parringen: de ser noterne uden den.
+const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/older than this server and cannot pair yet/.test(c.text));
+
 test('BROWSER_MCP_PROFILE ugyldig: profile-invalid, sent:false - intet sendes, heller ikke til en forbundet udvidelse', async () => {
   for (const vaerdi of ['har mellemrum', 'x'.repeat(33), 'æøå', 'a/b']) {
     const m = await bro({ BROWSER_MCP_PROFILE: vaerdi });
@@ -283,7 +287,7 @@ test('uden vaelger: dagens foerste valg, én note ved flere installationer, og l
       const b = await installation(p, 'B', { instance: I2, profile: null, version: '1.31.1' });
       assert.ok(await hilst(m, 2));
       assert.deepEqual((await kald(m)).ok, { fra: 'B' }, `${hvad}: dagens regel (nyeste version) skal gaelde foerste valg`);
-      const note = () => m.k("medForbindelsesNote({ content: [] })").content.map((c) => c.text).join('');
+      const note = () => sansNoter(m).map((c) => c.text).join('');
       assert.match(note(), /2 Browser MCP installations are connected to this chat .* It now drives instance 2222222222222222 \(no profile name\) and stays with it/, hvad);
       assert.equal(note(), '', 'noten gentages');
       b.luk();
@@ -321,7 +325,7 @@ test('#58: to navngivne installationer uden vaelger - kaldet afvises med navnene
     }
     assert.equal(a.kom.length + b.kom.length, 0, 'en kommando naaede en af profilerne');
     assert.equal(m.k('standardBane.laas'), null, 'banen blev laast til en installation, ingen valgte');
-    assert.equal(m.k("medForbindelsesNote({ content: [] })").content.length, 0, 'en note om et valg, der ikke blev truffet');
+    assert.equal(sansNoter(m).length, 0, 'en note om et valg, der ikke blev truffet');
     // Diagnosen siger det samme (browser_provide_feedback bygger paa den).
     assert.equal(m.k('profilDiagnose(standardBane, activeConnection(standardBane))?.error'), 'profile-not-chosen');
     // Gaar den ene, er der én installation: saa vaelger serveren som foer - og uden note.
@@ -415,7 +419,7 @@ test('uden vaelger og kun én installation: ingen note', async () => {
     await installation(p, 'A', { instance: I1, profile: 'arbejde' });
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'A' });
-    assert.equal(m.k("medForbindelsesNote({ content: [] })").content.length, 0);
+    assert.equal(sansNoter(m).length, 0);
   } finally { m.luk(); }
 });
 
@@ -555,7 +559,7 @@ test('R115 Opus 1: uden vaelger ses en sen anden installation ogsaa - noten om f
     await installation(p, 'B', { instance: I2, profile: null, version: '1.31.0' });
     const r = await svar;
     assert.ok(r.ok, JSON.stringify(r));
-    assert.match(m.k('medForbindelsesNote({ content: [] })').content.map((c) => c.text).join(''), /2 Browser MCP installations are connected/);
+    assert.match(sansNoter(m).map((c) => c.text).join(''), /2 Browser MCP installations are connected/);
   } finally { m.luk(); }
 });
 

@@ -21,6 +21,7 @@ import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
+import { lavParring } from './parring.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -113,6 +114,12 @@ const PDF_MAKS_BASE64 = proeveFrist('BROWSER_MCP_TEST_PDF_MAX_BASE64', 32 * 1024
 const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
   'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url']);
+
+// 1.35 (#188, del 2a): parringen mellem udvidelsen og denne server. Noeglemappen (~/.browser-mcp/pairing), engangskoden og haandtrykket
+// bor i parring.js; her er kun det, der hoerer til broen: gaten i liveConnections, pairing-needed og noterne. Der er ingen proevegenvej:
+// intet miljoe eller kontakt springer parringen over (F13). Model-proeverne (test/hjaelp/bro-model.mjs) giver broen en `parring` med en
+// midlertidig mappe, som de giver den en anden stderr.
+const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`) });
 
 // Spaendet kan flyttes med env - ellers ville en test af port-udsultning skulle
 // beslaglaegge de RIGTIGE porte og dermed sulte brugerens oevrige chats imens.
@@ -249,6 +256,7 @@ function forbindelsesAdvarsel(bane = standardBane) {
     'this server cannot tell which profile that is. To drive a chosen profile, keep the extension enabled in that profile only.';
 }
 
+const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates it from the Chrome Web Store.';
 // Det agenten ser: stderr naar ingen agent. Advarslen lægges i det naeste vaerktoejssvar, én gang pr. aendring.
 function medForbindelsesNote(svar, bane = standardBane) {
   // 1.31 (S3): her stod en note om at kommandoerne «nu gaar til en anden» forbindelse - sagt EFTER at kommandoen var koert
@@ -257,6 +265,11 @@ function medForbindelsesNote(svar, bane = standardBane) {
   if (bane.valgNote) {
     svar.content.push({ type: 'text', text: '\n⚠️ ' + bane.valgNote });
     bane.valgNote = '';
+  }
+  // 1.35 (#188, afsnit 6 raekke 3): en udvidelse uden parring tages imod, men siges i HVERT svar - ikke kun paa stderr, ikke kun én gang.
+  // En forbindelse, der lige er aabnet og ikke har hilst, tæller ikke endnu (den kan vaere en ny udvidelse om et oejeblik).
+  if (liveConnections(bane).some((c) => parring.erGammel(c) && (c.harHilst || Date.now() - c.since > 3000))) {
+    svar.content.push({ type: 'text', text: '\n⚠️ ' + GAMMEL_UDVIDELSE_ADVARSEL });
   }
   const a = forbindelsesAdvarsel(bane);
   if (!a) { bane.sidsteVisteForbindelsesAdvarsel = ''; return svar; }
@@ -306,8 +319,16 @@ function advarOmKonflikt(conn, bane = standardBane) {
 //
 // ⛔ 26/9: parringen er trukket tilbage i 1.30.1 (se PARRING_TRUKKET_TILBAGE nedenfor), og med
 // den filtret paa `parret`. Broen er igen lokal og uautentificeret for alle - det staar i README.
-function liveConnections(bane = standardBane) {
+//
+// 1.35 (#188, del 2a): gaten er nu parringens. Kun BEVISTE forbindelser (de har bevist nøglen, eller netop fuldfoert en parring) og
+// gamle uden `pairing`, saa laenge maskinen ikke har fuldfoert en parring, og ingen uparret, parringsklar forbindelse staar paa banen
+// (den gaar forud for en gammel, N3). Flaget laeses ved hvert kald, saa en gammel forbindelse, der allerede er valgt, falder ud.
+// Alt, der skal se ALLE aabne sokler (hjerteslaget, nedlukningen), bruger aabneForbindelser.
+function aabneForbindelser(bane = standardBane) {
   return [...bane.connections].filter(c => c.ws.readyState === 1);
+}
+function liveConnections(bane = standardBane) {
+  return parring.filtrer(aabneForbindelser(bane));
 }
 
 // Valget LAASES for serverens levetid.
@@ -357,7 +378,7 @@ function activeConnection(bane = standardBane) {
   // activeConnection null, og kaldet faar profile-disconnected i stedet for at gaa stille videre til en anden profil
   // (1.30.2 advarede foerst EFTER kommandoen). Samme instans paa en ny forbindelse er samme installation.
   if (bane.laas) {
-    if (bane.laas.instans === null) return bane.laas.conn.ws.readyState === 1 ? bane.laas.conn : null;
+    if (bane.laas.instans === null) return liveConnections(bane).includes(bane.laas.conn) ? bane.laas.conn : null;   // #188: ogsaa den maa gennem gaten
     const samme = liveConnections(bane).filter((c) => c.instance === bane.laas.instans);
     if (samme.length !== 1) return null;
     bane.laastForbindelse = bane.laas.conn = samme[0];
@@ -370,7 +391,7 @@ function activeConnection(bane = standardBane) {
     bane.laastForbindelse = k.length === 1 ? k[0] : null;
     return bane.laastForbindelse;
   }
-  if (bane.laastForbindelse && bane.laastForbindelse.ws.readyState === 1) return bane.laastForbindelse;
+  if (bane.laastForbindelse && liveConnections(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;   // #188: gaten, ikke kun readyState
 
   // Nyeste udvidelse vinder. Ved uafgjort: den der forbandt sidst. En udvidelse fra
   // foer haandtrykket har ingen version og taber til en der har én - haandtrykket kom
@@ -777,7 +798,7 @@ function createWSS(bane, port = BASE_PORT) {
     }
 
     const conn = { ws, seq: ++connSeq, extensionId: fraOrigin, version: null, name: null,
-      harHilst: false, helloId: null, since: Date.now(), instance: null, profile: null, batchSafe: false };
+      harHilst: false, helloId: null, since: Date.now(), instance: null, profile: null, batchSafe: false, parring: null };
     bane.connections.add(conn);
     // En nytilkommen udvidelse maa gerne komme i betragtning igen, saa laenge ingen kommando er sendt. Er der sendt én, er
     // banen laast til installationen (bane.laas), og den afgoer valget i activeConnection - saa nulstillingen er altid sikker.
@@ -799,13 +820,10 @@ function createWSS(bane, port = BASE_PORT) {
       }, 1000);
     }
 
-    ws.on('message', (data) => {
-      let msg;
-      try { msg = JSON.parse(data.toString()); } catch { return; }
-      // 26/9: `null` er gyldig JSON, og `null.type` kastede inde i lytteren - serveren doede af fire
-      // tegn fra en sokkel der aldrig hilste. Kun objekter er beskeder.
-      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
-
+    // 1.35 (#188, del 2a): beskederne gaar foerst gennem parringens haandtryk (parring.modtag). En forbindelse, der ikke har sagt
+    // `pairing: 1`, faar sin besked straks videre hertil (en gammel udvidelse, uaendret); en, der har, faar kun haandtrykkets
+    // beskeder igennem, indtil den har bevist noeglen - og saa de gamle (fuld hilsen, aftryk, svar) bagefter.
+    const gammelBesked = (msg) => {
       // Identitets-haandtryk fra offscreen-dokumentet (v1.28+).
       if (msg.type === 'hello') {
         // 1.31 (S2): en ny hilsen paa en sokkel, der allerede har hilst, er en OMDOEBNING (popuppen). Kun betegnelsen
@@ -910,6 +928,15 @@ function createWSS(bane, port = BASE_PORT) {
       clearTimeout(p.timer);
       if (error) p.reject(new Error(error));
       else p.resolve(result);
+    };
+
+    ws.on('message', (data) => {
+      let msg;
+      try { msg = JSON.parse(data.toString()); } catch { return; }
+      // 26/9: `null` er gyldig JSON, og `null.type` kastede inde i lytteren - serveren doede af fire
+      // tegn fra en sokkel der aldrig hilste. Kun objekter er beskeder.
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+      parring.modtag(conn, msg, port, gammelBesked);
     });
 
     // ── En doed socket skal AFVISE de kald der var undervejs (MAALT 23/8) ──────
@@ -956,6 +983,7 @@ function createWSS(bane, port = BASE_PORT) {
 
     ws.on('close', () => {
       bane.connections.delete(conn);
+      parring.lukket(conn);
       afvisVentende('the extension disconnected');
       process.stderr.write(`[MCP] Chrome extension disconnected (${liveConnections(bane).length} tilbage)\n`);
       // R62 (Opus, maalt mod den aegte server): efter en lukning og en ny forbindelse tav stderr, fordi den samme tekst var
@@ -976,7 +1004,7 @@ function createWSS(bane, port = BASE_PORT) {
   // det her ville hver ny binding efterlade en ekstra timer der aldrig blev stoppet.
   if (bane.heartbeat) clearInterval(bane.heartbeat);
   bane.heartbeat = setInterval(() => {
-    for (const c of liveConnections(bane)) c.ws.ping();
+    for (const c of aabneForbindelser(bane)) c.ws.ping();   // ogsaa de uparrede: de venter paa en kode
   }, 20000);
 }
 
@@ -1115,6 +1143,33 @@ function ventPaaBane(bane, ms) {
   });
 }
 
+// 1.35 (#188): hvad en agent faar at vide, naar ingen bevist forbindelse kan tage kaldet. Intet er sendt.
+function parringsKrav(bane) {
+  const aabne = aabneForbindelser(bane);
+  if (parring.uparredeKlare(aabne).length) {
+    const k = parring.kodeTilKald();
+    return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
+      note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
+        'Nothing was sent. Tell the user to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
+        `${k.tekst}. The code works once and for ${k.sekunder} more seconds, and asking again before then gives the same code. ` +
+        'When the user has pasted it, call again.' });
+  }
+  const lagerFejl = parring.lagerFejl();
+  if (lagerFejl) {
+    return new ProfilFejl({ ok: false, error: 'pairing-store-unusable', sent: false,
+      note: `Browser MCP cannot keep or read its pairing keys: ${lagerFejl}. Nothing was sent. The folder is ~/.browser-mcp/pairing. ` +
+        'Tell the user, and ask them to fix the folder (it must be a plain folder owned by them), then call again.' });
+  }
+  if (parring.afviste(aabne).length) {
+    return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
+      note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. This computer has already ' +
+        'completed a pairing, so the server no longer sends commands to an extension that cannot prove a key. Nothing was sent. ' +
+        'Chrome updates a Web Store extension by itself (it can take 1-3 days after a release); for an unpacked copy, update its files ' +
+        'and reload it at chrome://extensions.' });
+  }
+  return null;
+}
+
 async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false) {
   // R115 (Astra 1) / R117 (Astra 1): kaldets generation registreres SYNKRONT ved indgangen - foer foerste await. Stod den efter
   // `await sikrePort`, kunne et samtidigt kald naa at erklaere laasen mistet imens, og saa registrerede dette kald den NYE
@@ -1151,6 +1206,13 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   }
   // Retry if extension is temporarily disconnected (reconnects every 2s)
   const conn = activeConnection(bane);
+  // 1.35 (#188, N2): kan ingen BEVIST forbindelse tage kaldet (heller ikke med kaldets profilvalg), og staar en uparret, parringsklar
+  // forbindelse paa banen, er svaret pairing-needed med koden - foer et eventuelt profilsvar og uden at slippe en laas. Et kald, som en
+  // bevist forbindelse kan tage, faar aldrig en kode (T9).
+  if (!conn) {
+    const krav = parringsKrav(bane);
+    if (krav) throw krav;
+  }
   // R115 (Astra 3): ogsaa foer foerste laas - den valgte installation maa ikke vaere forbundet mere end én gang.
   if (conn && !bane.laas && conn.instance) {
     const samme = liveConnections(bane).filter((c) => c.instance === conn.instance);
@@ -2255,6 +2317,18 @@ function installationsNote(bane = standardBane) {
     'installation (one per Chrome profile). The name is a label the server can choose by, not a password.';
 }
 
+function parringsOversigt() {
+  const n = parring.uparredeKlare(aabneForbindelser()).length;
+  return {
+    machine_has_paired: parring.lager.maskinenHarParret(),
+    unpaired_connections: n,
+    note: n
+      ? `${n} extension connection${n === 1 ? '' : 's'} on this port ${n === 1 ? 'has' : 'have'} not proven a pairing key, so no command is sent to ` +
+        `${n === 1 ? 'it' : 'them'}. A browser tool call that no paired connection can take answers pairing-needed with a code for the user to paste in the extension.`
+      : 'No unpaired extension connection is waiting on this port.',
+  };
+}
+
 function handleAbout(args) {
   const intent = args?.intent || 'info';
   const title = args?.title || '';
@@ -2288,6 +2362,8 @@ function handleAbout(args) {
         instruction,
         installations: installationer(),
         installations_note: installationsNote(),
+        // 1.35 (#188): uparrede forbindelser faar ingen kommandoer; her staar, hvor mange der venter paa en kode.
+        pairing: parringsOversigt(),
         // 1.32 (S5): partitionerne i denne chat (aabne og lukkede - id'erne genbruges aldrig).
         partitions: partitionsListe(),
       }, null, 2),
@@ -2461,7 +2537,12 @@ async function handleProvideFeedback(args) {
   // R115 (Astra 4): er der forbindelser, men ingen kan bruges, er det VALGET af installation, ikke forbindelsen, der
   // mangler. Diagnosen siger det samme som kaldets fejlsvar ville sige - ikke «No Chrome extension is connected».
   const valgProblem = liveConnections().length ? profilDiagnose(standardBane, active) : null;
-  if (valgProblem) {
+  const uparrede = parring.uparredeKlare(aabneForbindelser()).length;
+  if (uparrede && !active) {
+    // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
+    findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
+    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 2 minutes.');
+  } else if (valgProblem) {
     findings.push(valgProblem.finding);
     fix_steps.push(valgProblem.fix);
   } else if (!active && standardBane.activePort === null) {
@@ -2665,7 +2746,7 @@ function gracefulShutdown(reason, code = 0) {
   // Close WS with explicit close-frame so extension's onclose handler fires
   for (const bane of baner) {
     if (bane.heartbeat) clearInterval(bane.heartbeat);
-    for (const c of liveConnections(bane)) {
+    for (const c of aabneForbindelser(bane)) {
       try { c.ws.close(1000, 'mcp-shutdown'); } catch {}
     }
     if (bane.wss) try { bane.wss.close(); } catch {}

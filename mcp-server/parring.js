@@ -435,8 +435,8 @@ export function lavParring({ lager = lavLager(), log = () => {}, nu = Date.now, 
       return { kode, tekst: P.formaterKode(kode), sekunder: Math.max(1, Math.ceil((udloebMs - nu()) / 1000)) };
     },
 
-    /** Hvorfor haandtryk ikke kan gennemfoeres (lageret er ikke til at bruge), hvis det var den seneste grund. */
-    lagerFejl() { return sidsteLagerFejl; },
+    /** Hvorfor et haandtryk ikke kunne gennemfoeres (lageret er ikke til at bruge), hvis det skete inden for det sidste minut. */
+    lagerFejl() { return sidsteLagerFejl && nu() - sidsteLagerFejl.tid < 60000 ? sidsteLagerFejl.tekst : null; },
     ventendeAntal() { return ventende.size; },
   };
 }

@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
+import { udenParringsnote } from './hjaelp/uden-parringsnote.mjs';
 import {
   valider, vurder, laesSvar, koerTrin, byggSvar, byggSvarOgNote, klipJson, etiket, afbrudtNote, erLaesende, normaliser, UDELUKKEDE,
   MAKS_TRIN, LAES_TEGN, SVAR_TEGN, BUDGET_STANDARD_MS, sendteVaerdier, skjulSvar, samlRest, restTilSvar,
@@ -832,7 +833,8 @@ async function startServer({ base, max, env = {} }) {
   send({ method: 'notifications/initialized' });
   const kald = (name, args, frist) => {
     const lov = rpc('tools/call', { name, arguments: args }, frist);
-    const ud = lov.then((m) => { if (m.error) throw new Error(JSON.stringify(m.error)); return m.result; });
+    // 1.35 (#188): uden den advarsel, en gammel (falsk) udvidelse faar i hvert svar - disse proever handler ikke om parringen.
+    const ud = lov.then((m) => { if (m.error) throw new Error(JSON.stringify(m.error)); return udenParringsnote(m.result); });
     ud.id = lov.id;
     return ud;
   };

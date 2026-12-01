@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parringTilProeve } from './hjaelp/parring-sele.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const kilde = readFileSync(join(rod, 'mcp-server/index.js'), 'utf8');
@@ -44,7 +45,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   // filsystemet stubbes - ellers ville testen maale sin egen attrap i stedet for
   // dedup-logikken, som er hele pointen.
   const src = [
-    udtraek('cmpVersion'), udtraek('liveConnections'),
+    udtraek('cmpVersion'), udtraek('aabneForbindelser'), udtraek('liveConnections'),
     udtraek('activeConnection'), udtraek('distinctExtensions'), udtraek('forbindelsesAdvarsel'),
     // 1.31 (R117): diagnosen af profilvalget koerer, saa snart der er forbindelser.
     udtraek('profilDiagnose'), udtraek('profilKandidater'), udtraek('beskrivInstallation'),
@@ -60,7 +61,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   // testkoersler ikke lader spor i brugerens rigtige logbog.
   const skrevet = [];
   const fabrik = new Function(
-    'connections', 'PKG_VERSION', 'activePort', 'REPO_URL', 'ISSUE_TEMPLATES', 'npmLatestVersion', 'process',
+    'connections', 'PKG_VERSION', 'activePort', 'REPO_URL', 'ISSUE_TEMPLATES', 'npmLatestVersion', 'process', 'parring',
     'appendFileSync', 'mkdirSync', 'dirname', 'join', 'homedir', 'Date',
     `// 1.31 (S1a): forbindelserne, laasen og porten bor paa standardbanen, bygget med kildens egen lavBane.
     ${udtraek('lavBane')}
@@ -82,6 +83,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
     { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' },
     async () => npmLatest,
     { version: 'v22.0.0', platform: 'darwin', arch: 'arm64' },
+    parringTilProeve(),   // 1.35 (#188): gaten i liveConnections er parringens (en midlertidig noeglemappe)
     (_sti, linje) => { const f = skrivFejl(); if (f) throw new Error(f); skrevet.push(JSON.parse(linje)); },   // appendFileSync
     () => {},                                                 // mkdirSync
     (x) => x, (...x) => x.join('/'), () => '/attrap',          // dirname, join, homedir

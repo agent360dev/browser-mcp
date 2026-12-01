@@ -35,16 +35,24 @@ function udtraek(navn) {
   return kilde.slice(start, i + 1);
 }
 
+// 1.35 (#188, del 2a): gaten i liveConnections er parringens. Den udtrukne kilde faar den AEGTE parring, men med en midlertidig
+// noeglemappe (en proeve maa ikke laese Gustavs egen), og den konstant, medForbindelsesNote bruger til de gamle udvidelser.
+import { parringTilProeve } from './hjaelp/parring-sele.mjs';
+const GAMMEL_ADVARSEL = /const GAMMEL_UDVIDELSE_ADVARSEL = ('[^\n]*');/.exec(kilde)?.[1];
+if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i index.js');
+
 function byg() {
-  const src = ['lavBane', 'cmpVersion', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const parring = parringTilProeve();
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.
-  const fabrik = new Function(`
+  const fabrik = new Function('parring', `
     // PARRINGSNOEGLE er ogsaa en modul-konstant i index.js, og liveConnections laeser den.
     // Den skal erklaeres her, ellers koerer den udtrukne kilde i en scope der ikke findes
     // i produktionen. null = ingen noegle, som er standarden.
     const PARRINGSNOEGLE = null;
+    const GAMMEL_UDVIDELSE_ADVARSEL = ${GAMMEL_ADVARSEL};
     ${src}
     const standardBane = lavBane('default');
     return {
@@ -58,13 +66,13 @@ function byg() {
       },
       nyForbindelse: () => { if (!standardBane.laas) standardBane.laastForbindelse = null; },
     };`);
-  return fabrik();
+  return fabrik(parring);
 }
 
 const AABEN = 1, LUKKET = 3;
 let seq = 0;
-const forbind = (connections, { version = null, id = null, state = AABEN, since = ++seq } = {}) => {
-  const c = { ws: { readyState: state }, seq: ++seq, extensionId: id, version, name: 'Agent360 Browser MCP', since };
+const forbind = (connections, { version = null, id = null, state = AABEN, since = ++seq, parring = undefined } = {}) => {
+  const c = { ws: { readyState: state }, seq: ++seq, extensionId: id, version, name: 'Agent360 Browser MCP', since, parring };
   connections.add(c);
   return c;
 };
@@ -302,7 +310,8 @@ test('doer den laaste forbindelse, vaelges der IKKE stille en anden', () => {
 test('laasen findes i kilden og er ikke bare en kommentar', () => {
   assert.match(kilde, /laastForbindelse: null,/, 'laas-feltet mangler paa banen');
   const blok = udtraek('activeConnection');
-  assert.match(blok, /if \(bane\.laastForbindelse && bane\.laastForbindelse\.ws\.readyState === 1\) return bane\.laastForbindelse;/,
+  // 1.35 (#188): laasen skal ogsaa gennem parringens gate - liveConnections kraever readyState 1 og en bevist (eller gammel) forbindelse.
+  assert.match(blok, /if \(bane\.laastForbindelse && liveConnections\(bane\)\.includes\(bane\.laastForbindelse\)\) return bane\.laastForbindelse;/,
     'laasen tjekkes ikke foerst i activeConnection');
   assert.match(blok, /bane\.laastForbindelse = best;/, 'valget gemmes ikke');
   // 1.31 (S3, R115): mellem bindingen af kaldet og afsendelsen saettes laasen til installationen (flaget er vaek).
@@ -463,15 +472,17 @@ test('ingen advarsel ved én forbindelse, ved forskellige udvidelser, eller naar
 test('agenten faar advarslen i vaerktoejssvaret én gang pr. aendring', () => {
   const { connections, medForbindelsesNote } = byg();
   const svar = () => medForbindelsesNote({ content: [{ type: 'text', text: '{}' }] }).content.length;
-  forbind(connections, { id: 'a' });
+  // 1.35 (#188): forbindelserne er beviste (en 1.35-udvidelse). En gammel udvidelse faar sin egen advarsel i HVERT svar (parring-server.test).
+  const bevist = { tilstand: 'bevist' };
+  forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 1);
-  const to = forbind(connections, { id: 'a' });
+  const to = forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 2, 'advarslen kom ikke med i svaret');
   assert.equal(svar(), 1, 'samme advarsel gentages i hvert svar');
-  forbind(connections, { id: 'a' });
+  forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 2, 'et nyt antal er en ny advarsel');
   to.ws.readyState = LUKKET;
-  forbind(connections, { id: 'b', state: LUKKET });
+  forbind(connections, { id: 'b', state: LUKKET, parring: bevist });
   assert.equal(svar(), 2, 'antallet aendrede sig fra 3 til 2, og det skal siges');
 });
 

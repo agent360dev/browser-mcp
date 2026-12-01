@@ -17,6 +17,12 @@ import { test as nodeTest, after } from 'node:test';
 // «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
 // ikke en attrap - modellen skal opfoere sig som serveren.
 import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+// 1.35 (#188, del 2a): broens blok bruger parringen (gaten i liveConnections, pairing-needed). Modellen faar den AEGTE parring, men med
+// en midlertidig noeglemappe: en proeve maa aldrig laese eller skrive Gustavs egen ~/.browser-mcp/pairing - og et flag, som hans egen
+// parring har sat, ville ellers afvise de gamle falske udvidelser i alle de proever, der ikke handler om parring.
+import { lavParring, lavLager } from '../../mcp-server/parring.js';
+import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const krav = createRequire(join(rod, 'mcp-server', 'index.js'));
@@ -36,8 +42,11 @@ export function broKilde() {
  * `genforsoegMs` korter broens genforsoeg (5 x 1500 ms, plus 5 til hvis porten lige er aabnet) ned, saa en proeve af et
  * udtoemt budget ikke tager 15 s. Kun de 1500 ms aendres; alle andre frister er broens egne.
  */
-export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = {}) {
+export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null } = {}) {
   const log = [];
+  const egenMappe = parringsMappe ? null : realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-model-')));
+  const parringen = lavParring({ lager: lavLager({ mappe: parringsMappe || join(egenMappe, '.browser-mcp'), log: (t) => log.push(`[MCP] ${t}\n`) }),
+    log: (t) => log.push(`[MCP] ${t}\n`) });
   const timere = new Set();
   // R122: hver lytter broen opretter, ogsaa én paa en bane, der ikke laengere findes i `baner` eller `partitioner` (fx en
   // port, et kald bandt igen efter at banen var opgivet, under en mutant eller paa en kilde foer rettelsen). luk() lukker dem.
@@ -52,6 +61,7 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = 
     // Broens egne intervaller (tomgangsvagten, hjerteslaget) maa ikke holde proeveprocessen i live.
     setInterval: (f, ms) => { const t = setInterval(f, ms); t.unref?.(); timere.add(t); return t; },
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
+    parring: parringen,
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
     tomgangMs, beholdFaner, klientPid, beholdVirker,
@@ -84,13 +94,15 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = 
     for (const u of klienter) u.luk();
     klienter.clear();
     modeller.delete(model);
+    // Kun den mappe, modellen selv lavede (navnet tjekkes, foer noget slettes).
+    if (egenMappe && /\/bmcp-model-[A-Za-z0-9]+$/.test(egenMappe)) { try { rmSync(egenMappe, { recursive: true, force: true }); } catch {} }
   };
   // R121: genforsoeget kan aendres undervejs (en proeve kan oprette en partition hurtigt og saa goere ventetiden lang).
   const saetGenforsoeg = (ms) => { genforsoegMs = ms; };
   // R123: lytter broen i DENNE proces paa porten? (En proeve, der skanner en sluppet port, maa ikke forbinde til en anden
   // proeveprocess' server, der har faaet samme portnummer - suiten koerer filerne parallelt.)
   const lytterPaa = (port) => [...lyttere].some((sv) => { try { return sv.address()?.port === port; } catch { return false; } });
-  const model = { ctx, k, log, luk, saetGenforsoeg, lytterPaa };
+  const model = { ctx, k, log, luk, saetGenforsoeg, lytterPaa, parring: parringen };
   modeller.add(model);
   return model;
 }

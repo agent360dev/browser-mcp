@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
+import { udenParringsnote } from './hjaelp/uden-parringsnote.mjs';
 
 // ── extension: the answer carries the CSS viewport and the device pixel ratio ──────────
 
@@ -113,7 +114,7 @@ function skaermbillede(result, args = {}, cwd = undefined) {
       buf += d;
       for (const l of buf.split('\n')) {
         let m; try { m = JSON.parse(l); } catch { continue; }
-        if (m.id === 2) { clearTimeout(ur); slut(m.result, res); }
+        if (m.id === 2) { clearTimeout(ur); slut(udenParringsnote(m.result), res); }   // 1.35 (#188): uden den gamle udvidelses advarsel
       }
     });
     p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
