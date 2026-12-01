@@ -150,6 +150,21 @@ export async function falskUdvidelse(port, { id = 'a'.repeat(32), hello = undefi
   const kom = [];
   ws.on('message', (d) => { try { const m = JSON.parse(String(d)); if (m && m.method) kom.push(m); } catch {} });
   ws.on('error', () => {});
+  // MAALT 1/12: en kommando, serveren sender i samme oejeblik, forbindelsen aabnes (dens retry-ur rammer lige da), naar klienten i `ws`' egen nextTick-koe,
+  // FOER `await falskUdvidelse(...)` fortsaetter - og dermed foer proeven naar at saette sin `message`-lytter. Den rigtige udvidelse saetter sin lytter,
+  // mens forbindelsen oprettes, og faar kommandoen; den falske missede den (partitioner R2: «Command timed out after 15000ms», paa 73180aaf OG paa
+  // parringen). Her samles det, der naar frem i aabningens egen tur, og den FOERSTE lytter, som proeven saetter i samme tur, faar det afleveret.
+  const tidlige = [];
+  let aabningensTur = true;
+  ws.on('message', (d) => { if (aabningensTur) tidlige.push(d); });
+  ws.once('open', () => { setImmediate(() => { aabningensTur = false; tidlige.length = 0; }); });
+  const paa = ws.on.bind(ws);
+  let foersteLytter = true;
+  ws.on = (hvad, fn, ...rest) => {
+    const r = paa(hvad, fn, ...rest);
+    if (hvad === 'message' && foersteLytter && aabningensTur) { foersteLytter = false; for (const d of tidlige.splice(0)) fn(d); }
+    return r;
+  };
   await new Promise((ok, fejl) => {
     const t = setTimeout(() => { try { ws.terminate(); } catch {} fejl(new Error(`falsk udvidelse: port ${port} aabnede ikke inden for 5 s`)); }, 5000);
     ws.once('open', () => { clearTimeout(t); ok(); });
