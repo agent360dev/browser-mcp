@@ -341,6 +341,9 @@ test('select_frame i en frame fra samme domaene: identiteten bevises med et enga
   const spurgt = m.log.find((x) => x.metode === 'Runtime.callFunctionOn' && x.p.uniqueContextId === 'u.CDP-BARN.3:iso');
   assert.ok(spurgt, 'debuggeren spurgte ikke udvidelsens isolerede verden i framen');
   assert.deepEqual([...spurgt.p.arguments.map((a) => a.value)], [1, saet.args[1]], 'maerket gives som ARGUMENT, ikke bygget ind i koden');
+  // Oprydningen afventes ikke af svaret (se findFrameKontekst), og 1.34 (#188) lader hver indsproejtning forbi vagten mod
+  // udvidelsens egne sider foerst: den naar Chrome et oejeblik efter svaret.
+  await new Promise((r) => setTimeout(r, 20));
   assert.ok(m.log.some((x) => x.scripting && x.func === 'frameMaerke' && x.args[0] === 2 && x.args[1] === saet.args[1]), 'maerket fjernes bagefter');
   assert.equal(m.dokumenter.get(5).size, 0);
   const ev = m.evalueringer();

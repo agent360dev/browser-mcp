@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (2026-11-30)
 
+**The agent can no longer open or run code on Browser MCP's own pages (#188).** An extension page has the extension's own rights,
+so code the agent ran there could list every tab and read every cookie, also for a page that had talked the agent into it.
+`browser_navigate` let this through: a relative address such as `popup.html` is resolved by Chrome to the extension's own page.
+Now `browser_navigate` takes only an absolute address (a relative one answers `relative-url`) and refuses every `chrome-extension:`
+address, whatever the host, letter case or number of slashes (`own-extension-page`). Every tool that attaches the debugger or
+injects code in a tab first reads both the tab's address and its pending address, and refuses a tab that shows an extension page.
+
 **Install pending store updates when idle.** When Chrome reports a downloaded extension update, the extension reloads
 itself once no command is running and 30 seconds have passed since the last command finished, without restarting Chrome.
 The pending update is remembered across service-worker suspensions, and the heartbeat retries it.

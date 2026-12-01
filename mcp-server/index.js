@@ -76,7 +76,7 @@ function skaermStiInde(sti) {
 
 const NAV_DIALOG_FEJL = new Set(['navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
-  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed']);
+  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url', 'own-extension-page']);
 
 // Spaendet kan flyttes med env - ellers ville en test af port-udsultning skulle
 // beslaglaegge de RIGTIGE porte og dermed sulte brugerens oevrige chats imens.
