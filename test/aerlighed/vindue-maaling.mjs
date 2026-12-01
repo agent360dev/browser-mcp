@@ -33,8 +33,12 @@ async function proev(navn, navArgs) {
   const tast = await kald('tools/call',{name:'browser_press_key',arguments:{key:'a'}});
   await new Promise(r=>setTimeout(r,1200));
   const h = await kald('tools/call',{name:'browser_execute_script',arguments:{script:'JSON.stringify(window.__h||[])'}});
-  const m = T(h).match(/\[.*\]/s);
-  const hoert = m ? JSON.parse(m[0]) : null;
+  // MAALT 1/12: execute_script svarer nu {"result":"<scriptets tekst>","method":...}; den gamle regex tog den escapede tekst og kastede.
+  let udtryk = T(h);
+  try { const j = JSON.parse(udtryk); if (typeof j?.result === 'string') udtryk = j.result; } catch { /* en aeldre udvidelse svarer ren tekst */ }
+  const m = udtryk.match(/\[.*\]/s);
+  let hoert = null;
+  try { hoert = m ? JSON.parse(m[0]) : null; } catch { hoert = null; }
   console.log(`  ${navn.padEnd(34)} navigate:   ${T(nav).replace(/\s+/g,' ').slice(0,150)}`);
   console.log(`  ${''.padEnd(34)} vaerktoejet: ${T(tast).replace(/\s+/g,' ').slice(0,90)}`);
   console.log(`  ${''.padEnd(34)} siden hoerte: ${hoert ? hoert.length + ' tast(er), betroet=' + hoert.filter(x=>x.t).length : 'kunne ikke laeses'}`);
