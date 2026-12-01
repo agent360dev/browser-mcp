@@ -21,10 +21,10 @@ async function inden(loefte, ms = 2000) {
   } finally { clearTimeout(ur); }
 }
 
-function sele(kilde, rigtigFrist = false, holdOpslag = false) {
+function sele(kilde, rigtigFrist = false, holdOpslag = false, ur = null) {
   const fane = { id: 1, url: 'https://x.example', windowId: 1, active: false };
   let script;
-  const u = indlaesUdvidelse({ kilde, svar: {
+  const u = indlaesUdvidelse({ kilde, ur, svar: {
     'debugger.attach': undefined, 'debugger.detach': undefined,
     'debugger.getTargets': [{ tabId: 1, attached: true }],
     'tabs.get': fane, 'tabs.query': [fane],
@@ -64,8 +64,8 @@ function sele(kilde, rigtigFrist = false, holdOpslag = false) {
 
 // R8: maal alle worker-timere i reserveforloebet, inklusive resttimere ved hurtige udfald.
 // CDP-fejlen gives direkte, saa tidligere CDP-polling ikke taelles som reservens oprydning.
-function reserveSele(kilde, holdOpslag = false) {
-  const s = sele(kilde, false, holdOpslag);
+function reserveSele(kilde, holdOpslag = false, ur = null, manuelleTimere = false) {
+  const s = sele(kilde, false, holdOpslag, ur);
   s.u.ctx.debuggerClick = async () => { throw s.u.hent('cdpFristFejl')('CDP did not respond within 1500 ms: Input.dispatchMouseEvent'); };
   const aktive = new Set();
   let oprettet = 0, udloest = 0;
@@ -80,17 +80,28 @@ function reserveSele(kilde, holdOpslag = false) {
     const then = Promise.prototype.then;
     Promise.prototype.then = function (...args) { maalReaktion(this); return then.apply(this, args); };
   }`, s.u.ctx);
+  // manuelleTimere: udvidelsens timere (pollen hver 40 ms, fristerne) staar stille, til proeven selv fyrer dem (s.fyrTimere()). En proeve, der siger «5 ms
+  // senere, foer naeste poll», kan ikke holde paa en travl maskine, hvor 5 ms tager 50: ordenen er her bygget ind i stedet for at ligge i uret.
+  const ventende = new Map();
   s.u.ctx.setTimeout = (fn, ms, ...args) => {
     oprettet++;
+    if (manuelleTimere) {
+      const h = { manuel: true };
+      ventende.set(h, () => { ventende.delete(h); aktive.delete(h); udloest++; fn(...args); });
+      aktive.add(h);
+      return h;
+    }
     const ur = setTimeout(() => { aktive.delete(ur); udloest++; fn(...args); }, ms);
     aktive.add(ur);
     return ur;
   };
-  s.u.ctx.clearTimeout = (ur) => { aktive.delete(ur); clearTimeout(ur); };
+  s.u.ctx.clearTimeout = (ur) => { aktive.delete(ur); ventende.delete(ur); if (!ur?.manuel) clearTimeout(ur); };
   const lyttereFoer = [...s.u.lyttere].map(([sti, fns]) => [sti, fns.length]);
   return Object.assign(s, {
     antalKlik: () => s.u.optager.til('scripting.executeScript').filter((k) => k.args[0].func.name !== 'klikMaal').length,
     udloesteTimere: () => udloest,
+    ventendeTimere: () => ventende.size,
+    fyrTimere() { for (const f of [...ventende.values()]) f(); },
     flestReaktioner: () => flestReaktioner,
     async ryddet() {
       assert.equal(aktive.size, 0, 'timer-taelling skal vaere 0 straks ved kaldets afslutning');
@@ -104,10 +115,15 @@ function reserveSele(kilde, holdOpslag = false) {
   });
 }
 
+// options.restFrist (ms): kaldets frist har kun saa meget tilbage, naar det modtages. Uret er VIRTUELT (selens `ur`) og staar stille, til proeven selv
+// flytter det (`s.fremUr(ms)`): en frist paa 70 ms maalt paa vaeggens ur blev ellers brugt op af indlaesningen af selen og af en travl maskine, FOER
+// klikket naaede at starte (MAALT 1/12 ved load 60-70: R8 «timeout» rod i 1-2 af 3 koersler, ogsaa paa 73180aaf uden parring).
 async function reserveProeve(kilde, options, proeve) {
-  const s = reserveSele(kilde, options.holdOpslag);
+  const ur = { nu: 1_000_000_000_000 };
+  const s = reserveSele(kilde, options.holdOpslag, options.restFrist === undefined ? null : () => ur.nu, options.manuelleTimere === true);
+  s.fremUr = (ms) => { ur.nu += ms; };
   options.foerKlik?.(s);
-  const k = s.klik(options.modtaget);
+  const k = s.klik(options.restFrist === undefined ? options.modtaget : ur.nu - (25000 - options.restFrist));
   // Ogsaa en tidlig afvisning er observeret, mens proeven venter paa scriptstart.
   k.kald.catch(() => {});
   try { await proeve(s, k); }
@@ -214,11 +230,13 @@ for (const kilde of ['extension/background.js', 'mcp-server/extension/background
 
   for (const [stop, grund] of [['debugger-detached', 'canceled_by_user'], ['debugger-detached', 'target_closed'], ['tab-closed', null]]) {
     test(`${kilde}: R10 afsendt, dialog, ${stop} (${grund}) 5 ms senere foer naeste poll`, async () => {
-      await reserveProeve(kilde, {}, async (s, k) => {
+      await reserveProeve(kilde, { manuelleTimere: true }, async (s, k) => {
         await inden(k.start.loefte);
         s.aabn('R10 observed confirm');
         const timereFoer = s.udloesteTimere();
         await vent(5);
+        // Positiv kontrol: der staar en poll og venter (ellers maaler proeven ikke «foer naeste poll»), og ingen timer er fyret, foer stophaendelsen kommer.
+        assert.ok(s.ventendeTimere() >= 1, 'ingen poll venter: proeven maaler ikke «foer naeste poll»');
         assert.equal(s.udloesteTimere(), timereFoer, 'stophaendelsen skal komme foer naeste poll');
         if (stop === 'tab-closed') await s.u.fyr('tabs.onRemoved', 1);
         else await s.u.fyr('debugger.onDetach', { tabId: 1 }, grund);
@@ -385,9 +403,15 @@ for (const kilde of ['extension/background.js', 'mcp-server/extension/background
   for (const holdOpslag of [false, true]) {
     for (const udfald of ['tab-closed', 'tab-closing', 'debugger-detached', 'timeout']) {
       test(`${kilde}: R8 ${udfald} ${holdOpslag ? 'foer' : 'efter'} afsendelse stopper polling og rydder timere`, async () => {
-        // Fristen traekker tidligere arbejde fra: her er kun 70 ms af de 25 s tilbage.
-        await reserveProeve(kilde, { holdOpslag, modtaget: udfald === 'timeout' ? Date.now() - 24930 : undefined }, async (s, k) => {
+        // Fristen traekker tidligere arbejde fra: her er kun 70 ms af de 25 s tilbage (paa det virtuelle ur, der staar stille, til proeven flytter det).
+        await reserveProeve(kilde, { holdOpslag, restFrist: udfald === 'timeout' ? 70 : undefined }, async (s, k) => {
           await inden(holdOpslag ? k.opslagStart.loefte : k.start.loefte);
+          if (udfald === 'timeout') {
+            // Positiv kontrol: foer fristen er gaaet, er kaldet endnu ikke afsluttet (ellers maaler proeven ikke «timeout», men noget andet).
+            await vent(120);
+            assert.equal(await Promise.race([k.kald.then(() => 'svaret', () => 'afvist'), vent(0).then(() => 'venter')]), 'venter', 'kaldet sluttede, foer fristen var gaaet');
+            s.fremUr(100);
+          }
           // En anden fanes haendelser maa ikke afslutte dette kald.
           await s.u.fyr('tabs.onRemoved', 2);
           await s.u.fyr('debugger.onDetach', { tabId: 2 }, 'canceled_by_user');
