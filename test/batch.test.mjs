@@ -670,6 +670,46 @@ test('samlRest (review 2 R1): over loftet kortes laesningernes tekst foerst - tr
   assert.match(k[3].text, /^y+\[cut: the rest of this answer was left out of the note\]$/);
 });
 
+test('samlRest (review 3 N1): kun en ren laesning udelades af noten - et fetch-svar (POST) bliver, selv naar det er det aeldste, og en nyere sidelaesning gaar i stedet', async () => {
+  const antalTegn = (el) => el.reduce((x, c) => x + c.text.length, 0);
+  // Trin 1 er en fetch-POST, der faar et ordre-id tilbage; trin 2-10 er store sidelaesninger; klienten opgiver under trin 10
+  let afbrudt = false;
+  const ordre = 'ORDRE-4711-' + 'o'.repeat(9000);
+  const svar = { 1: tekstSvar({ ok: true, status: 201, body: ordre }) };
+  for (let i = 2; i <= 10; i++) svar[i] = () => { if (i === 10) afbrudt = true; return tekstSvar({ content: 'x'.repeat(9800), url: 'https://x.dk/', title: 'Side' }); };
+  svar[11] = ok();
+  const { r, sendt } = await koer(mk(['browser_fetch', { url: 'https://x.dk/api/ordre', method: 'POST' }], ...Array.from({ length: 9 }, () => ['browser_get_page_content', {}]), ['browser_click', { selector: 'x' }]),
+    svar, { aborteret: () => afbrudt });
+  assert.deepEqual(sendt, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const { note } = byggSvarOgNote(r, 11);
+  assert.ok(antalTegn(note) > SVAR_TEGN, `forudsaetning: noten er ${antalTegn(note)} tegn, og det er ikke over loftet - proeven rammer ikke fejlen`);
+  assert.ok(note.some((c) => c.text.includes('ORDRE-4711-')), 'forudsaetning: fetch-svaret staar i noten, foer den samles');
+  const ud = restTilSvar(samlRest(null, note));
+  const t = ud.map((c) => c.text).join('\n');
+  assert.ok(antalTegn(ud) <= SVAR_TEGN, `noten er ${antalTegn(ud)} tegn`);
+  assert.ok(t.includes('ORDRE-4711-'), 'fetch-svaret (ordre-id\'et) er bevaret: det kan ikke hentes igen uden at sende POST\'en igen');
+  assert.doesNotMatch(t, /✓ 1 browser_fetch[^\n]*\n\[the page text this step read/, 'fetch-trinnet faar aldrig linjen «read the page again»');
+  assert.match(t, /✓ 2 browser_get_page_content\n\[the page text this step read \(\d+ characters\) was left out of this note to keep it short: read the page again\]/,
+    'i stedet udelades den aeldste RENE laesning');
+  assert.match(t, /^Steps 1-10 ran - do not resend them\.$/m);
+  // positiv kontrol: erLaesende afgoer det - en sidelaesning er en ren laesning, fetch og execute_script er ikke
+  assert.equal(erLaesende('browser_get_page_content', {}), true);
+  assert.equal(erLaesende('browser_fetch', { method: 'POST' }), false);
+  assert.equal(erLaesende('browser_execute_script', {}), false);
+});
+
+test('byggSvar (review 3 N3): i det fulde stopsvar staar en fast fejlkode uroert, ogsaa naar den ER den sendte vaerdi', async () => {
+  // Agenten fylder «covered»; udvidelsen svarer error «covered». Uden undtagelsen for faste koder (felt i skjulSvar) ville koden,
+  // der her er ét helt ord paa 3+ tegn, blive maskeret som fri tekst, og agenten mistede den kode, den skal handle paa.
+  const fyld = () => mk(['browser_fill', { selector: '#f', value: 'covered' }]);
+  const { r } = await koer(fyld(), { 1: tekstSvar({ ok: false, error: 'covered' }) });
+  assert.match(txt(byggSvar(r, 1)), /"error": "covered"/, 'koden staar ordret i det fulde svar');
+  const { r: r2 } = await koer(fyld(), { 1: tekstSvar({ ok: false, error: 'the field covered by a banner' }) });
+  const t2 = txt(byggSvar(r2, 1));
+  assert.match(t2, /"error": "the field /, 'forudsaetning: det fulde svar staar der');
+  assert.doesNotMatch(t2, /field covered by/, 'positiv kontrol: i fri tekst i error-feltet er den sendte vaerdi skjult, naar den staar som helt ord');
+});
+
 // ── Del 2: serveren og en falsk udvidelse ────────────────────────────────────────────────────────────────────────────────
 
 const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));

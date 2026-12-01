@@ -541,8 +541,11 @@ function byggDele(r, antal) {
       let skaaret = afkortet;
       if (tekst.length > plads) { tekst = tekst.slice(0, plads); skaaret = true; }
       plads -= tekst.length;
-      if (tekst) bygget(tekst, true);
-      if (skaaret) bygget(`[cut: ${tekst.length} of ${laengde} characters shown; one step shows at most ${LAES_TEGN} and the whole answer at most ${SVAR_TEGN}. Run the step alone to read all of it]`, 'klip');
+      // Review 3 N1: kun en REN laesning maa udelades af noten med «read the page again». fetch (ogsaa POST), execute_script,
+      // extract_list, select_frame og get_new_tab viser ogsaa deres svar, men de kan ikke koeres igen uden at goere noget igen.
+      const igen = erLaesende(a.k.tool, a.k.args);
+      if (tekst) bygget(tekst, igen);
+      if (skaaret) bygget(`[cut: ${tekst.length} of ${laengde} characters shown; one step shows at most ${LAES_TEGN} and the whole answer at most ${SVAR_TEGN}. Run the step alone to read all of it]`, igen ? 'klip' : false);
     }
     for (const c of a.items) urort(c);
     for (const w of a.advarsler) urort({ type: 'text', text: w });
