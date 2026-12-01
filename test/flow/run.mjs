@@ -317,6 +317,8 @@ try {
   // Et nyt installeret Chrome er en ny installation, saa det foerste kald svarer pairing-needed med en engangskode. Koden maa KUN komme
   // fra popup.html uden fane, og der er ingen genvej i udvidelsen eller serveren. Se test/flow/parring-chrome.mjs for hvordan og hvorfor.
   console.log('── Parring i rigtig Chrome ──');
+  // FLOW_PLANTET_FEJL (kun test/flow/parring-chrome.mjs): plantede fejl til prøven af prøven. Den kan kun goere koerslen roed, aldrig groen.
+  if (process.env.FLOW_PLANTET_FEJL) console.log(`  ⚠️  PLANTET FEJL: ${process.env.FLOW_PLANTET_FEJL} - denne koersel SKAL blive roed`);
   const WebSocket = createRequire(join(rod, 'mcp-server', 'index.js'))('ws');
   const udvidelsesId = process.env.BROWSER_MCP_EXTENSION_ID || '';
   const sele = (ISOLERET && udvidelsesId)
@@ -1042,11 +1044,13 @@ try {
   if (e instanceof DelKoersel) {
     // --kun-parring: ingen DAEKNING-linje, saa en delkoersel aldrig kan forveksles med spaerren.
     const fejl = [...resultat.entries()].filter(([, r]) => r.status === 'FEJL');
+    const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
     console.log('\n' + '='.repeat(72));
-    console.log(`DELKOERSEL (kun parring og M1, ingen DAEKNING): ${[...resultat.values()].filter((r) => r.status === 'OK').length} OK · ${fejl.length} FEJL`);
+    console.log(`DELKOERSEL (kun parring og M1, ingen DAEKNING): ${[...resultat.values()].filter((r) => r.status === 'OK').length} OK · ${fejl.length} FEJL · ${mangler.length} MANGLER`);
     for (const [v, r] of fejl) console.log(`  ✗ ${v}: ${r.fejl?.split('\n')[0]}`);
+    for (const n of mangler) console.log(`  MANGLER ${n}`);
     console.log('='.repeat(72));
-    kode = fejl.length ? 1 : 0;
+    kode = (fejl.length || mangler.length) ? 1 : 0;
   } else {
   console.log('\n✗ harness kastede:', e.message);
   console.log(serverLog.join('').split('\n').slice(-15).join('\n'));
