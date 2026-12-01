@@ -428,7 +428,10 @@ test('nr. 10 K kan ikke tages ud af IndexedDB: en HKDF-grundnoegle med extractab
   const spor = [P.tilB64u(K), P.hex(K), Buffer.from(K).toString('base64')];
   const alt = JSON.stringify([rec.serverId, rec.oprettet, rec.senest, b.tilBaggrund, b.sokler.map((x) => x.sendt), b.logs]);
   for (const t of spor) assert.ok(!alt.includes(t), 'K staar i klartekst et sted, den ikke skal');
-  assert.deepEqual(Object.keys(rec).sort(), ['k', 'oprettet', 'senest', 'serverId']);
+  assert.deepEqual(Object.keys(rec).sort(), ['k', 'oprettet', 'senest', 'serverId'], 'der ligger flere felter i lageret end noeglen selv, tiden og serverens id');
+  for (const [navn, v] of Object.entries(rec)) {
+    assert.ok(typeof v === 'string' || typeof v === 'number' || navn === 'k', `feltet ${navn} i lageret er hverken tekst, et tal eller noeglen: K kan ligge i klartekst som bytes`);
+  }
   // Lageret blev bedt om vedvarende plads, foer noeglen blev skrevet.
   assert.ok(b.persistKald.length >= 2, 'navigator.storage.persist() blev ikke kaldt (ved opstart og foer skrivningen)');
   assert.equal((await b.status()).vedvarende, true);
