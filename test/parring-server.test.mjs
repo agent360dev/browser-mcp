@@ -340,6 +340,22 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.match(s.log(), /Chrome extension connected/);
   });
 
+  test('en hilsen foer beviset gaelder ikke bagefter: versionen og navnet kommer fra den fulde hilsen EFTER beviset (F10)', async () => {
+    const s = await serverMedPort();
+    const u = await tilbudt(s, { instans: INSTANS_A, version: '1.35.0', profil: 'rigtig', fuldHilsen: true });
+    u.fuldHello({ version: '9.9.9', profile: 'for-tidligt', batch_safe: false });   // foer beviset: skal smides vaek
+    await vent(150);
+    const krav = await s.kald('browser_list_tabs');
+    u.indsaetKode(krav.json.code);
+    await u.ventPaa('pair_ok');
+    await venteTil(() => u.parret);
+    await vent(200);   // den rigtige fulde hilsen sendes af udvidelsen efter pair_ok
+    const om = await s.kald('browser_about');
+    assert.equal(om.json.installations.length, 1);
+    assert.equal(om.json.installations[0].version, '1.35.0', 'versionen er den fra hilsenen efter beviset, ikke den fra for tidligt');
+    assert.equal(om.json.installations[0].profile, 'rigtig');
+  });
+
   test('en gammel udvidelse tages imod med en advarsel i HVERT svar; en forfalsket pairing:1 saetter ikke flaget; en parringsklar forbindelse gaar forud; efter en fuldfoert parring afvises den (§7.5, §7.13 raekke 3, §7.21)', async () => {
     const s = await serverMedPort();
     const gammel = await gammelUdvidelse(s.port);
