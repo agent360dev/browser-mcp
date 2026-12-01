@@ -2,6 +2,7 @@
 // Tre tilstande, samme tastetryk, samme maaling af hvad siden hoerte.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { ikkeParret, IKKE_PARRET_BESKED, EXIT_IKKE_PARRET } from '../flow/parring-chrome.mjs';
 const SIDE = `<!doctype html><meta charset=utf-8><title>vindue</title><input id=f>
 <script>window.__h=[];addEventListener('keydown',e=>window.__h.push({k:e.key,t:e.isTrusted}));
 document.getElementById('f').focus();</script>`;
@@ -21,6 +22,10 @@ const kald = (method, params, ms=40000) => new Promise(ok => { const i = id++;
 const T = x => (x?.result?.content||[]).map(y=>y.text??'').join('\n');
 await kald('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'v',version:'1'}},45000);
 p.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized',params:{}})+'\n');
+
+// #188: uparret er ikke en maaling (serveren svarer pairing-needed): stop med en egen exitkode i stedet for at tegne tre linjer om ingenting.
+const probe = await kald('tools/call',{name:'browser_list_tabs',arguments:{}}, 60000);
+if (ikkeParret(T(probe))) { console.log('⛔ IKKE-PARRET: ' + IKKE_PARRET_BESKED('vindue-maaling')); p.kill(); s.close(); process.exit(EXIT_IKKE_PARRET); }
 
 async function proev(navn, navArgs) {
   const nav = await kald('tools/call',{name:'browser_navigate',arguments:navArgs});
