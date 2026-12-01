@@ -851,6 +851,11 @@ test('agentens kode faar kun det, der er TILBAGE af budgettet - ikke en ny fuld 
 
 const UDV_FILER = ['background.js', 'offscreen.js', 'popup.js', 'popup.html', 'offscreen.html'];
 
+// 1.35 (#188, del 2b): offscreen.js henter parring-protokol.js med import('./parring-protokol.js'): en fast, relativ sti til en fil i udvidelsen selv. Det er ikke
+// kompilering af en streng, nogen kan styre. Vagten tillader KUN den form (et bogstavligt './navn.js'); enhver anden import( - en variabel, en
+// sammensat sti, en adresse - er stadig forbudt, og kalibreringen under proever, at den ikke er blevet blind.
+const DYNAMISK_IMPORT = /(?<![\w$.])import\s*\((?!\s*['"]\.\/[A-Za-z0-9-]+\.js['"]\s*\))/;
+
 test('ingen new Function, eval eller anden kompilering af strenge nogen steder i udvidelsen (begge kopier)', () => {
   for (const mappe of ['extension', 'mcp-server/extension']) {
     for (const f of UDV_FILER) {
@@ -860,13 +865,19 @@ test('ingen new Function, eval eller anden kompilering af strenge nogen steder i
         [/(?<![\w$.])eval\s*\(/, 'eval('],
         [/(?<![\w$.])Function\s*\(/, 'Function('],
         [/\bset(?:Timeout|Interval)\s*\(\s*['"`]/, 'setTimeout/setInterval med en streng'],
-        [/(?<![\w$.])import\s*\(/, 'dynamisk import('],
+        [DYNAMISK_IMPORT, 'dynamisk import('],
         [/createElement\(\s*['"`]script/, 'et <script>-element bygget i koden'],
       ]) {
         assert.doesNotMatch(t, moenster, `${mappe}/${f} indeholder ${navn}`);
       }
     }
   }
+});
+
+test('vagten mod dynamisk import( tillader kun en fast, relativ sti til en fil i udvidelsen (kalibrering)', () => {
+  for (const ok of ["import('./parring-protokol.js')", 'import("./a-b.js")', "await import( './x1.js' )"]) assert.doesNotMatch(ok, DYNAMISK_IMPORT, `vagten afviser den lovlige ${ok}`);
+  for (const ondt of ['import(x)', "import('https://evil.example/a.js')", "import('./a' + b)", "import('../a.js')", "import('./a.js' + x)", 'import(`./a.js`)',
+    "import('/a.js')", "import('./a/b.js')", "import('./a.mjs')", "import(url)"]) assert.match(ondt, DYNAMISK_IMPORT, `vagten er blind for ${ondt}`);
 });
 
 test('chrome.scripting faar aldrig agentens kode med som argument', () => {

@@ -29,7 +29,7 @@ const KODEFILER = ['background.js', 'offscreen.js', 'parring-protokol.js'];
 // kun denne installation og serveren har (designet: DESIGN-PARRING-188.md, 4.2-4.7). 1.30.0's parring blev trukket tilbage i 1.30.1,
 // fordi noeglen blev sendt i hilsenen til enhver server paa en port i spaendet; her sendes aldrig en hemmelighed: foerste hilsen
 // har kun en tilfaeldig nonce, serveren beviser sig FOERST, og noeglen ligger i IndexedDB som en grundnoegle, der ikke kan tages ud.
-// Protokollen (kodning, MAC'er, noegleafledning) er i parring-protokol.js, som serveren ogsaa bruger; den indlaeses med import(), saa
+// Protokollen (kodning, MAC'er, noegleafledning) er i parring-protokol.js, som serveren ogsaa bruger; den indlaeses med et dynamisk import, saa
 // dette dokument stadig er et almindeligt script (offscreen.html uaendret).
 let kodeAftrykCache = null;
 async function kodeAftryk() {

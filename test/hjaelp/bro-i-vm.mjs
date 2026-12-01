@@ -155,7 +155,7 @@ export function aegteWebSocket(udvidelsesId = UDV_ID) {
  * @param {Function} [o.kommandoSvar]  hvad baggrunden svarer paa en mcp_command
  * @param {boolean|null} [o.persist]   svaret fra navigator.storage.persist() (null: kaster)
  * @param {Function} [o.probe]  svar paa en probe: (port) => status eller kast
- * @param {object} [o.filForsinkelse]  { 'parring-protokol.js': ms }: hvor laenge hentningen af en kodefil (aftrykket) tager
+ * @param {object} [o.filForsinkelse]  { 'parring-protokol.js': ms | loefte }: hvor laenge hentningen af en kodefil (aftrykket) tager, eller et loefte, den venter paa
  * @param {string[]} [o.filFejler]     kodefiler, hvis hentning fejler (aftrykket kan saa aldrig regnes)
  */
 export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), aegte = false, kommandoSvar = () => ({ ok: true, via: 'proeve' }),
@@ -188,7 +188,7 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
   const stille = { log() {}, warn(...a) { logs.push(['warn', a.join(' ')]); }, error() {}, debug() {} };
   const hentFil = async (u) => {
     const m = /^chrome-extension:\/\/[^/]+\/(.+)$/.exec(String(u));
-    if (m) return { arrayBuffer: async () => { if (filFejler.includes(m[1])) throw new Error('the file could not be fetched'); if (filForsinkelse[m[1]]) await new Promise((ok) => setTimeout(ok, filForsinkelse[m[1]])); const bytes = readFileSync(join(ROD, 'extension', m[1])); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
+    if (m) return { arrayBuffer: async () => { if (filFejler.includes(m[1])) throw new Error('the file could not be fetched'); const f = filForsinkelse[m[1]]; if (f) await (typeof f === 'number' ? new Promise((ok) => setTimeout(ok, f)) : f); const bytes = readFileSync(join(ROD, 'extension', m[1])); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
     throw new Error('ingen server');
   };
   const ctx = {

@@ -14,6 +14,16 @@ reply with the port in the proof, and the keys live in `~/.browser-mcp/pairing` 
 or overwritten by the agent). An extension that cannot pair yet is still served, with a warning in every answer, until the machine has
 completed one pairing. The shared protocol is `extension/parring-protokol.js` (WebCrypto only).
 
+**Pairing: the extension side and the popup (#188, part 2b).** The extension now checks the server the same way: its first message holds
+only a random number, and it sends the profile name, version and code fingerprint only after the server has proved the key, so a program
+that merely answers on a port gets nothing and is answered `server-too-old` if it sends commands. A server that claims to be one it holds a
+key for, and cannot prove it, is closed and named in the popup once per port (the scanner leaves that port alone for 30 seconds). The
+key is kept in the extension's own IndexedDB as a key that cannot be read out, and is saved only after the server's receipt is checked.
+The popup has a field for the code (it goes through the background to the bridge page, and only popup.html is taken as its source), says
+why a pairing failed, warns when an extension that is already paired is asked to pair again, never pairs a server it already holds a key
+for, and lists the paired servers with Remove. While a program waits for a code the toolbar icon shows PAIR. The icon's number and the
+release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.
+
 **The agent can no longer reach Browser MCP's own pages, and the extension only takes commands from its own bridge page (#188).**
 An extension page has the extension's rights and its storage, so code the agent ran there could read or change what the
 extension keeps. `browser_navigate` used to refuse only an address whose text began with `chrome-extension://<id>`: a relative

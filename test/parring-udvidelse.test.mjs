@@ -335,15 +335,21 @@ test('nr. 16 en server, der ikke har bevist sig, faar hverken profilnavn, versio
 });
 
 test('nr. 16: et aftryk, der kommer EFTER beviset, eftersendes - men kun til beviste forbindelser', async () => {
-  const b = lavBro({ filForsinkelse: { 'parring-protokol.js': 700 } });
+  let slip; const port = new Promise((ok) => { slip = ok; });          // aftrykket er klar, naar proeven siger det
+  const b = lavBro({ filForsinkelse: { 'parring-protokol.js': port } });
   const { s } = await parretBro({ port: A, bro: b });
   assert.equal(s.server.hilsner[0].kode, null, 'aftrykket var klart for tidligt: proeven maaler ikke eftersendelsen');
+  assert.equal(s.server.kode, null);
+  slip();
   await venteTil(() => s.server.kode, 4000);
   assert.match(s.server.kode, /^[0-9a-f]{12}$/);
-  // En forbindelse, der blev uproevet ved lukning, faar ingen eftersendelse.
-  const b2 = lavBro({ filForsinkelse: { 'parring-protokol.js': 120 } });
+  // En forbindelse, der aldrig blev bevist, faar ingen eftersendelse, naar aftrykket bliver klar.
+  let slip2; const port2 = new Promise((ok) => { slip2 = ok; });
+  const b2 = lavBro({ filForsinkelse: { 'parring-protokol.js': port2 } });
   const tavs = await b2.aabn(B);
-  await vent(250);
+  slip2();
+  await b2.ctx.kodeAftryk();
+  await vent(60);
   assert.deepEqual(typer(tavs), ['hello']);
 });
 

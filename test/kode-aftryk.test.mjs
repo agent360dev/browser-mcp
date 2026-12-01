@@ -52,11 +52,11 @@ test('haandtrykket sendes selv naar aftrykket aldrig bliver beregnet', async () 
 // sendte udvidelsen `kode: null` - og udgivelsens flow-gate afviste sin EGEN kandidat, selv om koden var den rigtige.
 // Et langsomt svar er ikke et forkert svar. Aftrykket eftersendes nu, saa hverken hilsen eller gate afhaenger af et ur.
 test('et aftryk der tager laengere end et sekund, eftersendes - hilsenen venter ikke paa det', async () => {
-  const b = lavBro({ search: '?v=1.29.1&i=0123456789abcdef', filForsinkelse: { 'background.js': 1300 } });
-  const t0 = Date.now();
+  let slip; const langsomt = new Promise((ok) => { slip = ok; });      // hentningen af background.js hanger, til proeven slipper den
+  const b = lavBro({ search: '?v=1.29.1&i=0123456789abcdef', filForsinkelse: { 'background.js': langsomt } });
   const { s } = await parretBro({ port: 9876, bro: b });
-  assert.ok(Date.now() - t0 < 1200, 'parringen og hilsenen ventede paa aftrykket i stedet for at blive sendt med det samme');
-  assert.equal(s.server.hilsner[0].kode, null);
+  assert.equal(s.server.hilsner[0].kode, null, 'parringen og hilsenen ventede paa aftrykket i stedet for at blive sendt med det samme');
+  slip();
   await venteTil(() => s.server.kode, 4000);
   assert.equal(s.server.kode, aftryk('extension'), 'det eftersendte aftryk er ikke SHA-256 af de tre kodefiler i fast raekkefoelge');
 });
