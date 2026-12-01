@@ -23,6 +23,9 @@
  *   - At sende `bmcp_parring` fra service workeren eller offscreen-dokumentet: det er netop de afsendere vagten afviser, og det ville vaere
  *     en genvej uden om popuppen.
  *
+ * Plantede fejl (FLOW_PLANTET_FEJL, kun i flowet - de kan goere en koersel roed, aldrig groen): kode-ikke-indsat, popup-som-fane, remove-trykkes-ikke
+ * (her), og m1-fjernet og andet-hjem (i run.mjs). Hver af dem er proevet roed i en delkoersel (--kun-parring).
+ *
  * Ingen af maalingerne (CDP mod service worker, popup og offscreen-dokument) aendrer noget i udvidelsen: der laeses, der klikkes i popuppen
  * som en bruger, og der haenges en lytter paa, der intet svarer, for at se hvilken afsender en besked har.
  */

@@ -326,7 +326,13 @@ try {
     : null;
   const parring = await parringsProever({
     proev, spring, skalVaere, ikkeKraevet, raaKald, sele, udvidelsesId, strikt: KANDIDATENS_EGEN, hovedServerPid: srv.pid,
-    startServer2: () => startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: serverMiljoe }),
+    startServer2: () => {
+      if (process.env.FLOW_PLANTET_FEJL !== 'andet-hjem') return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: serverMiljoe });
+      // PLANTET FEJL: den nye server faar et ANDET hjem (en anden maskine, saa at sige): udvidelsen kender ikke dens noegle og SKAL bede om en kode.
+      const andet = join(flowMappe, 'andet-hjem');
+      mkdirSync(andet, { mode: 0o700 });
+      return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: { ...serverMiljoe, HOME: andet, USERPROFILE: andet } });
+    },
   });
   if (parring.kraevet) console.log('');
 
@@ -361,16 +367,18 @@ try {
     if (sted.runtimeId !== null || sted.tabsQuery !== 'undefined' || sted.cookiesGetAll !== 'undefined') fejl.push(`scriptet koerer med udvidelsens rettigheder: ${JSON.stringify(sted)}`);
     if (faner.length !== antalFoer || faner.some((t) => String(t.url || '').startsWith('chrome-extension:'))) fejl.push(`en fane paa udvidelsens side blev aabnet: ${faner.map((t) => t.url).join(', ')}`);
     console.log(`    M1: ${afvist} af ${adresser.length * 2} navigationer afvist (${adresser.length} adresser, samme fane og ny fane), scriptet koerte paa ${sted.href}, runtimeId=${sted.runtimeId}, chrome.tabs=${sted.tabsQuery}, chrome.cookies=${sted.cookiesGetAll}`);
-    if (process.env.BMCP_UDVIDELSE_KILDE) {
-      // En UDGIVET udvidelse maales mod kandidatens server: dens hul (1.33.0, 1.34.0) er maalt og kendt, og er ikke kandidatens fejl. Det staar her, ikke som krav.
-      if (fejl.length) console.log(`    M1-UDGIVET: den udgivne udvidelse har hullet (ikke et krav til den): ${fejl.join(' · ').slice(0, 300)}`);
+    if (!parring.kraevet) {
+      // En udvidelse UDEN parring (den udgivne 1.33.0 og 1.34.0, maalt mod kandidatens server) har hullet, og det er maalt og kendt: det er ikke kandidatens
+      // fejl. Det staar her som maaling, ikke som krav. En udvidelse, der kan parres, er fra samme linje som rettelsen (del 1) og SKAL holde.
+      if (fejl.length) console.log(`    M1-AELDRE-UDVIDELSE: udvidelsen har ingen parring og har hullet (ikke et krav til den): ${fejl.join(' · ').slice(0, 300)}`);
       return;
     }
     skalVaere(fejl.length === 0, fejl.join(' · '));
   });
 
+  const PLANTET_M1_FJERNET = process.env.FLOW_PLANTET_FEJL === 'm1-fjernet';   // PLANTET FEJL: M1-tjekket er taget ud af flowet; koerslen skal blive roed (MANGLER)
   if (KUN_PARRING) {
-    await m1();
+    if (!PLANTET_M1_FJERNET) await m1();
     throw new DelKoersel();
   }
 
@@ -428,7 +436,7 @@ try {
     const r = await kald('browser_execute_script', { script: 'document.getElementById("titel").textContent' });
     skalVaere(r.tekst.includes('Flow-fixture'), 'fik ikke vaerdien tilbage');
   });
-  await m1();
+  if (!PLANTET_M1_FJERNET) await m1();
   await proev('browser_screenshot', 'tager et billede af fanen', async () => {
     const r = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
     skalVaere(r.result.content.some(c => c.type === 'image'), 'intet billede i svaret');
