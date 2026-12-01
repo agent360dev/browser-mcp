@@ -59,9 +59,9 @@ async function parr(s, opts = {}) {
 
 /** En gammel udvidelse (foer parringen): hilser uden `pairing`, og svarer paa kommandoer. */
 async function gammelUdvidelse(port, { instans = INSTANS_A, version = '1.34.0', fra = 'gammel' } = {}) {
-  const u = await new FalskUdvidelse({ port, auto: false, instans }).forbind();
+  const u = await new FalskUdvidelse({ port, auto: false, instans: instans || INSTANS_A }).forbind();
   u.ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.method) u.send({ id: m.id, result: { ok: true, fra } }); });
-  u.send({ type: 'hello', extensionId: u.id, version, name: null, instance: instans, profile: null });
+  u.send({ type: 'hello', extensionId: u.id, version, name: null, ...(instans ? { instance: instans } : {}), profile: null });   // instans: null = foer 1.31
   return u;
 }
 
@@ -384,6 +384,28 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.equal(afvist.json?.error, 'extension-too-old-to-pair', afvist.tekst);
     assert.equal(afvist.json.sent, false);
     assert.equal(gammel.kommandoer.length, 5, 'efter en fuldfoert parring faar en gammel forbindelse intet');
+  });
+
+  test('en gammel forbindelse, der allerede er valgt, falder ud i det oejeblik en parring er fuldfoert (§6 raekke 3: gaten laeses ved hvert kald)', async () => {
+    // To veje uden om liveConnections laa foer i activeConnection: laasen til en udvidelse fra foer 1.31 (ingen installation), og den
+    // huskede forbindelse, en diagnose (browser_provide_feedback) har valgt uden at sende noget.
+    for (const [hvad, instans, forbered] of [
+      ['laast (foer 1.31, uden installation)', null, async (s) => { assert.equal((await s.kald('browser_list_tabs')).json?.fra, 'gammel'); }],
+      ['valgt af en diagnose, ikke endnu laast', INSTANS_A, async (s) => { assert.equal((await s.kald('browser_provide_feedback', { what_happened: 'proeve' })).isError, false); }],
+    ]) {
+      const s = await serverMedPort();
+      const gammel = await gammelUdvidelse(s.port, { instans });
+      await venteTil(() => s.log().includes('Chrome extension connected'));
+      await vent(150);
+      await forbered(s);
+      const foer = gammel.kommandoer.length;
+      const ny = await parr(s, { instans: INSTANS_B });   // en fuldfoert parring: nu er flaget sat
+      ny.luk();
+      await vent(250);
+      const r = await s.kald('browser_list_tabs');
+      assert.equal(r.json?.error, 'extension-too-old-to-pair', `${hvad}: ${r.tekst}`);
+      assert.equal(gammel.kommandoer.length, foer, `${hvad}: den gamle forbindelse fik et kald, efter at en parring var fuldfoert`);
+    }
   });
 
   test('pairing-needed vises ikke, naar en bevist forbindelse kan tage kaldet; den gamle noegle bliver, til en ny parring er fuldfoert; profil B kan parres, mens A er parret og forbundet (§7.6, §7.22, N1, N2)', async () => {
