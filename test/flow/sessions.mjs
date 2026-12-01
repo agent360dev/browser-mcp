@@ -22,9 +22,15 @@ import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kraevParret, EXIT_IKKE_PARRET } from './parring-chrome.mjs';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-const ANTAL = Number(process.env.SESSIONER || 10);
+// Portspaendet: menneskets 9876-9895 (20 porte) - eller det isolerede spaend, flow-isoleret saetter (19900-19904). Antallet af sessioner holdes
+// under spaendets stoerrelse (mindst 4: proeverne bruger fire roller), saa instrumentet kan koere i den isolerede browser ogsaa.
+const PORT_FRA = Number(process.env.BROWSER_MCP_BASE_PORT) || 9876;
+const PORT_TIL = Number(process.env.BROWSER_MCP_MAX_PORT) || 9895;
+const SPAEND = PORT_TIL - PORT_FRA + 1;
+const ANTAL = Number(process.env.SESSIONER || Math.min(10, Math.max(4, SPAEND - 1)));
 const FANE_LOFT = 20;                       // MAX_TABS_PER_SESSION i background.js
 const HJERTESLAG_MS = 800;
 const DOED_EFTER_MS = 3000;                 // ingen kald i saa lang tid = fanen er lukket
@@ -127,6 +133,8 @@ try {
   }
   const frist = Date.now() + 60000;
   while (alle.some(s => !s.klar) && Date.now() < frist) await vent(700);
+  // #188: serveren svarer pairing-needed, til udvidelsen er parret (flow-isoleret parrer den foer instrumentet). Uparret er ikke en maaling.
+  kraevParret('sessions', (await rpc(alle[0], 'tools/call', { name: 'browser_list_tabs', arguments: {} }, 60000)).result?.content?.map(c => c.text ?? '').join('\n') ?? '');
   const uklare = alle.filter(s => !s.klar).map(s => s.navn);
   if (uklare.length) {
     console.log(`✗ disse sessioner fik aldrig forbindelse til udvidelsen: ${uklare.join(', ')}`);
@@ -287,10 +295,10 @@ try {
     // hvor mange porte der er LEDIGE, ikke antage at alle 20 er frie - ellers fejler den
     // paa brugerens eget arbejde i stedet for paa produktet.
     const iBrugFoer = Number(execSync(
-      "lsof -iTCP:9876-9895 -sTCP:LISTEN -n -P 2>/dev/null | grep -c LISTEN || true").toString().trim()) || 0;
+      `lsof -iTCP:${PORT_FRA}-${PORT_TIL} -sTCP:LISTEN -n -P 2>/dev/null | grep -c LISTEN || true`).toString().trim()) || 0;
     const mine = alle.filter(s => s.port && !s.p.killed).length;
     const fremmede = Math.max(0, iBrugFoer - mine);
-    const ledige = 20 - iBrugFoer;
+    const ledige = SPAEND - iBrugFoer;
     const ekstra = [];
     for (let i = 0; i <= ledige; i++) ekstra.push(startSession(`x${i}`));   // én mere end der er plads til
     for (const s of ekstra) {
@@ -304,7 +312,7 @@ try {
       `${fikPort} af ${ledige} ledige porte blev taget - spaendet udnyttes ikke fuldt`);
     skal(uden >= 1,
       'den overskydende server fik ogsaa en port - spaendet er ikke det man tror');
-    return `${mine} mine + ${fremmede} fremmede + ${fikPort} nye = 20 · nr. 21 afvist`;
+    return `${mine} mine + ${fremmede} fremmede + ${fikPort} nye = ${SPAEND} · nr. ${SPAEND + 1} afvist`;
   });
 
   console.log('\n' + '='.repeat(72));
@@ -313,8 +321,8 @@ try {
   console.log('='.repeat(72));
   kode = fejl.length ? 1 : 0;
 } catch (e) {
-  console.log('\n✗ harness kastede:', e.message);
-  kode = 3;
+  console.log(e.ikkeParret ? `\n⛔ IKKE-PARRET: ${e.message}` : `\n✗ harness kastede: ${e.message}`);
+  kode = e.ikkeParret ? EXIT_IKKE_PARRET : 3;
 } finally {
   // Luk alt ned - og se om oprydningen ogsaa virker i flok.
   const tilbage = alle.filter(s => !s.p.killed).map(s => s.navn);
