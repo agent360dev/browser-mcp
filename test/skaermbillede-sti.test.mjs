@@ -9,6 +9,7 @@
  * saetter), som svarer paa skaermbillede-kaldet med en lille PNG. Saa er det serverens egen skrivevej der proeves.
  */
 import { test, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -76,7 +77,7 @@ function falskUdvidelse() {
 
 function skaermbillede(sti, cwd = arbejd, ekstra = {}) {
   const p = spawn(process.execPath, [SRV], { cwd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
   boern.push(p); p.stderr.on('data', () => {});
   const stopUdvidelse = falskUdvidelse();
   let buf = '';

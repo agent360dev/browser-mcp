@@ -14,6 +14,7 @@
  */
 
 import { test } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -42,7 +43,7 @@ async function serverMedNoegle(noegle) {
     //
     // BROWSER_MCP_TOKEN nulstilles ogsaa foerst: arves den fra skallen, koerer
     // «uden noegle»-proeverne i virkeligheden MED noegle og maaler det modsatte af deres navn.
-    env: { ...process.env, BROWSER_MCP_TOKEN: '',
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '',
       BROWSER_MCP_BASE_PORT: String(SPAEND), BROWSER_MCP_MAX_PORT: String(SPAEND + 4),
       ...(noegle ? { BROWSER_MCP_TOKEN: noegle } : {}) },
     stdio: ['pipe', 'pipe', 'pipe'],

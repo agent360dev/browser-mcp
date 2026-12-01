@@ -16,6 +16,7 @@
  * og sulter brugerens oevrige chats mens den koerer.
  */
 import { createServer } from 'node:net';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -61,7 +62,7 @@ async function ledigtSpaend(forsoeg = 40) {
 }
 const BASE = await ledigtSpaend();
 const MAX = BASE + 4;
-const ENV = { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) };
+const ENV = { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) };
 
 const boerneprocesser = [];
 const blokke = [];
@@ -221,7 +222,7 @@ test('bind-fejl der ikke er "optaget" giver en FEJL, ikke en evig venten', async
   const p = spawn(process.execPath, [SRV], {
     stdio: ['pipe', 'pipe', 'pipe'],
     // Port 80 kraever root. Som almindelig bruger giver bind EACCES - ikke EADDRINUSE.
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: '80', BROWSER_MCP_MAX_PORT: '80' },
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: '80', BROWSER_MCP_MAX_PORT: '80' },
   });
   p.stderr.on('data', () => {});
   boerneprocesser.push(p);

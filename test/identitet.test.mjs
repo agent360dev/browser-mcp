@@ -11,6 +11,7 @@
  *    instans-skift paa en sokkel. browser_about viser de forbundne installationer.
  */
 import assert from 'node:assert/strict';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -263,7 +264,7 @@ test('en ny hilsen paa samme sokkel opdaterer KUN betegnelsen; et instans-skift 
 async function startServer() {
   const base = await ledigtSpaend(5);
   const p = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
       BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));

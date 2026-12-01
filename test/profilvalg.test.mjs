@@ -12,6 +12,7 @@
  * fra 1500 til 100 ms, saa et udtoemt budget tager ~1 s.
  */
 import assert from 'node:assert/strict';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -500,7 +501,7 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
   ]) {
     const base = await ledigtSpaend(5);
     const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-      env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', ...env,
+      env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', ...env,
         BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) },
       stdio: ['pipe', 'pipe', 'pipe'],
     }));
@@ -657,7 +658,7 @@ test('R115 Opus 2: ingen falsk «samme udvidelse flere gange» i stderr foer hil
 async function aegteServer(env) {
   const base = await ledigtSpaend(5);
   const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', ...env,
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', ...env,
       BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));

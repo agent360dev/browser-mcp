@@ -11,6 +11,7 @@
  * saa en vagt, der afviser ALT, ikke bestaar.
  */
 import { test, before, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -800,7 +801,7 @@ function falskUdvidelse(base, max, { batchSafe = true, version = '1.35.0', insta
 /** En MCP-klient over stdio mod en aegte server. kald() giver et loefte med .id; annuller(id) sender notifications/cancelled. */
 async function startServer({ base, max, env = {} }) {
   const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(max), ...env } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(max), ...env } });
   boern.push(p);
   p.stderr.on('data', () => {});
   const ventende = new Map();

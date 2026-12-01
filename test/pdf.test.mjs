@@ -9,6 +9,7 @@
  * Stien kommer fra en model, der laeser fremmede sider - derfor samme regler som skaermbilledets sti.
  */
 import { test, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -208,7 +209,7 @@ const godtSvar = () => ({ ok: true, pdf: PDF64, bytes: 1, url: 'https://x.dk/fak
 
 function gemPdf(args, svarPaaPdf = godtSvar, env = {}) {
   const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX), ...env } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX), ...env } });
   boern.push(p); p.stderr.on('data', () => {});
   const stopUdvidelse = falskUdvidelse(svarPaaPdf);
   let buf = '';
