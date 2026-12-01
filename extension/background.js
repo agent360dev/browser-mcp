@@ -597,6 +597,47 @@ async function getSessionTab(port, activate = false, opretMed = null) {
 
 // ── Chrome Debugger API Helpers (CSP-bypass for Google, Stripe, Slack) ─────
 
+// ── 1.34 (#188, F3): agenten naar aldrig udvidelsens egne sider ──────────────────────────────────────────────────────────
+// En udvidelsesside (popup.html, offscreen.html) har udvidelsens rettigheder og dens IndexedDB. Et script dér kunne laese parringens
+// noegle eller skrive en ny. Vagten afgoer paa adressens OPRINDELSE, ikke paa dens tekst: `popup.html` (relativ) loeses af
+// tabs-API'et op til udvidelsens egen side, og `chrome-extension:/<id>/popup.html` (én skraastreg) har ingen vaert i JavaScript.
+// Er protokollen chrome-extension: - uanset vaert og bogstavstoerrelse - er det en udvidelsesside, ogsaa en anden udvidelses.
+// view-source:, blob: og filesystem: baerer oprindelsen i selve stien og foelges ind.
+function egenSideAdresse(adresse, dybde = 0) {
+  if (adresse == null) return false;
+  let u;
+  try { u = new URL(String(adresse)); } catch { return false; }
+  const p = u.protocol.toLowerCase();
+  if (p === 'chrome-extension:') return true;
+  if (dybde < 3 && (p === 'view-source:' || p === 'blob:' || p === 'filesystem:')) return egenSideAdresse(u.pathname, dybde + 1);
+  return false;
+}
+// En fane, hvis adresse ELLER ventende adresse er en udvidelsesside. En navigation, der venter, staar kun i pendingUrl, og
+// `url || pendingUrl` ville vaelge den GAMLE adresse - derfor tjekkes begge.
+function egenSideIFane(tab) {
+  return !!tab && (egenSideAdresse(tab.url) || egenSideAdresse(tab.pendingUrl));
+}
+const EGEN_SIDE_NOTE = 'Browser MCP does not open or act on its own extension pages. Nothing was sent.';
+function egenSideFejl() {
+  const e = new Error(`The tab shows an extension page (chrome-extension:). ${EGEN_SIDE_NOTE} Use another tab.`);
+  e.ikkeSendt = true;   // koerAgentKode og cdpSend proever ikke igen en fejl, der kom foer afsendelsen
+  e.egenSide = true;
+  return e;
+}
+// Foer hver tilkobling af debuggeren og foer hver indsproejtning paa en fane. Findes fanen ikke, faar selve kaldet sin egen fejl.
+async function vagtEgenSide(tabId) {
+  let tab = null;
+  try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  if (egenSideIFane(tab)) throw egenSideFejl();
+}
+// Den ENESTE vej til chrome.scripting.executeScript: hver indsproejtning gaar forbi vagten.
+// foerSend (valgfri): koerer synkront LIGE foer afsendelsen; svarer den false, sendes intet og svaret er en tom liste.
+async function indsproejt(options, foerSend = null) {
+  await vagtEgenSide(options.target.tabId);
+  if (foerSend && foerSend() === false) return [];
+  return chrome.scripting.executeScript(options);
+}
+
 // Track which tabs have debugger attached to avoid repeated attach/detach
 const debuggerAttached = new Set();
 
@@ -614,6 +655,8 @@ async function verifyAttachedWithChrome(tabId) {
 }
 
 async function debuggerAttach(tabId) {
+  // 1.34 (#188, F3): foerst, ogsaa foer hurtigstien - en fane, der allerede er tilsluttet, kan have navigeret til en udvidelsesside.
+  await vagtEgenSide(tabId);
   // First check local cache — fast path
   if (debuggerAttached.has(tabId)) {
     // Verify with Chrome before trusting cache (cheap, ~1ms)
@@ -3669,7 +3712,7 @@ async function debuggerEval(tabId, expression) {
  */
 async function laesVedhaeftedeFiler(tabId, selector) {
   try {
-    const [r] = await chrome.scripting.executeScript({
+    const [r] = await indsproejt({
       target: { tabId },
       func: (sel) => {
         const el = document.querySelector(sel);
@@ -3964,7 +4007,7 @@ async function armerHaendelsesBevis(tabId, type) {
   // hovedramme der ikke kunne armeres, mens én iframe svarede "ingen haendelse", blev doemt
   // `landed:false` - og et falsk NEJ er dyrere end det falske ja vi lige fjernede: agenten
   // gentager handlingen, og en Enter der allerede sendte formularen sender den én gang til.
-  const armet = await chrome.scripting.executeScript({
+  const armet = await indsproejt({
     target: { tabId, allFrames: true },
     injectImmediately: true,
     func: (nyId, haendelser) => {
@@ -3983,7 +4026,7 @@ async function laesHaendelsesBevis(tabId, bevis) {
   const { id, rammer } = bevis;
   let svar;
   try {
-    svar = await chrome.scripting.executeScript({
+    svar = await indsproejt({
       target: { tabId, allFrames: true },
       // Uden den her venter Chrome paa at hver ramme bliver idle. En annonce-ramme der
       // long-poller bliver det aldrig, og saa haenger dommen paa noget der intet har med
@@ -4051,7 +4094,7 @@ async function armerTastBevis(tabId, forventet) {
   // Lytteren sidder paa window i capture for hele fanen, saa skriver brugeren selv mens
   // agenten trykker, overskrives `sidst` og en tast der LANDEDE meldes som ikke-leveret.
   // Nu saettes et flag naar den ventede tast ses, og det kan ikke overskrives igen.
-  const armet = await chrome.scripting.executeScript({
+  const armet = await indsproejt({
     target: { tabId, allFrames: true },   // fokus kan staa i en iframe
     injectImmediately: true,
     func: (nyId, vent) => {
@@ -4074,7 +4117,7 @@ async function laesTastBevis(tabId, bevis, { enhverTast = false } = {}) {
   const { id, rammer } = bevis;
   let svar;
   try {
-    svar = await chrome.scripting.executeScript({
+    svar = await indsproejt({
       target: { tabId, allFrames: true },
       injectImmediately: true,
       func: (minId) => {
@@ -4147,11 +4190,15 @@ function scriptingClickMedDialog(tabId, selector, slut) {
       // Efter elementopslaget, uden await mellem sidste kontrol og den faktiske afsendelse.
       // Et afsluttet kald maa aldrig sende klikket, heller ikke naar opslaget svarer sent.
       if (tjek()) return [];
-      // Historikken foer selve afsendelsen tilhoerer ikke klikket, heller ikke en boks besvaret under opslaget.
-      senesteFoer = dialogTilstand.senesteUbesvaredeBoks;
-      const kald = chrome.scripting.executeScript(options);
-      sendt = true;
-      return kald;
+      // 1.34 (#188): vagten mod udvidelsens egne sider venter paa fanens adresse, saa kontrollen og markeringen flyttes ind i
+      // indsproejt: den koerer LIGE foer selve afsendelsen, stadig uden await imellem.
+      return indsproejt(options, () => {
+        if (tjek()) return false;
+        // Historikken foer selve afsendelsen tilhoerer ikke klikket, heller ikke en boks besvaret under opslaget.
+        senesteFoer = dialogTilstand.senesteUbesvaredeBoks;
+        sendt = true;
+        return true;
+      });
     }).then(
       (svar) => { if (!tjek()) afslut({ svar }); },
       (fejl) => { if (!tjek()) afslut({ afvist: true, fejl }); },
@@ -4159,13 +4206,13 @@ function scriptingClickMedDialog(tabId, selector, slut) {
   });
 }
 
-async function scriptingClick(tabId, selector, sendKlik = (options) => chrome.scripting.executeScript(options)) {
+async function scriptingClick(tabId, selector, sendKlik = (options) => indsproejt(options)) {
   try {
     // R57 (Opus, maalt i Chrome): reserven havde sin egen soegning (foerste eksakte match i en fast liste) og klikkede
     // med el.click(), som ikke rammer-tester - saa den klikkede sidens knap gennem en modal dialogs overlay. Maalet findes
     // nu af klikMaal, samme funktion som debugger-vejen, og et daekket maal klikkes ikke.
     const p = parseSelector(selector);
-    const [maal] = await chrome.scripting.executeScript({
+    const [maal] = await indsproejt({
       target: { tabId }, world: 'MAIN', func: klikMaal,
       args: p.type === 'css' ? [p.selector, null, null, true, false] : [null, p.text, p.tag, true, false],
     });
@@ -4226,7 +4273,7 @@ async function scriptingClick(tabId, selector, sendKlik = (options) => chrome.sc
 // Try executeScript first, fall back to debugger on CSP error
 async function safeExecuteScript(tabId, func, args = [], world = 'MAIN') {
   try {
-    const [result] = await chrome.scripting.executeScript({
+    const [result] = await indsproejt({
       target: { tabId },
       func,
       args,
@@ -5118,7 +5165,7 @@ function selectorFejl(sel) {
 async function ugyldigSelector(tabId, selector) {
   if (typeof selector !== 'string' || parseSelector(selector).type !== 'css') return null;
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', func: selectorFejl, args: [selector] });
+    const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: selectorFejl, args: [selector] });
     return typeof r?.result === 'string' ? r.result : null;
   } catch {
     return null;   // the check itself failed: answer as before rather than guess
@@ -5499,9 +5546,26 @@ async function rensHandlingslog() {
 
 // ── Message Handler — receives commands from offscreen.js ──────────────────
 
+// 1.34 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
+// udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script
+// og resten uden om broen. sender.url baerer dokumentets forespoergsel (offscreen.html?v=...&i=..., se ensureOffscreen), saa
+// der sammenlignes paa protokol, vaert og sti - ikke med ===.
+function erFraEgetOffscreen(sender) {
+  if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false;
+  try {
+    const dok = new URL(String(sender.url));
+    const egen = new URL(chrome.runtime.getURL('offscreen.html'));
+    return dok.protocol === egen.protocol && dok.host === egen.host && dok.pathname === egen.pathname;
+  } catch { return false; }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // 26/9: parringen er trukket tilbage i 1.30.1 - baggrunden udleverer ingen noegle.
   if (msg.type === 'mcp_command') {
+    if (!erFraEgetOffscreen(sender)) {
+      sendResponse({ __error: 'The command was refused: it did not come from the extension\'s own bridge page.' });
+      return;
+    }
     const port = msg.port;
     // R133 (Astra): kaldets ur starter HER, naar udvidelsen modtager det - foer sessionsgendannelse og adoption.
     const modtaget = Date.now();
@@ -5958,7 +6022,7 @@ function renderAskPrompt(spec, replay) {
 }
 
 function drawAskPrompt(ask, replay) {
-  return chrome.scripting.executeScript({
+  return indsproejt({
     target: { tabId: ask.tabId },
     func: renderAskPrompt,
     args: [{ ...ask.spec, position: lastAskPosition }, Boolean(replay)],
@@ -5967,7 +6031,7 @@ function drawAskPrompt(ask, replay) {
 }
 
 function eraseAskPrompt(tabId, askId) {
-  return chrome.scripting.executeScript({
+  return indsproejt({
     target: { tabId },
     func: (id) => {
       const reg = globalThis.__a360Asks;
@@ -7421,7 +7485,7 @@ function inden(loefte, slut, hvad) {
 
 async function maerkFramen(tabId, frameId, maerke, handling, slut = null) {
   try {
-    const [r] = await inden(chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: frameMaerke, args: [handling, maerke] }),
+    const [r] = await inden(indsproejt({ target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: frameMaerke, args: [handling, maerke] }),
       slut, 'marking the frame');
     if (!r || (handling === 0 ? typeof r.result !== 'string' : r.result !== true)) throw new Error('no answer from the frame');
     return r.result;
@@ -7553,9 +7617,20 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
   switch (method) {
     case 'navigate': {
       // Review 30/11: et script paa udvidelsens EGEN side koerer med adgang til dens lager og kunne fjerne «Stop all agents».
-      if (typeof params.url === 'string' && params.url.trim().toLowerCase().startsWith('chrome-extension://' + chrome.runtime.id)) {
-        return { ok: false, error: 'own-extension-page', sent: false, requested_url: String(params.url),
-          note: 'Browser MCP does not open or act on its own extension pages. Nothing was sent.' };
+      // 1.34 (#188, F3): kun en ABSOLUT adresse. Teksttjekket herfra (begynder adressen med chrome-extension://<id>) slap en
+      // relativ adresse igennem: `popup.html` loeses af tabs-API'et op til udvidelsens egen side, og `chrome-extension:/<id>/...`
+      // (én skraastreg) begynder ikke med de to skraastreger. Nu afgoer adressens protokol, ikke dens tekst.
+      {
+        let adresse = null;
+        try { adresse = new URL(String(params.url)); } catch { /* ingen basis: en relativ adresse kaster */ }
+        if (!adresse) {
+          return { ok: false, error: 'relative-url', sent: false, requested_url: String(params.url),
+            note: 'browser_navigate takes an absolute address with a scheme, for example https://example.com/page. A relative ' +
+              'address such as popup.html would be resolved against the extension itself. Nothing was sent.' };
+        }
+        if (egenSideAdresse(adresse.href)) {
+          return { ok: false, error: 'own-extension-page', sent: false, requested_url: String(params.url), note: EGEN_SIDE_NOTE };
+        }
       }
       const session = getSession(port);
       // R73 (Astra, maalt i model): med new_tab og eget_vindue oprettede getSessionTab() stadig en tom about:blank, foer vinduet
@@ -10322,7 +10397,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       persistSessions();
       let synlighed = null;
       try {
-        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.visibilityState });
+        const [r] = await indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState });
         synlighed = r?.result ?? null;
       } catch { /* en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt */ }
       const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed };

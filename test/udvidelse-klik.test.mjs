@@ -13,7 +13,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 // ── evaluerTaalmodigt: fristen der ER dialog-rettelsen ───────────────────────
 
@@ -158,7 +158,7 @@ const opsaet = () => {
   return u;
 };
 const kald = (u, method, params = {}) => new Promise((res) => {
-  u.lyttere.get('runtime.onMessage')[0]({ type: 'mcp_command', port: 9876, method, params }, {}, res);
+  u.lyttere.get('runtime.onMessage')[0]({ type: 'mcp_command', port: 9876, method, params }, OFFSCREEN_AFSENDER, res);
 });
 
 test('handle_dialog armer: lytter, Page.enable, loefte - alle fire', async () => {

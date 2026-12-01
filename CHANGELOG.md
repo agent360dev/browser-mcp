@@ -6,6 +6,18 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.34.0 (not released yet)
 
+**The agent can no longer reach Browser MCP's own pages, and the extension only takes commands from its own bridge page (#188).**
+An extension page has the extension's rights and its storage, so code the agent ran there could read or change what the
+extension keeps. `browser_navigate` used to refuse only an address whose text began with `chrome-extension://<id>`: a relative
+address such as `popup.html` (Chrome resolves it to the extension's own page) and `chrome-extension:/<id>/popup.html` with one
+slash both got through. Now `browser_navigate` takes only an absolute address (a relative one answers `relative-url`) and refuses
+every `chrome-extension:` address, whatever the host or letter case (`own-extension-page`). Every tool that attaches the
+debugger or injects code in a tab first reads both the tab's address and its pending address, and refuses a tab that shows an
+extension page. The extension also runs a command only when it comes from its own bridge page (`offscreen.html`), never from a
+tab or another extension page, and that page takes pings, disconnects and profile changes only from the extension itself. And
+`browser_upload_file`, `browser_drop_file`, `browser_screenshot` and `browser_pdf` never read or write anything under
+`~/.browser-mcp`, where Browser MCP keeps its own files, even when the working directory is your home folder.
+
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
 deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,

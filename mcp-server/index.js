@@ -15,7 +15,7 @@ import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, klientPid, beholdVi
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
-import { dirname, join, resolve, sep, isAbsolute } from 'path';
+import { dirname, join, resolve, sep, isAbsolute, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
@@ -44,9 +44,37 @@ let extensionUpdated = false;
 // Skaermbilledets sti skal ligge i arbejdsmappen - ogsaa set gennem links (se kommentarerne). R175 (Astra, MAALT): tjekket
 // koerte foerst efter optagelsen, saa ../ude.png kostede et billede, og siden lovede noget andet. Det koeres nu foer optagelsen
 // og igen lige foer skrivningen (stien kan aendre sig imellem).
+// 1.34 (#188, F7): ~/.browser-mcp holder Browser MCPs egne noegler og indstillinger (parringens noeglefiler, installationens id,
+// den udpakkede udvidelse). Stien kommer fra en model, der laeser fremmede sider: et upload ville sende en noeglefil til siden, og
+// et skaermbillede eller en PDF kunne overskrive den. Det gaelder uanset arbejdsmappen - ogsaa naar den er hjemmemappen, hvor
+// mappen ligger INDE i arbejdsmappen og de andre vagter derfor slipper den igennem. Sammenlignes paa den AEGTE sti, som resten.
+function kanoniskSti(x) {
+  const raa = resolve(x);
+  const rest = [];
+  let forfader = raa;
+  for (;;) {
+    try { return join(realpathSync.native(forfader), ...rest.reverse()); } catch { /* findes ikke endnu: tag en forfader */ }
+    const op = dirname(forfader);
+    if (op === forfader) return raa;
+    rest.push(basename(forfader));
+    forfader = op;
+  }
+}
+function underBrowserMcpMappe(sti) {
+  const mappe = join(homedir(), '.browser-mcp');
+  const medSkille = (r) => (r.endsWith(sep) ? r : r + sep);
+  // macOS og Windows skelner ikke mellem store og smaa bogstaver: en sti, der endnu ikke findes, kan staves .Browser-MCP.
+  const ens = process.platform === 'darwin' || process.platform === 'win32' ? (t) => t.toLowerCase() : (t) => t;
+  const maal = [mappe, kanoniskSti(mappe)].map(ens);
+  return [resolve(sti), kanoniskSti(sti)].map(ens).some((k) => maal.some((m) => k === m || k.startsWith(medSkille(m))));
+}
+const BROWSER_MCP_MAPPE_NOTE = 'It is inside ~/.browser-mcp, which holds Browser MCP\'s own key and settings files. Those files are never ' +
+  'uploaded, and nothing is saved there.';
+
 function skaermStiInde(sti) {
   const rod = resolve(process.cwd());
   const targetPath = resolve(rod, sti);
+  if (underBrowserMcpMappe(targetPath)) throw new Error(`path is not allowed: "${sti}". ${BROWSER_MCP_MAPPE_NOTE}`);
   // #70 (arasmileska): VS Code starter serveren i c:\Projects\X, og C:\Projects\X\shot.png blev afvist som «outside»,
   // fordi et tekst-tjek her afgjorde sagen. R93 (Opus, maalt paa GitHubs Windows): ogsaa et 8.3-kortnavn (RUNNER~1 mod
   // runneradmin) er samme mappe stavet anderledes. Afgoerelsen tages derfor KUN paa operativsystemets kanoniske stier
@@ -79,7 +107,7 @@ function skaermStiInde(sti) {
 const PDF_MAKS_BASE64 = proeveFrist('BROWSER_MCP_TEST_PDF_MAX_BASE64', 32 * 1024 * 1024);   // kan saenkes i proever, som kaldets frist
 const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
-  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed']);
+  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url']);
 
 // Spaendet kan flyttes med env - ellers ville en test af port-udsultning skulle
 // beslaglaegge de RIGTIGE porte og dermed sulte brugerens oevrige chats imens.
@@ -1681,6 +1709,10 @@ function stiTjek(name, method, args) {
       const udfoldet = String(f).replace(/^~(?=\/|$)/, homedir());
       const raaSti = isAbsolute(udfoldet) ? udfoldet : medSkille(rod) + udfoldet;
       let reel = null; try { reel = realpathSync.native(raaSti); } catch {}
+      // 1.34 (#188, F7): foer alt andet, og uanset om filen findes - svaret roeber ikke, hvad der ligger i mappen.
+      if (underBrowserMcpMappe(raaSti)) {
+        return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${BROWSER_MCP_MAPPE_NOTE}` }], isError: true };
+      }
       const afvis = (hvorfor) => ({
         content: [{ type: 'text', text:
           `The file must be inside the working directory (${rod}). "${f}" ${hvorfor}.\n` +

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const ren = (x) => JSON.parse(JSON.stringify(x));
 const P = 19874;
@@ -17,7 +17,7 @@ const pausetLager = { bmcpPauset: { siden: Date.UTC(2026, 10, 30, 12, 0, 0) } };
 function sele(lager = {}) {
   // Selens lager svarer praecis det, det faar - sessions skal altid med, ellers kaster gendannelsen.
   const u = indlaesUdvidelse({ svar: { 'storage.local.get': { sessions: {}, ...lager }, 'tabs.get': (id) => ({ id, url: 'https://x.dk/' + id, active: true }) } });
-  const send = (method, params = {}) => new Promise((r) => u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: 4242, gen: 'g1', method, params }, {}, r));
+  const send = (method, params = {}) => new Promise((r) => u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: 4242, gen: 'g1', method, params }, OFFSCREEN_AFSENDER, r));
   return { u, send };
 }
 
@@ -129,7 +129,7 @@ test('stop: kan maerket ikke gemmes, siger popuppen det - og viser ikke «stoppe
 
 test('stop: kan maerket ikke LAESES, koerer kommandoen ikke (fejl lukket)', async () => {
   const u = indlaesUdvidelse({ svar: { 'storage.local.get': (k) => { if (k && typeof k === 'object' && 'bmcpPauset' in k) throw new Error('quota'); return { sessions: {} }; } } });
-  const svar = ren(await new Promise((r) => u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: 4242, gen: 'g1', method: 'navigate', params: { url: 'https://example.com' } }, {}, r)));
+  const svar = ren(await new Promise((r) => u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: 4242, gen: 'g1', method: 'navigate', params: { url: 'https://example.com' } }, OFFSCREEN_AFSENDER, r)));
   assert.equal(svar.error, 'stop-state-unreadable', `kommandoen koerte, selv om stop-maerket ikke kunne laeses: ${JSON.stringify(svar).slice(0, 160)}`);
   assert.equal(svar.sent, false);
   assert.equal(u.optager.til('tabs.create').length, 0);

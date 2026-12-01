@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { indlaesUdvidelse, ROD } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, ROD, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const TOP = 'https://top.example/';
 const BARN = 'https://top.example/barn';
@@ -341,6 +341,9 @@ test('select_frame i en frame fra samme domaene: identiteten bevises med et enga
   const spurgt = m.log.find((x) => x.metode === 'Runtime.callFunctionOn' && x.p.uniqueContextId === 'u.CDP-BARN.3:iso');
   assert.ok(spurgt, 'debuggeren spurgte ikke udvidelsens isolerede verden i framen');
   assert.deepEqual([...spurgt.p.arguments.map((a) => a.value)], [1, saet.args[1]], 'maerket gives som ARGUMENT, ikke bygget ind i koden');
+  // Oprydningen afventes ikke af svaret (se findFrameKontekst), og 1.34 (#188) lader hver indsproejtning forbi vagten mod
+  // udvidelsens egne sider foerst: den naar Chrome et oejeblik efter svaret.
+  await new Promise((r) => setTimeout(r, 20));
   assert.ok(m.log.some((x) => x.scripting && x.func === 'frameMaerke' && x.args[0] === 2 && x.args[1] === saet.args[1]), 'maerket fjernes bagefter');
   assert.equal(m.dokumenter.get(5).size, 0);
   const ev = m.evalueringer();
@@ -608,7 +611,7 @@ test('budget: uret starter, naar udvidelsen modtager kaldet - ikke efter session
   const m = sele({ ur: () => nu });
   const get = m.u.chrome.storage.local.get;
   m.u.chrome.storage.local.get = (...a) => { nu += 29_600; return get(...a); };   // gendannelsen bruger hele budgettet
-  const svar = await new Promise((r) => m.u.fyr('runtime.onMessage', { type: 'mcp_command', port: 9876, method: 'execute_script', params: { code: 'window.__n = 1' } }, {}, r));
+  const svar = await new Promise((r) => m.u.fyr('runtime.onMessage', { type: 'mcp_command', port: 9876, method: 'execute_script', params: { code: 'window.__n = 1' } }, OFFSCREEN_AFSENDER, r));
   assert.equal(m.evalueringer().length, 0, `koden blev sendt, efter at kaldets tid var brugt: ${JSON.stringify(svar)}`);
   assert.match(String(svar && svar.__error), /not run \(nothing was sent\)/);
 });
@@ -638,7 +641,7 @@ test('budget: opslaget venter ikke forbi fristen, selv om framen aldrig svarer p
 // for 29,5 s, 29,4 s -> 294 ms, 1 s -> 100 ms) og koerer med rigtige timere; svaret skal komme ved fristen med sand sent-status.
 const viaBroen = (m, method, params) => {
   const t0 = Date.now();
-  return new Promise((r) => m.u.fyr('runtime.onMessage', { type: 'mcp_command', port: 9876, method, params }, {}, (svar) => r({ svar, ms: Date.now() - t0 })));
+  return new Promise((r) => m.u.fyr('runtime.onMessage', { type: 'mcp_command', port: 9876, method, params }, OFFSCREEN_AFSENDER, (svar) => r({ svar, ms: Date.now() - t0 })));
 };
 const forsinket = (ms, v) => new Promise((r) => setTimeout(() => r(v), ms));
 const kortFrist = (m, ms) => { m.u.hent('AGENTKODE_FRIST').budget = ms; };

@@ -17,7 +17,7 @@ import { test as nodeTest } from 'node:test';
 const test = (navn, fn) => nodeTest(navn, { timeout: 60000 }, fn);
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const srv = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
 const bro = readFileSync(new URL('../extension/offscreen.js', import.meta.url), 'utf8');
@@ -151,7 +151,7 @@ test('den raa hydrering (en fane lukket af mennesket) baerer ogsaa kontakten', a
 
 test('kontakten foelger kommandoen og kan slaas baade til og fra', async () => {
   const u = indlaesUdvidelse();
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g1', keepTabs: true, method: 'list_tabs', params: {} });
   assert.equal(u.hent('sessions').get(P)?.keepTabs, true, 'kommandoens keepTabs naaede ikke sessionen');
 
@@ -193,7 +193,7 @@ test('serveren laeser kontakten gennem beholdFaner og sender den med hver komman
 
 test('#95 review: en anden klient paa porten faar ikke de beholdte faner - den rette klient adopterer dem bagefter', async () => {
   const u = indlaesUdvidelse({ svar: { 'tabs.get': (id) => ({ id, url: 'https://x' }) } });
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await sessionPaa(u, 'g1', [41, 42], { keepTabs: true });
   await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
   await vent();
@@ -220,7 +220,7 @@ test('#95 review: en anden klient paa porten faar ikke de beholdte faner - den r
 
 test('#95 review: en partition (ingen pid) faar heller ikke de beholdte faner', async () => {
   const u = indlaesUdvidelse();
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await sessionPaa(u, 'g1', [41], { keepTabs: true });
   await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
   await vent();
@@ -231,7 +231,7 @@ test('#95 review: en partition (ingen pid) faar heller ikke de beholdte faner', 
 test('#95 review: samme klient paa samme port genoptager den beholdte session', async () => {
   // list_tabs rydder faner, chrome.tabs.get ikke kender - fanerne skal findes i attrappen.
   const u = indlaesUdvidelse({ svar: { 'tabs.get': (id) => ({ id, url: 'https://x' }) } });
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await sessionPaa(u, 'g1', [41, 42], { keepTabs: true });
   await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: P, gen: 'g1' }, {}, () => {});
   await vent();
@@ -244,7 +244,7 @@ test('#95 review: samme klient paa samme port genoptager den beholdte session', 
 
 test('#95 review: en server uden feltet (aeldre end 1.35) slaar kontakten fra', async () => {
   const u = indlaesUdvidelse();
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g1', keepTabs: true, method: 'list_tabs', params: {} });
   await send({ type: 'mcp_command', port: P, pid: PID, gen: 'g2', method: 'list_tabs', params: {} });
   assert.equal(u.hent('sessions').get(P)?.keepTabs, false, 'en aeldre server arvede «behold» - dens faner ville aldrig blive lukket');
@@ -290,7 +290,7 @@ async function beholdtPaa(u, gen, faner, port = P, pid = PID) {
 
 test('#95 review: to beholdte sessioner parkeret fra samme port overskriver ikke hinanden', async () => {
   const u = indlaesUdvidelse();
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await beholdtPaa(u, 'g1', [41]);
   await send({ type: 'mcp_command', port: P, pid: 7777, gen: 'h1', keepTabs: true, method: 'list_tabs', params: {} });
   await u.hent('addTabToSession')(P, 51);
@@ -303,7 +303,7 @@ test('#95 review: to beholdte sessioner parkeret fra samme port overskriver ikke
 
 test('#95 review: en parkeret eller beholdt session slutter, naar mennesket lukker dens sidste fane', async () => {
   const u = indlaesUdvidelse();
-  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, {}, r));
+  const send = (m) => new Promise((r) => u.fyr('runtime.onMessage', m, OFFSCREEN_AFSENDER, r));
   await beholdtPaa(u, 'g1', [41]);
   await send({ type: 'mcp_command', port: P, pid: 7777, gen: 'h1', keepTabs: false, method: 'list_tabs', params: {} });
   await u.fyr('tabs.onRemoved', 41);

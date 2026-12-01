@@ -35,6 +35,13 @@ export const ARMERING = 'window.__bmcpVagt = v';
 export const medVagt = (send) => (m, metode, p) => (metode === 'Runtime.evaluate' && String(p?.expression || '').includes(ARMERING)
   ? { result: { value: { armet: true } } } : send(m, metode, p));
 
+// 1.34 (#188, F8): baggrunden udfoerer kun `mcp_command` fra udvidelsens eget offscreen-dokument uden fane. Selens getURL og
+// runtime.id er ens i alle proever, saa afsenderen er det ogsaa. url baerer forespoergslen, som den aegte gor (?v=...&i=...).
+export const UDVIDELSES_ID = 'test-udvidelse-id';
+export const OFFSCREEN_AFSENDER = Object.freeze({ id: UDVIDELSES_ID, url: 'chrome-extension://test/offscreen.html?v=1.35.0&i=0123456789abcdef' });
+// Baggrundens egen afsender (service workeren) af en besked til broen (ping, terminate, profil): udvidelsens id, ingen fane.
+export const BAGGRUND_AFSENDER = Object.freeze({ id: UDVIDELSES_ID, url: 'chrome-extension://test/background.js' });
+
 /** Optager hvad udvidelsen sendte til Chrome. */
 class Optager {
   constructor() { this.kald = []; }
@@ -79,7 +86,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
 
   const chrome = {
     runtime: {
-      id: 'test-udvidelse-id',
+      id: UDVIDELSES_ID,
       lastError: null,
       getManifest: (...a) => { optager.kald.push({ sti: 'runtime.getManifest', args: a }); return svar['runtime.getManifest'] ?? { version: '1.28.1' }; },
       sendMessage: kald('runtime.sendMessage'),

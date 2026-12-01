@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const P = 19874;
 // R150 (Astra F4/F5): alle Chromes ikke-offscreen konteksttyper findes samtidig i proeverne af kontekstlisten (service workeren og
@@ -141,7 +141,7 @@ test('en besked uden generation (en bro fra foer 1.32) frigiver som foer', async
 
 test('kommandoen stempler sessionen med broens generation (mcp_command -> getSession)', async () => {
   const u = indlaesUdvidelse({ svar: { 'tabs.query': [] } });
-  await u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: null, gen: 'gX', method: 'list_tabs', params: {} }, {}, () => {});
+  await u.fyr('runtime.onMessage', { type: 'mcp_command', port: P, pid: null, gen: 'gX', method: 'list_tabs', params: {} }, OFFSCREEN_AFSENDER, () => {});
   await vent();
   assert.equal(u.hent('sessions').get(P)?.gen, 'gX', 'broens generation naaede ikke frem til sessionen');
 });
@@ -206,7 +206,7 @@ test('broen: en bestilt frigivelse for en anden generation end portens nuvaerend
   const w1 = b.aabn(P);
   w1.close();
   const w2 = b.aabn(P);
-  const terminer = b.lyttere.map((f) => (m) => f(m, {}, () => {}));
+  const terminer = b.lyttere.map((f) => (m) => f(m, { id: 'proeve-id' }, () => {}));
   const gammelGen = b.sendt.find((m) => m.type === 'session_disconnect').gen;
   for (const f of terminer) f({ type: 'terminate_mcp_session', port: P, gen: gammelGen });
   assert.equal(w2.readyState, 1, 'en frigivelse bestilt for den gamle forbindelse lukkede den nye forbindelse paa porten');
@@ -249,7 +249,7 @@ async function ventendeKald(gammelGen, imens, ekstraSvar = {}, foer = null) {
   } });
   const lytter = u.lyttere.get('runtime.onMessage')[0];
   const kald = (gen, pid, kode) => new Promise((ok) => lytter(
-    { type: 'mcp_command', port: 19861, gen, pid, method: 'execute_script', params: { code: kode } }, {}, ok));
+    { type: 'mcp_command', port: 19861, gen, pid, method: 'execute_script', params: { code: kode } }, OFFSCREEN_AFSENDER, ok));
   if (foer) await foer(u);
   const gammelt = kald(gammelGen, 101, '"GAMMEL"');
   await inde;
@@ -307,7 +307,7 @@ test('et kald fra en LUKKET forbindelse, der ventede i gendannelsen, koerer inte
   } });
   const lytter = u.lyttere.get('runtime.onMessage')[0];
   const kald = (gen, pid, kode) => new Promise((ok) => lytter(
-    { type: 'mcp_command', port: 19861, gen, pid, method: 'execute_script', params: { code: kode } }, {}, ok));
+    { type: 'mcp_command', port: 19861, gen, pid, method: 'execute_script', params: { code: kode } }, OFFSCREEN_AFSENDER, ok));
   const gammelt = kald('gammel', 101, '"GAMMEL"');
   await inde;
   await u.fyr('runtime.onMessage', { type: 'session_disconnect', port: 19861, gen: 'gammel' }, {}, () => {});
@@ -354,7 +354,7 @@ test('to forbindelser fra SAMME bro-dokument efter hinanden koerer begge (R139: 
   const { u } = await ventendeKald('cccc3333-1', async () => {});
   const lytter = u.lyttere.get('runtime.onMessage')[0];
   const kald = (gen, kode) => new Promise((ok) => lytter(
-    { type: 'mcp_command', port: 19861, gen, pid: null, method: 'execute_script', params: { code: kode } }, {}, ok));
+    { type: 'mcp_command', port: 19861, gen, pid: null, method: 'execute_script', params: { code: kode } }, OFFSCREEN_AFSENDER, ok));
   const a = await kald('cccc3333-1', '"A"');
   const b = await kald('cccc3333-2', '"B"');
   assert.match(String(a.result), /A/, `foerste kald blev afvist: ${JSON.stringify(a)}`);
@@ -868,6 +868,6 @@ test('hjerteslaget: siger hasDocument falsk, men findes broens kontekst stadig, 
     'runtime.getManifest': { version: '9.9.9' }, 'runtime.sendMessage': () => ({ ok: true, version: '9.9.9' }) });
   assert.ok(koert.some((x) => x.includes('GAMMEL')), 'en levende bro blev dødsmarkeret af hjerteslaget trods en levende kontekst');
   const lytter = u.lyttere.get('runtime.onMessage')[0];
-  const naeste = await new Promise((ok) => lytter({ type: 'mcp_command', port: 19861, gen: 'qrqr3535-1', pid: 101, method: 'execute_script', params: { code: '"NAESTE"' } }, {}, ok));
+  const naeste = await new Promise((ok) => lytter({ type: 'mcp_command', port: 19861, gen: 'qrqr3535-1', pid: 101, method: 'execute_script', params: { code: '"NAESTE"' } }, OFFSCREEN_AFSENDER, ok));
   assert.match(String(naeste.result), /NAESTE/, `naeste kald fra den levende bro blev afvist: ${JSON.stringify(naeste)}`);
 });

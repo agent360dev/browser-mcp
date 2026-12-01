@@ -166,7 +166,7 @@ function bro(search) {
     await s.onopen();
     return s;
   };
-  const besked = (msg) => { for (const fn of lyttere) fn(msg, {}, () => {}); };
+  const besked = (msg) => { for (const fn of lyttere) fn(msg, { id: ID }, () => {}); };
   return { ctx, sokler, aaben, besked };
 }
 

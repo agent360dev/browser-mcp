@@ -4,7 +4,7 @@
 // og chrome://newtab tælles aldrig.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 function sele() {
   const u = indlaesUdvidelse({ svar: {
@@ -18,7 +18,7 @@ function sele() {
 }
 const besked = (u, msg) => new Promise((ok) => {
   for (const fn of u.lyttere.get('runtime.onMessage') || []) {
-    const r = fn(msg, {}, ok);
+    const r = fn(msg, OFFSCREEN_AFSENDER, ok);
     if (r === undefined && msg.type !== 'mcp_command') ok(undefined);
   }
 });

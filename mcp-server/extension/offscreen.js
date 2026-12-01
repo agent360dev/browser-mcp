@@ -358,8 +358,15 @@ function updateStatus() {
 // Svar paa hjerteslaget. Uden dette svar kan background.js ikke skelne et levende
 // dokument fra et der findes men aldrig fik sit script indlaest — og saa bliver et
 // doedt dokument aldrig erstattet.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+// 1.34 (#188, F8): broens beskeder (ping, frakobling, nyt profilnavn) tages kun fra udvidelsen selv og aldrig fra en fane: en
+// indsproejtet funktion i en side har udvidelsens id, men altid en fane.
+function fraUdvidelsenSelv(sender) {
+  try { return !!sender && sender.id === chrome.runtime.id && !sender.tab; } catch { return false; }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type !== 'bmcp_ping') return;
+  if (!fraUdvidelsenSelv(sender)) return;
   // MAALT 22/8: svaret var bare { ok: true }. Det fortalte om broen var I LIVE, ikke
   // om den var OPDATERET — og det er to forskellige spoergsmaal. En bro fra en aeldre
   // udgave svarer lige saa villigt paa ping, saa ensureOffscreen regnede den for rask
@@ -371,8 +378,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // Listen for terminate signals from background.js (sent when last tab in a session closes)
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type !== 'terminate_mcp_session' || typeof msg.port !== 'number') return;
+  if (!fraUdvidelsenSelv(sender)) return;
   const ws = connections.get(msg.port);
   if (!ws) return;
   // 1.32 (S4): bestilt for en anden forbindelse (den, der havde porten, da sessionen blev tom)? Saa lukkes ikke den forbindelse,
@@ -389,8 +397,9 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 // 1.31 (#58): omdoebning fra popuppen. Den nye betegnelse sendes som en ny hilsen paa ALLE aabne forbindelser - med samme
 // instans - og serveren opdaterer kun betegnelsen. Forbindelserne roeres ikke, saa ingen chats igangvaerende kald afbrydes.
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type !== 'bmcp_profil') return;
+  if (!fraUdvidelsenSelv(sender)) return;
   const ny = typeof msg.profile === 'string' && PROFIL_MOENSTER.test(msg.profile) ? msg.profile : null;
   if (ny === minProfil) return;
   minProfil = ny;
