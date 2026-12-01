@@ -22,7 +22,8 @@ import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kraevParret, EXIT_IKKE_PARRET } from './parring-chrome.mjs';
+import { createRequire } from 'node:module';
+import { kraevParret, EXIT_IKKE_PARRET, lavChromeSele } from './parring-chrome.mjs';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 // Portspaendet: menneskets 9876-9895 (20 porte) - eller det isolerede spaend, flow-isoleret saetter (19900-19904). Antallet af sessioner holdes
@@ -32,6 +33,12 @@ const PORT_TIL = Number(process.env.BROWSER_MCP_MAX_PORT) || 9895;
 const SPAEND = PORT_TIL - PORT_FRA + 1;
 const ANTAL = Number(process.env.SESSIONER || Math.min(10, Math.max(4, SPAEND - 1)));
 const FANE_LOFT = 20;                       // MAX_TABS_PER_SESSION i background.js
+// #188: «et menneske lukker sidste fane» goeres i udvidelsen selv (chrome.tabs.remove i dens service worker, over fejlfindingsporten), fordi
+// agentens EGEN lukning ikke er den vej, serveren faar en terminate ad (se prøven). Kraever den isolerede browser (FLOW_CDP_PORT).
+const SELE = process.env.FLOW_CDP_PORT && process.env.BROWSER_MCP_EXTENSION_ID
+  ? lavChromeSele({ cdpPort: Number(process.env.FLOW_CDP_PORT), udvidelsesId: process.env.BROWSER_MCP_EXTENSION_ID,
+    WebSocket: createRequire(join(rod, 'mcp-server', 'index.js'))('ws') })
+  : null;
 const HJERTESLAG_MS = 800;
 const DOED_EFTER_MS = 3000;                 // ingen kald i saa lang tid = fanen er lukket
 
@@ -223,20 +230,22 @@ try {
   // Nul dækning indtil nu. Fyrer den ikke, bliver hver afsluttet chat til en
   // zombie-server der holder en port besat - og spaendet er kun 20 bredt.
   console.log('\n── Selvafslutning ──');
-  await proev('sidste fane lukkes → serveren slipper sin port', async () => {
+  await proev('sidste fane lukkes af et menneske → serveren slipper sin port', async () => {
     // Tag den SIDSTE levende - alle[0] bruges af fane-loft-testen bagefter.
     const s = [...alle].reverse().find(x => !x.p.killed && x !== offer && x !== alle[0]);
     skal(!!s, 'ingen levende session at teste med');
     const faner = (await kald(s, 'browser_list_tabs', {})).data?.tabs || [];
     skal(faner.length >= 1, 'sessionen havde ingen faner');
-    for (const f of faner) { try { await kald(s, 'browser_close_tab', { tab_id: f.id }); } catch {} }
-    // Serveren faar besked via terminate og slipper sin port. MAALT 1/12: siden f215665e (7/9, «porten holdes kun mens browseren faktisk bruges»)
-    // lukker serveren IKKE sig selv - frigivPort() slipper kun porten, og naeste browser-kald tager en ny. Instrumentet ventede paa et
-    // procesudgang og en logtekst, der blev fjernet dengang; det staar ikke i vejen for noget, at porten er sluppet i stedet.
+    if (!SELE) { console.log('      (SPRUNGET: kraever den isolerede browser - et menneskes lukning kan ikke goeres uden fejlfindingsporten)'); return 'sprunget'; }
+    // MAALT 1/12: lukker AGENTEN selv sin sidste fane (browser_close_tab), gaelder en henstand paa fem minutter (alarm `frigiv-<port>`, 7/9 #15), og
+    // serveren faar ingen terminate. Kun naar et MENNESKE lukker den (fanen er ikke i agentLukkedeFaner) sendes terminate straks - det er den vej,
+    // proeven maaler. Den gaar gennem en BEVIST forbindelse (offscreen sender kun terminate, hvis serveren har bevist noeglen).
+    for (const f of faner) await SELE.medTjenesten((x) => x.evaluer(`chrome.tabs.remove(${Number(f.id)}).then(() => 'ok', (e) => 'FEJL ' + e.message)`));
+    // Serveren faar besked via terminate og slipper sin port (siden f215665e, 7/9, doer den ikke: frigivPort() slipper kun porten).
     const sluppet = () => /frigiver port \d+ - udvidelsen meldte: sidste fane lukket/.test(s.log.join(''));
     for (let i = 0; i < 20 && !sluppet() && s.p.exitCode === null && !s.p.killed; i++) await vent(500);
     skal(sluppet() || s.p.exitCode !== null,
-      'serveren holder sin port, selv om sidste fane er lukket - porten forbliver besat af en server, ingen bruger');
+      'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger');
     s.doedAfTerminate = true;
     return `${s.navn} slap sin port`;
   });
