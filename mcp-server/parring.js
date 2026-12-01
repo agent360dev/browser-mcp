@@ -28,6 +28,12 @@ const SERVERID_FIL = 'server-id';
 // ── Noeglemappen ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Windows (R6, kendt begraensning, staar i SECURITY.md): paa Windows er `uid` null, saa ejer- og tilstandstjekket springes over, og
+ * `mode` og `chmod` goer intet ved Windows' rettigheder. Noeglefilerne er der kun beskyttet af den rettighedsliste, mappen arver fra
+ * %USERPROFILE%. Peger den paa et andet drev eller et netvaerksdrev, hvor «Authenticated Users» arver Modify, kan en anden bruger paa
+ * maskinen laese noeglen. Det er ikke lukket her: en eksplicit rettighedsliste (icacls, ingen arv, kun brugeren) kan ikke proeves uden
+ * en Windows-maskine og er derfor ikke bygget blindt. Den ligger som en aaben raekke efter del 2a.
+ *
  * @param {object} [o]
  * @param {string} [o.mappe]  ~/.browser-mcp (proever giver en anden)
  * @param {object} [o.fs]     node:fs (proever kan iagttage skrivningen)
@@ -209,7 +215,7 @@ export function lavKodeudsteder({ nu = Date.now, levetid = KODE_LEVETID_MS } = {
 
 const AUTH_FRIST_MS = 10000;          // en forbindelse, der har faaet en udfordring, skal svare inden for 10 s
 const PARRING_FRIST_MS = 10 * 60000;  // en forbindelse, der venter paa en kode, lukkes efter 10 min uden en besked (udvidelsen forbinder igen)
-const MAKS_PARRINGSFORBINDELSER = 32;
+const MAKS_PARRINGSTILBUD = 32;       // hoejst saa mange forbindelser staar med et aabent parringstilbud ad gangen (R1)
 
 const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
 
@@ -220,9 +226,10 @@ const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
  *   ny / auth-sendt (no_key) -> tilbudt -> pub (udvidelsens nogle er kommet) -> bevis-sendt (koden er brugt til et bevis) -> bevist
  */
 export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
-  authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS } = {}) {
+  authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS, maksTilbud = MAKS_PARRINGSTILBUD } = {}) {
   const udsteder = lavKodeudsteder({ nu, levetid: kodeLevetid });
   const ventende = new Set();   // forbindelser, der er i gang med et haandtryk eller venter paa en kode (alle baner i denne proces)
+  let tilbudTaeller = 0;        // raekkefoelgen, tilbuddene blev givet i: det aeldste lukkes foerst, naar loftet er naaet (R1)
   let sidsteLagerFejl = null;
 
   const tilstand = (c) => c.parring?.tilstand ?? null;
@@ -248,11 +255,31 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   }
   const haandtrykFelter = (p) => ({ serverId: p.serverId, port: p.port, instans: p.instans, nonceE: p.nonceE, nonceS: p.nonceS });
 
+  /**
+   * Loftet paa aabne parringstilbud (R1). Det gaelder KUN et nyt tilbud: en udvidelse, der har en noegle, naar aldrig hertil (den
+   * faar en udfordring) og kan derfor ikke holdes ude af, at andre staar og venter paa en kode. Er loftet naaet, lukkes det
+   * AELDSTE tilbud, der ikke har bedt om et bevis (1013: forbind igen), og det nye faar pladsen; er alle ved at faa et bevis, er det
+   * den nye forbindelse, der lukkes. Et tilbud, hvis noeglepar lige er ved at blive lavet (`tilbyder`), taeller med, saa mange
+   * samtidige hilsner ikke alle kan slippe forbi loftet. Synkron: tjek og pladsen er et enkelt trin.
+   */
+  function skafPlads(conn) {
+    const taeller = () => [...ventende].filter((c) => c !== conn && (erUparretKlar(c) || c.parring.tilbyder));
+    while (taeller().length >= maksTilbud) {
+      const aeldst = taeller().filter((c) => !c.parring.tilbyder && tilstand(c) !== 'bevis-sendt')
+        .sort((a, b) => a.parring.tilbudSeq - b.parring.tilbudSeq)[0];
+      if (!aeldst) return false;
+      luk(aeldst, 'a newer pairing offer took the place of this one', 1013);
+    }
+    return true;
+  }
+
   // Tilbyder en parring: friske nonce og nogle, serverens offentlige noegle med. Bruges af en ukendt instans og efter no_key.
   async function tilbyd(conn) {
     const p = conn.parring;
+    if (!skafPlads(conn)) return luk(conn, 'too many connections are waiting to pair', 1013);
+    p.tilbyder = true; p.tilbudSeq = ++tilbudTaeller;
     p.nonceS = P.lavNonce();
-    p.noeglepar = await P.lavNoeglepar();
+    try { p.noeglepar = await P.lavNoeglepar(); } finally { p.tilbyder = false; }
     p.kHs = null; p.pubE = null; p.forslag = null;
     p.tilstand = 'tilbudt';
     saetFrist(conn, parringFrist, 'no message for 10 minutes while waiting for a pairing code');
@@ -263,7 +290,6 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     const p = conn.parring;
     const instans = msg.instance, nonceE = P.fraB64u(msg.nonce_e, 16);
     if (!P.gyldigInstans(instans) || !nonceE) return luk(conn, 'the first message is not a valid pairing hello');
-    if (ventende.size >= MAKS_PARRINGSFORBINDELSER) return luk(conn, 'too many connections are waiting to pair', 1013);
     const sid = lager.serverId();
     if (sid.fejl) {
       sidsteLagerFejl = { tekst: sid.fejl, tid: nu() };
@@ -343,9 +369,13 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     ryd(conn);
     send(conn, { type: 'pair_ok', mac_ok: P.tilB64u(macOk) });
     log(`Paired the extension instance ${p.instans}.`);
-    // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode.
+    // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode. Kun en forbindelse, der har
+    // faaet et bevis (bevis-sendt), gaar tilbage til 'pub'; et tilbud, der endnu ingen offentlig noegle har (tilbudt), bliver, hvad
+    // det er (R3: ellers ignoreres dets pair_pub, og dets naeste pair_ready ender i «internal error»).
     for (const c of ventende) {
-      if (c !== conn && erUparretKlar(c)) { c.parring.tilstand = 'pub'; c.parring.forslag = null; send(c, { type: 'code_used' }); }
+      if (c === conn || !erUparretKlar(c)) continue;
+      if (tilstand(c) === 'bevis-sendt') { c.parring.tilstand = 'pub'; c.parring.forslag = null; }
+      send(c, { type: 'code_used' });
     }
   }
 

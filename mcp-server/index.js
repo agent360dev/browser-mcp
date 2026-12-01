@@ -815,8 +815,11 @@ function createWSS(bane, port = BASE_PORT) {
       process.env.BROWSER_MCP_EXTENSION_UPDATED = '';
       process.stderr.write('[MCP] Extension files updated - triggering auto-reload\n');
       setTimeout(() => {
-        if (!baneKanBruges(bane)) { process.env.BROWSER_MCP_EXTENSION_UPDATED = '1'; return; }
-        sendToExtension('reload_extension', {}, 5000, bane).catch(() => {});
+        // #188 (R4): genindlaesningen sendes kun, naar en BEVIST forbindelse kan tage den. Ellers (ingen kan det endnu, eller kun en
+        // uparret eller gammel staar der) venter opdateringen paa naeste forbindelse, og serverens eget arbejde udsteder aldrig en
+        // parringskode: det goer kun et agentkald.
+        if (!baneKanBruges(bane) || !activeConnection(bane)) { process.env.BROWSER_MCP_EXTENSION_UPDATED = '1'; return; }
+        sendToExtension('reload_extension', {}, 5000, bane, true).catch(() => {});
       }, 1000);
     }
 
@@ -1089,8 +1092,9 @@ function sikrePort(bane = standardBane) {
 
 // ── Send command to extension ───────────────────────────────────────────────
 
-function sendToExtension(method, params = {}, timeoutMs = 30000, bane = standardBane) {
-  return sendTilBane(bane, method, params, timeoutMs);
+// `udenKode`: kun serverens egne, interne kald (auto-genindlaesningen) - de maa aldrig faa en parringskode udstedt (R4).
+function sendToExtension(method, params = {}, timeoutMs = 30000, bane = standardBane, udenKode = false) {
+  return sendTilBane(bane, method, params, timeoutMs, 5, false, null, null, false, udenKode);
 }
 
 // R115 (Opus 1, MAALT i Chrome 7/20): porten bindes foerst ved chattens foerste kald, og udvidelserne skanner hver for sig
@@ -1143,10 +1147,30 @@ function ventPaaBane(bane, ms) {
   });
 }
 
+// 1.35 (#188, R1/R2): kan en BEVIST forbindelse, som kaldet er rettet til, tage det - eller er den ved at blive klar? Saa mangler der
+// ingen parring, uanset hvad andre forbindelser paa banen staar og venter paa: en udvidelse med en gyldig noegle faar aldrig et kald til
+// at udstede en kode. Det gaelder ogsaa naar activeConnection gav null, fordi valget er flertydigt (en kopieret profil, en vaelger
+// med to match): saa er det valget, der siges (valgUdenForbindelse), ikke en parring, der mangler.
+function bevistForKaldet(bane) {
+  const bevist = liveConnections(bane).filter((c) => parring.erBevist(c));
+  if (bane.laas) return Boolean(bane.laas.instans) && bevist.some((c) => c.instance === bane.laas.instans);
+  // En bevist forbindelse, der endnu ikke har sendt sin fulde hilsen, kender vi ikke profilnavn eller installation paa: den kan vaere
+  // den, vaelgeren peger paa.
+  if (bane.vaelger) return bevist.some((c) => !c.harHilst || (c.instance && c.profile === bane.vaelger));
+  return bevist.length > 0;
+}
+
 // 1.35 (#188): hvad en agent faar at vide, naar ingen bevist forbindelse kan tage kaldet. Intet er sendt.
-function parringsKrav(bane) {
+// `medKode: false` (en intern afsender, fx auto-genindlaesningen): en kode laves kun af et agentkald, aldrig af serverens eget arbejde (R4).
+function parringsKrav(bane, medKode = true) {
+  if (bevistForKaldet(bane)) return null;
   const aabne = aabneForbindelser(bane);
-  if (parring.uparredeKlare(aabne).length) {
+  // R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
+  // hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
+  // kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
+  const laas = bane.laas;
+  const uparrede = parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  if (medKode && uparrede.length) {
     const k = parring.kodeTilKald();
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
       note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
@@ -1160,7 +1184,8 @@ function parringsKrav(bane) {
       note: `Browser MCP cannot keep or read its pairing keys: ${lagerFejl}. Nothing was sent. The folder is ~/.browser-mcp/pairing. ` +
         'Tell the user, and ask them to fix the folder (it must be a plain folder owned by them), then call again.' });
   }
-  if (parring.afviste(aabne).length) {
+  const gamle = parring.afviste(aabne).filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
+  if (gamle.length) {
     return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
       note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. This computer has already ' +
         'completed a pairing, so the server no longer sends commands to an extension that cannot prove a key. Nothing was sent. ' +
@@ -1170,7 +1195,7 @@ function parringsKrav(bane) {
   return null;
 }
 
-async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false) {
+async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false, _udenKode = false) {
   // R115 (Astra 1) / R117 (Astra 1): kaldets generation registreres SYNKRONT ved indgangen - foer foerste await. Stod den efter
   // `await sikrePort`, kunne et samtidigt kald naa at erklaere laasen mistet imens, og saa registrerede dette kald den NYE
   // generation og valgte en anden installation (maalt med en laast udvidelse fra foer 1.31).
@@ -1210,7 +1235,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   // forbindelse paa banen, er svaret pairing-needed med koden - foer et eventuelt profilsvar og uden at slippe en laas. Et kald, som en
   // bevist forbindelse kan tage, faar aldrig en kode (T9).
   if (!conn) {
-    const krav = parringsKrav(bane);
+    const krav = parringsKrav(bane, !_udenKode);
     if (krav) throw krav;
   }
   // R115 (Astra 3): ogsaa foer foerste laas - den valgte installation maa ikke vaere forbundet mere end én gang.
@@ -1243,7 +1268,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   if (!conn) {
     if (_retries > 0) {
       await ventPaaBane(bane, 1500);   // R121: lukningen afbryder ventetiden; indgangen stopper saa kaldet
-      return sendTilBane(bane, method, params, timeoutMs, _retries - 1, _ekstraRunde, doerAabnetNu, gen);
+      return sendTilBane(bane, method, params, timeoutMs, _retries - 1, _ekstraRunde, doerAabnetNu, gen, false, _udenKode);
     }
     // ── Har vi lige aabnet doeren selv? (MAALT 8/9, #16) ─────────────────────
     //
@@ -1257,7 +1282,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // virker. Derfor: er porten aabnet inden for de sidste 15 sekunder, giver vi den ét
     // ekstra budget, og siger sandheden hvis den stadig er tom.
     if (doerAabnetNu && !_ekstraRunde) {
-      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen);
+      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
     }
     // Budgettet er brugt. Den laaste installation kom ikke tilbage: profile-disconnected - ikke en anden installation.
     if (valg.mistet && !bane.bindFejl && !bane.alleePorteOptaget) throw mistetFejl(bane);

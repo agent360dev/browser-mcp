@@ -379,9 +379,20 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     await forfalsket.ventPaa('pair_offer');
     await vent(150);
     assert.equal(existsSync(flagfil(s.hjem)), false, 'en hilsen saetter ikke flaget');
+    // Banen er laast til den gamle installation (kaldene gik til den). R2: en kode gives kun til den laaste installation, og en anden
+    // profil, der staar uparret, faar ingen; den gamle er stadig afvist, saa laenge den uparrede staar der (foer #188-review R2 faldt
+    // her en kode til en profil, chatten ikke havde valgt). Paa en bane, der ikke er laast, giver samme situation en kode (proeven af R2).
     const forud = await s.kald('browser_list_tabs');
-    assert.equal(forud.json?.error, 'pairing-needed', forud.tekst);
+    assert.equal(forud.json?.error, 'extension-too-old-to-pair', forud.tekst);
+    assert.equal(forud.json?.sent, false);
     assert.equal(gammel.kommandoer.length, 4, 'den gamle forbindelse fik ikke kaldet: en parringsklar forbindelse gaar forud');
+    const s2 = await serverMedPort({ hjem: s.hjem });
+    const gammel2 = await gammelUdvidelse(s2.port, { instans: INSTANS_A, fra: 'gammel2' });
+    const forfalsket2 = await tilbudt(s2, { instans: INSTANS_B });
+    const krav2 = await s2.kald('browser_list_tabs');
+    assert.equal(krav2.json?.error, 'pairing-needed', `paa en bane uden laas faar en parringsklar forbindelse en kode: ${krav2.tekst}`);
+    assert.equal(gammel2.kommandoer.length, 0);
+    forfalsket2.luk();
     // 3) Forbindelsen forsvinder igen: den gamle er stadig i brug, og en forfalsket hilsen har ikke laast den ude.
     forfalsket.luk();
     await venteTil(() => s.log().split('Chrome extension disconnected').length > 1);
@@ -390,8 +401,10 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const igen = await s.kald('browser_list_tabs');
     assert.equal(igen.isError, false, igen.tekst);
     assert.equal(gammel.kommandoer.length, 5);
-    // 4) En ægte parring fuldfoeres. Foerst nu saettes flaget, og derefter afvises en gammel forbindelse (T8).
-    const ny = await parr(s, { instans: INSTANS_B });
+    // 4) En ægte parring fuldfoeres (en anden chat, samme maskine: banen her er laast til den gamle installation, og en kode gives kun til den).
+    // Foerst nu saettes flaget, og derefter afvises en gammel forbindelse (T8).
+    await venteTil(() => s2.log().includes('Chrome extension disconnected'));
+    const ny = await parr(s2, { instans: INSTANS_B });
     assert.equal(existsSync(flagfil(s.hjem)), true);
     ny.luk();
     await venteTil(() => ny.lukketMed || !ny.aaben);
@@ -414,8 +427,12 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
       await venteTil(() => s.log().includes('Chrome extension connected'));
       await vent(150);
       await forbered(s);
+      await s.foerste;   // det kald, der bandt porten, er afgjort (det gik til den gamle, foer nogen parring var fuldfoert), foer vi taeller
       const foer = gammel.kommandoer.length;
-      const ny = await parr(s, { instans: INSTANS_B });   // en fuldfoert parring: nu er flaget sat
+      // En fuldfoert parring, lavet af en anden chat paa samme maskine (banen her kan vaere laast til den gamle installation, og saa
+      // faar en anden profil ingen kode, R2): nu er flaget sat.
+      const s2 = await serverMedPort({ hjem: s.hjem });
+      const ny = await parr(s2, { instans: INSTANS_B });
       ny.luk();
       await vent(250);
       const r = await s.kald('browser_list_tabs');
@@ -646,12 +663,29 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.equal(u.kommandoer.filter((c) => ['upload_file', 'screenshot', 'pdf'].includes(c.method)).length, 0, 'intet af det naaede udvidelsen');
   });
 
-  test('ingen kontakt springer parringen over: serveren laeser ingen miljoevariabel om den (F13, N5)', async () => {
-    const kilde = readFileSync(new URL('../mcp-server/parring.js', import.meta.url), 'utf8') + readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
-    const miljoe = [...kilde.matchAll(/process\.env\.([A-Z0-9_]+)/g)].map((m) => m[1]);
-    assert.deepEqual(miljoe.filter((n) => /PAIR|PARRING|TOKEN|KEY|NOEGLE|PUBLIC_PORT/.test(n)).sort(), ['BROWSER_MCP_TOKEN'], 'kun den gamle, ignorerede BROWSER_MCP_TOKEN (1.30.1)');
-    assert.doesNotMatch(kilde, /BROWSER_MCP_PUBLIC_PORT/);
-    assert.doesNotMatch(kilde, /BROWSER_MCP_TEST_PAIR|SKIP_PAIR|NO_PAIR/i);
+  test('ingen kontakt springer parringen over: intet i serverens kilder laeser en miljoevariabel om den, hverken ved navn eller gennem en klamme (F13, N5, R5)', () => {
+    // Alle serverens egne kilder, ogsaa bin/cli.js (som starter serveren). extension/ er udvidelsens og laeses ikke af serveren.
+    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'bin/cli.js'];
+    const kilder = Object.fromEntries(filer.map((f) => [f, readFileSync(new URL(`../mcp-server/${f}`, import.meta.url), 'utf8')]));
+    const alt = Object.values(kilder).join('\n');
+    const navne = [...alt.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
+    assert.deepEqual(navne.filter((n) => /PAIR|PARRING|TOKEN|KEY|NOEGLE|PUBLIC_PORT/i.test(n)).sort(), ['BROWSER_MCP_TOKEN'], 'kun den gamle, ignorerede BROWSER_MCP_TOKEN (1.30.1)');
+    assert.doesNotMatch(alt, /BROWSER_MCP_PUBLIC_PORT/);
+    assert.doesNotMatch(alt, /BROWSER_MCP_TEST_PAIR|SKIP_PAIR|NO_PAIR/i);
+    // R5: en klamme-opslag (process.env[navn]) ser en navnemoenster-proeve ikke. Den eneste, der findes, er proeveFrist's, og hver
+    // proeveFrist-kald har en kendt bogstavelig tekst som navn (kun frister: ingen af dem er en parrings-kontakt).
+    const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 'BROWSER_MCP_TEST_PDF_MAX_BASE64'];
+    const klammer = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env\s*\[\s*([^\]]*?)\s*\]/g)].map((m) => `${f}: process.env[${m[1]}]`));
+    assert.deepEqual(klammer, ['index.js: process.env[navn]'], 'et opslag med klamme findes kun i proeveFrist');
+    assert.match(kilder['index.js'], /function proeveFrist\(navn, standard\) \{\s*const v = Number\(process\.env\[navn\]\);/, 'og det er proeveFrist, der laeser det');
+    const kald = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/(?<!function )\bproeveFrist\(\s*([^,)]*)/g)].map((m) => `${f}: ${m[1].trim()}`));
+    assert.deepEqual(kald.map((x) => x.replace(/^index\.js: '(.*)'$/, '$1')).sort(), KENDTE_FRISTER, 'hvert proeveFrist-kald har en kendt bogstavelig tekst');
+    // Og ingen anden maade at faa fat i hele miljoeet paa end cli.js' videregivelse til den proces, den starter.
+    const helt = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env(?![.\[\w])/g)].map(() => f));
+    assert.deepEqual(helt, ['bin/cli.js'], 'process.env som helhed (spredning, Object.keys) findes kun i cli.js');
+    // ...og miljoeet naas heller ikke uden om navnet `process.env`: en destrukturering af process, en klamme paa process, globalThis.process.
+    const omveje = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/\{[^}]*\benv\b[^}]*\}\s*=\s*process\b|\bprocess\s*\[|globalThis\.process\b/g)].map(() => f));
+    assert.deepEqual(omveje, [], 'miljoeet naas ikke gennem en destrukturering af process, en klamme paa process eller globalThis');
   });
 
 });
