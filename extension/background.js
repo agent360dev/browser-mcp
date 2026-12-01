@@ -625,10 +625,29 @@ function egenSideFejl() {
   return e;
 }
 // Foer hver tilkobling af debuggeren og foer hver indsproejtning paa en fane. Findes fanen ikke, faar selve kaldet sin egen fejl.
+// Vagten slaar fanen op ved HVERT kald, undtagen i CAPTCHA-kontrollen lige efter et navigationsbevis (captchaEfterBevis): dér laeses
+// den fane, som beviset saa, saa svaret ikke venter paa et nyt, ubegraenset faneopslag efter beviset (R109/R112).
 async function vagtEgenSide(tabId) {
   let tab = null;
-  try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  const bevist = egenSideBevist.get(tabId);
+  if (bevist && Date.now() < bevist.indtil) tab = bevist.fane;
+  else {
+    try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  }
   if (egenSideIFane(tab)) throw egenSideFejl();
+}
+const EGEN_SIDE_BEVIS_MS = 2000;
+const egenSideBevist = new Map();   // tabId -> { fane, indtil }: fanen, som et navigationsbevis lige har set
+// CAPTCHA-kontrollen efter et navigationsbevis. Vagten laeser beviset (adresse og ventende adresse) i stedet for et nyt opslag, og
+// kun i et kort vindue; er beviset en udvidelsesside, afviser vagten stadig.
+function captchaEfterBevis(tabId, bevisFane) {
+  if (!bevisFane) return detectCaptcha(tabId);
+  const mit = { fane: bevisFane, indtil: Date.now() + EGEN_SIDE_BEVIS_MS };
+  egenSideBevist.set(tabId, mit);
+  const loefte = detectCaptcha(tabId);   // selve loeftet gives videre, uaendret: kalderen saetter sin frist paa det
+  const ryd = () => { if (egenSideBevist.get(tabId) === mit) egenSideBevist.delete(tabId); };
+  loefte.then(ryd, ryd);
+  return loefte;
 }
 // Den ENESTE vej til chrome.scripting.executeScript: hver indsproejtning gaar forbi vagten.
 // foerSend (valgfri): koerer synkront LIGE foer afsendelsen; svarer den false, sendes intet og svaret er en tom liste.
@@ -2452,7 +2471,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
   const updated = bevisFane;
   // R108 (Astra 3): CAPTCHA-kontrollen ligger inden for loftet. Naar den ikke naar frem, siger svaret det - ellers ville
   // en oversprunget kontrol ligne «ingen CAPTCHA».
-  const captcha = await venteMedFrist(detectCaptcha(tab.id), tilbage(slut));
+  const captcha = await venteMedFrist(captchaEfterBevis(tab.id, updated), tilbage(slut));
   const result = { ok: true, title: updated.title, url: updated.url, tab_id: tab.id, session: session.label };
   if (captcha === FRIST_UDLOEB) result.captcha_checked = false;
   if (minBoks) { result.answered_by = minBoks.besvaretAf; result.dialog_type = minBoks.type; }
@@ -7932,7 +7951,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const updated = somSendt ? bevisFane : await chrome.tabs.get(tab.id);
 
       // Check for CAPTCHA after navigation (for a tab created with the address: inside the limit, like the current tab)
-      const captcha = somSendt ? await venteMedFrist(detectCaptcha(tab.id), Math.max(0, navSlut - Date.now())) : await detectCaptcha(tab.id);
+      const captcha = somSendt ? await venteMedFrist(captchaEfterBevis(tab.id, updated), Math.max(0, navSlut - Date.now())) : await detectCaptcha(tab.id);
       const result = { ...(somSendt ? { ok: true } : {}), title: updated.title, url: updated.url, tab_id: tab.id, session: session.label };
       if (captcha === FRIST_UDLOEB) result.captcha_checked = false;
       if (captcha && captcha.found) {

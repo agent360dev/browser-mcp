@@ -30,7 +30,7 @@ const ID = UDVIDELSES_ID;
 const EGEN = `chrome-extension://${ID}/popup.html`;
 
 /** En browser i modellen: faner, en debugger der kan tilsluttes, og alt hvad der sendes optages. */
-function browser(startFaner = []) {
+function browser(startFaner = [], ekstra = {}, ur = null) {
   const faner = new Map(startFaner.map((t) => [t.id, { windowId: 1, active: false, status: 'complete', ...t }]));
   const tilsluttet = new Set();
   let naeste = 100;
@@ -49,13 +49,14 @@ function browser(startFaner = []) {
     'debugger.attach': ({ tabId }) => { tilsluttet.add(tabId); },
     'debugger.getTargets': () => [...tilsluttet].map((tabId) => ({ tabId, attached: true })),
     'debugger.sendCommand': () => ({ result: { value: 1 } }),
-  } });
+    ...ekstra,
+  }, ur });
   return { u, faner, tilsluttet };
 }
 
 /** Browser med fane 5 som sessionens aktive fane. */
-function medFane(fane) {
-  const b = browser([{ id: 5, url: 'https://normal.example/', ...fane }]);
+function medFane(fane, ekstra = {}, ur = null) {
+  const b = browser([{ id: 5, url: 'https://normal.example/', ...fane }], ekstra, ur);
   b.u.hent('sessions').set(P, { tabIds: new Set([5]), activeTabId: 5, groupId: 7, nummer: 1, label: 'Claude 1', color: 'blue' });
   return b;
 }
@@ -227,6 +228,60 @@ test('F3: udvidelsens egne indsproejtninger i en fane gaar ogsaa forbi vagten', 
   await u.hent('armerTastBevis')(5, 'a').catch(() => {});
   await u.hent('armerHaendelsesBevis')(5, 'mousedown').catch(() => {});
   assert.equal(u.optager.antal('scripting.executeScript'), 0, 'en indsproejtning naaede en udvidelsesside');
+});
+
+// CAPTCHA-kontrollen lige efter et navigationsbevis (R109/R112, dialog-1303): svaret maa ikke vente paa et nyt, ubegraenset faneopslag, saa
+// vagten laeser dér den fane, som beviset saa - i et kort vindue, og kun den. (Samme rettelse som 1.34-grenens 7a1d19b7.)
+const CAPTCHA_FUND = { result: { value: { found: false, types: [] } } };
+
+test('F3: CAPTCHA-kontrollen efter et navigationsbevis laeser beviset og slaar ikke fanen op igen', async () => {
+  const { u } = medFane({}, { 'debugger.sendCommand': () => CAPTCHA_FUND });
+  const svar = ren(await u.hent('captchaEfterBevis')(5, { id: 5, url: 'https://normal.example/', status: 'complete' }));
+  assert.equal(u.optager.antal('debugger.attach'), 1, `positiv kontrol: kontrollen naaede ikke Chrome: ${JSON.stringify(svar).slice(0, 160)}`);
+  assert.equal(u.optager.antal('debugger.sendCommand') > 0, true);
+  assert.equal(u.optager.antal('tabs.get'), 0, 'vagten slog fanen op igen efter beviset');
+});
+
+test('F3: er beviset selv en udvidelsesside, afviser vagten stadig - ogsaa en ventende adresse', async () => {
+  for (const bevis of [{ id: 5, url: EGEN }, { id: 5, url: 'https://a.example/', pendingUrl: `chrome-extension:/${ID}/popup.html` }]) {
+    const { u } = medFane({}, { 'debugger.sendCommand': () => CAPTCHA_FUND });
+    const svar = ren(await u.hent('captchaEfterBevis')(5, bevis));
+    assert.equal(antalTilChrome(u), 0, `en udvidelsesside som bevis naaede Chrome: ${JSON.stringify(u.optager.kald.map((k) => k.sti))}`);
+    assert.match(String(svar.error), /extension page/, JSON.stringify(svar).slice(0, 160));
+  }
+});
+
+test('F3: beviset gaelder kun, mens kontrollen koerer, og kun kort: bagefter og efter vinduet slaas fanen op igen', async () => {
+  let nu = 1_000_000;
+  const frigiv = [];
+  const { u, faner } = medFane({}, { 'debugger.sendCommand': () => new Promise((ok) => frigiv.push(() => ok(CAPTCHA_FUND))) }, () => nu);
+  const kontrol = u.hent('captchaEfterBevis')(5, { id: 5, url: 'https://normal.example/', status: 'complete' });
+  for (let i = 0; i < 50 && !u.optager.antal('debugger.sendCommand'); i++) await vent(5);
+  assert.ok(u.optager.antal('debugger.sendCommand') > 0, 'kontrollen naaede ikke til debuggeren');
+  // Inden for vinduet laeses beviset (ingen opslag): det er hele pointen.
+  const foer = u.optager.antal('tabs.get');
+  nu += 100;
+  await u.hent('debuggerAttach')(5);
+  assert.equal(u.optager.antal('tabs.get'), foer, 'inden for vinduet slog vagten fanen op');
+  // Efter vinduet (2 s) gaelder beviset ikke laengere, selv om kontrollen staar endnu: fanen slaas op, og en udvidelsesside afvises.
+  nu += 2500;
+  faner.get(5).url = EGEN;
+  await assert.rejects(() => u.hent('debuggerAttach')(5), (e) => e.egenSide === true, 'et afloebet bevis blev ved med at gaelde');
+  assert.ok(u.optager.antal('tabs.get') > foer, 'efter vinduet slog vagten ikke fanen op');
+  for (const f of frigiv) f();
+  await kontrol;
+  // Efter kontrollen er beviset vaek, ogsaa selv om uret ikke er gaaet.
+  nu = 1_000_000 + 100;
+  const foer2 = u.optager.antal('tabs.get');
+  await assert.rejects(() => u.hent('debuggerAttach')(5), (e) => e.egenSide === true, 'beviset gaelder stadig efter kontrollen');
+  assert.ok(u.optager.antal('tabs.get') > foer2, 'efter kontrollen slaar vagten fanen op igen');
+});
+
+test('F3: begge kald efter et navigationsbevis (navigerSomEjer og navigate i en ny fane) sender beviset med til CAPTCHA-kontrollen', () => {
+  const kald = bg.split('\n').filter((l) => !l.trim().startsWith('//') && /detectCaptcha\(tab\.id\)|captchaEfterBevis\(tab\.id/.test(l));
+  const efterBevis = kald.filter((l) => /captchaEfterBevis\(tab\.id, updated\)/.test(l));
+  assert.equal(efterBevis.length, 2, `captchaEfterBevis(tab.id, updated) staar ${efterBevis.length} steder, ikke 2:\n${kald.join('\n')}`);
+  assert.equal(kald.filter((l) => /venteMedFrist\(detectCaptcha\(tab\.id\)/.test(l)).length, 0, 'et navigationsbevis efterfoelges af en CAPTCHA-kontrol uden beviset');
 });
 
 // Selve ruten til Chrome staar ét sted: alle andre veje gaar gennem den. En ny, ubeskyttet vej fanges her.
