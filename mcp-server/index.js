@@ -48,14 +48,17 @@ let extensionUpdated = false;
 // den udpakkede udvidelse). Stien kommer fra en model, der laeser fremmede sider: et upload ville sende en noeglefil til siden, og
 // et skaermbillede eller en PDF kunne overskrive den. Det gaelder uanset arbejdsmappen - ogsaa naar den er hjemmemappen, hvor
 // mappen ligger INDE i arbejdsmappen og de andre vagter derfor slipper den igennem. Sammenlignes paa den AEGTE sti, som resten.
+// Review af del 1 (R2, 1/12): `resolve` fjerner «..» som TEKST, foer et link er fulgt. Med et link p -> ~/.browser-mcp/pairing er
+// «p/../server-id» som tekst blot «server-id» i arbejdsmappen, men operativsystemet foelger p FOERST og aabner
+// ~/.browser-mcp/server-id. Stien bruges derfor raa (uden normalisering), saa realpath faar lov at foelge links foer «..».
 function kanoniskSti(x) {
-  const raa = resolve(x);
+  const raa = isAbsolute(x) ? x : process.cwd() + sep + x;
   const rest = [];
   let forfader = raa;
   for (;;) {
     try { return join(realpathSync.native(forfader), ...rest.reverse()); } catch { /* findes ikke endnu: tag en forfader */ }
     const op = dirname(forfader);
-    if (op === forfader) return raa;
+    if (op === forfader) return resolve(raa);
     rest.push(basename(forfader));
     forfader = op;
   }
@@ -74,7 +77,9 @@ const BROWSER_MCP_MAPPE_NOTE = 'It is inside ~/.browser-mcp, which holds Browser
 function skaermStiInde(sti) {
   const rod = resolve(process.cwd());
   const targetPath = resolve(rod, sti);
-  if (underBrowserMcpMappe(targetPath)) throw new Error(`path is not allowed: "${sti}". ${BROWSER_MCP_MAPPE_NOTE}`);
+  // Den RAA sti (R2): `targetPath` har allerede fjernet «..» som tekst.
+  const raaSti = isAbsolute(String(sti)) ? String(sti) : (rod.endsWith(sep) ? rod : rod + sep) + sti;
+  if (underBrowserMcpMappe(raaSti)) throw new Error(`path is not allowed: "${sti}". ${BROWSER_MCP_MAPPE_NOTE}`);
   // #70 (arasmileska): VS Code starter serveren i c:\Projects\X, og C:\Projects\X\shot.png blev afvist som «outside»,
   // fordi et tekst-tjek her afgjorde sagen. R93 (Opus, maalt paa GitHubs Windows): ogsaa et 8.3-kortnavn (RUNNER~1 mod
   // runneradmin) er samme mappe stavet anderledes. Afgoerelsen tages derfor KUN paa operativsystemets kanoniske stier
@@ -1710,7 +1715,8 @@ function stiTjek(name, method, args) {
       const raaSti = isAbsolute(udfoldet) ? udfoldet : medSkille(rod) + udfoldet;
       let reel = null; try { reel = realpathSync.native(raaSti); } catch {}
       // 1.34 (#188, F7): foer alt andet, og uanset om filen findes - svaret roeber ikke, hvad der ligger i mappen.
-      if (underBrowserMcpMappe(raaSti)) {
+      // R2: ogsaa den sti, der faktisk sendes (`reel`, med links fulgt foer «..»).
+      if (underBrowserMcpMappe(raaSti) || (reel && underBrowserMcpMappe(reel))) {
         return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${BROWSER_MCP_MAPPE_NOTE}` }], isError: true };
       }
       const afvis = (hvorfor) => ({

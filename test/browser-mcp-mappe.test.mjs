@@ -35,6 +35,9 @@ writeFileSync(join(hjem, 'notes.txt'), 'ALMINDELIG');
 mkdirSync(join(hjem, 'billeder'));
 symlinkSync(join(mappe, 'pairing', 'abcd.json'), join(hjem, 'genvej.json'));   // et link i arbejdsmappen ind i mappen
 symlinkSync(mappe, join(hjem, 'mappe-genvej'));                                  // et mappe-link ind i mappen
+// Review af del 1 (R2): et link til en undermappe, brugt med «..». Som tekst er «p/../server-id» en fil i arbejdsmappen, men
+// operativsystemet foelger p foerst og aabner ~/.browser-mcp/server-id.
+symlinkSync(join(mappe, 'pairing'), join(hjem, 'p'));
 
 // En hjemmemappe, hvor ~/.browser-mcp ikke findes endnu: mappen kan stadig ikke oprettes af et skaermbillede.
 const hjemUden = realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-hjem2-')));
@@ -115,6 +118,8 @@ test('F7: upload under ~/.browser-mcp afvises uanset arbejdsmappen (hjemmemappen
       'mappe-genvej/pairing/abcd.json',              // mappe-link ind i mappen
       '.browser-mcp/pairing/findes-ikke.json',       // findes ikke: svaret roeber ikke, hvad mappen indeholder
       '.browser-mcp/../.browser-mcp/server-id',      // ../ der gaar tilbage ind
+      'p/../server-id',                              // R2: link foerst, saa «..» - som tekst en fil i arbejdsmappen
+      'p/../pairing/abcd.json',
       '.Browser-MCP/pairing/abcd.json',              // bogstavstoerrelse (macOS og Windows skelner ikke)
     ].filter((f) => process.platform === 'darwin' || process.platform === 'win32' || !/Browser-MCP/.test(f));
     for (const f of afvist) {
@@ -156,6 +161,8 @@ test('F7: skaermbillede og PDF kan hverken tage til eller overskrive noget under
       ['browser_pdf', 'pdf', '.browser-mcp/ny.pdf'],
       ['browser_pdf', 'pdf', join(mappe, 'pairing', 'ny.pdf')],
       ['browser_pdf', 'pdf', 'mappe-genvej/ny.pdf'],
+      ['browser_screenshot', 'png', 'p/../ny.png'],                   // R2: afvises for en sikkerheds skyld; serveren skrev til tekst-stien (arbejdsmappen), men systemet aabner den i mappen
+      ['browser_pdf', 'pdf', 'p/../ny.pdf'],
     ];
     for (const [vaerktoej, endelse, sti] of alle) {
       const svar = await s.kald(vaerktoej, { path: sti, overwrite: true });
