@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { lavBro, parretBro, BAGGRUND, UDV_ID, venteTil } from './hjaelp/bro-i-vm.mjs';
 import { indlaesUdvidelse, OFFSCREEN_AFSENDER, BAGGRUND_AFSENDER, UDVIDELSES_ID } from './hjaelp/udvidelses-sele.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -303,46 +304,11 @@ test('F8: mcp_command fra enhver anden afsender afvises, og intet udfoeres', asy
 });
 
 // ── 4 · offscreen.js' egne lyttere ──────────────────────────────────────────────────────────────────────────────────────
+// 1.35 (#188, del 2b): proevet mod den aegte offscreen.js med den fulde parring (test/hjaelp/bro-i-vm.mjs). En lytter, der skal rette noget ved en
+// forbindelse (terminate, nyt profilnavn), faar en BEVIST forbindelse at rette ved, og kommer beskeden fra en forkert afsender, sker intet.
 
-const OFFSCREEN_ID = 'a'.repeat(32);
-
-/** offscreen.js i en VM (samme model som test/identitet.test.mjs): sokler, lyttere, og det der sendes til baggrunden. */
-function bro(search = '?v=1.31.0&i=0123456789abcdef&p=gammel') {
-  const sokler = [];
-  const lyttere = [];
-  function WS(url) {
-    const o = { readyState: 0, url, sendt: [], send(d) { o.sendt.push(JSON.parse(d)); }, close() { o.readyState = 3; } };
-    sokler.push(o);
-    return o;
-  }
-  WS.CONNECTING = 0; WS.OPEN = 1; WS.CLOSING = 2; WS.CLOSED = 3;
-  const ctx = {
-    console: { log() {}, warn() {}, error() {} },
-    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    URLSearchParams, JSON, Promise, Uint8Array, Array, Error, String, Boolean, WeakSet, Map, Set, Object, Number, Date, Math,
-    location: { search },
-    WebSocket: WS,
-    fetch: async () => { throw new Error('ingen server'); },
-    crypto: { subtle: { digest: async () => new Uint8Array([1, 2, 3]).buffer } },
-    chrome: { runtime: { id: OFFSCREEN_ID, getURL: (f) => 'chrome-extension://x/' + f,
-      sendMessage: async () => ({ ok: true }), onMessage: { addListener(fn) { lyttere.push(fn); } } } },
-  };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(readFileSync(join(rod, 'extension/offscreen.js'), 'utf8'), ctx, { filename: 'offscreen.js' });
-  const aaben = async (port) => {
-    ctx.tryConnect(port);
-    const s = sokler.at(-1);
-    s.readyState = 1;
-    await s.onopen();
-    return s;
-  };
-  // Besked til alle lyttere fra en afsender; svar samles.
-  const besked = (msg, afsender) => { const svar = []; for (const fn of lyttere) fn(msg, afsender, (r) => svar.push(r)); return svar; };
-  return { ctx, sokler, aaben, besked };
-}
-
-const SELV = { id: OFFSCREEN_ID, url: `chrome-extension://${OFFSCREEN_ID}/background.js` };
+const OFFSCREEN_ID = UDV_ID;
+const SELV = BAGGRUND;
 const IKKE_SELV = {
   'ingen afsender': undefined,
   'tom afsender': {},
@@ -351,41 +317,38 @@ const IKKE_SELV = {
 };
 
 test('F8: bmcp_ping besvares kun for udvidelsen selv uden fane', async () => {
-  const b = bro();
-  const svar = b.besked({ type: 'bmcp_ping' }, SELV);
-  assert.equal(svar.length, 1, 'hjerteslaget fra baggrunden blev ikke besvaret - broen ville blive revet ned igen og igen');
-  assert.equal(svar[0].ok, true);
+  const b = lavBro();
+  const svar = await b.svar({ type: 'bmcp_ping' }, SELV);
+  assert.equal(svar?.ok, true, 'hjerteslaget fra baggrunden blev ikke besvaret - broen ville blive revet ned igen og igen');
   for (const [hvem, afsender] of Object.entries(IKKE_SELV)) {
-    assert.deepEqual(b.besked({ type: 'bmcp_ping' }, afsender), [], `hjerteslaget blev besvaret for ${hvem}`);
+    assert.equal(await b.svar({ type: 'bmcp_ping' }, afsender, 30), undefined, `hjerteslaget blev besvaret for ${hvem}`);
   }
 });
 
 test('F8: terminate_mcp_session lukker kun forbindelsen for udvidelsen selv uden fane', async () => {
   for (const [hvem, afsender] of Object.entries(IKKE_SELV)) {
-    const b = bro();
-    const s = await b.aaben(9876);
-    b.besked({ type: 'terminate_mcp_session', port: 9876 }, afsender);
+    const { b, s } = await parretBro({ port: 19001 });
+    b.svar({ type: 'terminate_mcp_session', port: 19001 }, afsender, 5);
+    await vent(30);
     assert.equal(s.readyState, 1, `en frakobling fra ${hvem} lukkede forbindelsen`);
     assert.equal(s.sendt.filter((m) => m.type === 'terminate').length, 0, `en frakobling fra ${hvem} sendte terminate til serveren`);
   }
-  const b = bro();
-  const s = await b.aaben(9876);
-  b.besked({ type: 'terminate_mcp_session', port: 9876 }, SELV);
+  const { b, s } = await parretBro({ port: 19001 });
+  b.svar({ type: 'terminate_mcp_session', port: 19001 }, SELV, 5);
+  await vent(30);
   assert.equal(s.readyState, 3, 'positiv kontrol: frakoblingen fra baggrunden lukkede ikke forbindelsen');
   assert.equal(s.sendt.filter((m) => m.type === 'terminate').length, 1);
 });
 
 test('F8: bmcp_profil omdoeber kun for udvidelsen selv uden fane', async () => {
   for (const [hvem, afsender] of Object.entries(IKKE_SELV)) {
-    const b = bro();
-    const s = await b.aaben(9876);
-    b.besked({ type: 'bmcp_profil', profile: 'ny-navn' }, afsender);
-    assert.equal(s.sendt.filter((m) => m.type === 'hello').length, 1, `et profilnavn fra ${hvem} blev sendt til serveren`);
+    const { b, s } = await parretBro({ port: 19001 });
+    b.svar({ type: 'bmcp_profil', profile: 'ny-navn' }, afsender, 5);
+    await vent(30);
+    assert.equal(s.server.hilsner.length, 1, `et profilnavn fra ${hvem} blev sendt til serveren`);
   }
-  const b = bro();
-  const s = await b.aaben(9876);
-  b.besked({ type: 'bmcp_profil', profile: 'ny-navn' }, SELV);
-  const hilsner = s.sendt.filter((m) => m.type === 'hello');
-  assert.equal(hilsner.length, 2, 'positiv kontrol: profilnavnet fra baggrunden blev ikke sendt');
-  assert.equal(hilsner[1].profile, 'ny-navn');
+  const { b, s } = await parretBro({ port: 19001 });
+  b.svar({ type: 'bmcp_profil', profile: 'ny-navn' }, SELV, 5);
+  await venteTil(() => s.server.hilsner.length === 2);
+  assert.equal(s.server.hilsner[1].profile, 'ny-navn', 'positiv kontrol: profilnavnet fra baggrunden blev ikke sendt');
 });

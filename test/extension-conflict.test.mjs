@@ -208,12 +208,14 @@ test('terminate fra en inaktiv forbindelse lukker ikke serveren', () => {
 test('haandtrykket sendes rent faktisk fra udvidelsen', () => {
   const off = readFileSync(join(rod, 'extension/offscreen.js'), 'utf8');
   assert.match(off, /type: 'hello'/, 'offscreen.js sender ikke hello');
-  assert.match(off, /chrome\.runtime\.getManifest\(\)/, 'hello baerer ingen version');
-  assert.match(off, /extensionId: chrome\.runtime\.id/, 'hello baerer ingen identitet');
-  // Skal ligge i onopen, ellers naar det aldrig frem foer foerste kommando.
+  // 1.35 (#188, del 2b): den foerste hilsen (nonce) sendes i onopen; den fulde (version og identitet) bygges ét sted og sendes efter beviset.
+  assert.match(off, /version: minVersion\(\)/, 'hello baerer ingen version');
+  assert.match(off, /id = chrome\.runtime\.id/, 'hello baerer ingen identitet');
+  assert.match(off, /extensionId: id/, 'hello baerer ingen identitet');
+  // Skal startes i onopen, ellers naar det aldrig frem foer foerste kommando.
   const i = off.indexOf('ws.onopen');
-  const j = off.indexOf("type: 'hello'");
-  assert.ok(i > -1 && j > i && j < off.indexOf('ws.onmessage'), 'hello skal sendes i onopen');
+  const blok = off.slice(i, off.indexOf('ws.onmessage', i));
+  assert.match(blok, /sendFoersteHilsen\(ws, st\)/, 'hello skal sendes i onopen');
 });
 
 test('serveren laeser haandtrykket og tjekker for konflikt bagefter', () => {

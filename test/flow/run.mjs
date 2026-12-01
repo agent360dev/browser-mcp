@@ -698,7 +698,7 @@ try {
     // scripts/flow-isoleret.mjs). Saa skal aftrykket tages af DEN kopi - ellers afviser gaten sin
     // egen kandidat, og det var praecis hvad den gjorde 24/9. Uden variablen er intet aendret.
     const udvidelsesMappe = process.env.BMCP_UDVIDELSE_MAPPE || join(rod, 'extension');
-    for (const fil of ['background.js', 'offscreen.js']) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
+    for (const fil of ['background.js', 'offscreen.js', 'parring-protokol.js']) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
     const repoAftryk = repoHash.digest('hex').slice(0, 12);
     // Aftrykket eftersendes af udvidelsen, saa "ukendt" kan betyde "endnu ikke ankommet". MAALT 12/9 af Astra: en langsom
     // hentning gjorde aftrykket til null, og gaten afviste sin egen kandidat. Et UKENDT aftryk proeves derfor igen; et

@@ -21,12 +21,16 @@
 // udgivelsens spaerre - en gammel kopi af broen kunne passere som kandidaten. Begge kodefiler taeller nu med, i fast
 // raekkefoelge. Det er stadig en byggekontrol: filerne laeses fra den indlaeste udvidelses egen mappe, saa aftrykket
 // beviser hvilke FILER der er indlaest - ikke hvilken kode der koerer i et gammelt offscreen-dokument.
-const KODEFILER = ['background.js', 'offscreen.js'];
+// 1.35 (#188, del 2b): aftrykket daekker ogsaa parring-protokol.js. Den fil er selve beviset, og en gammel eller aendret kopi af den skal
+// ikke kunne passere som kandidaten. Raekkefoelgen er fast, og flowtesten (test/flow/run.mjs) og kode-aftryk.test.mjs bruger den samme.
+const KODEFILER = ['background.js', 'offscreen.js', 'parring-protokol.js'];
 
-// ⛔ 26/9: PARRINGEN ER TRUKKET TILBAGE I 1.30.1. Udvidelsen henter, sender og kraever ingen
-// noegle - heller ikke en som 1.30.0's popup naaede at gemme i lageret. Grunden staar ved
-// PARRING_TRUKKET_TILBAGE i mcp-server/index.js: noeglen blev sendt i hilsenen til enhver server
-// paa en port i spaendet og taget tilbage som bevis, saa den holdt ingen ude.
+// 1.35 (#188, del 2b): PARRINGEN. Udvidelsen udfoerer ingen kommando for en server, der ikke har bevist, at den kender en noegle, som
+// kun denne installation og serveren har (designet: DESIGN-PARRING-188.md, 4.2-4.7). 1.30.0's parring blev trukket tilbage i 1.30.1,
+// fordi noeglen blev sendt i hilsenen til enhver server paa en port i spaendet; her sendes aldrig en hemmelighed: foerste hilsen
+// har kun en tilfaeldig nonce, serveren beviser sig FOERST, og noeglen ligger i IndexedDB som en grundnoegle, der ikke kan tages ud.
+// Protokollen (kodning, MAC'er, noegleafledning) er i parring-protokol.js, som serveren ogsaa bruger; den indlaeses med import(), saa
+// dette dokument stadig er et almindeligt script (offscreen.html uaendret).
 let kodeAftrykCache = null;
 async function kodeAftryk() {
   if (kodeAftrykCache) return kodeAftrykCache;
@@ -178,6 +182,9 @@ async function scanPorts() {
       if (existing && (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)) {
         continue;
       }
+      // 1.35 (#188): en port, der netop har afvist et bevis (en falsk server), proeves ikke igen foer pausen er gaaet. Ellers aabner og lukker
+      // vi en forbindelse hvert 2. sekund mod noget, der kun kan have onde hensigter.
+      if ((afvisteIndtil.get(port) || 0) > Date.now()) continue;
       kandidater.push(port);
     }
     if (!kandidater.length) return;
@@ -207,6 +214,359 @@ async function scanPorts() {
   }
 }
 
+// ── Parringen (1.35, #188): tilstanden pr. forbindelse ──────────────────────────────────────────────────────────────────────────
+//
+// En forbindelse er BEVIST, naar serveren har bevist, at den kender noeglen til dens server-id (auth_ok), eller naar en parring med koden er
+// gennemfoert og kvitteringen er tjekket (pair_ok). Foer da: ingen `method` udfoeres, intet profilnavn, ingen version og intet aftryk
+// sendes, og forbindelsen taelles ikke i ikonets tal og melder ingen `session_disconnect`. Tilstande:
+//   ny -> hilst -> auth-sendt -> bevist                          (vi har en noegle til serverens id, og beviset holder)
+//   hilst -> uden-noegle (no_key) -> tilbud ...                 (vi har ingen noegle: vejen tilbage efter «Remove»)
+//   hilst / uden-noegle -> tilbud (pair_pub sendt, venter paa koden) -> kode-sendt -> bekraeftet -> bevist
+//   hilst / uden-noegle -> tilbud-afvist                        (vi HAR en noegle til det id: en ny parring godtages aldrig, 4.3)
+//   afvist                                                       (serverens bevis passede ikke: lukket, alarm, pause)
+const forb = new WeakMap();                     // WebSocket -> { port, gen, tilstand, serverId, nonceE, ... }
+const alarmer = new Map();                      // port -> tidspunkt: et program paa porten udgav sig for serveren og blev afvist (siges i popuppen)
+const afvisteIndtil = new Map();                // port -> tidspunkt: scanningen proever ikke porten igen foer
+const AFVIST_PAUSE_MS = 30000;
+const PARRET_NYLIG_MS = 30 * 24 * 3600 * 1000;  // 4.3: «paret og bevist inden for 30 dage»
+const SENEST_OPDATERES_EFTER_MS = 3600 * 1000;  // «senest bevist» skrives hoejst én gang i timen pr. server
+let sidsteParring = null;                       // { port, tid }: en parring blev gennemfoert for nylig (popuppen siger det)
+let vedvarendeLager = null;                     // svaret paa navigator.storage.persist(): true, false eller ukendt (null)
+
+const erBevist = (ws) => !!ws && forb.get(ws)?.tilstand === 'bevist';
+const VENTER_PAA_KODE = new Set(['tilbud', 'kode-sendt', 'bekraeftet']);
+const venterPaaKode = (ws) => !!ws && VENTER_PAA_KODE.has(forb.get(ws)?.tilstand);
+
+// 4.4: en server, der ikke taler parring (en aeldre server), faar hver kommando afvist med denne tekst, og intet udfoeres.
+const SERVER_FOR_GAMMEL = 'server-too-old: This extension needs Browser MCP server 1.35 or newer. Restart your AI client to start the ' +
+  'newest server; if this message stays, the new server is not on npm yet.';
+
+// Protokolmodulet indlaeses ved behov. Et fejlet forsoeg huskes ikke, saa naeste haandtryk proever igen.
+let protokolLoefte = null;
+function protokol() {
+  if (!protokolLoefte) {
+    protokolLoefte = import('./parring-protokol.js');
+    protokolLoefte.catch(() => { protokolLoefte = null; });
+  }
+  return protokolLoefte;
+}
+protokol().catch(() => {});   // varm op: foerste hilsen skal ikke vente paa en hentning
+
+// ── Noeglelageret: IndexedDB under udvidelsens egen oprindelse (4.5) ───────────────────────────────────────────────────────────
+// K gemmes som en HKDF-grundnoegle (CryptoKey, extractable: false) noeglet paa server-id. Siden kode og de isolerede verdener har
+// deres egen IndexedDB og kan ikke naa den; heller ikke koden her kan laese K ud igen, kun bruge den til at udlede haandtrykkets noegle.
+const LAGER_NAVN = 'bmcp-parring';
+const LAGER_STORE = 'noegler';
+let lagerLoefte = null;
+function aabnLager() {
+  if (lagerLoefte) return lagerLoefte;
+  lagerLoefte = new Promise((ok, fejl) => {
+    const r = indexedDB.open(LAGER_NAVN, 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore(LAGER_STORE, { keyPath: 'serverId' }); };
+    r.onsuccess = () => {
+      const db = r.result;
+      db.onversionchange = () => { try { db.close(); } catch (e) { console.warn('[Offscreen] could not close the key store:', e?.message || e); } lagerLoefte = null; };
+      db.onclose = () => { lagerLoefte = null; };
+      ok(db);
+    };
+    r.onerror = () => fejl(r.error || new Error('the key store could not be opened'));
+    r.onblocked = () => fejl(new Error('the key store is blocked'));
+  });
+  lagerLoefte.catch(() => { lagerLoefte = null; });
+  return lagerLoefte;
+}
+// Én transaktion: `brug(store)` giver en foresporgsel, og svaret er dens resultat, naar transaktionen er fuldfoert.
+async function lagerKald(tilstand, brug) {
+  const db = await aabnLager();
+  return new Promise((ok, fejl) => {
+    let svar;
+    const tx = db.transaction(LAGER_STORE, tilstand);
+    tx.oncomplete = () => ok(svar);
+    tx.onerror = () => fejl(tx.error || new Error('the key store failed'));
+    tx.onabort = () => fejl(tx.error || new Error('the key store was aborted'));
+    const req = brug(tx.objectStore(LAGER_STORE));
+    if (req) req.onsuccess = () => { svar = req.result; };
+  });
+}
+const hentNoegle = async (serverId) => (await lagerKald('readonly', (s) => s.get(serverId))) || null;
+const alleNoegler = async () => (await lagerKald('readonly', (s) => s.getAll())) || [];
+const sletNoegle = (serverId) => lagerKald('readwrite', (s) => s.delete(serverId));
+function bedOmVedvarendeLager() {
+  try {
+    const s = navigator.storage;
+    if (s && typeof s.persist === 'function') Promise.resolve(s.persist()).then((v) => { vedvarendeLager = v === true; }, () => {});
+  } catch { /* intet lager-API i proever */ }
+}
+async function gemNoegle(serverId, kNoegle) {
+  bedOmVedvarendeLager();
+  const nu = Date.now();
+  await lagerKald('readwrite', (s) => s.put({ serverId, k: kNoegle, oprettet: nu, senest: nu }));
+}
+// «Senest bevist» bruges kun til advarslen i popuppen (4.3). Et slaaet fejl her aendrer intet ved beviset.
+function noterBevist(serverId) {
+  lagerKald('readwrite', (s) => {
+    const r = s.get(serverId);
+    r.onsuccess = () => {
+      const rec = r.result;
+      if (rec && Date.now() - (rec.senest || 0) > SENEST_OPDATERES_EFTER_MS) s.put({ ...rec, senest: Date.now() });
+    };
+    return null;
+  }).catch((e) => console.warn('[Offscreen] could not note the time of the proof:', e?.message || e));
+}
+bedOmVedvarendeLager();
+
+// ── Hilsenerne ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function lukSokkel(ws) {
+  try { ws.close(); } catch (e) { console.warn('[Offscreen] could not close the connection:', e?.message || e); }
+}
+const sendJson = (ws, o) => { try { ws.send(JSON.stringify(o)); return true; } catch (e) { console.warn('[Offscreen] could not send:', e?.message || e); return false; } };
+
+// Den foerste hilsen er KUN pairing, instans og en tilfaeldig nonce (4.2.1): intet profilnavn, ingen version, intet aftryk.
+async function sendFoersteHilsen(ws, st) {
+  const P = await protokol();
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (!MIN_INSTANS) {
+    // Uden en installations-id kan serveren ikke genkende os, og en parring kan ikke noegles. Intet sendes.
+    console.warn('[Offscreen] the document address has no installation id: it cannot pair, so it does not stay connected');
+    afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
+    lukSokkel(ws);
+    return;
+  }
+  st.nonceE = P.lavNonce();
+  st.tilstand = 'hilst';
+  sendJson(ws, { type: 'hello', pairing: P.PROTOKOL_VERSION, instance: MIN_INSTANS, nonce_e: P.tilB64u(st.nonceE) });
+  kodeAftryk();   // regnes nu, saa det er klart, naar beviset er i hus. Intet sendes foer.
+}
+
+// Den fulde hilsen: foerst naar serveren har bevist sig (og vi har bevist os), og kun da gaar profilnavn, version, aftryk og evner afsted.
+// 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch hviler
+// paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
+function byggFuldHilsen() {
+  const kode = kodeAftrykCache;
+  let id = null;
+  try { id = chrome.runtime.id; } catch (e) { console.warn('[Offscreen] could not build the handshake:', e?.message || e); }
+  return { type: 'hello', extensionId: id, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
+    dialog_leave_page: true, batch_safe: true };
+}
+function sendFuldHilsen(ws) {
+  const hilsen = byggFuldHilsen();
+  sendJson(ws, hilsen);
+  // MAALT 12/9 af Astra: hentningen af filerne kan tage laenge. Hilsenen venter ikke paa den; aftrykket EFTERSENDES, naar det er klart -
+  // men kun til en forbindelse, der er bevist paa det tidspunkt.
+  if (!hilsen.kode) {
+    kodeAftryk().then((k) => {
+      if (!k || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) return;
+      sendJson(ws, { type: 'kode', kode: k });
+    });
+  }
+}
+
+function bevisFaerdig(ws, st) {
+  st.tilstand = 'bevist';
+  st.noeglepar = null; st.tilbud = null; st.forslag = null;
+  alarmer.delete(st.port);
+  afvisteIndtil.delete(st.port);
+  sendFuldHilsen(ws);
+  noterBevist(st.serverId);
+  console.log(`[Offscreen] The server on port ${st.port} proved the key (${[...connections.values()].filter(erBevist).length} proved)`);
+  updateStatus();
+}
+
+// Serverens bevis passede ikke, selv om vi har en noegle til dens id: en falsk server (eller en med en anden K). Forbindelsen lukkes,
+// og popuppen siger det EN gang pr. port. Intet er udfoert, og intet profilnavn eller aftryk er sendt.
+function afvisServer(ws, st) {
+  st.tilstand = 'afvist';
+  if (!alarmer.has(st.port)) alarmer.set(st.port, Date.now());
+  afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
+  console.warn(`[Offscreen] The program on port ${st.port} did not prove the key and was refused`);
+  lukSokkel(ws);
+}
+
+function lukUbevist(ws, st, grund) {
+  console.warn(`[Offscreen] Closed the connection on port ${st.port}: ${grund}`);
+  st.tilstand = 'afvist';
+  lukSokkel(ws);
+}
+
+const felterForHaandtryk = (st, serverId, nonceS) => ({ serverId, port: st.port, instans: MIN_INSTANS, nonceE: st.nonceE, nonceS });
+
+async function haandterAuth(P, ws, st, msg) {
+  if (st.tilstand !== 'hilst') return;
+  const serverId = msg.server_id, nonceS = P.fraB64u(msg.nonce_s, 16), macS = P.fraB64u(msg.mac_s, 32);
+  if (!P.gyldigServerId(serverId) || !nonceS || !macS) return;
+  st.serverId = serverId;
+  let rec;
+  try { rec = await hentNoegle(serverId); } catch (e) {
+    // Kan vi ikke laese lageret, ved vi ikke, om vi har en noegle. Et no_key ville aabne for en ny parring, saa forbindelsen lukkes.
+    return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
+  }
+  if (!rec) {
+    // 4.4 (N1): ingen noegle til dette id er ikke en alarm. Serveren faar et no_key og tilbyder en parring.
+    st.tilstand = 'uden-noegle';
+    sendJson(ws, { type: 'no_key' });
+    return;
+  }
+  const hs = await P.afledHaandtryksnoegle(rec.k);
+  const felter = felterForHaandtryk(st, serverId, nonceS);
+  // Beviset tjekkes med den port, DENNE forbindelse blev aabnet til (st.port). En mellemmand, der videresender et haandtryk fra en anden
+  // port, har et bevis, der staar paa den anden port.
+  if (!(await P.tjekServerBevis(hs, macS, felter))) return afvisServer(ws, st);
+  st.nonceS = nonceS;
+  st.tilstand = 'auth-sendt';
+  sendJson(ws, { type: 'auth_e', mac_e: P.tilB64u(await P.udvidelsesBevis(hs, felter)) });
+}
+
+async function haandterTilbud(P, ws, st, msg) {
+  if (st.tilstand !== 'hilst' && st.tilstand !== 'uden-noegle') return;
+  const serverId = msg.server_id, nonceS = P.fraB64u(msg.nonce_s, 16), pubS = P.fraB64u(msg.pub_s, 65);
+  if (!P.gyldigServerId(serverId) || !nonceS || !pubS || pubS[0] !== 4) return;
+  let rec;
+  try { rec = await hentNoegle(serverId); } catch (e) {
+    return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
+  }
+  st.serverId = serverId;
+  if (rec) {
+    // 4.3 (T6): en parring for et server-id, vi allerede har en noegle til, godtages aldrig. Brugeren skal trykke «Remove» foerst.
+    // Der svares intet; forbindelsen staar stille, til serveren lukker den.
+    st.tilstand = 'tilbud-afvist';
+    updateStatus();
+    return;
+  }
+  st.tilbud = { nonceS, pubS };
+  st.noeglepar = await P.lavNoeglepar();
+  st.resultat = null;
+  st.tilstand = 'tilbud';
+  sendJson(ws, { type: 'pair_pub', pub_e: P.tilB64u(st.noeglepar.offentlig) });
+  updateStatus();
+}
+
+async function haandterBevis(P, ws, st, msg) {
+  if (st.tilstand !== 'kode-sendt') return;
+  const macS = P.fraB64u(msg.mac_s, 32);
+  if (!macS) return;
+  const t = st.tilbud;
+  let kNoegle, hs, udskrift;
+  try {
+    udskrift = P.parringsUdskrift({ ...felterForHaandtryk(st, st.serverId, t.nonceS), pubE: st.noeglepar.offentlig, pubS: t.pubS });
+    const ecdh = await P.ecdhHemmelighed(st.noeglepar.privat, t.pubS);
+    const K = await P.parringsNoegle(ecdh, st.kode, udskrift);
+    kNoegle = await P.importerK(K);   // ikke udtraekkelig: det er den, der gemmes
+    hs = await P.afledHaandtryksnoegle(kNoegle);
+    K.fill(0); ecdh.fill(0);
+  } catch (e) {
+    st.tilstand = 'tilbud'; st.resultat = { art: 'forkert-kode' };
+    console.warn('[Offscreen] the pairing proof could not be computed:', e?.message || e);
+    updateStatus();
+    return;
+  }
+  // Serverens bevis under K skal holde, FOER vi svarer. En forkert kode giver et bevis, der ikke passer, og saa sendes intet videre.
+  if (!(await P.tjekParMac(hs, macS, P.ROLLE_PAR_SERVER, udskrift))) {
+    st.tilstand = 'tilbud'; st.resultat = { art: 'forkert-kode' };
+    updateStatus();
+    return;
+  }
+  const macE = await P.parMac(hs, P.ROLLE_PAR_UDVIDELSE, udskrift, macS);
+  st.forslag = { kNoegle, hs, udskrift, macS, macE };
+  st.tilstand = 'bekraeftet';
+  sendJson(ws, { type: 'pair_confirm', mac_e: P.tilB64u(macE) });
+}
+
+async function haandterKvittering(P, ws, st, msg) {
+  if (st.tilstand !== 'bekraeftet') return;
+  const f = st.forslag;
+  const macOk = P.fraB64u(msg.mac_ok, 32);
+  // Noeglen gemmes FOERST, naar kvitteringen er tjekket (design 4.2.6): en kvittering, der ikke holder, gemmer intet.
+  if (!macOk || !(await P.tjekParMac(f.hs, macOk, P.ROLLE_PAR_KVITTERING, f.udskrift, f.macS, f.macE))) {
+    st.resultat = { art: 'kvittering-forkert' };
+    return lukUbevist(ws, st, 'the receipt of the pairing did not hold');
+  }
+  try { await gemNoegle(st.serverId, f.kNoegle); } catch (e) {
+    st.resultat = { art: 'gem-fejlede' };
+    return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`);
+  }
+  sidsteParring = { port: st.port, tid: Date.now() };
+  bevisFaerdig(ws, st);
+  // 4.4: en ny noegle er gemt, saa alle ANDRE forbindelser med samme server-id lukkes og aabnes igen; de har ventet paa en kode, som nu er
+  // brugt, og moedes nu af serveren med en udfordring, som den nye noegle besvarer.
+  genaabnMedServerId(st.serverId, ws);
+}
+
+function genaabnMedServerId(serverId, undtagen) {
+  let nogen = false;
+  for (const w of [...connections.values()]) {
+    if (w === undtagen || forb.get(w)?.serverId !== serverId) continue;
+    nogen = true;
+    lukSokkel(w);
+  }
+  if (nogen) scanPorts().catch(() => {});
+}
+
+function haandterAfvist(ws, st, msg) {
+  if (!VENTER_PAA_KODE.has(st.tilstand)) return;
+  const kendt = ['no-code', 'code-expired', 'code-used', 'store-failed'];
+  st.tilstand = 'tilbud';
+  st.forslag = null;
+  st.resultat = { art: kendt.includes(msg.reason) ? msg.reason : 'afvist' };
+  updateStatus();
+}
+
+function haandterKodeBrugt(ws, st) {
+  if (st.tilstand !== 'tilbud' && st.tilstand !== 'kode-sendt') return;
+  st.tilstand = 'tilbud';
+  st.resultat = { art: 'code-used' };
+  updateStatus();
+}
+
+async function behandl(ws, st, msg) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  // En kommando er en besked med en `method`. Den udfoeres kun paa en bevist forbindelse; alt andet faar «server-too-old», og intet
+  // udfoeres (en aeldre server, eller et program, der sender kommandoer foer det har bevist noget). En besked med baade method og
+  // type behandles kun som kommando, aldrig som haandtryk.
+  if (typeof msg.method === 'string') {
+    if (st.tilstand === 'bevist') { udfoerKommando(ws, st, msg).catch(() => {}); return; }
+    if (msg.id !== undefined) sendJson(ws, { id: msg.id, error: SERVER_FOR_GAMMEL });
+    return;
+  }
+  const P = await protokol();
+  switch (msg.type) {
+    case 'auth': return haandterAuth(P, ws, st, msg);
+    case 'auth_ok':
+      if (st.tilstand === 'auth-sendt') bevisFaerdig(ws, st);
+      return;
+    case 'pair_offer': return haandterTilbud(P, ws, st, msg);
+    case 'pair_proof': return haandterBevis(P, ws, st, msg);
+    case 'pair_ok': return haandterKvittering(P, ws, st, msg);
+    case 'pair_refused': return haandterAfvist(ws, st, msg);
+    case 'code_used': return haandterKodeBrugt(ws, st);
+    default: return;   // intet andet gaar igennem, foer forbindelsen er bevist
+  }
+}
+
+async function udfoerKommando(ws, st, cmd) {
+  const { id, method, params, pid, keepTabs } = cmd;
+  try {
+    // Include port so background.js knows which session owns this command
+    const result = await chrome.runtime.sendMessage({
+      type: 'mcp_command',
+      port: st.port,
+      pid,
+      keepTabs,   // #95: serverens BROWSER_MCP_KEEP_TABS - sand/falsk; en aeldre server sender ingenting, og det er falsk
+      gen: st.gen,
+      method,
+      params: params || {},
+    });
+
+    if (result && result.__error) {
+      sendJson(ws, { id, error: result.__error });
+    } else {
+      sendJson(ws, { id, result });
+    }
+  } catch (err) {
+    sendJson(ws, { id, error: err.message || String(err) });
+  }
+}
+
 function tryConnect(port) {
   // ⛔ MAALT 1/10 af Astra (uafhaengigt review af 1.30.1-kandidaten): scanPorts kalder tryConnect EFTER en `await`.
   // Hang en probe laenge nok til at sikkerhedsventilen slap laasen, naaede en ny skanning at forbinde til porten;
@@ -233,6 +593,9 @@ function tryConnect(port) {
   connections.set(port, ws);
   const gen = `${DOKUMENT_GEN}-${++forbindelsesNr}`;
   genAf.set(ws, gen);
+  const st = { port, gen, tilstand: 'ny', serverId: null, nonceE: null, nonceS: null, noeglepar: null, tilbud: null, forslag: null,
+    kode: null, resultat: null, kae: Promise.resolve() };
+  forb.set(ws, st);
 
   // 8000, ikke 2000: Chromes bremse kan lovligt holde et haandtryk i op til 5000 ms,
   // og at lukke ned foer det taeller som en fejl der goer bremsen haardere. Se blokken
@@ -246,96 +609,43 @@ function tryConnect(port) {
     clearTimeout(connectTimeout);
     connections.set(port, ws);   // stadig vores? scanPorts har ikke lavet en nyere
 
-    // ── Identitets-haandtryk (MAALT 21/8) ──────────────────────────────────
-    // To udgaver af udvidelsen kan vaere indlaest i den samme Chrome samtidig —
-    // fx en "load unpacked"-kopi ved siden af en anden. Begge scanner de samme
-    // porte, saa BEGGE forbinder til hver eneste MCP-server. Serveren havde kun
-    // én socket-variabel, som hver ny forbindelse overskrev, saa kommandoerne
-    // landede hos den der forbandt sidst — vilkaarligt hvilken af de to. Den
-    // anden fortsatte med sit eget sessions-kort og sine egne fane-grupper.
-    // Haandtrykket giver serveren det den mangler for at kunne se at der er to,
-    // vaelge den nyeste, og sige det hoejt i stedet for at gaette i tavshed.
-    // MAALT 22/8 mod en aegte Chrome: haandtrykket ankom ALDRIG, selv om fetch-probet
-    // — som ligger i samme fil og samme dokument — virkede fint. Den tomme `catch {}`
-    // slugte aarsagen i tavshed, saa fejlen var usynlig baade for serveren og for os.
-    // To rettelser: haandtrykket sendes nu UANSET om manifest-opslaget lykkes (det er
-    // selve beskeden serveren har brug for, ikke felterne i den), og en fejl bliver
-    // logget i stedet for at forsvinde.
-    // MAALT 11/9 af Astra (e2e runde 2): haenger hentningen af background.js, blev haandtrykket ALDRIG sendt - og
-    // serveren saa en forbindelse uden version. Aftrykket er en bekvemmelighed for udgivelsens gate; hilsenen er ikke.
-    // MAALT 12/9 af Astra (efterproevning): fristen paa 1 s var et kaploeb. Tog hentningen 1,3 s, sendte vi `kode: null`,
-    // og udgivelsens gate afviste sin EGEN kandidat - et langsomt svar er ikke et forkert svar. Hilsenen sendes derfor
-    // med det aftryk der allerede ER beregnet (som regel intet ved foerste forbindelse), og aftrykket EFTERSENDES.
-    // 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch
-    // hviler paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
-    const kode = kodeAftrykCache;
-    let hilsen = { type: 'hello', extensionId: null, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-      dialog_leave_page: true, batch_safe: true };
+    // ── Haandtrykket (1.35, #188) ─────────────────────────────────────────────────────────────────────────────────────────
+    // Foer 1.35 sendte udvidelsen sin fulde hilsen (profilnavn, version, id, aftryk, evner) til HVER port, der svarede 426, og udfoerte
+    // hver kommando derfra. Nu er den foerste hilsen kun en nonce, og alt det andet sendes foerst efter beviset (sendFuldHilsen).
+    // Identitets-haandtrykket fra 21/8 (to indlaeste udvidelser, serveren skal kunne se forskel) lever videre i den fulde hilsen.
     try {
-      hilsen = { type: 'hello', extensionId: chrome.runtime.id, version: minVersion(), name: null, kode,
-        instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true, batch_safe: true };
+      await sendFoersteHilsen(ws, st);
     } catch (e) {
-      console.warn('[Offscreen] could not build the handshake:', e?.message || e);
+      console.warn('[Offscreen] could not start the handshake:', e?.message || e);
+      lukSokkel(ws);
+      return;
     }
-    try {
-      ws.send(JSON.stringify(hilsen));
-    } catch (e) {
-      console.warn('[Offscreen] kunne ikke sende haandtrykket:', e?.message || e);
-    }
-
-    // Eftersendelsen: naar aftrykket er beregnet, faar serveren det - uanset hvor lang tid hentningen tog.
-    if (!kode) {
-      kodeAftryk().then((k) => {
-        if (!k || ws.readyState !== WebSocket.OPEN) return;
-        try { ws.send(JSON.stringify({ type: 'kode', kode: k })); }
-        catch (e) { console.warn('[Offscreen] kunne ikke eftersende kode-aftrykket:', e?.message || e); }
-      });
-    }
-
-    console.log(`[Offscreen] Connected to MCP server on port ${port} (${connections.size} total)`);
-    updateStatus();
+    console.log(`[Offscreen] Opened a connection to the MCP server on port ${port}; waiting for its proof`);
   };
 
-  ws.onmessage = async (event) => {
-    let cmd;
-    try { cmd = JSON.parse(event.data); } catch { return; }
-
-    // 26/9: `null` er gyldig JSON - kun objekter med en `method` er kommandoer (serveren sender
-    // intet andet; en 1.30.0-servers parringskvittering ignoreres dermed ogsaa).
-    if (!cmd || typeof cmd !== 'object' || typeof cmd.method !== 'string') return;
-
-    const { id, method, params, pid, keepTabs } = cmd;
-
-    try {
-      // Include port so background.js knows which session owns this command
-      const result = await chrome.runtime.sendMessage({
-        type: 'mcp_command',
-        port,
-        pid,
-        keepTabs,   // #95: serverens BROWSER_MCP_KEEP_TABS - sand/falsk; en aeldre server sender ingenting, og det er falsk
-        gen,
-        method,
-        params: params || {},
-      });
-
-      if (result && result.__error) {
-        ws.send(JSON.stringify({ id, error: result.__error }));
-      } else {
-        ws.send(JSON.stringify({ id, result }));
-      }
-    } catch (err) {
-      ws.send(JSON.stringify({ id, error: err.message || String(err) }));
-    }
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    // 26/9: `null` er gyldig JSON - kun objekter er beskeder.
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+    // Beskederne behandles én ad gangen, i den raekkefoelge de kom: haandtrykket kraever det, og en kommando lige efter beviset skal vente paa
+    // det. En kommando selv koeres ikke i kaeden (den kan vare laenge og maa ikke holde de andre tilbage), se behandl.
+    st.kae = st.kae.then(() => behandl(ws, st, msg)).catch((e) => { console.warn('[Offscreen] message error:', e?.message || e); });
+    return st.kae;
   };
 
   ws.onclose = () => {
     clearTimeout(connectTimeout);
     if (connections.get(port) === ws) {
+      const varBevist = erBevist(ws);
       connections.delete(port);
+      st.tilstand = st.tilstand === 'afvist' ? 'afvist' : 'lukket';
+      st.noeglepar = null; st.forslag = null;
       console.log(`[Offscreen] Disconnected from port ${port} (${connections.size} remaining)`);
       updateStatus();
-      // Notify background to release tabs for this session
-      chrome.runtime.sendMessage({ type: 'session_disconnect', port, gen }).catch(() => {});
+      // Notify background to release tabs for this session - kun hvis forbindelsen var bevist: en uproeved forbindelse har aldrig
+      // faaet en kommando og har ingen session.
+      if (varBevist) chrome.runtime.sendMessage({ type: 'session_disconnect', port, gen }).catch(() => {});
     }
   };
 
@@ -345,14 +655,91 @@ function tryConnect(port) {
   };
 }
 
+// Ikonets tal og portlisten gaelder kun BEVISTE forbindelser (design 7, nr. 18), og `venter` er de forbindelser, der venter paa en kode:
+// baggrunden saetter et maerke paa ikonet, mens en parring venter.
 function updateStatus() {
-  const count = connections.size;
+  const bevist = [...connections].filter(([, w]) => erBevist(w));
+  const count = bevist.length;
+  const venter = [...connections.values()].filter(venterPaaKode).length;
   chrome.runtime.sendMessage({
     type: 'ws_status',
     connected: count > 0,
     count,
-    ports: [...connections.keys()],
+    ports: bevist.map(([p]) => p),
+    venter,
   }).catch(() => {});
+}
+
+// ── Popuppen, gennem baggrunden (1.35, #188) ─────────────────────────────────────────────────────────────────────────────────────
+// Popuppen sender `bmcp_parring` til baggrunden, som tjekker, at den kommer fra popup.html uden fane, og sender `bmcp_bro_parring` videre hertil.
+// Denne lytter tager KUN imod baggrunden: en kode fra en anden afsender (en anden side i udvidelsen, en fane) faar intet til at ske.
+
+const OP_STATUS = 'status', OP_KODE = 'kode', OP_FJERN = 'fjern';
+
+async function parringsStatus() {
+  const noegler = await alleNoegler();
+  const nu = Date.now();
+  const liste = [...connections].map(([port, w]) => ({ port, w, st: forb.get(w) })).filter((x) => x.st);
+  const kort = (id) => (typeof id === 'string' ? id.slice(0, 8) : null);
+  return {
+    ok: true,
+    venter: liste.filter((x) => venterPaaKode(x.w)).map((x) => ({ port: x.port, server: kort(x.st.serverId), art: x.st.resultat?.art || (x.st.tilstand === 'tilbud' ? 'venter' : 'sendt') })),
+    afviste: liste.filter((x) => x.st.tilstand === 'tilbud-afvist').map((x) => ({ port: x.port, server: kort(x.st.serverId) })),
+    alarmer: [...alarmer.keys()].map((port) => ({ port })),
+    parret: sidsteParring && nu - sidsteParring.tid < 60000 ? { port: sidsteParring.port } : null,
+    servere: noegler.map((n) => ({
+      server: kort(n.serverId),
+      port: liste.find((x) => erBevist(x.w) && x.st.serverId === n.serverId)?.port ?? null,
+      senest: Number(n.senest) || 0,
+    })),
+    nylig: noegler.some((n) => nu - (Number(n.senest) || 0) < PARRET_NYLIG_MS),
+    vedvarende: vedvarendeLager,
+  };
+}
+
+async function parringsKode(raa, port) {
+  const P = await protokol();
+  const kode = P.normaliserKode(raa);
+  if (!kode) return { ok: false, fejl: 'not-a-code' };
+  // `port` er en bestemt forbindelse, popuppen peger paa, eller null for dem alle: koden hoerer til ET program, og udvidelsen ved ikke hvilket.
+  const maal = [...connections].filter(([p, w]) => (port === null || p === port) && (forb.get(w)?.tilstand === 'tilbud' || forb.get(w)?.tilstand === 'kode-sendt'));
+  if (!maal.length) return { ok: false, fejl: 'nothing-waiting' };
+  const sendt = [];
+  for (const [p, w] of maal) {
+    const st = forb.get(w);
+    st.kode = kode; st.tilstand = 'kode-sendt'; st.resultat = null;
+    if (sendJson(w, { type: 'pair_ready' })) sendt.push(p);
+  }
+  updateStatus();
+  return { ok: true, sendt };
+}
+
+async function parringsFjern(prefix) {
+  const noegler = await alleNoegler();
+  const m = noegler.filter((n) => typeof n.serverId === 'string' && n.serverId.startsWith(prefix));
+  if (m.length !== 1) return { ok: false, fejl: m.length ? 'ambiguous' : 'not-found' };
+  const serverId = m[0].serverId;
+  await sletNoegle(serverId);
+  // «Remove» betyder, at denne installation ikke laengere stoler paa serveren: alle forbindelser med dens id lukkes (ogsaa de beviste), og
+  // naeste haandtryk moedes af serveren med et no_key og en ny parring.
+  for (const w of [...connections.values()]) {
+    if (forb.get(w)?.serverId === serverId) lukSokkel(w);
+  }
+  scanPorts().catch(() => {});
+  return { ok: true };
+}
+
+async function parringsOp(msg) {
+  if (msg.op === OP_STATUS) return parringsStatus();
+  if (msg.op === OP_KODE) {
+    const port = msg.port === undefined || msg.port === null ? null : (Number.isInteger(msg.port) ? msg.port : NaN);   // NaN matcher ingen port
+    return parringsKode(typeof msg.kode === 'string' ? msg.kode : '', port);
+  }
+  if (msg.op === OP_FJERN) {
+    if (typeof msg.server !== 'string' || !/^[0-9a-f]{8}$/.test(msg.server)) return { ok: false, fejl: 'not-found' };
+    return parringsFjern(msg.server);
+  }
+  return { ok: false, fejl: 'unknown-operation' };
 }
 
 // Svar paa hjerteslaget. Uden dette svar kan background.js ikke skelne et levende
@@ -362,6 +749,18 @@ function updateStatus() {
 // indsproejtet funktion i en side har udvidelsens id, men altid en fane.
 function fraUdvidelsenSelv(sender) {
   try { return !!sender && sender.id === chrome.runtime.id && !sender.tab; } catch { return false; }
+}
+// 1.35 (#188): parringens beskeder tages kun fra BAGGRUNDEN. En service worker har ingen side-adresse i alle Chrome-udgaver, saa en afsender
+// uden adresse godtages; en afsender MED en adresse skal vaere background.js, saa popuppen (popup.html) og dette dokument selv ikke kan
+// give ordre direkte.
+function fraBaggrunden(sender) {
+  if (!fraUdvidelsenSelv(sender)) return false;
+  if (sender.url === undefined || sender.url === null) return true;
+  try {
+    const dok = new URL(String(sender.url));
+    const egen = new URL(chrome.runtime.getURL('background.js'));
+    return dok.protocol === egen.protocol && dok.host === egen.host && dok.pathname === egen.pathname;
+  } catch { return false; }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -377,6 +776,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type !== 'bmcp_bro_parring') return;
+  if (!fraBaggrunden(sender)) return;
+  parringsOp(msg).then(sendResponse, (e) => sendResponse({ ok: false, fejl: 'internal', note: String(e?.message || e).slice(0, 120) }));
+  return true;
+});
+
 // Listen for terminate signals from background.js (sent when last tab in a session closes)
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type !== 'terminate_mcp_session' || typeof msg.port !== 'number') return;
@@ -387,7 +793,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   // der har porten nu. Uden generation (en baggrund fra foer 1.32) som foer.
   if (typeof msg.gen === 'string' && msg.gen !== genAf.get(ws)) return;
   try {
-    if (ws.readyState === WebSocket.OPEN) {
+    // terminate faar kun en server, der har bevist sig.
+    if (ws.readyState === WebSocket.OPEN && erBevist(ws)) {
       ws.send(JSON.stringify({ type: 'terminate' }));
     }
   } catch {}
@@ -397,18 +804,17 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 // 1.31 (#58): omdoebning fra popuppen. Den nye betegnelse sendes som en ny hilsen paa ALLE aabne forbindelser - med samme
 // instans - og serveren opdaterer kun betegnelsen. Forbindelserne roeres ikke, saa ingen chats igangvaerende kald afbrydes.
+// 1.35 (#188): kun de BEVISTE forbindelser faar den. En uproeved forbindelse faar profilnavnet foerst i sin fulde hilsen efter beviset (og da
+// det nye navn).
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type !== 'bmcp_profil') return;
   if (!fraUdvidelsenSelv(sender)) return;
   const ny = typeof msg.profile === 'string' && PROFIL_MOENSTER.test(msg.profile) ? msg.profile : null;
   if (ny === minProfil) return;
   minProfil = ny;
-  let id = null;
-  try { id = chrome.runtime.id; } catch {}
-  const hilsen = JSON.stringify({ type: 'hello', extensionId: id, version: minVersion(), name: null, kode: kodeAftrykCache,
-    instance: MIN_INSTANS, profile: minProfil, dialog_leave_page: true, batch_safe: true });
+  const hilsen = JSON.stringify(byggFuldHilsen());
   for (const ws of connections.values()) {
-    if (ws.readyState !== WebSocket.OPEN) continue;
+    if (ws.readyState !== WebSocket.OPEN || !erBevist(ws)) continue;
     try { ws.send(hilsen); } catch (e) { console.warn('[Offscreen] kunne ikke sende den nye hilsen:', e?.message || e); }
   }
 });

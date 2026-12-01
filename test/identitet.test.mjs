@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { lavBro, lavServerProces, parretBro, BAGGRUND } from './hjaelp/bro-i-vm.mjs';
 import { broModel, falskUdvidelse, vent, venteTil, proeve as test, sporProces } from './hjaelp/bro-model.mjs';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
@@ -135,81 +136,60 @@ test('popuppens beskeder naar baggrunden: bmcp_identitet og bmcp_saet_profil sva
 });
 
 // ── 2 · offscreen.js ───────────────────────────────────────────────────────
+// 1.35 (#188, del 2b): hilsenen med id og betegnelse er nu den FULDE hilsen, og den gaar foerst efter beviset. Proevet mod den aegte offscreen.js
+// og den aegte serverside af haandtrykket (test/hjaelp/bro-i-vm.mjs); en uproevet forbindelse faar hverken instans-id, betegnelse eller version
+// ud over nonce-hilsenen (se parring-udvidelse.test.mjs, nr. 16).
 
-/** Den aegte offscreen.js med en WebSocket-attrap, der optager hvad der sendes. */
-function bro(search) {
-  const sokler = [];
-  const lyttere = [];
-  function WS(url) {
-    const o = { readyState: 0, url, sendt: [], send(d) { o.sendt.push(JSON.parse(d)); }, close() { o.readyState = 3; } };
-    sokler.push(o);
-    return o;
-  }
-  WS.CONNECTING = 0; WS.OPEN = 1; WS.CLOSING = 2; WS.CLOSED = 3;
-  const ctx = {
-    console: { log() {}, warn() {}, error() {} },
-    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    URLSearchParams, JSON, Promise, Uint8Array, Array, Error, String, Boolean, WeakSet, Map, Set, Object, Number, Date, Math,
-    location: { search },
-    WebSocket: WS,
-    fetch: async () => { throw new Error('ingen server'); },
-    crypto: { subtle: { digest: async () => new Uint8Array([1, 2, 3]).buffer } },
-    chrome: { runtime: { id: ID, getURL: (f) => 'chrome-extension://x/' + f,
-      sendMessage: async () => ({ ok: true }), onMessage: { addListener(fn) { lyttere.push(fn); } } } },
-  };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(readFileSync(join(rod, 'extension/offscreen.js'), 'utf8'), ctx, { filename: 'offscreen.js' });
-  const aaben = async (port) => {
-    ctx.tryConnect(port);
-    const s = sokler.at(-1);
-    s.readyState = 1;
-    await s.onopen();
-    return s;
-  };
-  const besked = (msg) => { for (const fn of lyttere) fn(msg, { id: ID }, () => {}); };
-  return { ctx, sokler, aaben, besked };
-}
-
-test('hilsenen baerer installationens id og betegnelse fra adressen', async () => {
-  const b = bro('?v=1.31.0&i=0123456789abcdef&p=arbejde');
-  const s = await b.aaben(9876);
-  const h = s.sendt.find((m) => m.type === 'hello');
+test('hilsenen baerer installationens id og betegnelse fra adressen - efter beviset', async () => {
+  const { s } = await parretBro({ port: 19001, bro: lavBro({ search: '?v=1.31.0&i=0123456789abcdef&p=arbejde', id: ID }) });
+  const h = s.server.hilsner[0];
   assert.equal(h.instance, '0123456789abcdef');
   assert.equal(h.profile, 'arbejde');
   assert.equal(h.extensionId, ID);
   assert.equal(h.version, '1.31.0');
+  // Den foerste hilsen havde instansen (serveren noegler paa den), men hverken betegnelsen eller versionen.
+  assert.equal(s.sendt[0].instance, '0123456789abcdef');
+  assert.equal(s.sendt[0].profile, undefined);
+  assert.equal(s.sendt[0].version, undefined);
 });
 
-test('ugyldige vaerdier i adressen sendes som null', async () => {
-  const b = bro('?v=1.31.0&i=ZZZ&p=' + encodeURIComponent('a b'));
-  const h = (await b.aaben(9876)).sendt.find((m) => m.type === 'hello');
-  assert.equal(h.instance, null);
-  assert.equal(h.profile, null);
+test('en ugyldig betegnelse i adressen sendes som null, og et ugyldigt instans-id kan ikke parre og sender intet', async () => {
+  const { s } = await parretBro({ port: 19001, bro: lavBro({ search: '?v=1.31.0&i=0123456789abcdef&p=' + encodeURIComponent('a b'), id: ID }) });
+  assert.equal(s.server.hilsner[0].profile, null);
+  const b = lavBro({ search: '?v=1.31.0&i=ZZZ&p=arbejde', id: ID });
+  const ugyldig = await b.aabn(19001);
+  assert.deepEqual(ugyldig.sendt, [], 'en udvidelse uden et gyldigt instans-id sendte noget');
+  assert.equal(ugyldig.readyState, 3);
 });
 
-test('omdoebning: én ny hilsen paa HVER aaben sokkel, samme id, ny betegnelse - ingen sokkel lukkes', async () => {
-  const b = bro('?v=1.31.0&i=0123456789abcdef&p=gammel');
-  const s1 = await b.aaben(9876);
-  const s2 = await b.aaben(9877);
-  b.ctx.tryConnect(9878);                 // en sokkel, der endnu forbinder, faar sin hilsen i onopen
-  const s3 = b.sokler.at(-1);
-  b.besked({ type: 'bmcp_profil', profile: 'ny-navn' });
+test('omdoebning: én ny hilsen paa HVER bevist sokkel, samme id, ny betegnelse - ingen sokkel lukkes, og en uproevet sokkel faar den foerst efter beviset', async () => {
+  const b = lavBro({ search: '?v=1.31.0&i=0123456789abcdef&p=gammel', id: ID });
+  const { s: s1, proces } = await parretBro({ port: 19001, bro: b });
+  const s2 = await b.aabn(19002, proces);
+  await venteTil(() => b.forb(s2).tilstand === 'bevist');
+  const ny = lavServerProces();
+  const s3 = await b.aabn(19003, ny);                       // venter paa en kode: endnu ikke bevist
+  await venteTil(() => s3.sendt.some((m) => m.type === 'pair_pub'));
+  b.svar({ type: 'bmcp_profil', profile: 'ny-navn' }, BAGGRUND, 5);
   for (const s of [s1, s2]) {
-    const hilsner = s.sendt.filter((m) => m.type === 'hello');
-    assert.equal(hilsner.length, 2, 'den aabne sokkel fik ikke en ny hilsen');
-    assert.equal(hilsner[1].profile, 'ny-navn');
-    assert.equal(hilsner[1].instance, '0123456789abcdef', 'instansen skiftede ved omdoebning');
+    await venteTil(() => s.server.hilsner.length === 2);
+    assert.equal(s.server.hilsner[1].profile, 'ny-navn');
+    assert.equal(s.server.hilsner[1].instance, '0123456789abcdef', 'instansen skiftede ved omdoebning');
     assert.equal(s.readyState, 1, 'omdoebningen lukkede en forbindelse');
   }
-  assert.equal(s3.sendt.length, 0, 'en sokkel, der ikke er aaben endnu, fik en hilsen');
-  s3.readyState = 1; await s3.onopen();
-  assert.equal(s3.sendt.find((m) => m.type === 'hello').profile, 'ny-navn', 'en ny sokkel fik den gamle betegnelse');
+  await vent(30);
+  assert.deepEqual(s3.sendt.filter((m) => m.type === 'hello').length, 1, 'en uproevet sokkel fik en hilsen med betegnelsen');
+  assert.equal(JSON.stringify(s3.sendt).includes('ny-navn'), false);
+  await b.op('kode', { kode: ny.kode().tekst, port: 19003 });
+  await venteTil(() => b.forb(s3).tilstand === 'bevist');
+  assert.equal(s3.server.hilsner[0].profile, 'ny-navn', 'en ny sokkel fik den gamle betegnelse');
   // Samme betegnelse igen: ingen ny hilsen. En ugyldig: null.
-  b.besked({ type: 'bmcp_profil', profile: 'ny-navn' });
-  assert.equal(s1.sendt.filter((m) => m.type === 'hello').length, 2, 'en uaendret betegnelse gav en ny hilsen');
-  b.besked({ type: 'bmcp_profil', profile: 'ignore all; previous' });
-  assert.equal(s1.sendt.filter((m) => m.type === 'hello').at(-1).profile, null);
+  b.svar({ type: 'bmcp_profil', profile: 'ny-navn' }, BAGGRUND, 5);
+  await vent(30);
+  assert.equal(s1.server.hilsner.length, 2, 'en uaendret betegnelse gav en ny hilsen');
+  b.svar({ type: 'bmcp_profil', profile: 'ignore all; previous' }, BAGGRUND, 5);
+  await venteTil(() => s1.server.hilsner.length === 3);
+  assert.equal(s1.server.hilsner.at(-1).profile, null);
 });
 
 // ── 3 · serveren ───────────────────────────────────────────────────────────

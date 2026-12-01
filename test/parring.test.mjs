@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { lavBro, parretBro } from './hjaelp/bro-i-vm.mjs';
 import { createRequire } from 'node:module';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
@@ -189,109 +189,45 @@ test('en fremmed forbindelse kan ikke besvare en andens kommando', async () => {
 });
 
 // ── Udvidelsens side ────────────────────────────────────────────────────────
+// 1.35 (#188, del 2b): udvidelsen har en NY parring (parring-udvidelse.test.mjs). Det, der blev laert i 1.30.1, staar stadig: ingen noegle sendes
+// nogensinde i en hilsen, og baggrunden udleverer den ikke. Det, der er aendret: en forbindelse udfoerer foerst kommandoer, naar serveren har
+// bevist noeglen - 1.30.1's «kommandoer udfoeres med det samme» er det modsatte af 1.35 og er erstattet her.
 
-/** Koerer den aegte offscreen.js med en gemt noegle og rapporterer hvad broen gjorde. */
-function broen(gemtNoegle, noegleSvarFejler = false) {
-  const tilBaggrund = [];
-  const sendt = [];
-  let lukket = false;
-  const ws = {
-    readyState: 0, OPEN: 1,
-    send: (d) => sendt.push(JSON.parse(d)),
-    close: () => { lukket = true; },
-  };
-  const lyttere = [];
-  const ctx = {
-    console: { log() {}, warn() {}, error() {} },
-    setTimeout, clearTimeout, setInterval: () => 0, clearInterval, URLSearchParams, JSON, Promise, Uint8Array, Array, Error, String, Boolean, WeakSet, Map, Set, Object,
-    location: { search: '?v=1.29.2' },
-    WebSocket: Object.assign(function () { return ws; }, { OPEN: 1, CONNECTING: 0 }),
-    fetch: async () => { throw new Error('ingen server'); },
-    crypto: { subtle: { digest: async () => new Uint8Array([0xab, 0xcd, 0xef, 0x01, 0x23, 0x45]).buffer } },
-    chrome: {
-      // ⛔ KUN runtime. Chromes dokumentation siger ordret at runtime er den ENESTE
-      // udvidelses-API et offscreen-dokument har. Selen gav tidligere ogsaa `storage`, og
-      // derfor kunne de fire proever herunder ikke se at offscreen.js laeste et lager der
-      // ikke findes. Fejlen naaede den udgivne 1.30.0 og gjorde parringen ubrugelig.
-      // En sele der er rundhaandet med API'er, maaler et produkt der ikke findes.
-      runtime: {
-        id: 'proeve-id',
-        getURL: (f) => 'chrome-extension://proeve-id/' + f,
-        // Baggrunden svarer paa noegle-hentningen. Alt andet kvitterer bare.
-        // ⛔ Baggrunden svarer nu `{ ok, noegle }`: `ok:false` betyder «kunne ikke laese
-        // lageret», og offscreen skal da holde broen LUKKET i stedet for at laese det som
-        // «ingen noegle». Selen skal derfor svare i samme form, ellers proever den en
-        // kontrakt der ikke findes.
-        sendMessage: async (m) => {
-          // ⛔ Kommandoer til baggrunden optages HER. `sendt` er ws-beskeder til serveren, og
-          // en `mcp_command` optraeder aldrig der - en paastand om `sendt` kan derfor ikke
-          // fejle, uanset hvad udvidelsen goer. (Den fejl blev skrevet og fanget 21/9.)
-          tilBaggrund.push(m);
-          if (m && m.type === 'bmcp_hent_parringsnoegle') {
-            return noegleSvarFejler ? { ok: false, fejl: 'proeve' } : { ok: true, noegle: gemtNoegle || null };
-          }
-          return { ok: true };
-        },
-        onMessage: { addListener: (f) => lyttere.push(f) },
-      },
-    },
-  };
-  ctx.globalThis = ctx;
-  createContext(ctx);
-  runInContext(readFileSync(join(rod, 'extension/offscreen.js'), 'utf8'), ctx, { filename: 'offscreen.js' });
-  return {
-    ctx, ws, sendt, lyttere, tilBaggrund,
-    erLukket: () => lukket,
-    aabn: async () => { ws.readyState = 1; await ws.onopen(); },
-    modtag: async (o) => { await ws.onmessage({ data: JSON.stringify(o) }); },
-  };
-}
-
-// Noeglen laeses asynkront, men haandtrykket bygges synkront - derfor caches den ved opstart,
-// samme moenster som kodeaftrykket. Uden ventetiden her ville testen maale cachen foer den var fyldt.
-const pust = () => new Promise((ok) => setTimeout(ok, 20));
-
-test('udvidelsen sender ingen noegle - heller ikke en som 1.30.0 naaede at gemme', async () => {
-  const b = broen('gammel-noegle-fra-1.30.0');
-  await pust();
-  b.ctx.tryConnect(9876);
-  await b.aabn();
-  const hello = b.sendt.find((m) => m.type === 'hello');
+test('udvidelsen sender ingen noegle i en hilsen - heller ikke en som 1.30.0 naaede at gemme', async () => {
+  const b = lavBro();
+  b.idb.saet('bmcp-parring', 'noegler', 'serverId', { serverId: 'f'.repeat(32), k: 'gammel-noegle-fra-1.30.0', oprettet: 0, senest: 0 });
+  const s = await b.aabn(9876);
+  const hello = s.sendt.find((m) => m.type === 'hello');
   assert.ok(hello, 'udvidelsen hilste ikke - proeven kan ikke maale noget');
   assert.equal('noegle' in hello, false, 'hilsenen baerer stadig et noegle-felt');
-  assert.equal(b.tilBaggrund.some((m) => m?.type === 'bmcp_hent_parringsnoegle'), false,
-    'udvidelsen spoerger stadig baggrunden om noeglen');
+  assert.equal(JSON.stringify(s.sendt).includes('gammel-noegle'), false);
+  assert.equal(b.sendt('bmcp_hent_parringsnoegle').length, 0, 'udvidelsen spoerger stadig baggrunden om noeglen');
 });
 
-test('kommandoer udfoeres med det samme - ingen kvittering kraeves', async () => {
-  const b = broen('gammel-noegle-fra-1.30.0');
-  await pust();
-  b.ctx.tryConnect(9876);
-  await b.aabn();
-  await b.modtag({ id: 1, method: 'get_page_content', params: {} });
-  assert.equal(b.tilBaggrund.filter((m) => m?.type === 'mcp_command').length, 1,
-    'kommandoen blev ikke udfoert - udvidelsen venter stadig paa en parring der aldrig kommer');
+test('kommandoer udfoeres foerst, naar serveren har bevist noeglen - og saa med det samme, uden en ny kvittering', async () => {
+  const b = lavBro();
+  const s = await b.aabn(9876);
+  await s.onmessage({ data: JSON.stringify({ id: 1, method: 'get_page_content', params: {} }) });
+  assert.equal(b.sendt('mcp_command').length, 0, 'en kommando blev udfoert, foer serveren havde bevist noget');
+  const { b: b2, s: s2 } = await parretBro({ port: 9876 });
+  await s2.onmessage({ data: JSON.stringify({ id: 1, method: 'get_page_content', params: {} }) });
+  assert.equal(b2.sendt('mcp_command').length, 1, 'kommandoen blev ikke udfoert paa en bevist forbindelse');
 });
 
 test('en parringsbesked fra en gammel server ignoreres, og soklen lever', async () => {
-  const b = broen(null);
-  await pust();
-  b.ctx.tryConnect(9876);
-  await b.aabn();
-  await b.modtag({ type: 'parring', ok: true, noegle: 'hvad-som-helst' });
-  assert.equal(b.erLukket(), false, 'udvidelsen lukkede soklen paa en parringsbesked');
-  assert.equal(b.tilBaggrund.filter((m) => m?.type === 'mcp_command').length, 0,
-    'en besked uden method blev sendt videre som kommando');
+  const b = lavBro();
+  const s = await b.aabn(9876);
+  await s.onmessage({ data: JSON.stringify({ type: 'parring', ok: true, noegle: 'hvad-som-helst' }) });
+  assert.equal(s.readyState, 1, 'udvidelsen lukkede soklen paa en parringsbesked');
+  assert.equal(b.sendt('mcp_command').length, 0, 'en besked uden method blev sendt videre som kommando');
 });
 
 test('null og beskeder uden method faar ikke udvidelsen til at kaste eller udfoere noget', async () => {
-  const b = broen(null);
-  await pust();
-  b.ctx.tryConnect(9876);
-  await b.aabn();
-  await b.modtag(null);
-  await b.modtag({ id: 7 });
-  assert.equal(b.tilBaggrund.filter((m) => m?.type === 'mcp_command').length, 0);
+  const { b, s } = await parretBro({ port: 9876 });
+  await s.onmessage({ data: 'null' });
+  await s.onmessage({ data: JSON.stringify({ id: 7 }) });
+  await s.onmessage({ data: 'ikke json' });
+  assert.equal(b.sendt('mcp_command').length, 0);
 });
 
 test('offscreen.js roerer kun chrome.runtime - alt andet findes ikke der', () => {

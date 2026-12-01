@@ -1572,10 +1572,11 @@ test('server (review 2 R2 og R3): en fast fejlkode, url og vaelger er uroerte, s
 
 // ── Del 3: fladerne ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('hilsenen: alle tre steder i offscreen.js melder batch_safe, og mcp-server/extension er en byteidentisk kopi', () => {
+test('hilsenen: den fulde hilsen i offscreen.js melder batch_safe (kun ét sted bygger den), og mcp-server/extension er en byteidentisk kopi', () => {
   const kilde = readFileSync(join(rod, 'extension/offscreen.js'), 'utf8');
+  // 1.35 (#188, del 2b): hilsenen bygges kun ét sted (byggFuldHilsen) og sendes foerst efter beviset; foer var der tre steder.
   const hilsner = kilde.match(/dialog_leave_page: true[^}]*\}/g) || [];
-  assert.equal(hilsner.length, 3, 'der er ikke tre steder, der bygger hilsenen');
+  assert.equal(hilsner.length, 1, 'der er ikke ét sted, der bygger den fulde hilsen');
   for (const h of hilsner) assert.match(h, /batch_safe: true/);
   assert.equal(readFileSync(join(rod, 'mcp-server/extension/offscreen.js'), 'utf8'), kilde, 'npm-pakkens kopi af udvidelsen er ikke ens');
 });

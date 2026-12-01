@@ -13,14 +13,15 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createContext, runInContext } from 'node:vm';
+import { lavBro, parretBro, venteTil } from './hjaelp/bro-i-vm.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (p) => readFileSync(join(rod, p), 'utf8');
 
 // Samme regnestykke som udvidelsen og flowtesten skal bruge: SHA-256 af udvidelsens kodefiler i fast raekkefoelge,
 // de foerste 6 bytes som hex.
-const KODEFILER = ['background.js', 'offscreen.js'];
+// 1.35 (#188, del 2b): aftrykket daekker ogsaa parring-protokol.js, selve beviset.
+const KODEFILER = ['background.js', 'offscreen.js', 'parring-protokol.js'];
 function aftryk(mappe) {
   const h = createHash('sha256');
   for (const f of KODEFILER) h.update(readFileSync(join(rod, mappe, f)));
@@ -36,70 +37,28 @@ test('udvidelsen sender et fingeraftryk af sin egen background.js i haandtrykket
 
 // MAALT 11/9 af Astra (e2e runde 2): haenger hentningen af background.js, blev haandtrykket ALDRIG sendt, og serveren saa
 // en forbindelse uden version. Aftrykket er en bekvemmelighed for udgivelsens gate - hilsenen er ikke til forhandling.
-/**
- * Koerer den AEGTE offscreen.js mod stubbede API'er og rapporterer hvad den sendte.
- * Kildetekst-matchning kan ikke se en kaploeb - kun en koersel kan.
- */
-function broen({ aftrykEfterMs = 0, aftrykFejler = false } = {}) {
-  const sendt = [];
-  const ws = {
-    readyState: 0, OPEN: 1,
-    send: (d) => sendt.push(JSON.parse(d)),
-    close: () => {},
-  };
-  const ctx = {
-    console: { log() {}, warn() {}, error() {} },
-    setTimeout, clearTimeout, setInterval: () => 0, clearInterval, URLSearchParams, JSON, Promise, Uint8Array, Array, Error, String,
-    location: { search: '?v=1.29.1' },
-    WebSocket: Object.assign(function () { return ws; }, { OPEN: 1, CONNECTING: 0 }),
-    fetch: async (u) => {
-      if (KODEFILER.some((f) => String(u).endsWith(f))) {
-        if (aftrykFejler) throw new Error('hentningen fejlede');
-        if (String(u).endsWith(KODEFILER[0])) await new Promise((ok) => setTimeout(ok, aftrykEfterMs));
-        return { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
-      }
-      throw new Error('ingen server');   // harServer -> ingen porte at skanne
-    },
-    crypto: { subtle: { digest: async () => new Uint8Array([0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67]).buffer } },
-    chrome: {
-      runtime: {
-        id: 'proeve-id',
-        getURL: (f) => 'chrome-extension://proeve-id/' + f,
-        sendMessage: async () => {},
-        onMessage: { addListener() {} },
-      },
-    },
-  };
-  ctx.globalThis = ctx;
-  createContext(ctx);
-  runInContext(laes('extension/offscreen.js'), ctx, { filename: 'offscreen.js' });
-  return { ctx, ws, sendt, aabn: async () => { ws.readyState = 1; await ws.onopen(); } };
-}
-
-// MAALT 11/9 af Astra (e2e runde 2): haenger hentningen af background.js, blev haandtrykket ALDRIG sendt, og serveren saa
-// en forbindelse uden version. Aftrykket er en bekvemmelighed for udgivelsens gate - hilsenen er ikke til forhandling.
+// 1.35 (#188, del 2b): hilsenen er nu den FULDE hilsen efter beviset (den foerste er kun en nonce). Proevet mod den aegte offscreen.js og den
+// aegte serverside af haandtrykket; aftrykket er det rigtige (SHA-256 af de tre kodefiler), ikke en attrap.
 test('haandtrykket sendes selv naar aftrykket aldrig bliver beregnet', async () => {
-  const b = broen({ aftrykFejler: true });
-  b.ctx.tryConnect(9876);
-  await b.aabn();
-  assert.equal(b.sendt[0]?.type, 'hello', `haandtrykket blev ikke sendt: ${JSON.stringify(b.sendt)}`);
-  assert.equal(b.sendt[0]?.version, '1.29.1');
+  const b = lavBro({ search: '?v=1.29.1&i=0123456789abcdef', filFejler: ['background.js'] });
+  const { s } = await parretBro({ port: 9876, bro: b });
+  const h = s.server.hilsner[0];
+  assert.ok(h, `den fulde hilsen blev ikke sendt: ${JSON.stringify(s.sendt)}`);
+  assert.equal(h.version, '1.29.1');
+  assert.equal(h.kode, null);
 });
 
 // MAALT 12/9 af Astra (efterproevning af 19d036a): aftrykket blev kapproendt mod en frist paa 1 s. Tog hentningen 1,3 s,
 // sendte udvidelsen `kode: null` - og udgivelsens flow-gate afviste sin EGEN kandidat, selv om koden var den rigtige.
 // Et langsomt svar er ikke et forkert svar. Aftrykket eftersendes nu, saa hverken hilsen eller gate afhaenger af et ur.
 test('et aftryk der tager laengere end et sekund, eftersendes - hilsenen venter ikke paa det', async () => {
-  const b = broen({ aftrykEfterMs: 1300 });
-  b.ctx.tryConnect(9876);
-  const aabner = b.aabn();   // IKKE afventet: hilsenen skal vaere sendt uden at vente paa noget som helst
-  assert.equal(b.sendt.length, 1, 'hilsenen ventede paa aftrykket i stedet for at blive sendt med det samme');
-  assert.equal(b.sendt[0]?.type, 'hello');
-  await aabner;
-  await new Promise((ok) => setTimeout(ok, 2000));
-  const medKode = b.sendt.find((m) => typeof m.kode === 'string');
-  assert.ok(medKode, `aftrykket naaede aldrig frem: ${JSON.stringify(b.sendt)}`);
-  assert.equal(medKode.kode, 'abcdef012345', JSON.stringify(medKode));
+  const b = lavBro({ search: '?v=1.29.1&i=0123456789abcdef', filForsinkelse: { 'background.js': 1300 } });
+  const t0 = Date.now();
+  const { s } = await parretBro({ port: 9876, bro: b });
+  assert.ok(Date.now() - t0 < 1200, 'parringen og hilsenen ventede paa aftrykket i stedet for at blive sendt med det samme');
+  assert.equal(s.server.hilsner[0].kode, null);
+  await venteTil(() => s.server.kode, 4000);
+  assert.equal(s.server.kode, aftryk('extension'), 'det eftersendte aftryk er ikke SHA-256 af de tre kodefiler i fast raekkefoelge');
 });
 
 test('serveren tager ogsaa imod et eftersendt aftryk', () => {
