@@ -219,7 +219,7 @@ const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
  *   ny -> auth-sendt (serveren kender K) -> bevist
  *   ny / auth-sendt (no_key) -> tilbudt -> pub (udvidelsens nogle er kommet) -> bevis-sendt (koden er brugt til et bevis) -> bevist
  */
-export function lavParring({ lager = lavLager(), log = () => {}, nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
+export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
   authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS } = {}) {
   const udsteder = lavKodeudsteder({ nu, levetid: kodeLevetid });
   const ventende = new Set();   // forbindelser, der er i gang med et haandtryk eller venter paa en kode (alle baner i denne proces)
