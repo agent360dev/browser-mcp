@@ -240,12 +240,17 @@ try {
     // MAALT 1/12: lukker AGENTEN selv sin sidste fane (browser_close_tab), gaelder en henstand paa fem minutter (alarm `frigiv-<port>`, 7/9 #15), og
     // serveren faar ingen terminate. Kun naar et MENNESKE lukker den (fanen er ikke i agentLukkedeFaner) sendes terminate straks - det er den vej,
     // proeven maaler. Den gaar gennem en BEVIST forbindelse (offscreen sender kun terminate, hvis serveren har bevist noeglen).
-    for (const f of faner) await SELE.medTjenesten((x) => x.evaluer(`chrome.tabs.remove(${Number(f.id)}).then(() => 'ok', (e) => 'FEJL ' + e.message)`));
+    const fjernet = [];
+    for (const f of faner) fjernet.push(await SELE.medTjenesten((x) => x.evaluer(`chrome.tabs.remove(${Number(f.id)}).then(() => 'ok', (e) => 'FEJL ' + e.message)`)));
     // Serveren faar besked via terminate og slipper sin port (siden f215665e, 7/9, doer den ikke: frigivPort() slipper kun porten).
     const sluppet = () => /frigiver port \d+ - udvidelsen meldte: sidste fane lukket/.test(s.log.join(''));
     for (let i = 0; i < 20 && !sluppet() && s.p.exitCode === null && !s.p.killed; i++) await vent(500);
+    // Naar det fejler, staar det, serveren selv sagde om forbindelsen og om terminate - ellers maa den naeste gaette, om beskeden blev sendt eller afvist.
+    const hvadServerenSagde = () => s.log.join('').split('\n').filter(l => /connected|disconnect|terminate|frigiver|ignor|Afviser|Pairing|ADVARSEL/.test(l))
+      .map(l => l.replace('[MCP] ', '').trim()).slice(-8).join(' | ') || '(intet)';
     skal(sluppet() || s.p.exitCode !== null,
-      'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger');
+      'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger. ' +
+      `chrome.tabs.remove: ${fjernet.join(', ')}. Serveren: ${hvadServerenSagde()}`);
     s.doedAfTerminate = true;
     return `${s.navn} slap sin port`;
   });
