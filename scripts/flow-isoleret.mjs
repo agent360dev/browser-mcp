@@ -359,6 +359,33 @@ async function main() {
     return;
   }
 
+  // #188: et proeveinstrument (alt der koeres med --koer, undtagen selve spaerren) starter sine EGNE servere og kan ikke selv taste en
+  // parringskode. Her parres den friske installation derfor, FOER instrumentet starter, gennem den ægte popup (samme kode som spaerrens egne
+  // parringsproever, test/flow/parring-chrome.mjs): kontrol-serveren faar koden, popuppen faar den indsat, og noeglen ligger i kontrol-
+  // serverens HOME. Instrumentet koeres med DET HOME, saa de servere det starter er den samme maskine, som udvidelsen allerede er parret
+  // med (ti sessioner i sessions.mjs er ti chats paa én maskine, ikke ti parringer). Selve spaerren parrer sig selv i sine egne proever.
+  // FLOW_PLANTET_FEJL=ingen-parring springer parringen over: instrumentet SKAL saa blive roedt (exit 8), aldrig bestaa tavst.
+  const ER_SPAERREN = SPAERRE || Boolean(KOER && /(^|[\\/])test[\\/]flow[\\/]run\.mjs$/.test(KOER[0]));
+  const PARRER_FOER = Boolean(KOER) && !ER_SPAERREN;
+  if (PARRER_FOER) {
+    if (process.env.FLOW_PLANTET_FEJL === 'ingen-parring') {
+      console.log('⚠️  PLANTET FEJL: ingen-parring - instrumentet startes UDEN parring og SKAL blive roedt\n');
+    } else {
+      console.log('── Parring foer instrumentet (som en bruger: popuppen) ──');
+      try {
+        const m = await import(new URL('../test/flow/parring-chrome.mjs', import.meta.url));
+        const sele = m.lavChromeSele({ cdpPort: CDP_PORT, udvidelsesId: sw.id, WebSocket });
+        const r = await m.parSomBruger({ raaKald: m.lavRaaKald(server), sele, log: (t) => console.log(`  ${t}`) });
+        console.log(r.allerede ? '  (installationen var allerede parret)\n' : '  ✓ parret\n');
+      } catch (e) {
+        console.error(`⛔ parringen foer instrumentet lykkedes ikke: ${e.message}`);
+        process.exitCode = 3;
+        ryd();
+        process.exit(3);
+      }
+    }
+  }
+
   // ⛔ MAALT 22/9: kontrol-serveren skal VAEK foer spaerren starter. run.mjs starter sin EGEN
   // server i samme portomraade, og udvidelsen forbinder til alle servere den finder - saa to
   // servere konkurrerede om den, og den ene var en zombie ingen laeste fra. Det var én af
@@ -374,6 +401,8 @@ async function main() {
   const miljoe = { ...process.env, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
     BROWSER_MCP_EXTENSION_ID: sw.id };
   delete miljoe.FLOW_KUN_BAGGRUND;
+  // Instrumentet koeres med kontrol-serverens HOME (se ovenfor), saa de servere det starter kender noeglen. Aldrig brugerens eget HOME.
+  if (PARRER_FOER) { miljoe.HOME = kontrolHjem; miljoe.USERPROFILE = kontrolHjem; }
   // Aftrykket skal tages af den kopi Chrome faktisk koerer, ikke af repoet - de afviger i
   // PRAECIS ét tal, standard-portomraadet. Det siges hoejt her, saa ingen tror det er repoet.
   miljoe.BMCP_UDVIDELSE_MAPPE = join(d, 'ext');
