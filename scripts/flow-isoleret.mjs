@@ -31,9 +31,9 @@
  *   node scripts/flow-isoleret.mjs --behold   # lad browseren koere bagefter (fejlsoegning)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, cpSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, cpSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -202,7 +202,8 @@ async function main() {
     if (!BEHOLD) {
       try { chrome.kill(); } catch {}
       if (process.platform !== 'win32') { try { spawnSync('pkill', ['-KILL', '-f', profilProcesMonster(d)]); } catch {} }
-      try { rmSync(d, { recursive: true, force: true }); } catch {}
+      // Oprydning: KUN den mappe, dette script selv lavede med mkdtemp, og kun efter et tjek af dens eget praefiks (aldrig tmpdir() selv).
+      try { if (basename(d).startsWith('bmcp-isoleret-') && dirname(d) === tmpdir()) rmSync(d, { recursive: true, force: true }); } catch {}
     }
   };
   process.on('exit', ryd);
@@ -261,11 +262,15 @@ async function main() {
 
   // 3 · serveren, bundet til netop denne udvidelse
   const [fra, til] = PORTE.split('-');
+  // #188: kontrol-serveren faar et eget hjem i den isolerede mappe (sletter med den), saa den ikke skriver sin server-id eller noegler i
+  // brugerens ~/.browser-mcp. Flowet (run.mjs) giver sin egen server et andet hjem.
+  const kontrolHjem = join(d, 'hjem-kontrol');
+  mkdirSync(kontrolHjem, { mode: 0o700 });
   // BMCP_SERVER_INDEX: maal en ANDEN server end repoets - den udgivne fra npm (scripts/hent-udgivet.py).
   // Nulstilles af flow_nulstil_arv, saa kandidatens spaerre aldrig maaler en anden server end sin egen.
   console.log(`MAALT-SERVER: ${process.env.BMCP_SERVER_INDEX || 'repoets'}`);
   server = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(ROD, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
+    env: { ...process.env, HOME: kontrolHjem, USERPROFILE: kontrolHjem, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
       BROWSER_MCP_EXTENSION_ID: sw.id, BROWSER_MCP_TOKEN: '' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
