@@ -1015,6 +1015,10 @@ try {
   });
 
   // ── rapport ───────────────────────────────────────────────────────────────
+  // #188: en paakraevet proeve uden resultat er fjernet fra flowet (eller blev aldrig naaet). Den bliver en FEJL i selve listen, ikke kun en
+  // sidebemaerkning: udgivelsesscriptsene (runbrowsermcpupdate.sh, publish-cws.sh) laeser FEJL-listen og DAEKNING-linjen og ser ikke flowets exitkode.
+  const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+  for (const n of mangler) resultat.set(n, { status: 'FEJL', beskrivelse: 'paakraevet proeve', fejl: 'MANGLER - proeven er fjernet fra flowet eller blev aldrig naaet' });
   const vaerktoejer = alle.filter(v => resultat.has(v));
   const udaekket = alle.filter(v => !resultat.has(v));
   const ok = [...resultat.values()].filter(r => r.status === 'OK').length;
@@ -1043,9 +1047,8 @@ try {
     console.log('  skyld, ikke kodens. Foerste fejl: ' + fanesskiftFejl[0].split('\n')[0]);
   }
   // #188: en paakraevet proeve uden resultat er fjernet fra flowet (eller blev aldrig naaet) - det er roedt, ikke groent.
-  const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
   if (mangler.length) {
-    console.log('\nMANGLER (paakraevede proever uden resultat - fjernet fra flowet eller aldrig naaet):');
+    console.log('\nMANGLER (paakraevede proever uden resultat - fjernet fra flowet eller aldrig naaet; staar ogsaa i FEJL-listen):');
     for (const n of mangler) console.log(`  ${n}`);
   }
   const advarsler = serverLog.join('').split('\n').filter(l => l.includes('ADVARSEL'));
@@ -1055,8 +1058,8 @@ try {
 } catch (e) {
   if (e instanceof DelKoersel) {
     // --kun-parring: ingen DAEKNING-linje, saa en delkoersel aldrig kan forveksles med spaerren.
-    const fejl = [...resultat.entries()].filter(([, r]) => r.status === 'FEJL');
     const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+    const fejl = [...resultat.entries()].filter(([, r]) => r.status === 'FEJL');
     console.log('\n' + '='.repeat(72));
     console.log(`DELKOERSEL (kun parring og M1, ingen DAEKNING): ${[...resultat.values()].filter((r) => r.status === 'OK').length} OK · ${fejl.length} FEJL · ${mangler.length} MANGLER`);
     for (const [v, r] of fejl) console.log(`  ✗ ${v}: ${r.fejl?.split('\n')[0]}`);
