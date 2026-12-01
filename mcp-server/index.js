@@ -1143,10 +1143,29 @@ function ventPaaBane(bane, ms) {
   });
 }
 
+// 1.35 (#188, R1/R2): kan en BEVIST forbindelse, som kaldet er rettet til, tage det - eller er den ved at blive klar? Saa mangler der
+// ingen parring, uanset hvad andre forbindelser paa banen staar og venter paa: en udvidelse med en gyldig noegle faar aldrig et kald til
+// at udstede en kode. Det gaelder ogsaa naar activeConnection gav null, fordi valget er flertydigt (en kopieret profil, en vaelger
+// med to match): saa er det valget, der siges (valgUdenForbindelse), ikke en parring, der mangler.
+function bevistForKaldet(bane) {
+  const bevist = liveConnections(bane).filter((c) => parring.erBevist(c));
+  if (bane.laas) return Boolean(bane.laas.instans) && bevist.some((c) => c.instance === bane.laas.instans);
+  // En bevist forbindelse, der endnu ikke har sendt sin fulde hilsen, kender vi ikke profilnavn eller installation paa: den kan vaere
+  // den, vaelgeren peger paa.
+  if (bane.vaelger) return bevist.some((c) => !c.harHilst || (c.instance && c.profile === bane.vaelger));
+  return bevist.length > 0;
+}
+
 // 1.35 (#188): hvad en agent faar at vide, naar ingen bevist forbindelse kan tage kaldet. Intet er sendt.
 function parringsKrav(bane) {
+  if (bevistForKaldet(bane)) return null;
   const aabne = aabneForbindelser(bane);
-  if (parring.uparredeKlare(aabne).length) {
+  // R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
+  // hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
+  // kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
+  const laas = bane.laas;
+  const uparrede = parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  if (uparrede.length) {
     const k = parring.kodeTilKald();
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
       note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
@@ -1160,7 +1179,8 @@ function parringsKrav(bane) {
       note: `Browser MCP cannot keep or read its pairing keys: ${lagerFejl}. Nothing was sent. The folder is ~/.browser-mcp/pairing. ` +
         'Tell the user, and ask them to fix the folder (it must be a plain folder owned by them), then call again.' });
   }
-  if (parring.afviste(aabne).length) {
+  const gamle = parring.afviste(aabne).filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
+  if (gamle.length) {
     return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
       note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. This computer has already ' +
         'completed a pairing, so the server no longer sends commands to an extension that cannot prove a key. Nothing was sent. ' +
