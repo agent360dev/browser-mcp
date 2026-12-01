@@ -363,9 +363,13 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     ryd(conn);
     send(conn, { type: 'pair_ok', mac_ok: P.tilB64u(macOk) });
     log(`Paired the extension instance ${p.instans}.`);
-    // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode.
+    // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode. Kun en forbindelse, der har
+    // faaet et bevis (bevis-sendt), gaar tilbage til 'pub'; et tilbud, der endnu ingen offentlig noegle har (tilbudt), bliver, hvad
+    // det er (R3: ellers ignoreres dets pair_pub, og dets naeste pair_ready ender i «internal error»).
     for (const c of ventende) {
-      if (c !== conn && erUparretKlar(c)) { c.parring.tilstand = 'pub'; c.parring.forslag = null; send(c, { type: 'code_used' }); }
+      if (c === conn || !erUparretKlar(c)) continue;
+      if (tilstand(c) === 'bevis-sendt') { c.parring.tilstand = 'pub'; c.parring.forslag = null; }
+      send(c, { type: 'code_used' });
     }
   }
 
