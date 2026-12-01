@@ -241,6 +241,10 @@ test('en ny hilsen paa samme sokkel opdaterer KUN betegnelsen; et instans-skift 
 });
 
 // browser_about ligger uden for broen, saa den proeves mod den aegte server over stdio.
+// Alle ventetider her venter paa, at noget SKER (serveren starter, en forbindelse registreres): en groen proeve venter ikke laengere, end det tager. MAALT 1/12
+// ved load 40-90: serveren bruger ca. 0,5 s CPU men 1,4-9,7 s paa uret, og frister paa 5 s og et fast vent(300) gjorde to proever roede - ogsaa paa 73180aaf uden
+// parringen (samme CPU-tid, samme roede proever).
+const SERVER_FRIST = 40000, KALD_FRIST = 20000;
 async function startServer() {
   const base = await ledigtSpaend(5);
   const p = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
@@ -256,16 +260,27 @@ async function startServer() {
   });
   const skriv = (o) => p.stdin.write(JSON.stringify(o) + '\n');
   skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
-  assert.ok(await venteTil(() => ud.find((m) => m.id === 1), 5000));
+  assert.ok(await venteTil(() => ud.find((m) => m.id === 1), SERVER_FRIST), 'serveren svarede ikke paa initialize');
   skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
   let n = 100;
-  const kald = async (name, args = {}, ms = 5000) => {
+  const kald = async (name, args = {}, ms = KALD_FRIST) => {
     const id = ++n;
     skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
     return venteTil(() => ud.find((m) => m.id === id), ms);
   };
   const send = (name, args = {}) => { const id = ++n; skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }); return id; };
   return { p, ud, kald, send, fejl: () => fejl };
+}
+
+/** browser_about, til serveren har registreret `antal` forbindelser (hilsenerne naar serveren asynkront): intet fast vent. Giver det sidste svar. */
+async function omMedForbindelser(s, antal) {
+  let r;
+  const slut = Date.now() + KALD_FRIST;
+  for (;;) {
+    r = JSON.parse((await s.kald('browser_about')).result.content[0].text);
+    if (new RegExp(`${antal} Browser MCP extension connections`).test(r.installations_note || '') || Date.now() > slut) return r;
+    await vent(50);
+  }
 }
 
 test('browser_about viser de forbundne installationer (betegnelse, instans, version) - og ingen foer browseren er brugt', async () => {
@@ -275,12 +290,11 @@ test('browser_about viser de forbundne installationer (betegnelse, instans, vers
     assert.deepEqual(foer.installations, []);
     assert.match(foer.installations_note, /has not been used in this chat yet/);
     s.send('browser_list_tabs');        // binder porten
-    const port = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(s.fejl()), 5000))[1]);
+    const port = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(s.fejl()), SERVER_FRIST))[1]);
     await falskUdvidelse(port, { hello: hello({ instance: '0123456789abcdef', profile: 'arbejde' }) });
     await falskUdvidelse(port, { hello: hello({ instance: 'fedcba9876543210', profile: null }) });
     await falskUdvidelse(port, { hello: hello({ version: '1.30.2' }) });
-    await vent(300);
-    const efter = JSON.parse((await s.kald('browser_about')).result.content[0].text);
+    const efter = await omMedForbindelser(s, 3);
     const set = efter.installations.map(({ profile, instance, version }) => ({ profile, instance, version }));
     assert.deepEqual(set, [
       { profile: 'arbejde', instance: '0123456789abcdef', version: '1.31.0' },
@@ -296,10 +310,9 @@ test('browser_about gentager hoejst 10 installationer', async () => {
   const s = await startServer();
   try {
     s.send('browser_list_tabs');
-    const port = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(s.fejl()), 5000))[1]);
+    const port = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(s.fejl()), SERVER_FRIST))[1]);
     for (let i = 0; i < 12; i++) await falskUdvidelse(port, { hello: hello({ instance: i.toString(16).padStart(16, '0'), profile: 'p' + i }) });
-    await vent(300);
-    const r = JSON.parse((await s.kald('browser_about')).result.content[0].text);
+    const r = await omMedForbindelser(s, 12);
     assert.equal(r.installations.length, 10);
     assert.match(r.installations_note, /12 Browser MCP extension connections .*the first 10 are listed/);
   } finally { s.p.kill(); }
