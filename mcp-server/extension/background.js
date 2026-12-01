@@ -5559,7 +5559,64 @@ function erFraEgetOffscreen(sender) {
   } catch { return false; }
 }
 
+// 1.35 (#188, del 2b): parringens beskeder (koden, «Remove», statussen) kommer KUN fra popuppen: id'et er udvidelsens eget, der er ingen fane, og
+// adressen er popup.html - sammenlignet paa protokol, vaert og sti, ikke med ===. Hver anden side i udvidelsen og hver indsproejtet funktion
+// i en fane (altid med en fane) afvises, saa en kode aldrig kan komme andetsteds fra end fra det, brugeren selv har indsat.
+function erFraPopup(sender) {
+  if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false;
+  try {
+    const dok = new URL(String(sender.url));
+    const egen = new URL(chrome.runtime.getURL('popup.html'));
+    return dok.protocol === egen.protocol && dok.host === egen.host && dok.pathname === egen.pathname;
+  } catch { return false; }
+}
+
+// Baggrunden sender kun de tre operationer videre, og kun med felter af den rigtige form; broen (offscreen.js) tjekker dem igen.
+function parringsBesked(msg) {
+  if (msg.op === 'status') return { type: 'bmcp_bro_parring', op: 'status' };
+  if (msg.op === 'kode') {
+    if (typeof msg.kode !== 'string' || msg.kode.length > 64) return null;
+    return { type: 'bmcp_bro_parring', op: 'kode', kode: msg.kode, port: Number.isInteger(msg.port) ? msg.port : null };
+  }
+  if (msg.op === 'fjern') {
+    if (typeof msg.server !== 'string' || !/^[0-9a-f]{8}$/.test(msg.server)) return null;
+    return { type: 'bmcp_bro_parring', op: 'fjern', server: msg.server };
+  }
+  return null;
+}
+
+// Parringens maerke paa ikonet: mens en forbindelse venter paa en kode, staar der PAIR. Stop-maerket gaar foer, og antallet vender tilbage, naar
+// ingen venter laengere (ws_status).
+let parringVenter = 0;
+let parringsTitelSat = false;
+function malParringsMaerke() {
+  if (parringVenter <= 0 || pausetNu) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'PAIR' }); chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - waiting for a pairing code. Open this popup and paste it.' });
+    parringsTitelSat = true;
+  } catch { /* intet ikon i proever */ }
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'bmcp_parring') {
+    if (!erFraPopup(sender)) {
+      sendResponse({ ok: false, fejl: 'refused' });
+      return;
+    }
+    const ud = parringsBesked(msg);
+    if (!ud) { sendResponse({ ok: false, fejl: 'bad-request' }); return; }
+    (async () => {
+      // Broens dokument skal findes, for at nogen kan svare; er en opbygning i gang, ventes den ud (som ved omdoebning).
+      try { await ensureOffscreen(); } catch (e) { console.warn('[BG] broen kunne ikke bygges for parringen:', e?.message || e); }
+      let svar = null;
+      try { svar = await chrome.runtime.sendMessage(ud); } catch { /* intet dokument lytter */ }
+      sendResponse(svar && typeof svar === 'object' ? svar : { ok: false, fejl: 'no-bridge' });
+    })().catch(() => sendResponse({ ok: false, fejl: 'no-bridge' }));
+    return true;
+  }
+
   // 26/9: parringen er trukket tilbage i 1.30.1 - baggrunden udleverer ingen noegle.
   if (msg.type === 'mcp_command') {
     if (!erFraEgetOffscreen(sender)) {
@@ -5654,15 +5711,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'ws_status') {
     const count = msg.count || (msg.connected ? 1 : 0);
+    parringVenter = Number(msg.venter) || 0;
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
     if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
+    if (malParringsMaerke()) { /* en parring venter paa en kode: PAIR i stedet for antallet */ } else
     if (count > 0) {
       chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+    }
+    if (parringVenter <= 0 && parringsTitelSat) {
+      parringsTitelSat = false;
+      try { if (!pausetNu) chrome.action.setTitle({ title: '' }); } catch { /* intet ikon i proever */ }
     }
     broensPorte = new Set((msg.ports || []).map(Number));   // R141: synkront, foer lagret skrives
     chrome.storage.local.set({
       mcpConnected: msg.connected,
       mcpCount: count,
+      mcpVenter: parringVenter,   // 1.35 (#188): hvor mange forbindelser venter paa en parringskode (popuppen opdaterer sig paa den)
       mcpPorts: msg.ports || [],
     });
     return;

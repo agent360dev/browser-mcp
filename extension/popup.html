@@ -65,6 +65,18 @@
     .ident p { font-size: 10px; line-height: 1.5; color: #94a3b8; margin-top: 6px; }
     .ident code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2e8f0; }
     .ident .fejl { color: #f59e0b; }
+    /* 1.35 (#188): the pairing card. Everything in it is built from this extension's own state: a port, the first 8 characters of a server id, our own texts. */
+    .pairbox { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #f59e0b; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .pairbox p, .pairbox .waitrow { font-size: 11px; line-height: 1.5; color: #94a3b8; margin-bottom: 6px; }
+    .pairbox b { color: #e2e8f0; }
+    .pairbox .warn { color: #fbbf24; }
+    .pairbox .ok { color: #4ade80; }
+    .pairbox .row { display: flex; gap: 6px; }
+    .pairbox input { flex: 1; min-width: 0; padding: 6px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 1px; }
+    .pairbox button { width: auto; margin: 0; padding: 6px 12px; background: #334155; color: #e2e8f0; }
+    .paired-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: #1e293b; border-radius: 8px; border-left: 3px solid #22c55e; font-size: 11px; color: #94a3b8; }
+    .paired-card b { color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .paired-card button { width: auto; margin: 0; padding: 4px 10px; flex-shrink: 0; }
     .stopbar { margin: 8px 0; }
     .stopbar p { margin: 6px 0; font-size: 12px; color: #fecaca; }
     #stopAll { border: 1px solid #f87171; }
@@ -77,6 +89,22 @@
   <div class="status">
     <div class="dot off" id="dot"></div>
     <span class="label" id="label">Checking…</span>
+  </div>
+
+  <!-- 1.35 (#188): a program that wants to pair waits here for the code your agent gave you. -->
+  <div id="pair" hidden>
+    <div class="section-title">Pairing</div>
+    <div class="pairbox">
+      <div id="pairNotices"></div>
+      <div id="pairForm" hidden>
+        <p>Paste the code your agent gave you. It works once, for 2 minutes.</p>
+        <div class="row">
+          <input id="pairCode" maxlength="40" placeholder="XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off" aria-label="Pairing code">
+          <button id="pairGo">Pair</button>
+        </div>
+      </div>
+      <p id="pairNote" role="status" aria-live="polite"></p>
+    </div>
   </div>
 
   <div class="stopbar" id="stopbar">
@@ -113,6 +141,12 @@
     </div>
     <p id="profileNote">Give this profile a name, then set <code>BROWSER_MCP_PROFILE</code> to it in your agent's MCP config, and that agent drives this profile only. Letters, digits, dot, dash and underscore, up to 32. The name is a choice, not a password: any program on this computer can claim it.</p>
     <p>Installation: <code id="instanceId">…</code></p>
+  </div>
+
+  <div id="pairedBox" hidden>
+    <div class="section-title">Paired servers</div>
+    <div id="pairedList" class="sessions"></div>
+    <p id="pairedNote" style="font-size:10px;line-height:1.5;color:#94a3b8;margin-top:4px"></p>
   </div>
 
   <div class="section-title">Sessions</div>

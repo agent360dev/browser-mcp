@@ -135,6 +135,124 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
   }
 });
 
+// ── Pairing (1.35, #188) ────────────────────────────────────────────────────
+// A program that wants to pair shows up here; the user pastes the code the agent gave them. What this card shows is built from the extension's own
+// state only: a port number, the first 8 characters of a server id, and the texts in this file. Nothing a server sent as text is ever shown, and
+// the code goes through the background to the one bridge page (popup -> background -> bridge), never straight to a server.
+const PAIR_TEXT = {
+  'venter': 'Waiting for a code.',
+  'sendt': 'Checking the code...',
+  'forkert-kode': 'That code did not match. Check that you copied all of it from your agent, then paste it again.',
+  'no-code': 'That program has no code ready right now. Ask your agent to use the browser again, then paste the new code.',
+  'code-expired': 'That code has expired (codes last 2 minutes). Ask your agent for a new one.',
+  'code-used': 'That code is used up. If you did not use it yourself, ask your agent for a new one.',
+  'store-failed': 'The program could not save the pairing on this computer, so nothing was paired. Check that your home folder can be written to, then try again.',
+  'kvittering-forkert': 'The program\'s answer to the pairing did not hold, so nothing was paired.',
+  'gem-fejlede': 'Chrome could not save the pairing key in this browser, so nothing was paired. Try again.',
+  'afvist': 'The program refused the pairing. Ask your agent for a new code and try again.',
+};
+const PAIR_FEJL = {
+  'not-a-code': 'That does not look like a code. It has 12 letters and digits, like K7QX-3MWA-PZ9R.',
+  'nothing-waiting': 'No program is waiting for a code right now. Ask your agent to use the browser, and it will give you one.',
+  'refused': 'The extension did not accept that request.',
+  'no-bridge': 'The Browser MCP bridge is not running. Press Reconnect below and try again.',
+};
+
+function pairingSend(besked) {
+  try { return Promise.resolve(chrome.runtime.sendMessage({ type: 'bmcp_parring', ...besked })).catch(() => null); } catch { return Promise.resolve(null); }
+}
+const daysAgo = (ms) => {
+  const d = Math.floor((Date.now() - Number(ms)) / 86400000);
+  return !Number(ms) ? 'never' : d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+};
+
+function renderPairing(r) {
+  const venter = Array.isArray(r.venter) ? r.venter : [];
+  const afviste = Array.isArray(r.afviste) ? r.afviste : [];
+  const alarmer = Array.isArray(r.alarmer) ? r.alarmer : [];
+  const servere = Array.isArray(r.servere) ? r.servere : [];
+  const port = (x) => esc(Number.isInteger(x.port) ? x.port : '?');
+  const id = (x) => esc(String(x.server || '').slice(0, 8));
+  const rows = [];
+  if (r.parret) rows.push(`<p class="ok">Paired. Browser MCP on port ${port(r.parret)} is connected.</p>`);
+  for (const a of alarmer) rows.push(`<p class="warn">A program on port ${port(a)} claimed to be the Browser MCP server and was refused. Nothing was run.</p>`);
+  for (const a of afviste) {
+    rows.push(`<p class="warn">A program on port ${port(a)} offered to pair as server ${id(a)}, but this Chrome is already paired with that server, ` +
+      'so nothing was paired. If you reset Browser MCP on purpose, remove that server below first.</p>');
+  }
+  if (venter.length && r.nylig) {
+    // 4.3 (T6): already paired and proved within 30 days: a new request is a warning, with the port.
+    rows.push('<p class="warn">This Chrome is already paired with Browser MCP on this computer. ' +
+      venter.map((v) => `A program on port ${port(v)} asks to pair.`).join(' ') +
+      ' Only paste a code if you just started Browser MCP in a container, a VM or as another user.</p>');
+  }
+  for (const v of venter) {
+    rows.push(`<div class="waitrow"><b>Port ${port(v)}</b>${v.server ? ` · server ${id(v)}` : ''}: ${esc(PAIR_TEXT[v.art] || PAIR_TEXT.afvist)}</div>`);
+  }
+  document.getElementById('pairNotices').innerHTML = rows.join('');
+  document.getElementById('pairForm').hidden = venter.length === 0;
+  const note = document.getElementById('pairNote');
+  if (pairNoteUntil && Date.now() > pairNoteUntil) { pairNoteUntil = 0; note.textContent = ''; }
+  document.getElementById('pair').hidden = !(rows.length || note.textContent);
+  if (venter.length) {
+    // A connection that waits for a code is not "nothing on ports 9876-9895": the install help would only confuse here.
+    document.getElementById('label').textContent = 'Waiting for a pairing code';
+    document.getElementById('setup').classList.toggle('show', false);
+  }
+
+  document.getElementById('pairedBox').hidden = servere.length === 0;
+  document.getElementById('pairedList').innerHTML = servere.map((s) => (
+    `<div class="paired-card"><span>Server <b>${id(s)}</b><br>${s.port ? `connected on port ${port(s)}` : 'not connected now'} · proved ${esc(daysAgo(s.senest))}</span>` +
+    `<button data-fjern="${id(s)}">Remove</button></div>`)).join('');
+  document.getElementById('pairedNote').textContent = servere.length && r.vedvarende === false
+    ? 'Chrome may clear this pairing when the disk is full. If that happens, pair again.' : '';
+}
+
+let pairNoteUntil = 0;
+function pairNote(tekst) {
+  document.getElementById('pairNote').textContent = tekst;
+  pairNoteUntil = Date.now() + 8000;
+  document.getElementById('pair').hidden = false;
+}
+
+// The card is refreshed when the popup opens, when the bridge reports a change (chrome.storage), and every 1.5 s while a program waits for a
+// code or a code was just sent. When nothing waits, nothing polls: the popup does not keep a timer running for nobody.
+let pairWaiting = false;
+async function refreshPairing() {
+  const r = await pairingSend({ op: 'status' });
+  if (r && r.ok) { pairWaiting = Array.isArray(r.venter) && r.venter.length > 0; renderPairing(r); }
+  return r;
+}
+
+function pairingLoop() {
+  refreshPairing().then(() => { if (pairWaiting || Date.now() < pairNoteUntil) setTimeout(pairingLoop, 1500); }, () => {});
+}
+
+async function submitPairingCode() {
+  const field = document.getElementById('pairCode');
+  const r = await pairingSend({ op: 'kode', kode: field.value });
+  if (r && r.ok) { field.value = ''; pairNote('Code sent. Checking it...'); }
+  else pairNote(PAIR_FEJL[r && r.fejl] || PAIR_FEJL['no-bridge']);
+  pairingLoop();
+}
+
+document.getElementById('pairGo').addEventListener('click', submitPairingCode);
+document.getElementById('pairCode').addEventListener('keydown', (e) => (e && e.key === 'Enter' ? submitPairingCode() : undefined));
+document.getElementById('pairedList').addEventListener('click', async (e) => {
+  const knap = e && e.target && e.target.closest ? e.target.closest('button[data-fjern]') : null;
+  if (!knap) return;
+  const r = await pairingSend({ op: 'fjern', server: knap.dataset ? knap.dataset.fjern : '' });
+  pairNote(r && r.ok ? 'Removed. The next time a program asks to pair, you will get a new code from your agent.' : 'Could not remove that server.');
+  pairingLoop();
+});
+// The bridge writes how many connections wait for a code (mcpVenter) and how many are proved (mcpCount) into chrome.storage.local.
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes && ('mcpVenter' in changes || 'mcpCount' in changes)) pairingLoop();
+  });
+} catch (e) { /* no change events in this context */ }
+pairingLoop();
+
 // ── Buttons ─────────────────────────────────────────────────────────────────
 
 // ── Stop all agents (1.35) ──────────────────────────────────────────────────
