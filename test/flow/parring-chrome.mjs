@@ -316,6 +316,17 @@ export function ikkeParret(svar) {
 export const IKKE_PARRET_BESKED = (hvem) => `${hvem}: serveren svarede pairing-needed - udvidelsen er ikke parret med den. Instrumentet koerer via scripts/flow-isoleret.mjs --koer, ` +
   'som parrer udvidelsen gennem popuppen foer instrumentet starter (test/flow/parring-chrome.mjs). Et instrument uden parring har ikke maalt noget.';
 
+/** Exitkoden for «serveren er ikke parret»: en egen kode, saa den aldrig forveksles med en dom om vaerktoejet selv. */
+export const EXIT_IKKE_PARRET = 8;
+export class IkkeParretFejl extends Error {
+  constructor(hvem) { super(IKKE_PARRET_BESKED(hvem)); this.ikkeParret = true; }
+}
+/** Kaster IkkeParretFejl, hvis svaret er pairing-needed; ellers giver det svaret tilbage. Et proeveinstrument kalder den paa sit foerste kald. */
+export function kraevParret(hvem, svar) {
+  if (ikkeParret(svar)) throw new IkkeParretFejl(hvem);
+  return svar;
+}
+
 /** Et JSON-RPC-skel over en servers stdio: `raaKald(navn, args, ms)` -> { data, tekst, isError }. Laegger sig ved siden af andre lyttere paa stdout. */
 export function lavRaaKald(proc, foerstId = 1000) {
   let buf = '', n = foerstId;
