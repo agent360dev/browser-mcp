@@ -1046,11 +1046,7 @@ try {
     console.log('  koert i en baggrundsfane. De aerlige "ikke leveret"-svar herover er saa selens');
     console.log('  skyld, ikke kodens. Foerste fejl: ' + fanesskiftFejl[0].split('\n')[0]);
   }
-  // #188: en paakraevet proeve uden resultat er fjernet fra flowet (eller blev aldrig naaet) - det er roedt, ikke groent.
-  if (mangler.length) {
-    console.log('\nMANGLER (paakraevede proever uden resultat - fjernet fra flowet eller aldrig naaet; staar ogsaa i FEJL-listen):');
-    for (const n of mangler) console.log(`  ${n}`);
-  }
+  // #188: en paakraevet proeve uden resultat staar i FEJL-listen ovenfor som «MANGLER» (en egen blok her ville blive laest som endnu en fejl af udgivelsesscriptene).
   const advarsler = serverLog.join('').split('\n').filter(l => l.includes('ADVARSEL'));
   if (advarsler.length) { console.log('\nSERVER-ADVARSLER:'); advarsler.forEach(a => console.log('  ' + a.replace('[MCP] ', ''))); }
   console.log('='.repeat(72));
