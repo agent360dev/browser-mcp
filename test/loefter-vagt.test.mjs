@@ -21,7 +21,7 @@ const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // MAALT 12/9 af Fable (e2e runde 3): WISHLIST.md og CONTRIBUTING.md stod uden for vagtens raekkevidde, og begge er
 // offentlige paa GitHub. WISHLIST sagde "MIT, local, no telemetry"; CONTRIBUTING stod med tre foraeldede tal.
-const STIER = ['docs', 'content', 'README.md', 'mcp-server/README.md', 'mcp-server/index.js', 'mcp-server/tools.js', 'mcp-server/batch.js', 'mcp-server/bin/cli.js', 'extension/parring-protokol.js',
+const STIER = ['docs', 'content', 'README.md', 'mcp-server/README.md', 'mcp-server/index.js', 'mcp-server/tools.js', 'mcp-server/batch.js', 'mcp-server/bin/cli.js', 'extension/parring-protokol.js', 'mcp-server/parring.js',
   // MAALT 13/9: cli.js laa uden for vagten, selvom den skriver installationsvejledningen til HVER ny bruger.
   // Den bar bade den falske groenne-ikon-paastand og et loefte om helt automatiske opdateringer.
   'llms-install.md', 'USE_CASES.md', 'demo-video-src/src', 'extension/popup.html', 'glama.json', 'server.json',

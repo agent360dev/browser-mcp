@@ -23,7 +23,7 @@ NAVN="gustav%2Fbrowser-mcp"
 
 echo "-- Bygger MCPB-bundt for $VERSION --"
 rm -rf "$BYG"; mkdir -p "$BYG/server/bin"
-cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/batch.js" "$ROD/mcp-server/vagt.js" "$BYG/server/"
+cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/batch.js" "$ROD/mcp-server/vagt.js" "$ROD/mcp-server/parring.js" "$BYG/server/"
 cp "$ROD/mcp-server/bin/cli.js" "$BYG/server/bin/"
 cp -R "$ROD/mcp-server/extension" "$BYG/server/"
 cp "$ROD/extension/icons/icon-128.png" "$BYG/icon.png"

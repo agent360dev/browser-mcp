@@ -1,0 +1,442 @@
+/**
+ * Parringen mellem udvidelsen og serveren (#188, del 2a): noeglemappen, engangskoden og haandtrykket paa serversiden.
+ *
+ * Designet er DESIGN-PARRING-188.md (3. udgave). Kryptoen bor i extension/parring-protokol.js (kun WebCrypto, samme fil i
+ * udvidelsen). Her er det, der kraever filsystemet, uret og forbindelserne:
+ *
+ *  - `lavLager`: ~/.browser-mcp/pairing/ (4.1). 0700 ogsaa naar mappen findes, én fil pr. instans oprettet med 'wx' og 0600 fra
+ *    foerste byte og omdoebt paa plads, server-id i en midlertidig fil lagt paa plads med link(), lstat-tjek ved hver laesning,
+ *    et versionsfelt, og flaget «maskinen har fuldfoert en parring» (N3), der kun saettes af en fuldfoert parring.
+ *  - `lavKodeudsteder`: engangskoden (4.2.2): 12 tegn, 2 minutter, kun én gang, og den SAMME kode ved hvert kald, mens den lever.
+ *  - `lavParring`: haandtrykket pr. forbindelse (4.2 og 4.4): serveren beviser foerst, udvidelsen svarer, og foerst derefter er
+ *    forbindelsen bevist. Ukendt instans eller `no_key` giver et parringstilbud, og parringen kraever koden.
+ *
+ * Ingen proevegenvej: hverken miljoevariabel eller kontakt springer noget af det over (F13). Proeverne giver lageret en anden
+ * mappe (og et andet fs) gennem parametre, og serverproeverne saetter HOME.
+ */
+
+import * as realFs from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import * as P from './extension/parring-protokol.js';
+
+const FORMAT_VERSION = 1;
+const NOEGLEFIL = /^[0-9a-f]{16}\.json$/;
+const FLAGFIL = 'machine-has-paired';
+const SERVERID_FIL = 'server-id';
+
+// ── Noeglemappen ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @param {object} [o]
+ * @param {string} [o.mappe]  ~/.browser-mcp (proever giver en anden)
+ * @param {object} [o.fs]     node:fs (proever kan iagttage skrivningen)
+ * @param {number|null} [o.uid] ejerens id; null (Windows) springer ejer- og tilstandstjek over
+ * @param {(t:string)=>void} [o.log]
+ */
+export function lavLager({ mappe = join(homedir(), '.browser-mcp'), fs = realFs, uid = typeof process.getuid === 'function' ? process.getuid() : null,
+  log = () => {} } = {}) {
+  const dir = join(mappe, 'pairing');
+
+  /** Er det en fil, vi stoler paa? Almindelig fil, ejet af brugeren, ingen bits til gruppe og andre, kun ét navn. Giver en grund eller null. */
+  function tjekFil(st, { flereNavne = false } = {}) {
+    if (!st.isFile()) return st.isSymbolicLink() ? 'it is a link' : 'it is not a regular file';
+    if (st.nlink > 1 && !flereNavne) return 'it has more than one name on disk';
+    if (uid !== null && st.uid !== uid) return 'it is owned by another user';
+    if (uid !== null && (st.mode & 0o077) !== 0) return 'it has permissions for the group or others';
+    return null;
+  }
+
+  /** Mappen findes, er en rigtig mappe, ejet af brugeren og sat til 0700 (ogsaa hvis den fandtes). Kaster med en grund. */
+  function sikrMappe() {
+    fs.mkdirSync(mappe, { recursive: true, mode: 0o700 });
+    try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory()) throw new Error('the pairing folder is not a plain folder (it may be a link)');
+    if (uid !== null && st.uid !== uid) throw new Error('the pairing folder is owned by another user');
+    fs.chmodSync(dir, 0o700);
+  }
+
+  function lavTmpNavn(stamme) { return join(dir, `${stamme}.${P.hex(P.tilfaeldige(6))}.tmp`); }
+
+  /** Skriver en NY fil, der er 0600 fra foerste byte ('wx' og modus i selve open-kaldet, aldrig chmod bagefter). Returnerer stien. */
+  function skrivNyFil(sti, tekst) {
+    const fd = fs.openSync(sti, 'wx', 0o600);
+    try {
+      fs.writeSync(fd, tekst);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  // `flereNavne`: server-id laegges paa plads med link() og har to navne et oejeblik. Det er ikke en hemmelighed; ejer og bits tjekkes stadig.
+  function laesTekstSikkert(sti, valg = {}) {
+    let st;
+    try { st = fs.lstatSync(sti); } catch (e) { return e?.code === 'ENOENT' ? { ingen: true } : { afvist: `it cannot be read (${e?.code || 'error'})` }; }
+    const grund = tjekFil(st, valg);
+    if (grund) return { afvist: grund };
+    try { return { tekst: fs.readFileSync(sti, 'utf8') }; } catch (e) { return { afvist: `it cannot be read (${e?.code || 'error'})` }; }
+  }
+
+  function afvis(hvad, grund) {
+    log(`The pairing file ${hvad} was not used: ${grund}.`);
+    return { afvist: grund };
+  }
+
+  return {
+    mappe, dir, tjekFil,
+
+    /** Serverens id: laves én gang pr. maskine, laeses ved hvert haandtryk. Giver { id } eller { fejl }. */
+    serverId() {
+      try {
+        sikrMappe();
+        const sti = join(dir, SERVERID_FIL);
+        const laes = () => {
+          const r = laesTekstSikkert(sti, { flereNavne: true });
+          if (r.ingen) return null;
+          if (r.afvist) return { fejl: `the server id file was not used: ${r.afvist}` };
+          const t = r.tekst.trim();
+          return P.gyldigServerId(t) ? { id: t } : { fejl: 'the server id file does not hold a valid id' };
+        };
+        const fundet = laes();
+        if (fundet) return fundet;
+        // Skrives helt i en midlertidig fil og laegges paa plads med link(): det fejler med EEXIST, hvis en anden server kom foerst, og
+        // saa laeses dens id. Ingen laeser derfor nogensinde en tom eller halv fil.
+        const tmp = lavTmpNavn(SERVERID_FIL);
+        const id = P.hex(P.tilfaeldige(16));
+        skrivNyFil(tmp, id + '\n');
+        try {
+          try { fs.linkSync(tmp, sti); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+        } finally {
+          try { fs.unlinkSync(tmp); } catch {}
+        }
+        return laes() || { fejl: 'the server id file could not be created' };
+      } catch (e) {
+        return { fejl: `the pairing folder cannot be used: ${e?.message || e}` };
+      }
+    },
+
+    /** Noeglen for en instans. Giver { K }, { ingen: true } eller { afvist: grund } (filen er ikke til at stole paa). Laeses hver gang. */
+    noegle(instans) {
+      if (!P.gyldigInstans(instans)) return { ingen: true };
+      const sti = join(dir, `${instans}.json`);
+      const r = laesTekstSikkert(sti);
+      if (r.ingen) return { ingen: true };
+      if (r.afvist) return afvis(`${instans}.json`, r.afvist);
+      let o;
+      try { o = JSON.parse(r.tekst); } catch { return afvis(`${instans}.json`, 'it is not valid JSON'); }
+      if (!o || typeof o !== 'object') return afvis(`${instans}.json`, 'it is not an object');
+      // En nyere server kan have skrevet et format, vi ikke kender: det laeses ikke og overskrives aldrig.
+      if (o.version !== FORMAT_VERSION) return afvis(`${instans}.json`, o.version > FORMAT_VERSION ? 'it was written by a newer version' : 'its format is unknown');
+      const K = P.fraB64u(o.k, 32);
+      if (!K || o.instance !== instans) return afvis(`${instans}.json`, 'its content does not match');
+      return { K };
+    },
+
+    /** Gemmer en fuldfoert parring: foerst noeglen (ny fil, 0600 fra foerste byte, omdoebt paa plads), saa flaget (N3). */
+    gemParring(instans, K) {
+      try {
+        if (!P.gyldigInstans(instans) || !(K instanceof Uint8Array) || K.length !== 32) throw new Error('bad instance or key');
+        sikrMappe();
+        const sti = join(dir, `${instans}.json`);
+        // En fil fra en nyere version overskrives ikke.
+        const eksisterende = laesTekstSikkert(sti);
+        if (eksisterende.tekst) {
+          let v = null; try { v = JSON.parse(eksisterende.tekst)?.version; } catch {}
+          if (typeof v === 'number' && v > FORMAT_VERSION) throw new Error('the existing key file was written by a newer version');
+        }
+        const tmp = lavTmpNavn(instans + '.json');
+        try {
+          skrivNyFil(tmp, JSON.stringify({ version: FORMAT_VERSION, instance: instans, k: P.tilB64u(K), created: new Date().toISOString() }) + '\n');
+          fs.renameSync(tmp, sti);
+        } catch (e) {
+          try { fs.unlinkSync(tmp); } catch {}
+          throw e;
+        }
+        // Flaget foerst nu, og kun her: en hilsen, en afvist kode eller en halv parring saetter det aldrig.
+        const flag = join(dir, FLAGFIL);
+        try { skrivNyFil(flag, '1\n'); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, aarsag: String(e?.message || e) };
+      }
+    },
+
+    /**
+     * Har maskinen fuldfoert en parring? Laeses ved HVERT kald (liveConnections), saa en gammel forbindelse, der allerede er valgt,
+     * falder ud, i det oejeblik en parring er fuldfoert. En flagfil, der ikke er til at stole paa, tæller som sat (den sikre retning).
+     */
+    maskinenHarParret() {
+      const r = laesTekstSikkert(join(dir, FLAGFIL));
+      if (r.tekst !== undefined) return true;
+      if (r.afvist) { log(`The pairing flag file was not trusted (${r.afvist}); the machine is treated as paired.`); return true; }
+      // Ingen flagfil: en gyldig noeglefil er ogsaa bevis (et nedbrud mellem noegle og flag).
+      try { return fs.readdirSync(dir).some((n) => NOEGLEFIL.test(n)); } catch { return false; }
+    },
+  };
+}
+
+// ── Engangskoden ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const KODE_LEVETID_MS = 120000;
+
+/**
+ * Én kode ad gangen: den gaelder i 2 minutter og kun én gang, og hvert kald, mens den lever, faar den SAMME. Foerst naar den er
+ * brugt eller udloebet, laves en ny ved naeste kald (N4: en agent, der proever igen, maa ikke skifte den kode, brugeren indsaetter).
+ */
+export function lavKodeudsteder({ nu = Date.now, levetid = KODE_LEVETID_MS } = {}) {
+  let kode = null, udloeb = 0;
+  const levende = () => (kode !== null && nu() < udloeb ? kode : null);
+  return {
+    /** Den levende kode (kanonisk) eller null. */
+    aktuel: levende,
+    /** Den levende kode, eller en ny. */
+    udsted() {
+      if (!levende()) { kode = P.lavParringskode(); udloeb = nu() + levetid; }
+      return { kode, udloebMs: udloeb };
+    },
+    /** Bruger koden: sand for den levende kode (én gang), ellers falsk. Synkron, saa to forsoeg aldrig begge faar den. */
+    brug(k) {
+      if (!k || levende() !== k) return false;
+      kode = null; udloeb = 0;
+      return true;
+    },
+  };
+}
+
+// ── Haandtrykket ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const AUTH_FRIST_MS = 10000;          // en forbindelse, der har faaet en udfordring, skal svare inden for 10 s
+const PARRING_FRIST_MS = 10 * 60000;  // en forbindelse, der venter paa en kode, lukkes efter 10 min uden en besked (udvidelsen forbinder igen)
+const MAKS_PARRINGSFORBINDELSER = 32;
+
+const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
+
+/**
+ * Haandtrykkets tilstand pr. forbindelse bor paa `conn.parring` (null = en forbindelse, der ikke har sagt `pairing: 1`: en gammel
+ * udvidelse eller en, der ikke har hilst endnu). Tilstande:
+ *   ny -> auth-sendt (serveren kender K) -> bevist
+ *   ny / auth-sendt (no_key) -> tilbudt -> pub (udvidelsens nogle er kommet) -> bevis-sendt (koden er brugt til et bevis) -> bevist
+ */
+export function lavParring({ lager = lavLager(), log = () => {}, nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
+  authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS } = {}) {
+  const udsteder = lavKodeudsteder({ nu, levetid: kodeLevetid });
+  const ventende = new Set();   // forbindelser, der er i gang med et haandtryk eller venter paa en kode (alle baner i denne proces)
+  let sidsteLagerFejl = null;
+
+  const tilstand = (c) => c.parring?.tilstand ?? null;
+  const erBevist = (c) => tilstand(c) === 'bevist';
+  const erGammel = (c) => !c.parring;
+  const erUparretKlar = (c) => TILSTANDE_UPARRET_KLAR.has(tilstand(c));
+
+  function send(conn, o) { try { conn.ws.send(JSON.stringify(o)); } catch {} }
+  function luk(conn, grund, kode = 1008) {
+    log(`Pairing connection closed: ${grund}`);
+    ryd(conn);
+    try { conn.ws.close(kode, grund.slice(0, 100)); } catch {}
+  }
+  function ryd(conn) {
+    if (conn.parring?.timer) { clearTimeout(conn.parring.timer); conn.parring.timer = null; }
+    ventende.delete(conn);
+  }
+  function saetFrist(conn, ms, grund) {
+    const p = conn.parring;
+    if (p.timer) clearTimeout(p.timer);
+    p.timer = setTimeout(() => luk(conn, grund), ms);
+    p.timer.unref?.();
+  }
+  const haandtrykFelter = (p) => ({ serverId: p.serverId, port: p.port, instans: p.instans, nonceE: p.nonceE, nonceS: p.nonceS });
+
+  // Tilbyder en parring: friske nonce og nogle, serverens offentlige noegle med. Bruges af en ukendt instans og efter no_key.
+  async function tilbyd(conn) {
+    const p = conn.parring;
+    p.nonceS = P.lavNonce();
+    p.noeglepar = await P.lavNoeglepar();
+    p.kHs = null; p.pubE = null; p.forslag = null;
+    p.tilstand = 'tilbudt';
+    saetFrist(conn, parringFrist, 'no message for 10 minutes while waiting for a pairing code');
+    send(conn, { type: 'pair_offer', v: P.PROTOKOL_VERSION, server_id: p.serverId, nonce_s: P.tilB64u(p.nonceS), pub_s: P.tilB64u(p.noeglepar.offentlig) });
+  }
+
+  async function start(conn, msg, port) {
+    const p = conn.parring;
+    const instans = msg.instance, nonceE = P.fraB64u(msg.nonce_e, 16);
+    if (!P.gyldigInstans(instans) || !nonceE) return luk(conn, 'the first message is not a valid pairing hello');
+    if (ventende.size >= MAKS_PARRINGSFORBINDELSER) return luk(conn, 'too many connections are waiting to pair', 1013);
+    const sid = lager.serverId();
+    if (sid.fejl) {
+      sidsteLagerFejl = { tekst: sid.fejl, tid: nu() };
+      return luk(conn, sid.fejl, 1011);
+    }
+    sidsteLagerFejl = null;
+    Object.assign(p, { serverId: sid.id, port, instans, nonceE });
+    ventende.add(conn);
+    const n = lager.noegle(instans);
+    if (n.K) {
+      p.nonceS = P.lavNonce();
+      p.kHs = await P.afledHaandtryksnoegle(await P.importerK(n.K));
+      const macS = await P.serverBevis(p.kHs, haandtrykFelter(p));
+      p.tilstand = 'auth-sendt';
+      saetFrist(conn, authFrist, 'no answer to the challenge');
+      send(conn, { type: 'auth', v: P.PROTOKOL_VERSION, server_id: p.serverId, nonce_s: P.tilB64u(p.nonceS), mac_s: P.tilB64u(macS) });
+      return;
+    }
+    // Ingen noegle (eller en fil, der ikke er til at stole paa): en parring tilbydes. En gammel noegle bliver, til en ny er fuldfoert.
+    await tilbyd(conn);
+  }
+
+  async function tjekAuth(conn, msg) {
+    const p = conn.parring;
+    const macE = P.fraB64u(msg.mac_e, 32);
+    if (!macE) return luk(conn, 'the proof is not valid');
+    if (!(await P.tjekUdvidelsesBevis(p.kHs, macE, haandtrykFelter(p)))) return luk(conn, 'the extension did not prove the key');
+    p.tilstand = 'bevist';
+    ryd(conn);
+    p.kHs = null;
+    send(conn, { type: 'auth_ok' });
+  }
+
+  async function laegBevis(conn) {
+    const p = conn.parring;
+    const kode = udsteder.aktuel();
+    if (!kode) { send(conn, { type: 'pair_refused', reason: 'no-code' }); return; }
+    const felter = { ...haandtrykFelter(p), pubE: p.pubE, pubS: p.noeglepar.offentlig };
+    const udskrift = P.parringsUdskrift(felter);
+    let ecdh;
+    try { ecdh = await P.ecdhHemmelighed(p.noeglepar.privat, p.pubE); } catch { return luk(conn, 'the public key is not valid'); }
+    const K = await P.parringsNoegle(ecdh, kode, udskrift);
+    const hs = await P.afledHaandtryksnoegle(await P.importerK(K));
+    const macS = await P.parMac(hs, P.ROLLE_PAR_SERVER, udskrift);
+    p.forslag = { K, hs, udskrift, macS, kode };
+    p.tilstand = 'bevis-sendt';
+    send(conn, { type: 'pair_proof', mac_s: P.tilB64u(macS) });
+  }
+
+  async function bekraeft(conn, msg) {
+    const p = conn.parring, f = p.forslag;
+    const macE = P.fraB64u(msg.mac_e, 32);
+    if (!macE) return luk(conn, 'the proof is not valid');
+    // Koden skal stadig leve og vaere den, beviset blev lavet med.
+    if (udsteder.aktuel() !== f.kode) {
+      p.tilstand = 'pub'; p.forslag = null;
+      send(conn, { type: 'pair_refused', reason: 'code-expired' });
+      return;
+    }
+    // N4: et forkert bevis lukker kun denne forbindelse. Koden lever videre, og et nyt kald giver den samme.
+    if (!(await P.tjekParMac(f.hs, macE, P.ROLLE_PAR_UDVIDELSE, f.udskrift, f.macS))) return luk(conn, 'the pairing proof is wrong');
+    // Koden bruges nu, synkront: to forbindelser kan ikke begge faa den.
+    if (!udsteder.brug(f.kode)) {
+      p.tilstand = 'pub'; p.forslag = null;
+      send(conn, { type: 'pair_refused', reason: udsteder.aktuel() ? 'code-expired' : 'code-used' });
+      return;
+    }
+    const gemt = lager.gemParring(p.instans, f.K);
+    if (!gemt.ok) {
+      log(`The pairing could not be saved: ${gemt.aarsag}`);
+      send(conn, { type: 'pair_refused', reason: 'store-failed' });
+      return luk(conn, 'the pairing could not be saved', 1011);
+    }
+    const macOk = await P.parMac(f.hs, P.ROLLE_PAR_KVITTERING, f.udskrift, f.macS, macE);
+    p.tilstand = 'bevist';
+    p.forslag = null;
+    ryd(conn);
+    send(conn, { type: 'pair_ok', mac_ok: P.tilB64u(macOk) });
+    log(`Paired the extension instance ${p.instans}.`);
+    // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode.
+    for (const c of ventende) {
+      if (c !== conn && erUparretKlar(c)) { c.parring.tilstand = 'pub'; c.parring.forslag = null; send(c, { type: 'code_used' }); }
+    }
+  }
+
+  async function trin(conn, msg, port, videre) {
+    const p = conn.parring;
+    if (conn.ws.readyState !== 1) return;
+    // Efter beviset er det de gamle beskeder igen (fuld hilsen, aftryk, svar). En fuld hilsen skal baere samme instans.
+    if (p.tilstand === 'bevist') {
+      if (msg.type === 'hello' && !conn.harHilst && msg.instance !== p.instans) return luk(conn, 'the full hello names another installation');
+      return videre(msg);
+    }
+    switch (msg.type) {
+      case 'hello':
+        if (p.tilstand === 'ny') {
+          if (msg.pairing !== 1) return luk(conn, 'this pairing version is not supported');
+          return start(conn, msg, port);
+        }
+        return;   // en anden hilsen midt i haandtrykket er ikke en del af det
+      case 'auth_e':
+        if (p.tilstand === 'auth-sendt') return tjekAuth(conn, msg);
+        return;
+      case 'no_key':
+        // N1: udvidelsen har ingen noegle til dette server-id. Instansen regnes for uparret paa banen og faar et tilbud. Intet slettes.
+        if (p.tilstand === 'auth-sendt') return tilbyd(conn);
+        return;
+      case 'pair_pub': {
+        if (p.tilstand !== 'tilbudt') return;
+        const pubE = P.fraB64u(msg.pub_e, 65);
+        if (!pubE || pubE[0] !== 4) return luk(conn, 'the public key is not valid');
+        p.pubE = pubE; p.tilstand = 'pub';
+        return;
+      }
+      case 'pair_ready':
+        if (p.tilstand === 'pub' || p.tilstand === 'bevis-sendt') return laegBevis(conn);
+        return;
+      case 'pair_confirm':
+        if (p.tilstand === 'bevis-sendt') return bekraeft(conn, msg);
+        return;
+      default:
+        return;   // intet andet gaar igennem, foer forbindelsen er bevist: ingen kommandosvar, ingen terminate, ingen hilsen
+    }
+  }
+
+  return {
+    lager,
+    kodeudsteder: udsteder,
+    erBevist, erGammel, erUparretKlar,
+
+    /** Den gamle besked-vej (videre) eller haandtrykket: alt paa en forbindelse koeres efter hinanden. */
+    modtag(conn, msg, port, videre) {
+      if (!conn.parring) {
+        if (!(msg.type === 'hello' && !conn.harHilst && msg.pairing !== undefined && msg.pairing !== null)) return videre(msg);
+        conn.parring = { tilstand: 'ny', koe: Promise.resolve(), timer: null };
+      }
+      const p = conn.parring;
+      p.koe = p.koe.then(() => trin(conn, msg, port, videre)).catch((e) => {
+        log(`Pairing error: ${e?.message || e}`);
+        luk(conn, 'internal error in the pairing handshake', 1011);
+      });
+    },
+
+    /** Forbindelsen er lukket. */
+    lukket(conn) { ryd(conn); },
+
+    /**
+     * Gaten (liveConnections): kun beviste forbindelser, og gamle (uden `pairing`), saa laenge maskinen ikke har fuldfoert en parring
+     * OG ingen uparret, parringsklar forbindelse staar paa banen (den gaar forud for en gammel, N3). Flaget laeses ved hvert kald.
+     */
+    filtrer(aabne) {
+      const flag = lager.maskinenHarParret();
+      const uparret = aabne.some(erUparretKlar);
+      return aabne.filter((c) => erBevist(c) || (erGammel(c) && !flag && !uparret));
+    },
+
+    /** Gamle forbindelser, der er afvist af gaten, og som en agent derfor ikke kan bruge (efter en fuldfoert parring eller foran en uparret). */
+    afviste(aabne) {
+      const flag = lager.maskinenHarParret();
+      const uparret = aabne.some(erUparretKlar);
+      return flag || uparret ? aabne.filter(erGammel) : [];
+    },
+
+    uparredeKlare(aabne) { return aabne.filter(erUparretKlar); },
+
+    /** Koden til agentens svar (2 minutter, samme kode, indtil den er brugt). */
+    kodeTilKald() {
+      const { kode, udloebMs } = udsteder.udsted();
+      return { kode, tekst: P.formaterKode(kode), sekunder: Math.max(1, Math.ceil((udloebMs - nu()) / 1000)) };
+    },
+
+    /** Hvorfor haandtryk ikke kan gennemfoeres (lageret er ikke til at bruge), hvis det var den seneste grund. */
+    lagerFejl() { return sidsteLagerFejl; },
+    ventendeAntal() { return ventende.size; },
+  };
+}
