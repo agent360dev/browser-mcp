@@ -212,7 +212,7 @@ test('en falsk tjeneste, der tilbyder en parring for et server-id, udvidelsen ha
   assert.deepEqual(typer(f), ['hello'], 'udvidelsen svarede paa en parring for et server-id, den har en noegle til');
   assert.equal(kommandoer(b).length, 0);
   const st = await b.status();
-  assert.deepEqual(st.afviste, [{ port: B, server: proces.serverId().slice(0, 8) }]);
+  assert.deepEqual(st.afviste, [{ port: B, server: proces.serverId().slice(0, 8), bevistPaa: A }], 'popuppen faar ikke at vide, at en forbindelse med serverens id er bevist lige nu (review R1a)');
   assert.deepEqual(st.alarmer, [], 'en afvist parring er ikke en falsk server');
   assert.deepEqual(st.venter, []);
   // Selv en kode kan ikke tvinge den igennem: der venter intet at sende den til.

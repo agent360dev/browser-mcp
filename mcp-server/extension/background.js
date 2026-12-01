@@ -5605,11 +5605,12 @@ function parringsBesked(msg) {
 }
 
 // Parringens maerke paa ikonet: mens en forbindelse venter paa en kode, staar der PAIR. Stop-maerket gaar foer, og antallet vender tilbage, naar
-// ingen venter laengere (ws_status).
+// ingen venter laengere (ws_status). Review R1c: er en forbindelse BEVIST (antalBevist > 0), vises ingen opfordring paa ikonet - en falsk server
+// kan tilbyde en parring under den aegte servers id, og et PAIR med «paste it» ville goere ham arbejdet; advarslen staar i popuppen.
 let parringVenter = 0;
 let parringsTitelSat = false;
-function malParringsMaerke() {
-  if (parringVenter <= 0 || pausetNu) return false;
+function malParringsMaerke(antalBevist = 0) {
+  if (parringVenter <= 0 || antalBevist > 0 || pausetNu) return false;
   try {
     chrome.action.setBadgeText({ text: 'PAIR' }); chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
     chrome.action.setTitle({ title: 'Agent360 Browser MCP - waiting for a pairing code. Open this popup and paste it.' });
@@ -5733,11 +5734,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     parringVenter = Number(msg.venter) || 0;
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
     if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
-    if (malParringsMaerke()) { /* en parring venter paa en kode: PAIR i stedet for antallet */ } else
+    if (malParringsMaerke(count)) { /* en parring venter paa en kode og ingen forbindelse er bevist: PAIR i stedet for antallet */ } else
     if (count > 0) {
       chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
     }
-    if (parringVenter <= 0 && parringsTitelSat) {
+    if ((parringVenter <= 0 || count > 0) && parringsTitelSat) {
       parringsTitelSat = false;
       try { if (!pausetNu) chrome.action.setTitle({ title: '' }); } catch { /* intet ikon i proever */ }
     }

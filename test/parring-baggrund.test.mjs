@@ -114,20 +114,38 @@ const maerke = (u) => u.optager.sidste('action.setBadgeText')?.args[0].text;
 const farve = (u) => u.optager.sidste('action.setBadgeBackgroundColor')?.args[0].color;
 const status = (u, o) => u.fyr('runtime.onMessage', { type: 'ws_status', ...o }, {}, () => {});
 
-test('ikonet viser PAIR i rav, mens en forbindelse venter paa en kode - ogsaa naar andre er forbundet - og antallet vender tilbage', async () => {
+test('ikonet viser PAIR i rav, mens en forbindelse venter paa en kode og ingen er bevist, og antallet vender tilbage', async () => {
   const u = indlaesUdvidelse();
   await status(u, { connected: false, count: 0, ports: [], venter: 1 });
   assert.equal(maerke(u), 'PAIR');
   assert.equal(farve(u), '#f59e0b');
   assert.match(u.optager.sidste('action.setTitle').args[0].title, /waiting for a pairing code/);
-  await status(u, { connected: true, count: 2, ports: [1, 2], venter: 1 });
-  assert.equal(maerke(u), 'PAIR', 'antallet overskrev parringsmaerket');
+  // En forbindelse bliver bevist, mens en anden stadig venter: opfordringen forsvinder, og antallet, i groent, tager over (review R1c).
+  await status(u, { connected: true, count: 1, ports: [1], venter: 1 });
+  assert.equal(maerke(u), '1', 'PAIR og opfordringen staar paa ikonet, mens en bevist forbindelse koerer');
+  assert.equal(farve(u), '#22c55e');
+  assert.equal(u.optager.sidste('action.setTitle').args[0].title, '', 'titlen med «paste it» blev staaende, mens en forbindelse er bevist');
+  await status(u, { connected: false, count: 0, ports: [], venter: 1 });
+  assert.equal(maerke(u), 'PAIR', 'PAIR kom ikke tilbage, da ingen forbindelse var bevist laengere');
+  assert.match(u.optager.sidste('action.setTitle').args[0].title, /waiting for a pairing code/);
   await status(u, { connected: true, count: 2, ports: [1, 2], venter: 0 });
   assert.equal(maerke(u), '2');
   assert.equal(farve(u), '#22c55e');
   assert.equal(u.optager.sidste('action.setTitle').args[0].title, '', 'titlen blev staaende efter parringen');
   await status(u, { connected: false, count: 0, ports: [], venter: 0 });
   assert.equal(maerke(u), '');
+});
+
+test('R1c: en bevist forbindelse og en ventende parring: ikonet viser antallet og ingen opfordring - ogsaa naar parringen kommer EFTER beviset', async () => {
+  const u = indlaesUdvidelse();
+  await status(u, { connected: true, count: 2, ports: [1, 2], venter: 1 });
+  assert.equal(maerke(u), '2', 'antallet blev overskrevet af PAIR, selv om to forbindelser er bevist');
+  assert.equal(farve(u), '#22c55e');
+  const titler = u.optager.til('action.setTitle').map((k) => k.args[0].title);
+  assert.ok(titler.every((t) => !/paste it/.test(t)), `titlen opfordrer til at indsaette en kode, mens en forbindelse er bevist: ${JSON.stringify(titler)}`);
+  // Popuppen faar stadig at vide, at noget venter (advarslen staar der).
+  const lagret = u.optager.til('storage.local.set').map((k) => k.args[0]).filter((o) => 'mcpVenter' in o);
+  assert.equal(lagret.at(-1).mcpVenter, 1);
 });
 
 test('stop-maerket gaar foer parringsmaerket, og popuppen faar at vide (chrome.storage), hvor mange der venter', async () => {

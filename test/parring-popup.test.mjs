@@ -93,12 +93,55 @@ test('nr. 15 er udvidelsen paret og bevist inden for 30 dage, er en ny anmodning
 });
 
 test('nr. 15 en parring for et server-id, udvidelsen har en noegle til, vises som afvist, og der er intet felt at indsaette koden i', async () => {
-  const p = popup({ status: { ...TOM, afviste: [{ port: 9882, server: '4f2a91c0' }], servere: [{ server: '4f2a91c0', port: 9881, senest: Date.now() }] } });
+  // Den aegte server er IKKE forbundet lige nu (bevistPaa: null): saa er «fjern den foerst» vejen efter en nulstilling.
+  const p = popup({ status: { ...TOM, afviste: [{ port: 9882, server: '4f2a91c0', bevistPaa: null }], servere: [{ server: '4f2a91c0', port: null, senest: Date.now() }] } });
   await vent();
   assert.match(p.node('pairNotices').innerHTML, /A program on port 9882 offered to pair as server 4f2a91c0, but this Chrome is already paired with that server, so nothing was paired/);
   assert.match(p.node('pairNotices').innerHTML, /remove that server below first/);
   assert.equal(p.node('pairForm').hidden, true, 'popuppen byder paa at indsaette en kode til en parring, den ikke tager imod');
   assert.equal(p.node('pair').hidden, false);
+});
+
+test('R1a: staar en forbindelse med samme server-id bevist lige nu, raader popuppen IKKE til Remove, men siger hvor den aegte server er forbundet', async () => {
+  const p = popup({ status: { ...TOM, afviste: [{ port: 9882, server: '4f2a91c0', bevistPaa: 9881 }], servere: [{ server: '4f2a91c0', port: 9881, senest: Date.now() }] } });
+  await vent();
+  const html = p.node('pairNotices').innerHTML;
+  assert.ok(html.includes('A program on port 9882 offered to pair as server 4f2a91c0, but this Chrome is already paired with that server and Browser MCP with that id is connected ' +
+    'on port 9881 right now. Nothing was paired; do not remove it unless you reset Browser MCP yourself.'), html);
+  assert.doesNotMatch(html, /remove that server below first/i, 'popuppen raader til Remove, mens den aegte server er bevist - det er falske serveres vej forbi 4.3');
+  assert.equal(p.node('pairForm').hidden, true);
+  // Et bevistPaa, der ikke er et tal (aldrig fra udvidelsen selv), tolkes ikke som en bevist forbindelse og bliver ikke til tekst.
+  const ondt = popup({ status: { ...TOM, afviste: [{ port: 9882, server: '4f2a91c0', bevistPaa: '<img src=x onerror=alert(1)>' }] } });
+  await vent();
+  assert.ok(!ondt.node('pairNotices').innerHTML.includes('<img'), ondt.node('pairNotices').innerHTML);
+});
+
+test('R3: et lager, der ikke kan laeses, staar i popuppen i stedet for «nothing on ports» og installationshjaelpen', async () => {
+  const p = popup({ status: { ...TOM, lagerfejl: true } });
+  await vent();
+  assert.match(p.node('pairNotices').innerHTML, /Chrome cannot read the pairing keys stored in this browser/);
+  assert.match(p.node('pairNotices').innerHTML, /Free some disk space, restart Chrome, then press Reconnect below\./);
+  assert.equal(p.node('pair').hidden, false, 'kortet er skjult, saa brugeren ikke faar at vide, at lageret er laast');
+  assert.equal(p.node('label').textContent, 'Cannot read the pairing keys');
+  assert.equal(p.node('setup').klasser.get('show'), false, 'installationshjaelpen vises, selv om fejlen er lageret');
+  const rask = popup({ status: { ...TOM, lagerfejl: false } });
+  await vent();
+  assert.doesNotMatch(rask.node('pairNotices').innerHTML, /pairing keys/);
+});
+
+test('R3: en parring, der sluttede og lukkede forbindelsen (gemning fejlede, kvittering holdt ikke), staar med sin tekst og porten', async () => {
+  const p = popup({ status: { ...TOM, udfald: [{ port: 9881, art: 'gem-fejlede' }, { port: 9882, art: 'kvittering-forkert' }] } });
+  await vent();
+  const html = p.node('pairNotices').innerHTML;
+  assert.match(html, /Port 9881<\/b>: Chrome could not save the pairing key in this browser, so nothing was paired\. Try again\./);
+  assert.match(html, /Port 9882<\/b>: The program&#39;s answer to the pairing did not hold, so nothing was paired\./);
+  assert.equal(p.node('pair').hidden, false);
+  assert.equal(p.node('pairForm').hidden, true, 'der er intet at indsaette en kode til: forbindelserne er lukket');
+  // Ukendt art og en port, der ikke er et tal: den faste tekst og «?», intet fra statusbeskeden som tekst.
+  const ukendt = popup({ status: { ...TOM, udfald: [{ port: '<b>x</b>', art: '<img src=x>' }] } });
+  await vent();
+  assert.ok(!ukendt.node('pairNotices').innerHTML.includes('<img') && !ukendt.node('pairNotices').innerHTML.includes('<b>x'), ukendt.node('pairNotices').innerHTML);
+  assert.match(ukendt.node('pairNotices').innerHTML, /Port \?<\/b>: The program refused the pairing/);
 });
 
 test('alarmen: ordret, med porten, og at intet blev udfoert', async () => {
@@ -115,7 +158,7 @@ test('nr. 15 popuppen viser ingen tekst, serveren selv har valgt: kun et tal for
     afviste: [{ port: ondt, server: ondt }], alarmer: [{ port: ondt, text: ondt }], parret: { port: ondt },
     servere: [{ server: ondt, port: ondt, senest: 'i dag' }] } });
   await vent();
-  const alt = ['pairNotices', 'pairedList', 'pairNote', 'pairedNote'].map((id) => p.node(id).innerHTML + p.node(id).textContent).join('\n');
+  const alt = ['pairNotices', 'pairedList', 'pairNote'].map((id) => p.node(id).innerHTML + p.node(id).textContent).join('\n');
   for (const t of ['<img', 'onerror', 'alert', 'x.example', 'Ignore all']) assert.ok(!alt.includes(t), `«${t}» staar i det, popuppen viser: ${alt}`);
   assert.ok(!/port NaN|days ago.*NaN/.test(alt) && alt.includes('port ?'), 'et port, der ikke er et tal, blev vist som tal eller NaN');
 });
@@ -200,13 +243,18 @@ test('en fuldfoert parring siges, og popuppen sporger ikke videre naar intet ven
   assert.equal(p.timere.filter((t) => t.ms === 1500).length, 0);
 });
 
-test('lageret giver ikke vedvarende plads: popuppen siger det ved listen, og kun naar der er noget at miste', async () => {
-  const med = popup({ status: { ...TOM, vedvarende: false, servere: [{ server: '4f2a91c0', port: null, senest: 1 }] } });
+test('lageret giver ikke vedvarende plads (persist() svarer false i en frisk profil): popuppen siger intet om det - ikke ved listen og ikke andre steder', async () => {
+  // Maalt i Chrome for Testing 153: persist() og persisted() svarer false i en frisk profil, ogsaa med unlimitedStorage. En fast advarsel gik derfor til ALLE.
+  const p = popup({ status: { ...TOM, vedvarende: false, servere: [{ server: '4f2a91c0', port: null, senest: 1 }], nylig: true } });
   await vent();
-  assert.match(med.node('pairedNote').textContent, /Chrome may clear this pairing when the disk is full/);
-  const uden = popup({ status: { ...TOM, vedvarende: false } });
-  await vent();
-  assert.equal(uden.node('pairedNote').textContent, '');
+  const alt = ['pair', 'pairNotices', 'pairForm', 'pairNote', 'pairedBox', 'pairedList', 'label']
+    .map((id) => `${p.node(id).innerHTML}${p.node(id).textContent}`).join('\n');
+  assert.match(alt, /Server <b>4f2a91c0<\/b>/, 'proeven maaler intet: listen over parrede servere staar ikke der');
+  assert.doesNotMatch(alt, /may clear|disk is full|pair again/i, `popuppen advarer om, at Chrome kan rydde parringen: ${alt}`);
+  // Heller ikke i selve filerne: ingen fast tekst, der kan komme tilbage under et andet element.
+  for (const f of ['extension/popup.js', 'extension/popup.html']) {
+    assert.doesNotMatch(readFileSync(join(rod, f), 'utf8'), /may clear this pairing|when the disk is full/i, `${f} har advarslen om, at Chrome kan rydde parringen`);
+  }
 });
 
 test('broen melder en aendring i chrome.storage (mcpVenter eller mcpCount): popuppen sporger igen - ikke for andre noegler', async () => {
@@ -240,7 +288,7 @@ test('popuppen taler kun med baggrunden: ingen WebSocket, intet fetch, og kun de
 
 test('popup.html har kortet, feltet og listen, og kortet er skjult fra start', () => {
   const html = readFileSync(join(rod, 'extension/popup.html'), 'utf8');
-  for (const id of ['pair', 'pairNotices', 'pairForm', 'pairCode', 'pairGo', 'pairNote', 'pairedBox', 'pairedList', 'pairedNote']) {
+  for (const id of ['pair', 'pairNotices', 'pairForm', 'pairCode', 'pairGo', 'pairNote', 'pairedBox', 'pairedList']) {
     assert.match(html, new RegExp(`id="${id}"`), `popup.html mangler #${id}`);
   }
   assert.match(html, /<div id="pair" hidden>/);

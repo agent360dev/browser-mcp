@@ -21,8 +21,12 @@ export class FalskIDB {
       let base = this.baser.get(navn);
       const ny = !base;
       if (ny) { base = { version, stores: new Map() }; this.baser.set(navn, base); }
+      // Som i Chrome: en aaben med et hoejere versionsnummer end det gemte kalder onupgradeneeded (med oldVersion), og lageret faar nummeret.
+      const gammel = ny ? 0 : base.version;
+      const opgrader = ny || version > base.version;
+      if (opgrader) base.version = version;
       req.result = lavDb(this, base);
-      if (ny) req.onupgradeneeded?.({ target: req });
+      if (opgrader) req.onupgradeneeded?.({ target: req, oldVersion: gammel, newVersion: version });
       req.onsuccess?.({ target: req });
     }, 0);
     return req;
@@ -51,6 +55,7 @@ export class FalskIDB {
 function lavDb(idb, base) {
   const db = {
     onversionchange: null, onclose: null,
+    objectStoreNames: { contains: (n) => base.stores.has(n) },
     close() {},
     createObjectStore(navn, { keyPath }) {
       const s = { keyPath, data: new Map() };

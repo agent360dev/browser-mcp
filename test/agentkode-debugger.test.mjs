@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { indlaesUdvidelse, ROD, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
@@ -849,7 +849,16 @@ test('agentens kode faar kun det, der er TILBAGE af budgettet - ikke en ny fuld 
 
 // ── Kilden: ingen strengkompilering i udvidelsen, intet activeTab ─────────────
 
-const UDV_FILER = ['background.js', 'offscreen.js', 'popup.js', 'popup.html', 'offscreen.html'];
+// Review R2 (2b): parring-protokol.js er udvidelsens kode, offscreen-dokumentet indlaeser; vagten laeste den ikke, saa en senere new Function eller eval dér
+// var gaaet forbi. Hver .js- og .html-fil i udvidelsen er med (se «alle filer» nedenfor), saa den naeste nye fil ikke kan snige sig udenom.
+const UDV_FILER = ['background.js', 'offscreen.js', 'parring-protokol.js', 'popup.js', 'popup.html', 'offscreen.html'];
+
+test('vagten mod strengkompilering laeser HVER .js- og .html-fil i udvidelsen, ogsaa dem en senere ændring tilfoejer (begge kopier)', () => {
+  for (const mappe of ['extension', 'mcp-server/extension']) {
+    const paaDisk = readdirSync(join(ROD, mappe)).filter((f) => /\.(js|mjs|html)$/.test(f)).sort();
+    assert.deepEqual(paaDisk, [...UDV_FILER].sort(), `${mappe} har kode, som vagten mod eval og new Function ikke laeser (eller en fil, der ikke findes)`);
+  }
+});
 
 // 1.35 (#188, del 2b): offscreen.js henter parring-protokol.js med import('./parring-protokol.js'): en fast, relativ sti til en fil i udvidelsen selv. Det er ikke
 // kompilering af en streng, nogen kan styre. Vagten tillader KUN den form (et bogstavligt './navn.js'); enhver anden import( - en variabel, en

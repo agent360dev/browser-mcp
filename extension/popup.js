@@ -170,16 +170,29 @@ function renderPairing(r) {
   const venter = Array.isArray(r.venter) ? r.venter : [];
   const afviste = Array.isArray(r.afviste) ? r.afviste : [];
   const alarmer = Array.isArray(r.alarmer) ? r.alarmer : [];
+  const udfald = Array.isArray(r.udfald) ? r.udfald : [];
   const servere = Array.isArray(r.servere) ? r.servere : [];
   const port = (x) => esc(Number.isInteger(x.port) ? x.port : '?');
   const id = (x) => esc(String(x.server || '').slice(0, 8));
   const rows = [];
   if (r.parret) rows.push(`<p class="ok">Paired. Browser MCP on port ${port(r.parret)} is connected.</p>`);
+  // The key store cannot be read: say so, instead of "nothing on ports" and the install help (the extension closes every connection then).
+  if (r.lagerfejl === true) {
+    rows.push('<p class="warn">Chrome cannot read the pairing keys stored in this browser (its storage may be full or blocked), so Browser MCP cannot connect. ' +
+      'Free some disk space, restart Chrome, then press Reconnect below.</p>');
+  }
   for (const a of alarmer) rows.push(`<p class="warn">A program on port ${port(a)} claimed to be the Browser MCP server and was refused. Nothing was run.</p>`);
   for (const a of afviste) {
-    rows.push(`<p class="warn">A program on port ${port(a)} offered to pair as server ${id(a)}, but this Chrome is already paired with that server, ` +
-      'so nothing was paired. If you reset Browser MCP on purpose, remove that server below first.</p>');
+    // A connection with that very server id is proved right now: the offer comes from another program, so never advise «Remove» (it would let the
+    // offer in on the next try). Only when the real server is not connected is «remove it first» the way after a reset.
+    const bevistPaa = Number.isInteger(a.bevistPaa) ? a.bevistPaa : null;
+    rows.push(`<p class="warn">A program on port ${port(a)} offered to pair as server ${id(a)}, but this Chrome is already paired with that server` +
+      (bevistPaa !== null
+        ? ` and Browser MCP with that id is connected on port ${esc(bevistPaa)} right now. Nothing was paired; do not remove it unless you reset Browser MCP yourself.</p>`
+        : ', so nothing was paired. If you reset Browser MCP on purpose, remove that server below first.</p>'));
   }
+  // A pairing that ended and closed its connection (the receipt did not hold, or the key could not be saved) keeps its row for a minute.
+  for (const u of udfald) rows.push(`<p class="warn"><b>Port ${port(u)}</b>: ${esc(PAIR_TEXT[u.art] || PAIR_TEXT.afvist)}</p>`);
   if (venter.length && r.nylig) {
     // 4.3 (T6): already paired and proved within 30 days: a new request is a warning, with the port.
     rows.push('<p class="warn">This Chrome is already paired with Browser MCP on this computer. ' +
@@ -199,13 +212,18 @@ function renderPairing(r) {
     document.getElementById('label').textContent = 'Waiting for a pairing code';
     document.getElementById('setup').classList.toggle('show', false);
   }
+  if (r.lagerfejl === true) {
+    document.getElementById('label').textContent = 'Cannot read the pairing keys';
+    document.getElementById('setup').classList.toggle('show', false);
+  }
 
   document.getElementById('pairedBox').hidden = servere.length === 0;
   document.getElementById('pairedList').innerHTML = servere.map((s) => (
     `<div class="paired-card"><span>Server <b>${id(s)}</b><br>${s.port ? `connected on port ${port(s)}` : 'not connected now'} · proved ${esc(daysAgo(s.senest))}</span>` +
     `<button data-fjern="${id(s)}">Remove</button></div>`)).join('');
-  document.getElementById('pairedNote').textContent = servere.length && r.vedvarende === false
-    ? 'Chrome may clear this pairing when the disk is full. If that happens, pair again.' : '';
+  // Nothing is said about Chrome clearing the pairing on a full disk: navigator.storage.persist() answers false in a fresh profile even with unlimitedStorage (measured in
+  // Chrome for Testing 153), so a fixed warning would go to every user. A pairing that is really lost needs no text: the extension has no key, the server offers a
+  // pairing (no_key), and the row «Waiting for a code» with the code field is there.
 }
 
 let pairNoteUntil = 0;

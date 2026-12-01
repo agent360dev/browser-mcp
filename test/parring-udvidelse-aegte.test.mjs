@@ -3,6 +3,7 @@
  * WebSocket. Det er flowet fra design 7 nr. 14, saa langt det kan proeves uden Chrome:
  *   - parring med koden (agentens pairing-needed -> koden indsaettes som i popuppen -> kommandoer), og en ny forbindelse UDEN en ny kode
  *   - forskerens proeve (nr. 1), nu fra udvidelsens side: en falsk 426-tjeneste paa en anden port i spaendet afvises, og intet udfoeres
+ *   - forskerens proeve (nr. 3, review 2b): en falsk 426-tjeneste, der TILBYDER parring, mens brugeren indsaetter den aegte kode, bliver ikke parret
  *   - «Remove» og en ny parring
  * Det, der IKKE proeves her, er Chrome selv: popuppens knapper, den rigtige IndexedDB, service workerens afsender-adresse og ikonet.
  */
@@ -138,6 +139,82 @@ test('nr. 1 forskerens proeve, fra udvidelsens side: en falsk 426-tjeneste paa e
   await vent(300);
   assert.equal(fik.length, 1, 'scanneren forbandt til den falske tjeneste igen med det samme');
   assert.equal((await b.status()).alarmer.length, 1, 'alarmen blev sagt flere gange');
+});
+
+test('nr. 3 forskerens proeve (review 2b): en falsk 426-tjeneste, der TILBYDER parring, mens brugeren indsaetter den aegte kode, parres ikke, intet udfoeres, og den aegte parring lykkes', async () => {
+  // To varianter af den falske tjeneste: den bruger den aegte servers id (det staar i hvert svar, og er det, der goer «Remove» farligt), eller et opfundet.
+  for (const variant of ['den aegte servers id', 'et opfundet id']) {
+    const { s, port, foerste, b } = await opsaetning();
+    await b.ctx.scanPorts();
+    const krav = await foerste;
+    assert.equal(krav.json?.error, 'pairing-needed', krav.tekst);
+    const aegteId = b.forb(paaPorten(b, port)).serverId;
+    assert.match(aegteId, /^[0-9a-f]{32}$/, 'udvidelsen kender ikke den aegte servers id, foer koden er indsat');
+    const falskId = variant === 'den aegte servers id' ? aegteId : 'f'.repeat(32);
+
+    // Den falske tjeneste: tilbyder en parring med en ægte offentlig noegle (saa udvidelsen kan regne), og naar den hoerer pair_ready, goer den, hvad den kan,
+    // uden koden: et bevis, en kvittering, et auth_ok og en kommando.
+    const falskPort = [s.base, s.base + 1, s.base + 2, s.base + 3, s.base + 4].find((p) => p !== port);
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: falskPort });
+    lukkes.push(() => { for (const c of wss.clients) c.terminate(); wss.close(); });
+    await new Promise((ok, fejl) => { wss.once('listening', ok); wss.once('error', fejl); });
+    const fik = [];
+    wss.on('connection', (ws) => {
+      const f = { beskeder: [], lukket: false };
+      fik.push(f);
+      ws.on('close', () => { f.lukket = true; });
+      ws.on('error', () => {});
+      ws.on('message', async (d) => {
+        const m = JSON.parse(String(d));
+        f.beskeder.push(m);
+        if (m.type === 'hello') {
+          const par = await P.lavNoeglepar();
+          ws.send(JSON.stringify({ type: 'pair_offer', v: 1, server_id: falskId, nonce_s: P.tilB64u(P.lavNonce()), pub_s: P.tilB64u(par.offentlig) }));
+        } else if (m.type === 'pair_ready') {
+          ws.send(JSON.stringify({ type: 'pair_proof', mac_s: P.tilB64u(P.tilfaeldige(32)) }));
+          ws.send(JSON.stringify({ type: 'pair_ok', mac_ok: P.tilB64u(P.tilfaeldige(32)) }));
+          ws.send(JSON.stringify({ type: 'auth_ok' }));
+          ws.send(JSON.stringify({ id: 99, method: 'get_cookies', params: { domain: 'example.com' } }));
+        }
+      });
+    });
+    await b.ctx.scanPorts();
+    await venteTil(() => tilstandPaa(b, falskPort) === 'tilbud' && tilstandPaa(b, port) === 'tilbud', 8000);
+    assert.equal((await b.status()).venter.length, 2, `${variant}: begge forbindelser venter paa en kode`);
+
+    // Brugeren indsaetter den aegte kode (port: null, som popuppen goer): den naar BEGGE forbindelser.
+    const r = await indsaet(b, krav, null);
+    assert.deepEqual(r.sendt.sort(), [port, falskPort].sort(), `${variant}: koden naaede ikke begge ventende forbindelser`);
+    await venteTil(() => tilstandPaa(b, port) === 'bevist', 8000);
+    await vent(300);
+
+    // Den falske tjeneste fik hilsen, pair_pub og pair_ready - og ingen bekraeftelse, ingen fuld hilsen, ingen noegle.
+    const typer = fik.flatMap((f) => f.beskeder).filter((m) => m.type).map((m) => m.type);
+    assert.ok(typer.includes('pair_ready'), `${variant}: proeven maaler ikke noget: den falske tjeneste fik aldrig koden at vide (${typer})`);
+    assert.ok(!typer.includes('pair_confirm'), `${variant}: udvidelsen bekraeftede en parring, som den falske tjeneste ikke kunne bevise (${typer})`);
+    assert.deepEqual(typer.filter((t, i) => typer.indexOf(t) === i).sort(), ['hello', 'pair_pub', 'pair_ready'], `${variant}: den falske tjeneste fik mere end de tre beskeder (${typer})`);
+    for (const ord of ['arbejde', '1.35.0', 'batch_safe', 'kode']) assert.ok(!JSON.stringify(fik.flatMap((f) => f.beskeder)).includes(ord), `${variant}: den falske tjeneste fik «${ord}»`);
+    assert.equal(b.sendt('mcp_command').filter((m) => m.port === falskPort || m.method === 'get_cookies').length, 0, `${variant}: en kommando fra den falske tjeneste blev udfoert`);
+    assert.notEqual(tilstandPaa(b, falskPort), 'bevist', `${variant}: den falske forbindelse blev bevist`);
+    // Kun den aegte servers noegle er gemt (aldrig en under det falske id), og kun den aegte forbindelse er parret og tæller.
+    assert.deepEqual(b.idb.alle('bmcp-parring', 'noegler').map((n) => n.serverId), [aegteId], `${variant}: der blev gemt en noegle for den falske tjeneste`);
+    const st = await b.status();
+    assert.deepEqual(st.parret, { port });
+    assert.equal(b.sendt('ws_status').at(-1).count, 1, `${variant}: den falske forbindelse blev talt`);
+    // Den aegte parring virker: agentens kald gaar igennem paa den aegte port.
+    const k = await s.kald('browser_list_tabs');
+    assert.equal(k.isError, false, k.tekst);
+    assert.equal(k.json.port, port);
+    if (variant === 'den aegte servers id') {
+      // Bruger den falske tjeneste den aegte servers id, lukkes den af den nye noegle og forsoeger igen: nu er det en afvist parring, og popuppen faar
+      // at vide, at den aegte server er forbundet (R1a) - saa den ikke raader til «Remove».
+      await b.ctx.scanPorts();
+      await venteTil(() => tilstandPaa(b, falskPort) === 'tilbud-afvist', 8000);
+      assert.deepEqual((await b.status()).afviste, [{ port: falskPort, server: aegteId.slice(0, 8), bevistPaa: port }]);
+    } else {
+      assert.ok(['tilbud', 'kode-sendt'].includes(tilstandPaa(b, falskPort)), `${variant}: tilstanden er ${tilstandPaa(b, falskPort)}`);
+    }
+  }
 });
 
 test('nr. 14 (uden Chrome) «Remove» og en ny parring: serveren giver en ny kode, og begge chats bevises igen', async () => {

@@ -231,7 +231,17 @@ const AFVIST_PAUSE_MS = 30000;
 const PARRET_NYLIG_MS = 30 * 24 * 3600 * 1000;  // 4.3: «paret og bevist inden for 30 dage»
 const SENEST_OPDATERES_EFTER_MS = 3600 * 1000;  // «senest bevist» skrives hoejst én gang i timen pr. server
 let sidsteParring = null;                       // { port, tid }: en parring blev gennemfoert for nylig (popuppen siger det)
-let vedvarendeLager = null;                     // svaret paa navigator.storage.persist(): true, false eller ukendt (null)
+let vedvarendeLager = null;                     // svaret paa navigator.storage.persist(): true, false eller ukendt (null). Kun i status: popuppen siger intet om det
+// Review R3: lukker en forbindelse paa grund af lageret, forsvinder dens raekke. Derfor huskes udfaldet pr. port i et minut, og en lagerfejl
+// har sit eget felt i status, som popuppen viser i stedet for installationshjaelpen.
+const UDFALD_MS = 60000;
+const udfald = new Map();                       // port -> { art, tid }: «kvittering-forkert» eller «gem-fejlede» (forbindelsen er lukket)
+let lagerFejlTid = 0;                           // sidste gang noeglelageret ikke kunne laeses
+function husUdfald(port, art) { udfald.set(port, { art, tid: Date.now() }); }
+function noterLagerFejl(e) {
+  lagerFejlTid = Date.now();
+  console.warn('[Offscreen] the key store cannot be read:', e?.message || e);
+}
 
 const erBevist = (ws) => !!ws && forb.get(ws)?.tilstand === 'bevist';
 const VENTER_PAA_KODE = new Set(['tilbud', 'kode-sendt', 'bekraeftet']);
@@ -256,13 +266,20 @@ protokol().catch(() => {});   // varm op: foerste hilsen skal ikke vente paa en 
 // K gemmes som en HKDF-grundnoegle (CryptoKey, extractable: false) noeglet paa server-id. Siden kode og de isolerede verdener har
 // deres egen IndexedDB og kan ikke naa den; heller ikke koden her kan laese K ud igen, kun bruge den til at udlede haandtrykkets noegle.
 const LAGER_NAVN = 'bmcp-parring';
+const LAGER_VERSION = 2;
 const LAGER_STORE = 'noegler';
+// «Senest bevist» bor i en EGEN post, der ikke er noeglen (review R1b): «Remove» sletter noeglen, men ikke tidspunktet, saa advarslen inden for
+// 30 dage (4.3) staar ved en ny anmodning, ogsaa efter en Remove. Version 2 lagde den til; et lager fra version 1 faar den ved aabning.
+const BEVIST_STORE = 'bevist';
 let lagerLoefte = null;
 function aabnLager() {
   if (lagerLoefte) return lagerLoefte;
   lagerLoefte = new Promise((ok, fejl) => {
-    const r = indexedDB.open(LAGER_NAVN, 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore(LAGER_STORE, { keyPath: 'serverId' }); };
+    const r = indexedDB.open(LAGER_NAVN, LAGER_VERSION);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const navn of [LAGER_STORE, BEVIST_STORE]) if (!db.objectStoreNames.contains(navn)) db.createObjectStore(navn, { keyPath: 'serverId' });
+    };
     r.onsuccess = () => {
       const db = r.result;
       db.onversionchange = () => { try { db.close(); } catch (e) { console.warn('[Offscreen] could not close the key store:', e?.message || e); } lagerLoefte = null; };
@@ -276,20 +293,21 @@ function aabnLager() {
   return lagerLoefte;
 }
 // Én transaktion: `brug(store)` giver en foresporgsel, og svaret er dens resultat, naar transaktionen er fuldfoert.
-async function lagerKald(tilstand, brug) {
+async function lagerKald(tilstand, brug, store = LAGER_STORE) {
   const db = await aabnLager();
   return new Promise((ok, fejl) => {
     let svar;
-    const tx = db.transaction(LAGER_STORE, tilstand);
+    const tx = db.transaction(store, tilstand);
     tx.oncomplete = () => ok(svar);
     tx.onerror = () => fejl(tx.error || new Error('the key store failed'));
     tx.onabort = () => fejl(tx.error || new Error('the key store was aborted'));
-    const req = brug(tx.objectStore(LAGER_STORE));
+    const req = brug(tx.objectStore(store));
     if (req) req.onsuccess = () => { svar = req.result; };
   });
 }
 const hentNoegle = async (serverId) => (await lagerKald('readonly', (s) => s.get(serverId))) || null;
 const alleNoegler = async () => (await lagerKald('readonly', (s) => s.getAll())) || [];
+const alleBevist = async () => (await lagerKald('readonly', (s) => s.getAll(), BEVIST_STORE)) || [];
 const sletNoegle = (serverId) => lagerKald('readwrite', (s) => s.delete(serverId));
 function bedOmVedvarendeLager() {
   try {
@@ -302,16 +320,17 @@ async function gemNoegle(serverId, kNoegle) {
   const nu = Date.now();
   await lagerKald('readwrite', (s) => s.put({ serverId, k: kNoegle, oprettet: nu, senest: nu }));
 }
-// «Senest bevist» bruges kun til advarslen i popuppen (4.3). Et slaaet fejl her aendrer intet ved beviset.
+// «Senest bevist» bruges kun til advarslen i popuppen (4.3). Et slaaet fejl her aendrer intet ved beviset. Den staar i sin egen post (BEVIST_STORE),
+// som «Remove» ikke roerer.
 function noterBevist(serverId) {
   lagerKald('readwrite', (s) => {
     const r = s.get(serverId);
     r.onsuccess = () => {
       const rec = r.result;
-      if (rec && Date.now() - (rec.senest || 0) > SENEST_OPDATERES_EFTER_MS) s.put({ ...rec, senest: Date.now() });
+      if (!rec || Date.now() - (rec.senest || 0) > SENEST_OPDATERES_EFTER_MS) s.put({ serverId, senest: Date.now() });
     };
     return null;
-  }).catch((e) => console.warn('[Offscreen] could not note the time of the proof:', e?.message || e));
+  }, BEVIST_STORE).catch((e) => console.warn('[Offscreen] could not note the time of the proof:', e?.message || e));
 }
 bedOmVedvarendeLager();
 
@@ -367,6 +386,7 @@ function bevisFaerdig(ws, st) {
   st.noeglepar = null; st.tilbud = null; st.forslag = null;
   alarmer.delete(st.port);
   afvisteIndtil.delete(st.port);
+  udfald.delete(st.port);
   sendFuldHilsen(ws);
   noterBevist(st.serverId);
   console.log(`[Offscreen] The server on port ${st.port} proved the key (${[...connections.values()].filter(erBevist).length} proved)`);
@@ -399,6 +419,9 @@ async function haandterAuth(P, ws, st, msg) {
   let rec;
   try { rec = await hentNoegle(serverId); } catch (e) {
     // Kan vi ikke laese lageret, ved vi ikke, om vi har en noegle. Et no_key ville aabne for en ny parring, saa forbindelsen lukkes.
+    // R3: popuppen siger det, og scanneren proever ikke porten igen hvert 2. sekund.
+    noterLagerFejl(e);
+    afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
     return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
   }
   if (!rec) {
@@ -423,6 +446,8 @@ async function haandterTilbud(P, ws, st, msg) {
   if (!P.gyldigServerId(serverId) || !nonceS || !pubS || pubS[0] !== 4) return;
   let rec;
   try { rec = await hentNoegle(serverId); } catch (e) {
+    noterLagerFejl(e);
+    afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
     return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
   }
   st.serverId = serverId;
@@ -479,10 +504,12 @@ async function haandterKvittering(P, ws, st, msg) {
   // Noeglen gemmes FOERST, naar kvitteringen er tjekket (design 4.2.6): en kvittering, der ikke holder, gemmer intet.
   if (!macOk || !(await P.tjekParMac(f.hs, macOk, P.ROLLE_PAR_KVITTERING, f.udskrift, f.macS, f.macE))) {
     st.resultat = { art: 'kvittering-forkert' };
+    husUdfald(st.port, 'kvittering-forkert');
     return lukUbevist(ws, st, 'the receipt of the pairing did not hold');
   }
   try { await gemNoegle(st.serverId, f.kNoegle); } catch (e) {
     st.resultat = { art: 'gem-fejlede' };
+    husUdfald(st.port, 'gem-fejlede');
     return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`);
   }
   sidsteParring = { port: st.port, tid: Date.now() };
@@ -677,22 +704,34 @@ function updateStatus() {
 const OP_STATUS = 'status', OP_KODE = 'kode', OP_FJERN = 'fjern';
 
 async function parringsStatus() {
-  const noegler = await alleNoegler();
+  // R3: et lager, der ikke kan laeses, er en besked til brugeren, ikke et tomt kort: status svarer alligevel, med lagerfejl sat.
+  const laes = async (hent) => { try { return await hent(); } catch (e) { noterLagerFejl(e); return []; } };
+  const noegler = await laes(alleNoegler);
+  const bevisteTider = await laes(alleBevist);
   const nu = Date.now();
   const liste = [...connections].map(([port, w]) => ({ port, w, st: forb.get(w) })).filter((x) => x.st);
   const kort = (id) => (typeof id === 'string' ? id.slice(0, 8) : null);
+  // Review R1b: tidspunktet for seneste bevis staar i sin egen post, der overlever «Remove». Er en noegle i lageret, tager vi den seneste af de to.
+  const bevistTid = new Map(bevisteTider.map((b) => [b.serverId, Number(b.senest) || 0]));
+  const senestFor = (n) => Math.max(Number(n.senest) || 0, bevistTid.get(n.serverId) || 0);
+  for (const [port, u] of [...udfald]) if (nu - u.tid >= UDFALD_MS) udfald.delete(port);
   return {
     ok: true,
     venter: liste.filter((x) => venterPaaKode(x.w)).map((x) => ({ port: x.port, server: kort(x.st.serverId), art: x.st.resultat?.art || (x.st.tilstand === 'tilbud' ? 'venter' : 'sendt') })),
-    afviste: liste.filter((x) => x.st.tilstand === 'tilbud-afvist').map((x) => ({ port: x.port, server: kort(x.st.serverId) })),
+    // Review R1a: staar en forbindelse med samme server-id bevist LIGE NU, er tilbuddet fra en anden port en falsk server, og popuppen maa ikke raade til Remove.
+    afviste: liste.filter((x) => x.st.tilstand === 'tilbud-afvist').map((x) => ({ port: x.port, server: kort(x.st.serverId),
+      bevistPaa: liste.find((y) => y !== x && erBevist(y.w) && y.st.serverId === x.st.serverId)?.port ?? null })),
     alarmer: [...alarmer.keys()].map((port) => ({ port })),
+    // Review R3: en forbindelse, der er lukket paa grund af en kvittering, der ikke holdt, eller en gemning, der fejlede (i et minut).
+    udfald: [...udfald].map(([port, u]) => ({ port, art: u.art })),
+    lagerfejl: nu - lagerFejlTid < UDFALD_MS,
     parret: sidsteParring && nu - sidsteParring.tid < 60000 ? { port: sidsteParring.port } : null,
     servere: noegler.map((n) => ({
       server: kort(n.serverId),
       port: liste.find((x) => erBevist(x.w) && x.st.serverId === n.serverId)?.port ?? null,
-      senest: Number(n.senest) || 0,
+      senest: senestFor(n),
     })),
-    nylig: noegler.some((n) => nu - (Number(n.senest) || 0) < PARRET_NYLIG_MS),
+    nylig: noegler.some((n) => nu - senestFor(n) < PARRET_NYLIG_MS) || bevisteTider.some((b) => nu - (Number(b.senest) || 0) < PARRET_NYLIG_MS),
     vedvarende: vedvarendeLager,
   };
 }
@@ -708,6 +747,7 @@ async function parringsKode(raa, port) {
   for (const [p, w] of maal) {
     const st = forb.get(w);
     st.kode = kode; st.tilstand = 'kode-sendt'; st.resultat = null;
+    udfald.delete(p);
     if (sendJson(w, { type: 'pair_ready' })) sendt.push(p);
   }
   updateStatus();

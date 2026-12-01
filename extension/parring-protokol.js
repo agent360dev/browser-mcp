@@ -3,7 +3,7 @@
  *
  * Kun WebCrypto (`globalThis.crypto.subtle`) og rene sprogfunktioner: ingen Node-moduler, ingen Buffer, ingen process. Det er
  * hele pointen, for den SAMME fil importeres af serveren (mcp-server/parring.js) og skal kunne indlaeses i udvidelsen (offscreen-
- * dokumentet og popuppen). Filen er et ES-modul: `<script type="module">` eller `import()`. Den ligger i extension/ og i en
+ * dokumentet og popuppen). Filen er et ES-modul: `<script type="module">` eller en dynamisk indlaesning. Den ligger i extension/ og i en
  * byte-tro kopi i mcp-server/extension/ (release-coherence holder dem ens).
  *
  * Designet er DESIGN-PARRING-188.md (3. udgave), afsnit 4.2 (parringen) og 4.4 (udfordring og svar):
