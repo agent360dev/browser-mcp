@@ -303,6 +303,97 @@ export function startMcpServer({ index, cwd, env }) {
   };
 }
 
+// ── fælles for ALLE prøveværktøjer, der starter en rigtig server ──────────────────────────────────────────────────────────────────
+
+/** Svarer et vaerktoejskald `pairing-needed`? Tager baade { data, tekst } og en raa tekst. */
+export function ikkeParret(svar) {
+  if (!svar) return false;
+  if (typeof svar === 'object' && svar.data && svar.data.error === 'pairing-needed') return true;
+  const t = typeof svar === 'string' ? svar : String(svar.tekst ?? '');
+  return /"error"\s*:\s*"pairing-needed"/.test(t);
+}
+/** Beskeden et proeveinstrument skriver, naar dets server ikke er parret: det er ikke en maaling, og det er aldrig groent. */
+export const IKKE_PARRET_BESKED = (hvem) => `${hvem}: serveren svarede pairing-needed - udvidelsen er ikke parret med den. Instrumentet koerer via scripts/flow-isoleret.mjs --koer, ` +
+  'som parrer udvidelsen gennem popuppen foer instrumentet starter (test/flow/parring-chrome.mjs). Et instrument uden parring har ikke maalt noget.';
+
+/** Et JSON-RPC-skel over en servers stdio: `raaKald(navn, args, ms)` -> { data, tekst, isError }. Laegger sig ved siden af andre lyttere paa stdout. */
+export function lavRaaKald(proc, foerstId = 1000) {
+  let buf = '', n = foerstId;
+  const venter = new Map();
+  proc.stdout.on('data', (d) => {
+    buf += d; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!l) continue;
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      if (m.id != null && venter.has(m.id)) { venter.get(m.id)(m); venter.delete(m.id); }
+    }
+  });
+  return async (navn, args = {}, ms = 60000) => {
+    const r = await new Promise((ok, fejl) => {
+      const id = ++n; venter.set(id, ok);
+      setTimeout(() => { if (venter.delete(id)) fejl(new Error(`${navn}: timeout efter ${ms} ms`)); }, ms);
+      proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: navn, arguments: args } }) + '\n');
+    });
+    const tekst = r.result?.content?.map((c) => c.text ?? `<${c.type}>`).join('\n') ?? '';
+    let data = null; try { data = JSON.parse(tekst); } catch { /* ikke json */ }
+    return { data, tekst, isError: Boolean(r.result?.isError) };
+  };
+}
+
+/**
+ * Koden ind i udvidelsens ægte popup, som en bruger goer det: popuppen aabnes uden fane (chrome.action.openPopup), feltet faar koden
+ * (Input.insertText), «Pair» trykkes (et ægte museklik), og popuppen skal sige «Paired.» og vise den parrede server med «Remove».
+ * `luk: false` lader popuppen staa aaben (maalingerne bruger den bagefter). Kaster med en klar besked, hvis noget af det ikke holder.
+ */
+export async function parViaPopup(sele, kode, { luk = true } = {}) {
+  const p = await sele.aabnPopup();
+  try {
+    if (await sele.erPopupenEnFane()) throw new Error('popup.html staar som en FANE i browseren - baggrunden afviser en kode fra en fane, og det er ikke det en bruger goer');
+    await sele.ventPaaForm(p);
+    const staar = await sele.indsaetKodeOgTryk(p, kode);
+    if (staar !== kode) throw new Error(`feltet i popuppen staar paa ${JSON.stringify(staar)} i stedet for koden ${kode}`);
+    let syn = null;
+    for (const frist = Date.now() + 45000; Date.now() < frist;) {
+      syn = await sele.popupSyn(p).catch(() => null);
+      if (syn && /Paired\./.test(syn.noter)) break;
+      if (syn && /did not|refused|does not look|not accept|not running/i.test(syn.note + ' ' + syn.noter)) break;
+      await vent(500);
+    }
+    if (!(syn && /Paired\./.test(syn.noter))) throw new Error(`popuppen siger ikke «Paired.»: ${JSON.stringify(syn)}`);
+    if (syn.antalFjern !== 1) throw new Error(`popuppen viser ikke den parrede server med «Remove»: ${JSON.stringify(syn)}`);
+    if (luk) await sele.lukPopup(p).catch(() => {});
+    return { popup: luk ? null : p, syn };
+  } catch (e) { await sele.lukPopup(p).catch(() => {}); throw e; }
+}
+
+/**
+ * Parrer en frisk installation med den server, `raaKald` taler med: foerste kald giver pairing-needed og en kode, koden gaar gennem popuppen,
+ * og kaldet lykkes bagefter uden en ny kode. Bruges af scripts/flow-isoleret.mjs foer et prøveinstrument (ikke selve spaerren, der parrer
+ * som en del af sine egne proever). Returnerer { kode } - eller { allerede: true }, hvis kaldet lykkedes uden parring.
+ */
+export async function parSomBruger({ raaKald, sele, log = () => {} }) {
+  let svar = null;
+  for (const frist = Date.now() + 90000; Date.now() < frist;) {
+    svar = await raaKald('browser_list_tabs', {}, 70000);
+    if (ikkeParret(svar)) break;
+    if (svar.data && svar.data.ok !== false) return { allerede: true };   // lykkedes uden en parring
+    await vent(1500);
+  }
+  if (!ikkeParret(svar)) throw new Error(`foerste kald svarede hverken pairing-needed eller ok: ${String(svar?.tekst).replace(/\s+/g, ' ').slice(0, 200)}`);
+  const kode = svar.data?.code;
+  if (!KODE_FORM.test(String(kode))) throw new Error(`koden har ikke formen XXXX-XXXX-XXXX: ${JSON.stringify(kode)}`);
+  log(`kode ${kode} (${svar.data.expires_in_seconds} s) - indsaettes i popuppen`);
+  await parViaPopup(sele, kode);
+  for (const frist = Date.now() + 40000; Date.now() < frist;) {
+    const r = await raaKald('browser_list_tabs', {}, 40000);
+    if (r.data && r.data.ok !== false) { log('parret: kaldet lykkes uden en ny kode'); return { kode }; }
+    if (ikkeParret(r) && r.data.code !== kode) throw new Error(`efter parringen blev der udstedt en NY kode (${r.data.code}) - noeglen blev ikke genkendt`);
+    await vent(1000);
+  }
+  throw new Error('kaldet lykkedes ikke efter parringen');
+}
+
 // ── prøverne ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -375,24 +466,9 @@ export async function parringsProever(c) {
 
   // 2 · popuppen, uden fane
   await proev('#parring-popup', 'koden indsaettes i udvidelsens popup (uden fane), «Pair» trykkes, og parringen gennemfoeres', async () => {
-    const p = await sele.aabnPopup();
-    try {
-      skalVaere(!(await sele.erPopupenEnFane()), 'popup.html staar som en FANE i browseren - baggrunden afviser en kode fra en fane, og det er ikke det en bruger goer');
-      await sele.ventPaaForm(p);
-      const staar = await sele.indsaetKodeOgTryk(p, foerste.kode);
-      skalVaere(staar === foerste.kode, `feltet i popuppen staar paa ${JSON.stringify(staar)} i stedet for koden ${foerste.kode}`);
-      let syn = null;
-      for (const frist = Date.now() + 45000; Date.now() < frist;) {
-        syn = await sele.popupSyn(p).catch(() => null);
-        if (syn && /Paired\./.test(syn.noter)) break;
-        if (syn && /did not|refused|does not look|not accept|not running/i.test(syn.note + ' ' + syn.noter)) break;
-        await vent(500);
-      }
-      skalVaere(syn && /Paired\./.test(syn.noter), `popuppen siger ikke «Paired.»: ${JSON.stringify(syn)}`);
-      skalVaere(syn.antalFjern === 1, `popuppen viser ikke den parrede server med «Remove»: ${JSON.stringify(syn)}`);
-      log(`popuppen: «${syn.noter.slice(0, 80)}» · ${syn.liste.slice(0, 70)}`);
-      c.popup = p;   // holdes aaben til maalingerne
-    } catch (e) { await sele.lukPopup(p).catch(() => {}); throw e; }
+    const r = await parViaPopup(sele, foerste.kode, { luk: false });
+    c.popup = r.popup;   // holdes aaben til maalingerne
+    log(`popuppen: «${r.syn.noter.slice(0, 80)}» · ${r.syn.liste.slice(0, 70)}`);
   });
 
   // 3 · et nyt kald uden ny kode
