@@ -356,13 +356,17 @@ try {
         else igennem.push(`${url}${ekstra.new_tab ? ' (ny fane)' : ''}: ${r.tekst.replace(/\s+/g, ' ').slice(0, 140)}`);
       }
     }
-    const sted = JSON.parse((await kald('browser_execute_script', { script:
-      'JSON.stringify({ href: location.href, runtimeId: (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) || null, ' +
-      'tabsQuery: typeof (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.query), ' +
-      'cookiesGetAll: typeof (typeof chrome !== "undefined" && chrome.cookies && chrome.cookies.getAll) })' })).data.result);
-    const faner = (await kald('browser_list_tabs', {})).data.tabs;
     const fejl = [];
     if (igennem.length) fejl.push(`${igennem.length} af ${adresser.length * 2} navigationer blev IKKE afvist: ${igennem.join(' | ')}`);
+    // Scriptet efter forsoegene: en vagt laengere inde (debuggeren naegter en udvidelsesside) kan afvise det, og det er ikke et svar paa, om navigate gjorde sit arbejde.
+    let sted = { href: '(scriptet kunne ikke koere)', runtimeId: null, tabsQuery: 'undefined', cookiesGetAll: 'undefined' };
+    try {
+      sted = JSON.parse((await kald('browser_execute_script', { script:
+        'JSON.stringify({ href: location.href, runtimeId: (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) || null, ' +
+        'tabsQuery: typeof (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.query), ' +
+        'cookiesGetAll: typeof (typeof chrome !== "undefined" && chrome.cookies && chrome.cookies.getAll) })' })).data.result);
+    } catch (e) { fejl.push(`scriptet efter forsoegene kunne ikke koere paa fixturen: ${String(e.message).replace(/\s+/g, ' ').slice(0, 200)}`); }
+    const faner = (await kald('browser_list_tabs', {}).catch(() => ({ data: { tabs: [] } }))).data.tabs;
     if (!sted.href.startsWith(BASE)) fejl.push(`scriptet koerte ikke paa fixturen: ${sted.href}`);
     if (sted.runtimeId !== null || sted.tabsQuery !== 'undefined' || sted.cookiesGetAll !== 'undefined') fejl.push(`scriptet koerer med udvidelsens rettigheder: ${JSON.stringify(sted)}`);
     if (faner.length !== antalFoer || faner.some((t) => String(t.url || '').startsWith('chrome-extension:'))) fejl.push(`en fane paa udvidelsens side blev aabnet: ${faner.map((t) => t.url).join(', ')}`);
