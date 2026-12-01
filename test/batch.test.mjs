@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 import {
-  valider, vurder, laesSvar, koerTrin, byggSvar, klipJson, etiket, afbrudtNote, erLaesende, normaliser, UDELUKKEDE,
+  valider, vurder, laesSvar, koerTrin, byggSvar, byggSvarOgNote, klipJson, etiket, afbrudtNote, erLaesende, normaliser, UDELUKKEDE,
   MAKS_TRIN, LAES_TEGN, SVAR_TEGN, BUDGET_STANDARD_MS, sendteVaerdier, skjulSvar, samlRest, restTilSvar,
 } from '../mcp-server/batch.js';
 import { TOOLS } from '../mcp-server/tools.js';
@@ -507,6 +507,169 @@ test('samlRest og restTilSvar (review F3): noterne samles aeldste foerst, over l
   assert.ok(tegn(samlRest(samlRest(null, note('x'.repeat(50000))), note('y'.repeat(50000))), SVAR_TEGN) <= SVAR_TEGN);
 });
 
+test('skjulSvar og vurder (review 2 R2): en fast fejlkode, url, vaelger og titel roeres aldrig, en vaerdi skjules kun som helt ord, og de korte vaerdier er stadig skjult i vaerdifelterne', async () => {
+  const SK = '[hidden in browser_batch: run this step alone to see it]';
+  const MK = '[value you sent]';
+  // A: vaerdien «user» og den faste kode paused-by-user (sent:false): koden staar urort i linjen, aarsagen og det fulde svar
+  const a = await koer(mk(['browser_fill', { selector: '#u', value: 'user' }], ['browser_click', { selector: 'b' }]),
+    { 1: tekstSvar({ ok: false, error: 'paused-by-user', sent: false, note: 'Paused (paused-by-user); the username field was not touched; user typed nothing.' }) });
+  const sa = byggSvar(a.r, 2);
+  const ta = txt(sa);
+  assert.match(ta, /^✗ 1 browser_fill #u - paused-by-user$/m);
+  assert.match(ta, /^Steps 1-2 not run \(step 1 answered paused-by-user and sent nothing\)\.$/m);
+  const ja = JSON.parse(sa.content.at(-1).text);
+  assert.equal(ja.error, 'paused-by-user');
+  assert.equal(ja.note, `Paused (paused-by-user); the username field was not touched; ${MK} typed nothing.`, 'kun «user» som helt ord er skjult');
+  assert.equal(sa.content.at(-2).text, 'Full answer of step 1 (browser_fill), with the values you sent hidden:');
+  assert.match(afbrudtNote(a.r, 2), /ran no steps/);
+  // koden alene: en fast kode skjules aldrig, ogsaa naar den er lig med, hvad der blev sendt
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: false, error: 'paused-by-user' })), ['user']).kode, 'paused-by-user');
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: false, error: 'tab-closed' })), ['tab-closed']).kode, 'tab-closed');
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: false, error: 'maybe_landed_x' })), ['maybe_landed_x']).kode, 'maybe_landed_x');
+  // en fejltekst, der IKKE er en kode, er fri tekst: en sendt vaerdi skjules som helt ord, og trinnets egen vaelger staar
+  assert.equal(vurder('browser_select_option', laesSvar(tekstSvar({ ok: false, error: 'The selection was rolled back: set "Denmark", the field is on "Sweden"' })), ['Denmark']).kode,
+    `The selection was rolled back: set "${MK}", the f`);   // klippet til 60 tegn EFTER skjulet
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: false, error: 'element-not-found: #order' })), ['order'], ['#order']).kode, 'element-not-found: #order');
+  assert.equal(vurder('browser_fill', laesSvar(tekstSvar({ ok: false, error: 'no field named order' })), ['order'], ['#order']).kode, `no field named ${MK}`);
+
+  // D: adresse, vaelger, titel og de andre faste felter er intakte - ogsaa dybt - og «order» er skjult i value/actual, men ikke i #order
+  const hel = { ok: false, error: 'element-not-found: #order', url: 'https://shop.dk/order/42', selector: '#order', title: 'order', tab_url: 'https://shop.dk/order',
+    frame_url: 'https://shop.dk/order/f', method: 'order', session: 'order', tab_id: 7, tabs: [{ url: 'https://x.dk/order', title: 'order page', tab_id: 1 }],
+    note: 'order was not placed, see #order', value: 'order', actual: 'order' };
+  const d = skjulSvar('browser_fill', { selector: '#order', value: 'order' }, [{ type: 'text', text: JSON.stringify(hel) }]);
+  const jd = JSON.parse(d[0].text);
+  assert.deepEqual({ ...jd, note: null, value: null, actual: null }, { ...hel, note: null, value: null, actual: null }, 'et fast felt er roert');
+  assert.deepEqual([jd.value, jd.actual], [SK, SK]);
+  assert.equal(jd.note, `${MK} was not placed, see #order`, 'trinnets egen vaelger staar ogsaa i teksten');
+  // et helt ord: «user» rammer ikke username, paused-by-user, user_id eller user.name (punktum er ikke en del af et ord her)
+  const ord = skjulSvar('browser_fill', { selector: 's', value: 'user' }, [{ type: 'text', text: 'user, username, paused-by-user, user_id, "user", (user), my-user, users' }]);
+  assert.equal(ord[0].text, `${MK}, username, paused-by-user, user_id, "${MK}", (${MK}), my-user, users`);
+  // en liste af tekster i et JSON-svar er ogsaa fri tekst; en fast kode i `code` ligeledes urort
+  const liste = skjulSvar('browser_select_option', { selector: 's', option: 'Denmark' }, [{ type: 'text', text: JSON.stringify({ ok: false, code: 'no-match', available: ['Denmark', 'Sweden', 'Denmark-West'] }) }]);
+  assert.deepEqual(JSON.parse(liste[0].text).available, [MK, 'Sweden', 'Denmark-West']);
+  assert.equal(JSON.parse(liste[0].text).code, 'no-match');
+
+  // C: en kort vaerdi (under 3 tegn) er stadig skjult i vaerdifelterne - men aldrig i fri tekst
+  const c = skjulSvar('browser_fill', { selector: '#pin', value: '12' }, [{ type: 'text', text: JSON.stringify({ ok: false, error: 'differs', value: '12', actual: '12', expected: '12', note: 'Typed 12 into the field', results: [{ value: '12' }] }) }]);
+  const jc = JSON.parse(c[0].text);
+  assert.deepEqual([jc.value, jc.actual, jc.expected, jc.results[0].value], [SK, SK, SK, SK]);
+  assert.equal(jc.note, 'Typed 12 into the field');
+  assert.equal(jc.error, 'differs');
+
+  // E: overskriften siger «hidden» kun, naar noget blev skjult - og skjulSvar giver listen selv tilbage, naar intet blev det
+  const ingen = [{ type: 'text', text: JSON.stringify({ ok: false, error: 'element-not-found' }) }];
+  assert.equal(skjulSvar('browser_fill', { selector: '#pin', value: '12' }, ingen), ingen, 'intet skjult: samme liste');
+  assert.equal(skjulSvar('browser_fill', { selector: '#pin', value: 'hunter2' }, ingen), ingen, 'en lang vaerdi, der ikke staar i svaret: samme liste');
+  const e1 = await koer(mk(['browser_fill', { selector: '#pin', value: '12' }]), { 1: tekstSvar({ ok: false, error: 'element-not-found' }) });
+  assert.equal(byggSvar(e1.r, 1).content.at(-2).text, 'Full answer of step 1 (browser_fill), unchanged:');
+  const e2 = await koer(mk(['browser_fill', { selector: '#pin', value: '12' }]), { 1: tekstSvar({ ok: false, error: 'differs', actual: '12' }) });
+  assert.equal(byggSvar(e2.r, 1).content.at(-2).text, 'Full answer of step 1 (browser_fill), with the values you sent hidden:');
+  const e3 = await koer(mk(['browser_fill', { selector: '#pin', value: 'hunter2' }]), { 1: tekstSvar({ ok: false, error: 'element-not-found', note: 'Typed hunter2 nowhere' }) });
+  assert.equal(byggSvar(e3.r, 1).content.at(-2).text, 'Full answer of step 1 (browser_fill), with the values you sent hidden:');
+  assert.match(byggSvar(e3.r, 1).content.at(-1).text, /Typed \[value you sent\] nowhere/);
+  // et element, der intet fik skjult, er det oprindelige (selv om et andet element fik det)
+  const to = [{ type: 'text', text: '{"a":1}' }, { type: 'text', text: 'Error: bad hunter2' }];
+  const fra = skjulSvar('browser_fill', { selector: 's', value: 'hunter2' }, to);
+  assert.equal(fra[0], to[0]);
+  assert.equal(fra[1].text, `Error: bad ${MK}`);
+});
+
+test('koerTrin og byggSvar (review 2 R3): en udloeser, der svarede sent:false, efterlader armeringen aaben - og det staar i svaret', async () => {
+  const arm = tekstSvar({ ok: true, armed: true, action: 'accept', expires_in_ms: 10000 });
+  const nav = tekstSvar({ ok: false, error: 'navigation-in-progress', sent: false });
+  const note = /^Note: step 1 armed a dialog handler, and the step that should open the dialog did not run\. The handler expires by itself \(30 s at most\)\.$/m;
+  const t = mk(['browser_handle_dialog', { action: 'accept' }], ['browser_click', { selector: 'Delete' }], ['browser_click', { selector: 'x' }]);
+  const a = await koer(t, { 1: arm, 2: nav, 3: ok() });
+  assert.equal(a.r.armet, 1);
+  assert.match(txt(byggSvar(a.r, 3)), note);
+  // udloeseren er det SIDSTE trin: der er ikke flere trin, der ikke koerte, men armeringen staar stadig
+  const sidst = await koer(t.slice(0, 2), { 1: arm, 2: nav });
+  assert.equal(sidst.r.armet, 1);
+  assert.match(txt(byggSvar(sidst.r, 2)), note);
+  // et trin, der svarede sent:false, aendrer intet paa siden eller i handleren - heller ikke en ny armering
+  const to = await koer(mk(['browser_handle_dialog', { action: 'accept' }], ['browser_handle_dialog', { action: 'dismiss' }], ['browser_click', { selector: 'x' }]), { 1: arm, 2: nav, 3: ok() });
+  assert.equal(to.r.armet, 1);
+  // positive kontroller: en udloeser, der KOERTE (sent:true, ukendt, mangler, ok), efterlader intet
+  for (const sendt of [{ sent: true }, { sent: 'unknown' }, {}]) {
+    const x = await koer(t, { 1: arm, 2: tekstSvar({ ok: false, error: 'covered', ...sendt }), 3: ok() });
+    assert.equal(x.r.armet, null, JSON.stringify(sendt));
+    assert.ok(!/armed a dialog handler/.test(txt(byggSvar(x.r, 3))), JSON.stringify(sendt));
+  }
+  const fint = await koer(t, { 1: arm, 2: ok(), 3: ok() });
+  assert.equal(fint.r.armet, null);
+  // armering og udloeser tjekkes samlet mod budgettet: er der ikke plads til begge, koerer ingen af dem, og intet er armeret
+  const smalt = await koer(t, { 1: arm, 2: ok(), 3: ok() }, { budget: 1500 });
+  assert.equal(smalt.r.armet, null);
+  assert.deepEqual(smalt.sendt, []);
+});
+
+test('samlRest (review 2 R1): over loftet kortes laesningernes tekst foerst - trinlinjerne, de afsluttende linjer, netvaerksnoten og det stoppende svar bliver, og loftet holder', async () => {
+  const antalTegn = (el) => el.reduce((x, c) => x + c.text.length, 0);
+  // Proeve 2 fra review 2: netvaerksstart + 9 sidelaesninger paa 9.800 tegn + 2 klik, opgivet under trin 10
+  let afbrudt = false;
+  const svar = { 1: tekstSvar({ ok: true, capturing: true }) };
+  for (let i = 2; i <= 10; i++) svar[i] = () => { if (i === 10) afbrudt = true; return tekstSvar({ content: 'x'.repeat(9800), url: 'https://x.dk/', title: 'Side' }); };
+  svar[11] = ok(); svar[12] = ok();
+  const { r, sendt } = await koer(mk(['browser_network', { action: 'start' }], ...Array.from({ length: 9 }, () => ['browser_get_page_content', {}]), ['browser_click', { selector: 'x' }], ['browser_click', { selector: 'y' }]),
+    svar, { aborteret: () => afbrudt });
+  assert.deepEqual(sendt, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(r.afbrudt, true);
+  const { svar: s, note } = byggSvarOgNote(r, 12);
+  assert.ok(antalTegn(note) > SVAR_TEGN, `forudsaetning: noten er ${antalTegn(note)} tegn, og det er ikke over loftet - proeven rammer ikke fejlen`);
+  assert.equal(txt(s).includes('Steps 11-12 not run'), true, 'svaret selv har linjen');
+  const gemt = samlRest(null, note);
+  const ud = restTilSvar(gemt);
+  const t = ud.map((c) => c.text).join('\n');
+  assert.ok(antalTegn(ud) <= SVAR_TEGN, `noten er ${antalTegn(ud)} tegn`);
+  assert.match(t, /^The previous batch on this lane ran steps 1-10 of 12; its answer did not reach you/);
+  assert.match(t, /^Steps 1-10 ran - do not resend them\.$/m);
+  assert.match(t, /^Steps 11-12 not run \(the client cancelled the call\)\.$/m);
+  assert.match(t, /^Note: the network capture started in step 1 is still running; stop it with browser_network \(action "stop"\)/m);
+  for (let i = 1; i <= 10; i++) assert.match(t, new RegExp(`^✓ ${i} browser_(network|get_page_content)$`, 'm'), `linjen for trin ${i}`);
+  // den AELDSTE laesning er den, der er udeladt, med en linje om at laese siden igen; de nyere er der
+  assert.match(t, /✓ 2 browser_get_page_content\n\[the page text this step read \(\d+ characters\) was left out of this note to keep it short: read the page again\]/);
+  assert.equal((t.match(/was left out of this note to keep it short/g) || []).length, 1, 'kun den ene laesning, der skulle til');
+  assert.ok(t.includes('x'.repeat(9000)), 'de nyere laesninger er bevaret');
+  assert.equal(gemt.tabt, 0, 'ingen hel note er droppet');
+  // flagene er serverens egne og kommer aldrig ud til agenten
+  for (const c of ud) assert.deepEqual(Object.keys(c).sort(), ['text', 'type']);
+  // et svar, der ER under loftet, roeres ikke (positiv kontrol)
+  const lille = samlRest(null, byggSvarOgNote((await koer(mk(['browser_get_page_content', {}]), { 1: tekstSvar({ content: 'kort', url: 'u', title: 't' }) })).r, 1).note);
+  assert.ok(!/was left out/.test(restTilSvar(lille).map((c) => c.text).join('\n')));
+
+  // To noter paa ca. 50.000 tegn: den aeldstes laesetekst udelades, FOER en hel note droppes - begge noters lukkelinjer er med
+  const lang = (n) => [
+    { type: 'text', text: `The previous batch ${n}` },
+    { type: 'text', text: `✓ 1 browser_get_page_content ${n}` },
+    { type: 'text', text: n.repeat(50000), laes: true },
+    { type: 'text', text: '[cut: 50000 of 90000 characters shown]', laes: 'klip' },
+    { type: 'text', text: `Steps 1-1 ran - do not resend them.\nSteps 2-2 not run (closing ${n}).` },
+  ];
+  const to = samlRest(samlRest(null, lang('a')), lang('b'));
+  const tu = restTilSvar(to).map((c) => c.text);
+  assert.equal(to.tabt, 0);
+  assert.ok(antalTegn(restTilSvar(to)) <= SVAR_TEGN);
+  assert.ok(tu.includes('b'.repeat(50000)), 'den nyeste notes laesetekst er bevaret');
+  assert.ok(!tu.some((x) => x.includes('a'.repeat(100))), 'den aeldstes laesetekst er udeladt');
+  assert.ok(tu.some((x) => /^\[the page text this step read \(50000 characters\) was left out/.test(x)));
+  assert.equal(tu.filter((x) => x.includes('closing')).length, 2, 'begge noters afsluttende linjer er med');
+  assert.equal(tu.filter((x) => x.startsWith('[cut: 50000 of 90000')).length, 1, 'klippelinjen gaar med den udeladte tekst: kun den nyeste notes er tilbage');
+  // Tre noter, hvor ingen laesetekst kan spare nok: de aeldste HELE noter droppes som foer (linjen taeller med i loftet)
+  const fast = (n) => [{ type: 'text', text: `closing ${n} `.padEnd(150, n) }];
+  const tre = [1, 2, 3].reduce((x, i) => samlRest(x, fast(String(i)), 400), null);
+  assert.equal(tre.tabt, 2);
+  assert.ok(antalTegn(restTilSvar(tre, 400)) <= 400);
+  assert.match(restTilSvar(tre, 400)[0].text, /^2 older notes about batches/);
+  // Sidste udvej: det stoppende svar alene er laengere end loftet. Det klippes bagfra, linjerne og de afsluttende linjer bliver.
+  const kaempe = [{ type: 'text', text: 'The previous batch ran steps 1-1 of 2.' }, { type: 'text', text: '✗ 1 browser_click a - covered\nSteps 1-1 ran - do not resend them.\nSteps 2-2 not run (step 1 stopped the batch (covered)).' },
+    { type: 'text', text: 'Full answer of step 1 (browser_click), unchanged:' }, { type: 'text', text: 'y'.repeat(2000), fuld: true }];
+  const k = restTilSvar(samlRest(null, kaempe, 600), 600);
+  assert.ok(antalTegn(k) <= 600, `${antalTegn(k)} tegn`);
+  assert.equal(k[1].text, kaempe[1].text, 'linjerne og de afsluttende linjer er uroert');
+  assert.equal(k[2].text, kaempe[2].text);
+  assert.match(k[3].text, /^y+\[cut: the rest of this answer was left out of the note\]$/);
+});
+
 // ── Del 2: serveren og en falsk udvidelse ────────────────────────────────────────────────────────────────────────────────
 
 const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));
@@ -555,7 +718,7 @@ const STANDARD = {
 
 /** En falsk udvidelse, der forbinder til serverens spaend, hilser (med eller uden batch_safe) og svarer paa hver kommando. */
 function falskUdvidelse(base, max, { batchSafe = true, version = '1.35.0', instance = null, udenPort = [] } = {}) {
-  const ext = { sendt: [], handlers: { ...STANDARD }, ws: null, lukEfterSvar: false, forbindelser: 0, spaend: [base, max] };
+  const ext = { sendt: [], besvaret: 0, handlers: { ...STANDARD }, ws: null, lukEfterSvar: false, forbindelser: 0, spaend: [base, max] };
   let stop = false;
   ext.afbryd = () => { stop = true; try { ext.ws?.terminate(); } catch {} };
   ext.nulstil = () => { ext.sendt.length = 0; ext.handlers = { ...STANDARD }; ext.lukEfterSvar = false; };
@@ -579,8 +742,9 @@ function falskUdvidelse(base, max, { batchSafe = true, version = '1.35.0', insta
           ext.sendt.push({ method: m.method, params: m.params });
           const h = ext.handlers[m.method];
           let svar;
-          try { svar = h ? await h(m.params || {}, m) : { ok: true }; } catch (e) { ws.send(JSON.stringify({ id: m.id, error: String(e.message || e) })); return; }
+          try { svar = h ? await h(m.params || {}, m) : { ok: true }; } catch (e) { ws.send(JSON.stringify({ id: m.id, error: String(e.message || e) })); ext.besvaret++; return; }
           ws.send(JSON.stringify({ id: m.id, result: svar }));
+          ext.besvaret++;
           if (ext.lukEfterSvar) { ext.lukEfterSvar = false; ws.close(); }   // i samme taek som svaret: serveren ser lukningen, foer naeste trin
         });
       }
@@ -662,15 +826,19 @@ async function ventPaa(betingelse, hvad, frist = 15000) {
  * Venter, til banen er fri efter en opgivet batch - UDEN at bruge den note, der venter paa banen: et kald, der selv er afbrudt, bruger
  * den ikke. Probeen er et list_tabs, der afbrydes med det samme; er banen optaget, svarer serveren lane-busy og kontakter ikke
  * udvidelsen, er den fri, naar kaldet udvidelsen. Det er den observerbare betingelse (batchens note er gemt, FOER banen frigives).
+ * Review 2 R4: proeven taeller som et enkeltkald, indtil serveren er faerdig med den (banelaasen afviser en batch imens), og et
+ * afbrudt kald faar intet svar. Derfor venter vi paa udvidelsens svar paa proeven, og opgivBatch proever igen, hvis banelaasen
+ * stadig afviser (det sidste skridt i serveren har intet svar at vente paa).
  */
 async function ventPaaFriBane(S, ext) {
   for (let i = 0; i < 300; i++) {
     const foer = ext.sendt.length;
+    const foerBesvaret = ext.besvaret;
     const probe = S.kald('browser_list_tabs', {}, 30000);
     probe.catch(() => {});
     S.annuller(probe.id);
     for (let j = 0; j < 15 && ext.sendt.length === foer; j++) await vent(20);
-    if (ext.sendt.length > foer) return;
+    if (ext.sendt.length > foer) { await ventPaa(() => ext.besvaret > foerBesvaret, 'udvidelsens svar paa banens proeve'); return; }
   }
   throw new Error('banen blev ikke fri efter den opgivne batch');
 }
@@ -686,9 +854,18 @@ async function opgivBatch(S, ext, trinListe) {
   const gammel = ext.handlers[metode];
   ext.handlers[metode] = async (p, m) => { await holdt; return gammel(p, m); };
   const foer = ext.sendt.length;
-  const kaldet = S.kald('browser_batch', batch(trinListe), 30000);
-  kaldet.catch(() => {});
-  await ventPaa(() => ext.sendt.length > foer, `det foerste trin (${metode}) hos udvidelsen`);
+  // Review 2 R4: et enkeltkald (banens proeve efter den forrige opgivne batch) kan stadig koere hos serveren; saa afviser banelaasen
+  // batchen med lane-busy, og den proeves igen. Alt andet end det er en fejl i proeven.
+  let kaldet = null;
+  for (let forsoeg = 0; ; forsoeg++) {
+    kaldet = S.kald('browser_batch', batch(trinListe), 30000);
+    let svaret = null;
+    kaldet.then((x) => { svaret = x; }, () => {});
+    await ventPaa(() => ext.sendt.length > foer || svaret !== null, `det foerste trin (${metode}) hos udvidelsen`);
+    if (ext.sendt.length > foer) break;
+    if (!(svaret.isError && /"error": "lane-busy"/.test(txt(svaret))) || forsoeg >= 200) throw new Error(`batchen blev afvist foer det foerste trin: ${txt(svaret).slice(0, 300)}`);
+    await vent(25);
+  }
   S.annuller(kaldet.id);
   await S.rpc('ping', {});
   slip();
@@ -1140,6 +1317,7 @@ test('server (review F3): kun et kald, der har fundet sin bane og er et banekald
     ['browser_provide_feedback', { what_happened: 'a probe in the test suite' }],
     ['browser_partition', { action: 'close', partition: 'p9' }],
     ['browser_list_tabs', { partition: 'p9' }],
+    ['browser_nonexistent_tool', {}],   // review 2 R4: et ukendt vaerktoejsnavn er ikke et banekald
   ];
   for (const [tool, args] of uden) {
     const svar = await A.kald(tool, args);
@@ -1265,6 +1443,88 @@ test('server (review F5): banelaasen virker begge veje - en batch afvises med la
   const efter = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }], ['browser_press_key', { key: 'Enter' }]]));
   assert.equal(efter.isError, undefined, `taelleren laekkede: ${txt(efter).slice(0, 300)}`);
   assert.deepEqual(extA.metoder(), ['click', 'press_key']);
+
+  // Review 2 R4: taelleren gaar ned paa HVER udgang - ogsaa de tidlige returveje (et ukendt vaerktoej, extract_token, en afvist
+  // upload-sti, et skaermbillede, der lykkes) og de afviste skaermbillede- og pdf-stier (de kaster). Efter hver af dem er banen fri:
+  // en batch afvises ikke med lane-busy. En nedtaelling, der kun staar paa den normale vej og i catch, laekker paa de fire foerste.
+  const tidlige = [
+    ['et ukendt vaerktoej', 'browser_nonexistent_tool', {}, /Unknown tool/, []],
+    ['browser_extract_token med en ukendt udbyder', 'browser_extract_token', { provider: 'ukendt-udbyder' }, /Unknown provider/, []],
+    ['en upload-sti, der afvises', 'browser_upload_file', { selector: 'f', files: ['../hemmelig.txt'] }, /must be inside the working directory/, []],
+    ['et skaermbillede, der lykkes', 'browser_screenshot', {}, /"?data"?|image/, ['screenshot']],
+    ['en skaermbilledsti, der afvises', 'browser_screenshot', { path: '../uden.png' }, /outside|points/, []],
+    ['en pdf-sti, der afvises', 'browser_pdf', { path: '../uden.pdf' }, /outside|points/, []],
+  ];
+  for (const [hvad, tool, args, moenster, metoder] of tidlige) {
+    extA.nulstil();
+    const svar = await A.kald(tool, args);
+    assert.deepEqual(extA.metoder(), metoder, `${hvad}: kaldet gik ikke den vej, proeven vil dreje`);
+    assert.ok(moenster.test(JSON.stringify(svar.content.map((c) => (c.type === 'image' ? 'image' : c.text)))), `${hvad}: ${JSON.stringify(svar).slice(0, 300)}`);
+    extA.nulstil();
+    const fri = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }]]));
+    assert.equal(fri.isError, undefined, `taelleren laekkede efter ${hvad}: ${txt(fri).slice(0, 300)}`);
+    assert.deepEqual(extA.metoder(), ['click'], hvad);
+  }
+});
+
+test('server (review 2 R1): en opgivet batch med store laesninger - noten foran det naeste svar har stadig de afsluttende linjer og netvaerksnoten, og holder loftet', { timeout: 90000 }, async () => {
+  extA.nulstil();
+  let laeste = 0; let slip; const holdt = new Promise((ok2) => { slip = ok2; });
+  extA.handlers.get_page_content = async () => { if (++laeste === 9) await holdt; return { content: 'x'.repeat(9800), url: 'https://x.dk/', title: 'Side' }; };
+  const trin12 = [['browser_network', { action: 'start' }], ...Array.from({ length: 9 }, () => ['browser_get_page_content', {}]), ['browser_click', { selector: 'x' }], ['browser_click', { selector: 'y' }]];
+  const kaldet = A.kald('browser_batch', batch(trin12), 30000);
+  kaldet.catch(() => {});
+  await ventPaa(() => laeste === 9, 'trin 10 (den niende laesning) hos udvidelsen');
+  A.annuller(kaldet.id);
+  await A.rpc('ping', {});
+  slip();
+  await ventPaaFriBane(A, extA);
+  const naeste = await naesteSvarPaaBanen(A);
+  const tekster = naeste.content.filter((c) => c.type === 'text').map((c) => c.text);
+  const nr = tekster.findIndex((x) => x.includes('"tabs"'));
+  assert.ok(nr > 0, 'selve svaret er med');
+  const foran = tekster.slice(0, nr);
+  const alt = foran.join('\n');
+  assert.ok(foran.reduce((x, c) => x + c.length, 0) <= SVAR_TEGN, `noten er ${foran.reduce((x, c) => x + c.length, 0)} tegn`);
+  assert.match(alt, /^The previous batch on this lane ran steps 1-10 of 12; its answer did not reach you/);
+  assert.match(alt, /^Steps 1-10 ran - do not resend them\.$/m);
+  assert.match(alt, /^Steps 11-12 not run \(the client cancelled the call\)\.$/m);
+  assert.match(alt, /network capture started in step 1 is still running/);
+  assert.match(alt, /was left out of this note to keep it short: read the page again/);
+  assert.ok(alt.includes('x'.repeat(9000)), 'de nyere laesninger er med');
+  for (let i = 2; i <= 10; i++) assert.match(alt, new RegExp(`^✓ ${i} browser_get_page_content$`, 'm'), `linjen for trin ${i}`);
+  assert.ok(!txt(await A.kald('browser_list_tabs', {})).includes('previous batch'), 'noten blev vist to gange');
+});
+
+test('server (review 2 R2 og R3): en fast fejlkode, url og vaelger er uroerte, selv om vaerdien ligner dem - og en armering, hvis udloeser ikke naaede siden, staar i svaret', { timeout: 90000 }, async () => {
+  // «user» er den sendte vaerdi, og udvidelsens svar er den faste kode paused-by-user
+  extA.nulstil();
+  extA.handlers.fill = () => ({ ok: false, error: 'paused-by-user', sent: false, note: 'Paused (paused-by-user); the username field was not touched.' });
+  const a = await A.kald('browser_batch', batch([['browser_fill', { selector: '#u', value: 'user' }], ['browser_click', { selector: 'b' }]]));
+  const ta = txt(a);
+  assert.equal(a.isError, true, ta);
+  assert.match(ta, /^✗ 1 browser_fill #u - paused-by-user$/m);
+  assert.match(ta, /^Steps 1-2 not run \(step 1 answered paused-by-user and sent nothing\)\.$/m);
+  const ja = JSON.parse(a.content.at(-1).text);
+  assert.equal(ja.error, 'paused-by-user');
+  assert.equal(ja.note, 'Paused (paused-by-user); the username field was not touched.', 'ingen vaerdi stod i noten som helt ord');
+  assert.equal(a.content.at(-2).text, 'Full answer of step 1 (browser_fill), unchanged:', 'intet er skjult, saa der staar «unchanged»');
+  assert.deepEqual(extA.metoder(), ['fill']);
+  // adresse og vaelger i svaret, hvor vaerdien ogsaa staar som del af dem
+  extA.nulstil();
+  const raa = { ok: false, error: 'element-not-found: #order', url: 'https://shop.dk/order/42', selector: '#order', title: 'order', value: 'order', actual: 'order' };
+  extA.handlers.fill = () => raa;
+  const d = await A.kald('browser_batch', batch([['browser_fill', { selector: '#order', value: 'order' }]]));
+  assert.match(txt(d), /^✗ 1 browser_fill #order - element-not-found: #order$/m);
+  assert.deepEqual(JSON.parse(d.content.at(-1).text), { ...raa, value: SKJULT, actual: SKJULT });
+  assert.equal(d.content.at(-2).text, 'Full answer of step 1 (browser_fill), with the values you sent hidden:');
+  // armering + udloeser, der svarer sent:false: noten om den armerede handler staar i svaret
+  extA.nulstil();
+  extA.handlers.click = () => ({ ok: false, error: 'navigation-in-progress', sent: false });
+  const arm = await A.kald('browser_batch', batch([['browser_handle_dialog', { action: 'accept' }], ['browser_click', { selector: 'Delete' }]]));
+  assert.match(txt(arm), /^Note: step 1 armed a dialog handler, and the step that should open the dialog did not run\./m);
+  assert.match(txt(arm), /^Steps 1-1 ran - do not resend them\.$/m);
+  assert.deepEqual(extA.metoder(), ['handle_dialog', 'click']);
 });
 
 // ── Del 3: fladerne ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1283,7 +1543,11 @@ test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foers
   assert.deepEqual(d.inputSchema.required, ['steps']);
   assert.ok(d.inputSchema.properties.budget_ms && d.inputSchema.properties.steps && d.inputSchema.properties.partition);
   const t = d.description;
-  assert.match(t, /STOPS at the first failure or uncertain step/);
+  assert.match(t, /It stops at the first failure; after an uncertain step only reading steps still run, and it stops before the next action\./);
+  assert.ok(!/does not go on/.test(t), 'beskrivelsen modsiger sig selv: «does not go on»');
+  for (const kode of ['maybe_landed', 'unknown', 'unverified', 'cleared_by_page']) assert.ok(t.includes(kode), `den usikre kode ${kode} staar ikke i beskrivelsen`);
+  assert.match(t, /Error codes such as paused-by-user, and the fields url, selector and title, are never changed/);
+  assert.match(t, /sent text of 3 or more characters/);
   for (const n of Object.keys(UDELUKKEDE)) assert.ok(t.includes(n), `beskrivelsen naevner ikke at ${n} er udelukket`);
   assert.match(t, /browser_handle_dialog with wait: true/);
   assert.match(t, /at most 25 steps and at most 2 screenshots/);

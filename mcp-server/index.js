@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
-import { valider, afvisning, koerTrin, byggSvar, afbrudtNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
+import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -2092,11 +2092,12 @@ async function handleBatch(args, kald) {
         : null),
       nu: Date.now, budget: v.budget, start,
     });
-    const svar = byggSvar(r, v.trin.length);
+    const { svar, note } = byggSvarOgNote(r, v.trin.length);
     // Klienten opgav kaldet, mens det koerte: dens svar kommer ikke frem. Det gemmes paa banen og lægges én gang foran det naeste (§6.1).
     // Billeder gemmes ikke (hoejst 2, og de kan tages igen); teksten er hele batch-svaret, og svaret er allerede uden de sendte vaerdier.
     // Review F3: en anden opgivet batch overskriver ikke den foerste; noterne samles, aeldste foerst, og holdes under 80000 tegn.
-    if (r.afbrudt) bane.batchRest = samlRest(bane.batchRest, [{ type: 'text', text: afbrudtNote(r, v.trin.length) }, ...svar.content.filter((c) => c?.type === 'text')]);
+    // Review 2 R1: er noten for lang, kortes laesningernes tekst foerst; trinlinjerne, de afsluttende linjer og det stoppende svar bliver.
+    if (r.afbrudt) bane.batchRest = samlRest(bane.batchRest, note);
     return svar;
   } finally {
     bane.batch = null;

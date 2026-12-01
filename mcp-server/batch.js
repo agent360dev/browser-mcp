@@ -53,15 +53,20 @@ const BEVARES = ['note', 'hint', 'active_note'];
 const erObjekt = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SKEMA = new Map(TOOLS.map((t) => [t.name, t.inputSchema]));
 
-// ── Vaerdier agenten selv har skrevet eller sat (review F4) ──────────────────────────────────────────────────────────
+// ── Vaerdier agenten selv har skrevet eller sat (review F4, rettet i review 2 R2) ───────────────────────────────────────
 // «De vaerdier du fylder ind gentages ikke»: et trins linje bygges kun af vaelger/adresse, men det stoppende trins HELE svar og alt,
 // der gemmes af det, er udvidelsens eget svar, og et fill-svar baerer vaerdien (value, actual, expected). Derfor skjules de her.
 // Hvilke felter: dem der SKRIVER eller SAETTER noget paa siden eller i browserens lager. press_key er med vilje ikke med (key er et
 // tastenavn som Enter, ikke en feltvaerdi, og svaret skal vise det), heller ikke fetch (body/headers sendes, men svaret er en
 // laesning), execute_script (kode) og upload (stier). Laesende trin skjules ALDRIG: en side kan med rette vise en tekst, der ligner.
+// Review 2 R2: skjulet maa aldrig aendre det, agenten handler paa. En fast fejlkode (paused-by-user) staar urort, felterne url,
+// selector, title, tab_url, frame_url, method, session og tab_id ligesaa, og i fri tekst skjules en vaerdi kun som et helt ord:
+// «user» rammer ikke «paused-by-user» eller «username».
 export const SKJULT_FELT = '[hidden in browser_batch: run this step alone to see it]';
 export const SKJULT_VAERDI = '[value you sent]';
 const SKJULTE_SVARFELTER = new Set(['value', 'actual', 'expected']);
+const ALDRIG_SKJULT = new Set(['url', 'selector', 'title', 'tab_url', 'frame_url', 'method', 'session', 'tab_id']);
+const FAST_KODE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;   // paused-by-user, tab-closed, maybe_landed: aldrig et skjult ord
 const VAERDI_ARGS = {
   browser_fill: ['value'],
   browser_set_combobox: ['value', 'values'],
@@ -87,31 +92,65 @@ export function sendteVaerdier(tool, args) {
   return [...ud].sort((a, b) => b.length - a.length);
 }
 
-// Eet gennemloeb med alle vaerdier som alternativer: en erstatning laeses ikke igen (en vaerdi som «sent» rammer ikke markoeren).
-function skjulTekst(t, vaerdier) {
-  if (typeof t !== 'string' || !vaerdier?.length) return t;
-  return t.replace(new RegExp(vaerdier.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), SKJULT_VAERDI);
+/** Trinnets egen vaelger og adresse: de staar i trinnets linje, og en fejltekst, der gentager dem, skal blive staaende som den er. */
+const vaernAf = (args) => [args?.selector, args?.url].filter((s) => typeof s === 'string' && s.length > 0);
+
+const regexTegn = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * En masker til fri tekst: hver sendt vaerdi bliver SKJULT_VAERDI, men kun som et helt ord (hverken lige efter eller lige foer
+ * [A-Za-z0-9_-]), og aldrig inde i trinnets egen vaelger eller adresse (`vaern`). Alt er ET gennemloeb med alle alternativer, laengste
+ * foerst (ved lige laengde vinder vaerdien): en erstatning laeses ikke igen. `taeller.n` taeller, hvad der faktisk blev skjult.
+ */
+function lavMasker(vaerdier, vaern = []) {
+  const taeller = { n: 0 };
+  if (!vaerdier?.length) return { taeller, masker: (t) => t };
+  const alt = [...new Set(vaerdier)].map((t) => ({ t, vaerdi: true }));
+  for (const t of new Set(vaern)) if (!vaerdier.includes(t)) alt.push({ t, vaerdi: false });
+  alt.sort((a, b) => b.t.length - a.t.length || Number(b.vaerdi) - Number(a.vaerdi));
+  const re = new RegExp(alt.map((a) => (a.vaerdi ? `(?<![A-Za-z0-9_-])(${regexTegn(a.t)})(?![A-Za-z0-9_-])` : `(${regexTegn(a.t)})`)).join('|'), 'g');
+  const masker = (t) => (typeof t !== 'string' ? t : t.replace(re, (...m) => {
+    const i = m.findIndex((g, k) => k > 0 && typeof g === 'string');   // hvilken gruppe ramte
+    if (!alt[i - 1].vaerdi) return m[0];
+    taeller.n++;
+    return SKJULT_VAERDI;
+  }));
+  return { taeller, masker };
 }
 
 /**
  * Et trins svar uden de vaerdier, agenten sendte: i et JSON-svar bliver tekstfelterne value / actual / expected (paa alle dybder)
- * SKJULT_FELT, og i hver tekst bliver hver sendt vaerdi paa 3+ tegn SKJULT_VAERDI. Giver en ny liste; et trin, der ikke baerer
- * vaerdier, faar sin egen liste og sine egne elementer tilbage uroert.
+ * SKJULT_FELT, og i den frie tekst bliver hver sendt vaerdi paa 3+ tegn SKJULT_VAERDI (som helt ord, se lavMasker). Faste fejlkoder
+ * (error / code) og felterne url, selector, title, tab_url, frame_url, method, session og tab_id roeres aldrig. Giver en ny liste, naar
+ * noget blev skjult, og ellers `content` selv (saa kalderen kan se, at intet blev aendret); et element, der intet fik skjult, er det
+ * oprindelige. Et trin, der ikke baerer vaerdier, faar sin egen liste og sine egne elementer tilbage.
  */
 export function skjulSvar(tool, args, content) {
   const vaerdier = sendteVaerdier(tool, args);
   if (!vaerdier) return content;
+  const { taeller, masker } = lavMasker(vaerdier, vaernAf(args));
   const gaa = (x) => {
-    if (typeof x === 'string') return skjulTekst(x, vaerdier);
+    if (typeof x === 'string') return masker(x);
     if (Array.isArray(x)) return x.map(gaa);
-    if (erObjekt(x)) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, SKJULTE_SVARFELTER.has(k) && typeof y === 'string' ? SKJULT_FELT : gaa(y)]));
+    if (erObjekt(x)) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, felt(k, y)]));
     return x;
   };
-  return content.map((c) => {
+  const felt = (k, y) => {
+    if (ALDRIG_SKJULT.has(k)) return y;
+    if (typeof y === 'string') {
+      if (SKJULTE_SVARFELTER.has(k)) { taeller.n++; return SKJULT_FELT; }
+      if ((k === 'error' || k === 'code') && FAST_KODE.test(y)) return y;
+    }
+    return gaa(y);
+  };
+  const ud = content.map((c) => {
     if (c?.type !== 'text' || typeof c.text !== 'string') return c;
+    const foer = taeller.n;
     let j = null; try { j = JSON.parse(c.text); } catch {}
-    return { ...c, text: j !== null && typeof j === 'object' ? JSON.stringify(gaa(j), null, 2) : skjulTekst(c.text, vaerdier) };
+    const ny = j !== null && typeof j === 'object' ? JSON.stringify(gaa(j), null, 2) : masker(c.text);
+    return taeller.n === foer ? c : { ...c, text: ny };
   });
+  return taeller.n === 0 ? content : ud;
 }
 
 // ── Validering ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -294,9 +333,10 @@ const POSITIV = {
   browser_set_cookies: (j) => Array.isArray(j.results) && j.results.length > 0 && j.results.every((r) => r && r.ok === true),
 };
 
-// En fejlkode er udvidelsens egen tekst og kan gentage en sendt vaerdi (select_option: «set "<option>"»): skjules FOER den klippes til 60.
-const kodeAf = (v, sendte) => {
-  const t = skjulTekst(v, sendte);
+// En fejlkode er udvidelsens egen tekst og kan gentage en sendt vaerdi (select_option: «set "<option>"»): den skjules FOER den klippes
+// til 60. Review 2 R2: en fast kode (paused-by-user) er aldrig en vaerdi og roeres ikke; det, der ikke er en kode, er fri tekst.
+const kodeAf = (v, sendte, vaern) => {
+  const t = typeof v === 'string' && !FAST_KODE.test(v) ? lavMasker(sendte, vaern).masker(v) : v;
   return typeof t === 'string' && t.trim() ? t.replace(/\s+/g, ' ').trim().slice(0, 60) : 'error';
 };
 
@@ -305,14 +345,15 @@ const kodeAf = (v, sendte) => {
  *   haard   - batchen stopper her (fejl, ulaeseligt svar, dialog, captcha, felt der ikke er sat, ...)
  *   usikker - handlingen er sendt, men virkningen er ikke bevist (maybe_landed, unknown, unverified, cleared_by_page): kun
  *             laesninger maa koere efter den (§6.5)
- * `sendte` er de vaerdier, trinnet selv sendte (sendteVaerdier): en fejlkode, der gentager dem, skjules.
+ * `sendte` er de vaerdier, trinnet selv sendte (sendteVaerdier): en fejltekst, der gentager dem, skjules (en fast kode aldrig);
+ * `vaern` er trinnets vaelger og adresse (vaernAf), som en fejltekst maa gentage uden at blive aendret.
  */
-export function vurder(tool, laest, sendte = []) {
+export function vurder(tool, laest, sendte = [], vaern = []) {
   const j = laest.json;
   const haard = (kode) => ({ positiv: false, haard: kode, usikker: null, kode });
-  if (laest.fejl) return haard(kodeAf(j?.error, sendte));
+  if (laest.fejl) return haard(kodeAf(j?.error, sendte, vaern));
   if (!j) return tool === 'browser_screenshot' && laest.billeder > 0 ? { positiv: true, haard: null, usikker: null, kode: null } : haard('unreadable-answer');
-  if (Object.hasOwn(j, 'error')) return haard(kodeAf(j.error, sendte));
+  if (Object.hasOwn(j, 'error')) return haard(kodeAf(j.error, sendte, vaern));
   if (j.dialog_open) return haard('dialog_open');
   if (j.captcha_detected) return haard('captcha_detected');
   if (j.unchanged === true) return haard('unchanged');
@@ -391,10 +432,11 @@ export async function koerTrin(trin, { udfoer, aborteret, forbindelseFejl, nu, b
     let svar;
     try { svar = await udfoer(t); } catch (e) { svar = { content: [{ type: 'text', text: `Error: ${rens(e?.message || e)}` }], isError: true }; }
     const laest = laesSvar(svar);
-    const v = vurder(t.tool, laest, sendteVaerdier(t.tool, t.args) || []);
+    const v = vurder(t.tool, laest, sendteVaerdier(t.tool, t.args) || [], vaernAf(t.args));
     const post = { nr: t.nr, tool: t.tool, args: t.args, label: etiket(t.args), svar, laest, v };
     koert.push(post);
-    if (t.tool === 'browser_handle_dialog') armet = v.positiv ? t.nr : null; else armet = null;
+    // Review 2 R3: en udloeser, der svarede sent:false, naaede aldrig siden - armeringen staar da stadig (op til 30 s).
+    if (t.tool === 'browser_handle_dialog' && v.positiv) armet = t.nr; else if (!naaedeIkke(post)) armet = null;
 
     if (v.haard) { aarsag = `step ${t.nr} stopped the batch (${v.kode})`; fejl = true; break; }
     if (v.usikker) { usikker ??= { nr: t.nr, kode: v.kode }; fejl = true; continue; }
@@ -409,7 +451,9 @@ export async function koerTrin(trin, { udfoer, aborteret, forbindelseFejl, nu, b
     if (k.tool !== 'browser_network' || !k.v.positiv) continue;
     if (k.args?.action === 'start') netStart = k.nr; else if (k.args?.action === 'stop') netStart = null;
   }
-  return { koert, aarsag, fejl, afbrudt: aborteret(), armet: armet !== null && koert.length < trin.length ? armet : null, netStart };
+  // Armeringen staar kun som aaben, naar udloeseren ikke koerte: batchen stoppede foer den, eller den svarede sent:false (R3).
+  const aaben = armet !== null && (koert.length < trin.length || naaedeIkke(koert[koert.length - 1]));
+  return { koert, aarsag, fejl, afbrudt: aborteret(), armet: aaben ? armet : null, netStart };
 }
 
 // ── Svaret ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -441,11 +485,12 @@ const naaedeIkke = (k) => Boolean(k?.v?.haard) && k.laest?.json?.sent === false;
 const antalKoert = (r) => (r.koert.length > 0 && naaedeIkke(r.koert[r.koert.length - 1]) ? r.koert.length - 1 : r.koert.length);
 
 /**
- * Bygger MCP-svaret: én linje pr. trin der koerte, laesningernes tekst under deres linje, billeder, to afsluttende linjer
+ * Bygger svaret i dele: én linje pr. trin der koerte, laesningernes tekst under deres linje, billeder, to afsluttende linjer
  * og det stoppende trins HELE svar til sidst (uden de vaerdier, agenten selv sendte, se skjulSvar). Teksten er hoejst SVAR_TEGN;
- * det stoppende svar tages foerst af pladsen.
+ * det stoppende svar tages foerst af pladsen. Hver del er { c, samlet, laes, fuld }: `c` er elementet, `samlet` at det bygges her og
+ * maa slaas sammen med naboen, `laes` at det er en laesnings tekst (1) eller dens klippelinje ('klip'), `fuld` at det er det stoppende svar.
  */
-export function byggSvar(r, antal) {
+function byggDele(r, antal) {
   const ikkePositive = r.koert.filter((k) => !k.v.positiv);
   const stop = ikkePositive.map((k) => ({ k, indhold: skjulSvar(k.tool, k.args, k.laest.content) }));
   const stopTegn = stop.reduce((s, { indhold }) => s + indhold.reduce((x, c) => x + (c?.type === 'text' ? c.text.length : 0), 0) + 80, 0);
@@ -461,8 +506,8 @@ export function byggSvar(r, antal) {
       laes = k.laest.tekst;
     } else if (ok && k.laest.json) {
       const j = k.laest.json;
-      const sendte = sendteVaerdier(k.tool, k.args) || [];
-      for (const f of BEVARES) if (typeof j[f] === 'string' && j[f].trim()) linjer.push(`   ${f}: ${kort(skjulTekst(j[f], sendte), 400)}`);
+      const { masker } = lavMasker(sendteVaerdier(k.tool, k.args) || [], vaernAf(k.args));
+      for (const f of BEVARES) if (typeof j[f] === 'string' && j[f].trim()) linjer.push(`   ${f}: ${kort(masker(j[f]), 400)}`);
       if (j.stale === true) linjer.push('   stale: true');
       if (j.differs === true) linjer.push('   differs: true');
     }
@@ -486,36 +531,63 @@ export function byggSvar(r, antal) {
     afslut.join('\n').length + stopTegn;
   let plads = Math.max(0, SVAR_TEGN - fast);
 
-  const content = [];
-  // Kun elementer, der er bygget HER, slaas sammen; serverens og udvidelsens egne elementer roeres aldrig.
-  const tekstOp = (t) => {
-    const sidste = content[content.length - 1];
-    if (sidste && sidste.samlet) sidste.text += '\n' + t; else content.push({ type: 'text', text: t, samlet: true });
-  };
+  const dele = [];
+  const bygget = (text, laes = false) => dele.push({ c: { type: 'text', text }, samlet: true, laes });
+  const urort = (c, fuld = false) => dele.push({ c, samlet: false, fuld });   // serverens og udvidelsens egne elementer roeres aldrig
   for (const a of afsnit) {
-    tekstOp(a.linjer.join('\n'));
+    bygget(a.linjer.join('\n'));
     if (a.laes !== null) {
       let { tekst, afkortet, laengde } = klipJson(a.laes, LAES_TEGN);
       let skaaret = afkortet;
       if (tekst.length > plads) { tekst = tekst.slice(0, plads); skaaret = true; }
       plads -= tekst.length;
-      if (tekst) tekstOp(tekst);
-      if (skaaret) tekstOp(`[cut: ${tekst.length} of ${laengde} characters shown; one step shows at most ${LAES_TEGN} and the whole answer at most ${SVAR_TEGN}. Run the step alone to read all of it]`);
+      if (tekst) bygget(tekst, true);
+      if (skaaret) bygget(`[cut: ${tekst.length} of ${laengde} characters shown; one step shows at most ${LAES_TEGN} and the whole answer at most ${SVAR_TEGN}. Run the step alone to read all of it]`, 'klip');
     }
-    for (const c of a.items) content.push(c);
-    for (const w of a.advarsler) content.push({ type: 'text', text: w });
+    for (const c of a.items) urort(c);
+    for (const w of a.advarsler) urort({ type: 'text', text: w });
   }
-  tekstOp(afslut.join('\n'));
+  bygget(afslut.join('\n'));
   for (const { k, indhold } of stop) {
     // «unchanged» gaelder udvidelsens svar; kun de vaerdier, agenten selv sendte, er skjult (og det siges, hvor de er det).
+    // skjulSvar giver listen selv tilbage, naar intet blev skjult: overskriften siger kun «hidden», naar der er noget.
     const skjult = indhold !== k.laest.content;
-    content.push({ type: 'text', text: `Full answer of step ${k.nr} (${k.tool}), ${skjult ? 'with the values you sent hidden' : 'unchanged'}:` });
-    for (const c of indhold) content.push(c);
+    urort({ type: 'text', text: `Full answer of step ${k.nr} (${k.tool}), ${skjult ? 'with the values you sent hidden' : 'unchanged'}:` });
+    for (const c of indhold) urort(c, true);
   }
-  for (const c of content) delete c.samlet;
-  const medFejl = r.fejl || ikkePositive.length > 0;
-  return { content, ...(medFejl ? { isError: true } : {}) };
+  return { dele, medFejl: r.fejl || ikkePositive.length > 0 };
 }
+
+/** Delene som MCP-elementer: det, der er bygget her, slaas sammen til ét element, serverens egne elementer staar som de er. */
+function samlDele(dele) {
+  const content = [];
+  let sidste = null;
+  for (const d of dele) {
+    if (!d.samlet) { sidste = null; content.push(d.c); continue; }
+    if (sidste) sidste.text += '\n' + d.c.text;
+    else { sidste = { type: 'text', text: d.c.text }; content.push(sidste); }
+  }
+  return content;
+}
+
+/**
+ * Noten, der gemmes paa banen, naar klienten opgav kaldet: opgivelseslinjen og alle svarets tekstelementer, hver for sig, saa
+ * samlRest kan skelne det, der kan kortes (laesningernes tekst, `laes`), fra det, der aldrig klippes: trinlinjerne, de afsluttende
+ * linjer og det stoppende svar (`fuld`, kun en sidste udvej).
+ */
+function noteAfDele(dele, r, antal) {
+  return [{ type: 'text', text: afbrudtNote(r, antal) },
+    ...dele.filter((d) => d.c?.type === 'text').map((d) => ({ type: 'text', text: d.c.text, ...(d.laes ? { laes: d.laes } : {}), ...(d.fuld ? { fuld: true } : {}) }))];
+}
+
+/** Svaret og (til en opgivet batch) noten, bygget af de samme dele. */
+export function byggSvarOgNote(r, antal) {
+  const { dele, medFejl } = byggDele(r, antal);
+  return { svar: { content: samlDele(dele), ...(medFejl ? { isError: true } : {}) }, note: noteAfDele(dele, r, antal) };
+}
+
+/** Bygger MCP-svaret (se byggDele). */
+export const byggSvar = (r, antal) => byggSvarOgNote(r, antal).svar;
 
 /** Teksten, der lægges foran næste svar paa banen, naar klienten opgav et kald, der alligevel koerte. */
 export function afbrudtNote(r, antal) {
@@ -524,25 +596,48 @@ export function afbrudtNote(r, antal) {
     : `The previous batch on this lane ran steps 1-${k} of ${antal}; its answer did not reach you - do not resend them. What it returned follows.`);
 }
 
-// ── Noterne, der venter paa banen (review F3) ───────────────────────────────────────────────────────────────────────────
+// ── Noterne, der venter paa banen (review F3, rettet i review 2 R1) ─────────────────────────────────────────────────────
 
 const restMarkoer = (n, maks) => `${n} older ${n === 1 ? 'note' : 'notes'} about batches whose answers did not reach you ${n === 1 ? 'was' : 'were'} dropped here: ` +
   `together they were more than ${maks} characters.`;
+const udeladt = (n) => `[the page text this step read (${n} characters) was left out of this note to keep it short: read the page again]`;
 const tegnI = (items) => items.reduce((s, c) => s + (typeof c?.text === 'string' ? c.text.length : 0), 0);
 
 /**
- * Laegger en opgivet batchs note (en liste af tekstelementer) til dem, der allerede venter paa banen, aeldste foerst - en anden
- * opgivet batch maa ikke overskrive den foerste. Det samlede tekstomfang holdes under `maks`: gaar det over, droppes de aeldste
- * hele noter, og én linje siger hvor mange (den taeller med i `maks`). Er den nyeste note alene laengere end `maks`, beholdes kun
- * dens begyndelse, og det siges. `rest` er det, der staar paa banen ({ tabt, noter: [[element]] }) eller null.
+ * Laegger en opgivet batchs note (en liste af tekstelementer, se noteAfDele) til dem, der allerede venter paa banen, aeldste foerst -
+ * en anden opgivet batch maa ikke overskrive den foerste. Det samlede tekstomfang holdes under `maks`, og i denne raekkefoelge:
+ *   1. laesningernes tekst (elementer med `laes`) bliver en linje om, at den er udeladt og skal laeses igen, aeldste note foerst;
+ *      trinlinjerne, de afsluttende linjer (ogsaa om netvaerksoptagelsen og den armerede dialog) og det stoppende svar roeres ikke
+ *   2. de aeldste HELE noter droppes, og én linje siger hvor mange (den taeller med i `maks`)
+ *   3. sidste udvej, kun naar den nyeste note alene stadig er for lang: det stoppende svar klippes bagfra, og til sidst beholdes kun
+ *      notens begyndelse, og det siges
+ * `rest` er det, der staar paa banen ({ tabt, noter: [[element]] }) eller null.
  */
 export function samlRest(rest, nyeItems, maks = SVAR_TEGN) {
-  const noter = [...(rest?.noter || []), nyeItems];
+  const noter = [...(rest?.noter || []), nyeItems].map((n) => n.map((c) => ({ ...c })));
   let tabt = rest?.tabt || 0;
-  let sum = noter.reduce((s, n) => s + tegnI(n), 0);
   const markoer = () => (tabt > 0 ? restMarkoer(tabt, maks).length : 0);
-  while (noter.length > 1 && sum + markoer() > maks) { sum -= tegnI(noter.shift()); tabt++; }
-  if (sum + markoer() > maks) {
+  const over = () => noter.reduce((s, n) => s + tegnI(n), 0) + markoer() - maks;
+
+  for (const note of noter) {
+    for (let i = 0; i < note.length && over() > 0; i++) {
+      if (note[i].laes !== true) continue;
+      let j = i, n = 0;
+      for (; j < note.length && note[j].laes; j++) if (note[j].laes === true) n += note[j].text.length;   // teksten og dens klippelinje
+      const linje = udeladt(n);
+      if (linje.length < tegnI(note.slice(i, j))) note.splice(i, j - i, { type: 'text', text: linje });
+      else i = j - 1;
+    }
+  }
+  while (noter.length > 1 && over() > 0) { noter.shift(); tabt++; }
+  if (over() > 0) {
+    const KLIPPET = '[cut: the rest of this answer was left out of the note]';
+    for (let i = noter[0].length - 1; i >= 0 && over() > 0; i--) {
+      const c = noter[0][i];
+      if (c.fuld && c.text.length > KLIPPET.length) c.text = c.text.slice(0, Math.max(0, c.text.length - over() - KLIPPET.length)) + KLIPPET;
+    }
+  }
+  if (over() > 0) {
     const KLIP = `[cut: this note was longer than ${maks} characters; only its start is kept]`;
     let plads = Math.max(0, maks - markoer() - KLIP.length - 1);
     const ud = [];
@@ -558,7 +653,7 @@ export function samlRest(rest, nyeItems, maks = SVAR_TEGN) {
   return { tabt, noter };
 }
 
-/** Det, der laegges foran naeste svar paa banen: linjen om droppede noter (hvis der er en), saa noterne, aeldste foerst. */
+/** Det, der laegges foran naeste svar paa banen: linjen om droppede noter (hvis der er en), saa noterne, aeldste foerst (kun type og tekst). */
 export function restTilSvar(rest, maks = SVAR_TEGN) {
-  return [...(rest.tabt > 0 ? [{ type: 'text', text: restMarkoer(rest.tabt, maks) }] : []), ...rest.noter.flat()];
+  return [...(rest.tabt > 0 ? [{ type: 'text', text: restMarkoer(rest.tabt, maks) }] : []), ...rest.noter.flat().map((c) => ({ type: 'text', text: c.text }))];
 }

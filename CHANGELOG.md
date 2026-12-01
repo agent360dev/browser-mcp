@@ -15,8 +15,13 @@ state has not heard: `framework_did_not_hear`) and says which steps ran and whic
 `sent: false` never reached the page and is counted as not run. After an uncertain step (`maybe_landed`, `unknown`, `unverified`,
 `cleared_by_page`) only reading steps still run, and it stops before the next action. While a batch runs, other calls on its lane
 answer `lane-busy`, and a batch answers `lane-busy` while a single call is still running on its lane. The values you fill in
-are not repeated in the step lines, and a stopping step's answer (and the note kept when the client cancels) hides them: `value`,
-`actual`, `expected` and any text you sent are replaced by a marker. A page you read can still show them.
+are not repeated in the step lines, and a stopping step's answer (and the note kept when the client cancels) hides them: the
+fields `value`, `actual` and `expected` of the tools that write (fill, select_option, set_combobox, set_date, set_local_storage,
+set_cookies, the text of handle_dialog) are replaced by a marker, and so is a sent text of 3 or more characters in the answer's
+free text (`note`, `hint`, `message`) when it stands as a whole word. Error codes such as `paused-by-user` and the fields `url`,
+`selector` and `title` are never changed. A page you read can still show the values. If the client cancels a long batch, the note
+kept for the next answer leaves out the page text of the oldest reading steps first when it is over 80000 characters; the step
+lines, the closing lines and the stopping step's answer stay.
 `browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
 `browser_provide_feedback` and `browser_batch` itself cannot be steps. It needs the 1.35 extension, which says so when it
 connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_emulate`, `browser_pdf` and
