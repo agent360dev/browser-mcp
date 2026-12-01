@@ -248,6 +248,7 @@ try {
     // Naar det fejler, staar det, serveren selv sagde om forbindelsen og om terminate - ellers maa den naeste gaette, om beskeden blev sendt eller afvist.
     const hvadServerenSagde = () => s.log.join('').split('\n').filter(l => /connected|disconnect|terminate|frigiver|ignor|Afviser|Pairing|ADVARSEL/.test(l))
       .map(l => l.replace('[MCP] ', '').trim()).slice(-8).join(' | ') || '(intet)';
+    if (!sluppet() && s.p.exitCode === null) console.log(`      chrome.tabs.remove: ${fjernet.join(', ')}\n      serveren sagde: ${hvadServerenSagde()}\n      hele serverloggen:\n${s.log.join('').split('\n').map(l => '        ' + l).join('\n')}`);
     skal(sluppet() || s.p.exitCode !== null,
       'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger. ' +
       `chrome.tabs.remove: ${fjernet.join(', ')}. Serveren: ${hvadServerenSagde()}`);
