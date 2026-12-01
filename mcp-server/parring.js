@@ -28,6 +28,12 @@ const SERVERID_FIL = 'server-id';
 // ── Noeglemappen ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Windows (R6, kendt begraensning, staar i SECURITY.md): paa Windows er `uid` null, saa ejer- og tilstandstjekket springes over, og
+ * `mode` og `chmod` goer intet ved Windows' rettigheder. Noeglefilerne er der kun beskyttet af den rettighedsliste, mappen arver fra
+ * %USERPROFILE%. Peger den paa et andet drev eller et netvaerksdrev, hvor «Authenticated Users» arver Modify, kan en anden bruger paa
+ * maskinen laese noeglen. Det er ikke lukket her: en eksplicit rettighedsliste (icacls, ingen arv, kun brugeren) kan ikke proeves uden
+ * en Windows-maskine og er derfor ikke bygget blindt. Den ligger som en aaben raekke efter del 2a.
+ *
  * @param {object} [o]
  * @param {string} [o.mappe]  ~/.browser-mcp (proever giver en anden)
  * @param {object} [o.fs]     node:fs (proever kan iagttage skrivningen)
