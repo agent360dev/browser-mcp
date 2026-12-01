@@ -131,10 +131,14 @@ try {
     await rpc(s, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: s.navn, version: '0' } });
     s.p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   }
+  // MAALT 7/9 (run.mjs): en server binder foerst en port ved sit foerste browser-kald. Uden et kald pr. session fik ingen af dem nogen forbindelse
+  // til udvidelsen, og instrumentet ventede 60 s paa noget, der aldrig kom (set 1/12: kun den session, parringsproeven kaldte, blev forbundet).
+  // Kaldene sendes uden at vente paa svar; deres svar (pairing-needed, hvis uparret) laeses af proeven herunder.
+  const bindere = alle.map(s => rpc(s, 'tools/call', { name: 'browser_list_tabs', arguments: {} }, 90000).catch(() => null));
   const frist = Date.now() + 60000;
   while (alle.some(s => !s.klar) && Date.now() < frist) await vent(700);
   // #188: serveren svarer pairing-needed, til udvidelsen er parret (flow-isoleret parrer den foer instrumentet). Uparret er ikke en maaling.
-  kraevParret('sessions', (await rpc(alle[0], 'tools/call', { name: 'browser_list_tabs', arguments: {} }, 60000)).result?.content?.map(c => c.text ?? '').join('\n') ?? '');
+  for (const r of await Promise.all(bindere)) kraevParret('sessions', r?.result?.content?.map(c => c.text ?? '').join('\n') ?? '');
   const uklare = alle.filter(s => !s.klar).map(s => s.navn);
   if (uklare.length) {
     console.log(`✗ disse sessioner fik aldrig forbindelse til udvidelsen: ${uklare.join(', ')}`);
