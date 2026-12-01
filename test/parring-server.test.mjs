@@ -682,7 +682,10 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.deepEqual(kald.map((x) => x.replace(/^index\.js: '(.*)'$/, '$1')).sort(), KENDTE_FRISTER, 'hvert proeveFrist-kald har en kendt bogstavelig tekst');
     // Og ingen anden maade at faa fat i hele miljoeet paa end cli.js' videregivelse til den proces, den starter.
     const helt = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env(?![.\[\w])/g)].map(() => f));
-    assert.deepEqual(helt, ['bin/cli.js'], 'process.env som helhed (spredning, destrukturering, Object.keys) findes kun i cli.js');
+    assert.deepEqual(helt, ['bin/cli.js'], 'process.env som helhed (spredning, Object.keys) findes kun i cli.js');
+    // ...og miljoeet naas heller ikke uden om navnet `process.env`: en destrukturering af process, en klamme paa process, globalThis.process.
+    const omveje = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/\{[^}]*\benv\b[^}]*\}\s*=\s*process\b|\bprocess\s*\[|globalThis\.process\b/g)].map(() => f));
+    assert.deepEqual(omveje, [], 'miljoeet naas ikke gennem en destrukturering af process, en klamme paa process eller globalThis');
   });
 
 });
