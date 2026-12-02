@@ -1,9 +1,9 @@
 # Browser MCP - AI-assisted install guide
 
 This file is written for an AI assistant (e.g. Cline) setting up **Browser MCP by Agent360**.
-Follow it top to bottom. There is **one step only a human can do** - loading the Chrome
-extension - and it is called out clearly. Do not claim the setup is finished until that step
-is confirmed.
+Follow it top to bottom. There are **two steps only a human can do** - loading the Chrome
+extension, and from 1.35 pasting a one-time pairing code into it - and both are called out
+clearly. Do not claim the setup is finished until both are confirmed.
 
 ## What this server needs to work
 
@@ -82,10 +82,8 @@ Claude Code, Codex, VS Code and Cursor through each client's own mechanism and l
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 
-**Do not set `BROWSER_MCP_TOKEN`.** Pairing was withdrawn in 1.30.1 because it kept nobody out;
-the server ignores the variable and the popup no longer has the field. With two Chrome profiles,
-each profile's extension connects to whichever server it finds - there is no per-profile
-separation today. The bridge is local and unauthenticated.
+**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing (from 1.35) needs no setting:
+see Step 3.
 
 ## Step 2 - the Chrome extension (HUMAN action required)
 
@@ -110,8 +108,15 @@ user to confirm they have completed it before proceeding.
 ## Step 3 - verify
 
 Ask the user to make sure **Chrome is open**, then call `browser_list_tabs`. A successful
-response (even with an empty tab list) means the server and extension are connected. If it
-errors with "extension not connected", the extension is not loaded or Chrome is not running -
+response (even with an empty tab list) means the server and extension are connected.
+
+**Pairing (HUMAN action required, from 1.35, once per Chrome profile).** The first call answers
+`pairing-needed` with a one-time `code`. Tell the user to open the Browser MCP extension (its icon
+in the Chrome toolbar), paste the code and press **Pair**. The code works once, for 2 minutes, and
+asking again before then gives the same code. When the user has pasted it, call `browser_list_tabs`
+again.
+
+If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.
 
 ## Notes
