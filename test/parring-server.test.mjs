@@ -392,6 +392,9 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const forud = await s.kald('browser_list_tabs');
     assert.equal(forud.json?.error, 'extension-too-old-to-pair', forud.tekst);
     assert.equal(forud.json?.sent, false);
+    // Review af deltaet (2/12, fund 1): maskinen har IKKE parret; grunden er den ventende parringsklare forbindelse.
+    assert.match(forud.json.note, /waiting to pair on the same port/, forud.tekst);
+    assert.doesNotMatch(forud.json.note, /already completed a pairing/, 'noten paastod en parring, der ikke var sket');
     assert.equal(gammel.kommandoer.length, 4, 'den gamle forbindelse fik ikke kaldet: en parringsklar forbindelse gaar forud');
     const s2 = await serverMedPort({ hjem: s.hjem });
     const gammel2 = await gammelUdvidelse(s2.port, { instans: INSTANS_A, fra: 'gammel2' });
@@ -419,6 +422,13 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const afvist = await s.kald('browser_list_tabs');
     assert.equal(afvist.json?.error, 'extension-too-old-to-pair', afvist.tekst);
     assert.equal(afvist.json.sent, false);
+    assert.match(afvist.json.note, /This computer has already completed a pairing/, afvist.tekst);
+    assert.doesNotMatch(afvist.json.note, /waiting to pair/, 'efter en parring er grunden flaget, ikke en ventende forbindelse');
+    // Review af deltaet (2/12, fund 4): diagnosen sagde «No Chrome extension is connected» om en forbundet, afvist udvidelse.
+    const fb = await s.kald('browser_provide_feedback', { what_happened: 'proeve af en afvist gammel udvidelse' });
+    assert.equal(fb.json?.verdict, 'outdated', fb.tekst);
+    assert.match(fb.json.findings.join(' '), /older than this server and cannot pair\. This computer has already completed a pairing/, fb.tekst);
+    assert.doesNotMatch(fb.json.findings.join(' '), /No Chrome extension is connected/, 'en forbundet, afvist udvidelse er ikke «ingen forbindelse»');
     assert.equal(gammel.kommandoer.length, 5, 'efter en fuldfoert parring faar en gammel forbindelse intet');
   });
 

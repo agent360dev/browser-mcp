@@ -815,13 +815,22 @@ function createWSS(bane, port = BASE_PORT) {
     if (process.env.BROWSER_MCP_EXTENSION_UPDATED === '1' && baneKanBruges(bane)) {
       process.env.BROWSER_MCP_EXTENSION_UPDATED = '';
       process.stderr.write('[MCP] Extension files updated - triggering auto-reload\n');
-      setTimeout(() => {
+      const proevGenindlaes = () => {
         // #188 (R4): genindlaesningen sendes kun, naar en BEVIST forbindelse kan tage den. Ellers (ingen kan det endnu, eller kun en
         // uparret eller gammel staar der) venter opdateringen paa naeste forbindelse, og serverens eget arbejde udsteder aldrig en
         // parringskode: det goer kun et agentkald.
-        if (!baneKanBruges(bane) || !activeConnection(bane)) { process.env.BROWSER_MCP_EXTENSION_UPDATED = '1'; return; }
-        sendToExtension('reload_extension', {}, 5000, bane, true).catch(() => {});
-      }, 1000);
+        if (baneKanBruges(bane) && activeConnection(bane)) { sendToExtension('reload_extension', {}, 5000, bane, true).catch(() => {}); return; }
+        // Review af deltaet (2/12, fund 2): en udvidelse fra foer 1.28 hilser aldrig og kan foerst bruges, naar hilsefristen (parring.js
+        // HILSEN_FRIST_MS) er gaaet. Efter 1 s er den endnu ikke meldt, og med kun den ene udvidelse kommer der ingen «naeste forbindelse».
+        // Spoerg derfor igen hvert halve sekund, saa laenge den samme forbindelse er aaben og ikke har meldt sig - hoejst til fristen.
+        // En 1.35-hilsen saetter `parring` (ikke harHilst): den er meldt og venter paa sin parring, saa den spoerges ikke igen.
+        if (baneKanBruges(bane) && bane.connections.has(conn) && !conn.parring && !parring.harMeldtSig(conn)) {
+          setTimeout(proevGenindlaes, 500);
+          return;
+        }
+        process.env.BROWSER_MCP_EXTENSION_UPDATED = '1';
+      };
+      setTimeout(proevGenindlaes, 1000);
     }
 
     // 1.35 (#188, del 2a): beskederne gaar foerst gennem parringens haandtryk (parring.modtag). En forbindelse, der ikke har sagt
@@ -1173,6 +1182,13 @@ function bevistForKaldet(bane) {
 
 // 1.35 (#188): hvad en agent faar at vide, naar ingen bevist forbindelse kan tage kaldet. Intet er sendt.
 // `medKode: false` (en intern afsender, fx auto-genindlaesningen): en kode laves kun af et agentkald, aldrig af serverens eget arbejde (R4).
+// Review af deltaet (2/12, fund 1): `afviste` afviser en gammel udvidelse i to tilfaelde - maskinen har fuldfoert en parring, ELLER en
+// uparret, parringsklar udvidelse staar paa samme port (N3). Noten sagde foer altid det foerste, ogsaa naar det var det andet.
+const GAMMEL_GRUND_PARRET = 'This computer has already completed a pairing, so the server no longer sends commands to an extension ' +
+  'that cannot prove a key. ';
+const GAMMEL_GRUND_VENTER = 'A newer Browser MCP extension (likely in another Chrome profile) is waiting to pair on the same port, ' +
+  'and it goes first, so the server sends no commands to this older one. ';
+
 function parringsKrav(bane, medKode = true) {
   if (bevistForKaldet(bane)) return null;
   const aabne = aabneForbindelser(bane);
@@ -1198,9 +1214,9 @@ function parringsKrav(bane, medKode = true) {
   const gamle = parring.afviste(aabne).filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
   if (gamle.length) {
     // Ingen tidsloefte om en butiksopdatering, som i 1.34's raad om en gammel udvidelse: godkendelse, download og aktivering er hver sit trin.
+    const grund = parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER;
     return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
-      note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. This computer has already ' +
-        'completed a pairing, so the server no longer sends commands to an extension that cannot prove a key. Nothing was sent. ' +
+      note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. ' + grund + 'Nothing was sent. ' +
         'For a Chrome Web Store install, store approval, Chrome download and activation are separate steps; reloading cannot fetch an ' +
         'unapproved version, but reloading on chrome://extensions or restarting Chrome can activate an already downloaded one. ' +
         'For an unpacked copy, update its files and reload it at chrome://extensions. ' +
@@ -2581,10 +2597,18 @@ async function handleProvideFeedback(args) {
   // mangler. Diagnosen siger det samme som kaldets fejlsvar ville sige - ikke «No Chrome extension is connected».
   const valgProblem = liveConnections().length ? profilDiagnose(standardBane, active) : null;
   const uparrede = parring.uparredeKlare(aabneForbindelser()).length;
+  // Review af deltaet (2/12, fund 4): en forbundet, men for gammel og afvist udvidelse er ikke «ingen forbindelse».
+  const afvisteGamle = parring.afviste(aabneForbindelser()).length;
   if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
     fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 2 minutes.');
+  } else if (afvisteGamle && !active) {
+    findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
+      (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());
+    fix_steps.push('Update the extension. For a Chrome Web Store install, store approval, Chrome download and activation are separate steps; ' +
+      'for an unpacked copy, update its files and reload it at chrome://extensions. ' +
+      'Update steps: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated');
   } else if (valgProblem) {
     findings.push(valgProblem.finding);
     fix_steps.push(valgProblem.fix);
@@ -2644,7 +2668,7 @@ async function handleProvideFeedback(args) {
   const ingenPortEndnu = standardBane.activePort === null;
   const verdict =
     (exts.length > 1 || profilAdvarsel || valgProblem?.error === 'profile-ambiguous' || valgProblem?.error === 'profile-not-chosen') ? 'conflict'
-    : (serverOutdated || extOutdated) ? 'outdated'
+    : (serverOutdated || extOutdated || (afvisteGamle && !active)) ? 'outdated'
     : (!active && ingenPortEndnu) ? 'idle'
     : !active ? 'disconnected'
     : (npmLatest === null ? 'unknown' : 'current');

@@ -393,7 +393,13 @@ function parringsNote() {
   assert.ok(i > 0, 'extension-too-old-to-pair findes ikke i serveren - proeven maaler intet');
   const a = kilde.indexOf('note: ', i) + 'note: '.length;
   const z = kilde.indexOf('});', a);
-  return new Function(`return (${kilde.slice(a, z)});`)();
+  // Review af deltaet (2/12, fund 1): begrundelsen afhaenger af flaget (`grund`); den evalueres med hver af de to tekster.
+  const grunde = ['GAMMEL_GRUND_PARRET', 'GAMMEL_GRUND_VENTER'].map((navn) => {
+    const g = kilde.indexOf(`const ${navn} = `);
+    assert.ok(g > 0, `${navn} findes ikke i serveren`);
+    return new Function(`return (${kilde.slice(g + `const ${navn} = `.length, kilde.indexOf(';\n', g))});`)();
+  });
+  return grunde.map((grund) => new Function('grund', `return (${kilde.slice(a, z)});`)(grund)).join('\n');
 }
 
 test('en udvidelse, der er for gammel til at parre: raadet lover ingen tid og forklarer de tre trin', () => {
@@ -401,6 +407,14 @@ test('en udvidelse, der er for gammel til at parre: raadet lover ingen tid og fo
   assert.match(note, /store approval, Chrome download and activation are separate steps/, 'de tre trin skal forklares (som i 1.34)');
   assert.match(note, /reloading cannot fetch an unapproved version/, 'reload henter ikke en ikke-godkendt version');
   assert.doesNotMatch(note, /1-3 days|within hours|passes by itself|by itself|\b\d+ days?\b/, 'intet tidsloefte');
+});
+
+// Review af deltaet (2/12, fund 1): «This computer has already completed a pairing» stod ogsaa, naar maskinen ikke havde parret, og en
+// nyere udvidelse ventede. Begge begrundelser skal findes, hver med sin paastand.
+test('en udvidelse, der er for gammel til at parre: noten har en begrundelse for hver af de to grunde', () => {
+  const note = parringsNote();
+  assert.match(note, /This computer has already completed a pairing/);
+  assert.match(note, /A newer Browser MCP extension \(likely in another Chrome profile\) is waiting to pair on the same port/);
 });
 
 test('alle otte metoder fra v1.26.0 har en erstatning', () => {

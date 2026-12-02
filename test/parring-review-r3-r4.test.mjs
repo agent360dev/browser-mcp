@@ -117,6 +117,20 @@ describe('R4: genindlaesningen efter en opdatering', { concurrency: 1 }, () => {
     assert.equal(m.k('process.env.BROWSER_MCP_EXTENSION_UPDATED'), '', 'og saa er opdateringen brugt');
   }, 60000);
 
+  // Review af deltaet (2/12, fund 2): portrettelsen goer en forbindelse, der ikke har hilst, brugbar foerst efter HILSEN_FRIST_MS. Timeren
+  // spurgte efter 1 s og gav opdateringen videre til «naeste forbindelse», som aldrig kommer med én udvidelse fra foer 1.28.
+  proeve('en udvidelse, der aldrig hilser (foer 1.28), faar genindlaesningen lige efter hilsefristen', async () => {
+    const m = await bro({ BROWSER_MCP_EXTENSION_UPDATED: '1' });
+    const port = await bind(m);
+    const u = await new FalskUdvidelse({ port, instans: A }).forbind();   // ingen hilsen
+    await vent(1500);
+    assert.equal(u.kommandoer.length, 0, 'foer fristen faar en tavs forbindelse intet');
+    await venteTil(() => u.kommandoer.some((c) => c.method === 'reload_extension'), 6000);
+    assert.ok(u.kommandoer.some((c) => c.method === 'reload_extension'), 'den tavse udvidelse fik aldrig genindlaesningen');
+    assert.equal(m.k('process.env.BROWSER_MCP_EXTENSION_UPDATED'), '', 'og saa er opdateringen brugt');
+    assert.equal(kode(m), null, 'genindlaesningen udstedte ingen parringskode');
+  }, 30000);
+
   proeve('serverens interne kald (udenKode) udsteder aldrig en kode, heller ikke naar noget andet end auto-genindlaesningen sender dem', async () => {
     const m = await bro();
     const port = await bind(m);
