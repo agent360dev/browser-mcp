@@ -385,6 +385,24 @@ test('gammel udvidelse: ukendt metode forklares, ikke bare rapporteres', () => {
   assert.match(svar, /npx @agent360\/browser-mcp@9\.9\.9 install/, 'raadet skal bruge serverens egen version (4.1)');
 });
 
+// 1.35-review (2/12): parringens note om en udvidelse, der er for gammel til at parre, lovede «1-3 days after a release» - den sti, 1.34 havde
+// fjernet fra alle sine opdateringsraad, og ingen proeve daekkede den. Noten er en sammenkaedning af tekststrenge i kilden; den evalueres her,
+// saa regelen maaler den tekst agenten faar, ikke kildens linjeskift.
+function parringsNote() {
+  const i = kilde.indexOf("error: 'extension-too-old-to-pair'");
+  assert.ok(i > 0, 'extension-too-old-to-pair findes ikke i serveren - proeven maaler intet');
+  const a = kilde.indexOf('note: ', i) + 'note: '.length;
+  const z = kilde.indexOf('});', a);
+  return new Function(`return (${kilde.slice(a, z)});`)();
+}
+
+test('en udvidelse, der er for gammel til at parre: raadet lover ingen tid og forklarer de tre trin', () => {
+  const note = parringsNote();
+  assert.match(note, /store approval, Chrome download and activation are separate steps/, 'de tre trin skal forklares (som i 1.34)');
+  assert.match(note, /reloading cannot fetch an unapproved version/, 'reload henter ikke en ikke-godkendt version');
+  assert.doesNotMatch(note, /1-3 days|within hours|passes by itself|by itself|\b\d+ days?\b/, 'intet tidsloefte');
+});
+
 test('alle otte metoder fra v1.26.0 har en erstatning', () => {
   const f = bygForklaring(null);
   for (const m of ['double_click', 'right_click', 'click_xy', 'extract_list',

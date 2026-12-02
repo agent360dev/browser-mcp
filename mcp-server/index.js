@@ -1197,11 +1197,14 @@ function parringsKrav(bane, medKode = true) {
   }
   const gamle = parring.afviste(aabne).filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
   if (gamle.length) {
+    // Ingen tidsloefte om en butiksopdatering, som i 1.34's raad om en gammel udvidelse: godkendelse, download og aktivering er hver sit trin.
     return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
       note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. This computer has already ' +
         'completed a pairing, so the server no longer sends commands to an extension that cannot prove a key. Nothing was sent. ' +
-        'Chrome updates a Web Store extension by itself (it can take 1-3 days after a release); for an unpacked copy, update its files ' +
-        'and reload it at chrome://extensions.' });
+        'For a Chrome Web Store install, store approval, Chrome download and activation are separate steps; reloading cannot fetch an ' +
+        'unapproved version, but reloading on chrome://extensions or restarting Chrome can activate an already downloaded one. ' +
+        'For an unpacked copy, update its files and reload it at chrome://extensions. ' +
+        'Update steps: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated' });
   }
   return null;
 }
