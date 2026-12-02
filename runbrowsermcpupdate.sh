@@ -574,7 +574,8 @@ else
   # dommen skal vaere «0 LOEGN», og den maalte commit skal have PRAECIS den kode der udgives, i de filer
   # der bestemmer hvad vaerktoejerne svarer (udvidelsen, vaerktoejslisten og serveren der formidler svaret).
   # 30/11 (1.35): mcp-server/batch.js bygger browser_batch's svar og hoerer derfor med til den kode, maalingen skal gaelde.
-  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js)
+  # 2/12 (1.35, #133): mcp-server/optagelse.js bygger browser_recording's svar (status og stop) og hoerer derfor ogsaa med.
+  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js mcp-server/optagelse.js)
   # 1/10 (Astra runde 3): stderr maa ikke blandes ind i listen over aendrede filer - en harmloes git-advarsel blev laest som en produktforskel.
   AERLIGHED_FEJL="$(mktemp)"
   trap 'rm -f "$AERLIGHED_FEJL"' EXIT   # Astra runde 4: gate() afslutter via die(), saa oprydningen nedenfor naas ikke ved en afvisning under ship
