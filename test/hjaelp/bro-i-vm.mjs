@@ -157,9 +157,10 @@ export function aegteWebSocket(udvidelsesId = UDV_ID) {
  * @param {Function} [o.probe]  svar paa en probe: (port) => status eller kast
  * @param {object} [o.filForsinkelse]  { 'parring-protokol.js': ms | loefte }: hvor laenge hentningen af en kodefil (aftrykket) tager, eller et loefte, den venter paa
  * @param {string[]} [o.filFejler]     kodefiler, hvis hentning fejler (aftrykket kan saa aldrig regnes)
+ * @param {object} [o.globale]   flere globale navne til dokumentet (#133: WebCodecs, performance, laerred), som en proeve selv efterligner
  */
 export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), aegte = false, kommandoSvar = () => ({ ok: true, via: 'proeve' }),
-  persist = true, probe = null, filForsinkelse = {}, filFejler = [] } = {}) {
+  persist = true, probe = null, filForsinkelse = {}, filFejler = [], globale = {} } = {}) {
   const sokler = [];
   const lyttere = [];
   const tilBaggrund = [];
@@ -223,6 +224,7 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
       },
     },
   };
+  Object.assign(ctx, globale);
   ctx.globalThis = ctx;
   createContext(ctx);
   const fil = join(ROD, 'extension', 'offscreen.js');

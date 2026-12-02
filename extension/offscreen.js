@@ -362,12 +362,13 @@ async function sendFoersteHilsen(ws, st) {
 // Den fulde hilsen: foerst naar serveren har bevist sig (og vi har bevist os), og kun da gaar profilnavn, version, aftryk og evner afsted.
 // 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch hviler
 // paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
+// #133: recording betyder, at denne udvidelse kan optage (browser_recording, koderen nedenfor). Uden flaget afviser serveren start.
 function byggFuldHilsen() {
   const kode = kodeAftrykCache;
   let id = null;
   try { id = chrome.runtime.id; } catch (e) { console.warn('[Offscreen] could not build the handshake:', e?.message || e); }
   return { type: 'hello', extensionId: id, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-    dialog_leave_page: true, batch_safe: true };
+    dialog_leave_page: true, batch_safe: true, recording: true };
 }
 function sendFuldHilsen(ws) {
   const hilsen = byggFuldHilsen();
@@ -665,6 +666,7 @@ function tryConnect(port) {
 
   ws.onclose = () => {
     clearTimeout(connectTimeout);
+    optForbindelseLukket(ws);   // #133: en optagelse, der skubbede paa denne forbindelse, slutter (connection-closed)
     if (connections.get(port) === ws) {
       const varBevist = erBevist(ws);
       connections.delete(port);
@@ -950,6 +952,277 @@ function mp4Fragment({ seq, baseTime, samples }) {
   return mp4Saml([moof(laengde + 8), mp4Aeske('mdat', ...samples.map((s) => s.data))]);
 }
 // ── #133 optagelse: MP4-skriveren (slut) ──────────────────────────────────────────────────────────────────────────────────────────
+// ── #133 optagelse: koderen (start) ───────────────────────────────────────────────────────────────────────────────────────────────
+// browser_recording: service workeren fanger billeder af sessionens fane og sender dem hertil; her tegnes de i en fast kasse, kodes
+// (WebCodecs VideoEncoder, H.264, 1 Mbit/s) og skrives som fragmenter med MP4-skriveren ovenfor. Hvert fragment SKUBBES straks til
+// serveren paa den forbindelse, start kom fra (B2), og intet gemmes bagefter: hukommelsen er flad (maalt 0,8-6,7 MB over 20 min).
+// Designet: DESIGN-OPTAGELSE-133.md §7 og REVIEW-DESIGN-133-EFTER-MAALINGER-0212.md (B2, S1, S3, S4, S5, S10, S12, S13).
+//  - Kassen er fast for hele optagelsen (S5); hvert billede passes ind med formen bevaret, saa en ny vinduesstoerrelse aldrig straekker.
+//  - Noeglebillede, naar der er gaaet mindst 2 s OG fragmentet har mindst 4 billeder (S1, T13: et fragment er hoejst max(2 s, 4 billeder)).
+//    Et hjerteslag koder sidste billede igen som noeglebillede efter 2 s uden billeder, saa fragmentet lukkes, og filens laengde foelger uret.
+//  - Koderens koe over 2: billedet droppes (S4). bufferedAmount over 8 MB: server-not-keeping-up (B2).
+//  - Koderens fejl: encoder-error (S3); en ny avcC: encoder-config-changed (S13). Filen slutter ved sidste hele fragment.
+//  - 10 s uden tik fra service workeren: extension-background-restarted (S10).
+//  - Tiden er performance.now(), altid stigende (S12): et ur, der stilles, flytter intet.
+//  - Et fragment taelles foerst (sekvens, tfdt), naar det er sendt. Et fragment, der ikke kunne sendes, efterlader intet hul i filen.
+// Niveauet (S5): 4.0 Baseline (maalt M2: afspilles i alle afspillere), ellers 5.0 Main (stoettetabellen M2; Baseline 5.0 stod ikke i den).
+// Kassen er hoejst 1280 x 1280 = 6400 makroblokke, saa 4.0 (8192) daekker den efter standarden; 5.0 er reserven, ellers afvises start.
+const OPT_KODE = { bitrate: 1_000_000, codecs: ['avc1.42E028', 'avc1.4D4032'] };
+const OPT_GRAENSER = {
+  noegleMs: 2000,          // S1: noeglebillede tidligst efter 2 s ...
+  noegleBilleder: 4,       // ... og naar fragmentet har 4 billeder
+  hjerteslagMs: 2000,      // S1: uden billeder i 2 s kodes sidste billede igen som noeglebillede
+  koe: 2,                  // S4: koderens koe over dette: billedet droppes
+  buffer: 8 * 1024 * 1024, // B2: sokkel-bufferen over dette: server-not-keeping-up
+  tikMs: 10000,            // S10: saa laenge uden tik fra service workeren
+  flushMs: 3000,           // saa laenge ventes paa koderens sidste billeder ved slut
+  statsMs: 900,            // tallene skubbes alene, naar intet andet er skubbet saa laenge
+};
+// Grunde, hvor koderens sidste billeder ikke hentes: koderen er i stykker, eller de kan ikke naa frem.
+const OPT_UDEN_FLUSH = new Set(['encoder-error', 'encoder-config-changed', 'connection-closed', 'server-not-keeping-up']);
+let opt = null;   // den ene optagelse i dokumentet
+
+const optNu = () => performance.now();
+function optB64(u8) {
+  if (typeof u8.toBase64 === 'function') return u8.toBase64();
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function optFraB64(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+const optBytes = (d) => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)) : new Uint8Array(d.slice(0)));
+const optSamme = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+// Forbindelsen, start kom fra: samme sokkel, samme generation, aaben og bevist. Ellers skubbes intet (B2).
+function optSokkel(o) {
+  const ws = connections.get(o.port);
+  if (!ws || ws !== o.ws || genAf.get(ws) !== o.gen || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) return null;
+  return ws;
+}
+
+function optTal(o) {
+  return { ...o.swStats, frames: o.billeder, keyframes: o.noegler, heartbeats: o.hjerteslag, dropped_frames: o.droppet,
+    width: o.W, height: o.H };
+}
+
+// Ét skub: { id, seq, data?, stats, end? }. seq taelles foerst, naar beskeden er sendt. Data gemmes ikke bagefter.
+function optSend(o, data, end) {
+  const ws = optSokkel(o);
+  if (!ws) return false;
+  const besked = { type: 'recording_data', id: o.id, seq: o.seq + 1, stats: optTal(o) };
+  if (data) besked.data = optB64(data);
+  if (end) besked.end = end;
+  if (!sendJson(ws, besked)) return false;
+  o.seq++;
+  o.sidsteSkub = optNu();
+  return true;
+}
+
+// Lukker det aabne fragment og skubber det. `naesteTs` er tidspunktet for billedet efter det sidste (dets varighed slutter dér).
+// Kan det ikke skubbes (forbindelsen er vaek, eller serveren foelger ikke med), slutter optagelsen, og fragmentet taelles ikke med.
+function optLukFragment(o, naesteTs, end = null) {
+  const cur = o.aabne;
+  o.aabne = [];
+  if (!cur.length) return end ? optSend(o, null, end) : true;
+  if (!end) {
+    const ws = optSokkel(o);
+    if (!ws) { optAfslut(o, 'connection-closed'); return false; }
+    if (ws.bufferedAmount > OPT_GRAENSER.buffer) { optAfslut(o, 'server-not-keeping-up'); return false; }
+  }
+  const samples = cur.map((s, i) => ({ data: s.data, key: s.key, dur: Math.max(1, (i + 1 < cur.length ? cur[i + 1].ts : naesteTs) - s.ts) }));
+  const frag = mp4Fragment({ seq: o.fragSeq, baseTime: o.tfdt, samples });
+  const stykke = o.hovedSendt ? frag : mp4Saml([mp4Hoved({ width: o.W, height: o.H, avcC: o.avcC }), frag]);
+  if (!optSend(o, stykke, end)) {
+    if (!end) optAfslut(o, 'connection-closed');
+    return false;
+  }
+  o.fragSeq++;
+  o.tfdt += samples.reduce((a, s) => a + s.dur, 0);
+  o.hovedSendt = true;
+  return true;
+}
+
+function optOutput(o, chunk, meta) {
+  if (o.udLukket) return;
+  const beskrivelse = meta?.decoderConfig?.description;
+  if (beskrivelse) {
+    const avcC = optBytes(beskrivelse);
+    if (!o.avcC) o.avcC = avcC;
+    else if (!optSamme(o.avcC, avcC)) { optAfslut(o, 'encoder-config-changed'); return; }   // S13
+  }
+  if (!o.avcC) { optAfslut(o, 'encoder-error'); return; }
+  const data = new Uint8Array(chunk.byteLength);
+  chunk.copyTo(data);
+  const s = { data, key: chunk.type === 'key', ts: Math.round(chunk.timestamp / 1000) };
+  // Et fragment begynder altid med et noeglebillede; et nyt noeglebillede lukker det forrige (da kendes det sidste billedes varighed).
+  if (s.key && o.aabne.length) optLukFragment(o, s.ts);
+  if (o.udLukket) return;
+  // Et billede, der ikke er et noeglebillede, kan ikke staa foerst i et fragment: det springes over, og naeste billede bliver et.
+  if (!s.key && !o.aabne.length) { o.sidsteNoegleTs = null; return; }
+  o.aabne.push(s);
+}
+
+// Koder det, der staar paa laerredet. Tidspunktet er performance.now() fra start, altid stigende (S12).
+function optKod(o, { hjerteslag = false } = {}) {
+  let ts = Math.round(optNu() - o.t0);
+  if (ts <= o.sidsteTs) ts = o.sidsteTs + 1;
+  const noegle = o.sidsteNoegleTs === null || hjerteslag
+    || (ts - o.sidsteNoegleTs >= OPT_GRAENSER.noegleMs && o.iFragment >= OPT_GRAENSER.noegleBilleder);
+  const frame = new VideoFrame(o.laerred, { timestamp: ts * 1000 });
+  try {
+    o.enc.encode(frame, { keyFrame: noegle });
+  } catch {
+    optAfslut(o, 'encoder-error');
+    return false;
+  } finally { frame.close(); }
+  o.sidsteTs = ts;
+  if (noegle) { o.sidsteNoegleTs = ts; o.iFragment = 1; o.noegler++; } else o.iFragment++;
+  o.sidsteBillede = optNu();
+  return true;
+}
+
+async function optStart(m) {
+  if (opt && !opt.slut) return { ok: false, error: 'recording-running', note: 'A recording is already running in this browser. Nothing was recorded.' };
+  const ws = connections.get(m.port);
+  if (!ws || genAf.get(ws) !== m.gen || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) {
+    return { ok: false, error: 'connection-closed', note: 'The connection this start came on is no longer open, so there is nowhere to send the video. Nothing was recorded.' };
+  }
+  const W = Number(m.width), H = Number(m.height);
+  if (typeof m.id !== 'string' || !m.id || !(Number.isInteger(W) && Number.isInteger(H) && W >= 16 && H >= 16 && W <= 1280 && H <= 1280)) {
+    return { ok: false, error: 'invalid-argument', note: 'The recording id or the video size is not valid. Nothing was recorded.' };
+  }
+  if (typeof VideoEncoder !== 'function') {
+    return { ok: false, error: 'encoder-unsupported', note: 'This Chrome has no video encoder (WebCodecs). Nothing was recorded.' };
+  }
+  let config = null;
+  for (const codec of OPT_KODE.codecs) {
+    const c = { codec, width: W, height: H, bitrate: OPT_KODE.bitrate, framerate: Math.max(1, Number(m.fps) || 2), bitrateMode: 'constant',
+      latencyMode: 'quality', avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(c))?.supported === true) { config = c; break; } } catch { /* naeste niveau */ }
+  }
+  if (!config) {
+    return { ok: false, error: 'encoder-unsupported', note: `This Chrome cannot encode H.264 video at ${W}x${H} (levels 4.0 and 5.0). Nothing was recorded.` };
+  }
+  // To start paa samme tid: kun den foerste faar optagelsen (der blev ventet ovenfor).
+  if (opt && !opt.slut) return { ok: false, error: 'recording-running', note: 'A recording is already running in this browser. Nothing was recorded.' };
+  const laerred = new OffscreenCanvas(W, H);
+  const tegn = laerred.getContext('2d', { alpha: false });
+  tegn.fillStyle = '#000';
+  tegn.fillRect(0, 0, W, H);
+  const o = { id: m.id, port: m.port, gen: m.gen, ws, W, H, laerred, tegn, enc: null, codec: config.codec, avcC: null, hovedSendt: false,
+    aabne: [], fragSeq: 1, tfdt: 0, seq: 0, t0: optNu(), sidsteTs: -1, sidsteNoegleTs: null, iFragment: 0, sidsteBillede: 0,
+    harBillede: false, billeder: 0, noegler: 0, hjerteslag: 0, droppet: 0, swStats: {}, sidsteTik: optNu(), sidsteSkub: 0,
+    slut: false, udLukket: false, grund: null, slutLoefte: null, vagt: null };
+  o.enc = new VideoEncoder({ output: (chunk, meta) => optOutput(o, chunk, meta), error: () => optAfslut(o, 'encoder-error') });
+  o.enc.configure(config);
+  o.vagt = setInterval(() => optVagt(o), 1000);
+  opt = o;
+  return { ok: true, codec: config.codec };
+}
+
+async function optBillede(m) {
+  const o = opt;
+  if (!o || o.id !== m.id || o.slut) return { kendt: false, grund: o && o.id === m.id ? o.grund : null };
+  if (o.enc.encodeQueueSize > OPT_GRAENSER.koe) { o.droppet++; return { ok: true, dropped: true }; }   // S4
+  let bmp = null;
+  try {
+    bmp = await createImageBitmap(new Blob([optFraB64(String(m.data || ''))], { type: 'image/jpeg' }));
+  } catch {
+    o.droppet++;
+    return { ok: true, dropped: true };
+  }
+  try {
+    if (o !== opt || o.slut) return { kendt: false, grund: o.grund };
+    // S5: passet ind i kassen med formen bevaret; resten er sort.
+    const f = Math.min(o.W / bmp.width, o.H / bmp.height);
+    const w = Math.round(bmp.width * f), h = Math.round(bmp.height * f);
+    o.tegn.fillStyle = '#000';
+    o.tegn.fillRect(0, 0, o.W, o.H);
+    o.tegn.drawImage(bmp, Math.floor((o.W - w) / 2), Math.floor((o.H - h) / 2), w, h);
+  } finally { try { bmp.close(); } catch { /* lukket */ } }
+  if (!optKod(o)) return { kendt: false, grund: o.grund };
+  o.harBillede = true;
+  o.billeder++;
+  return { ok: true };
+}
+
+// Hvert sekund: vagten over service workerens tik (S10) og hjerteslaget (S1).
+function optVagt(o) {
+  if (o !== opt || o.slut) return;
+  const nu = optNu();
+  if (nu - o.sidsteTik > OPT_GRAENSER.tikMs) { optAfslut(o, 'extension-background-restarted'); return; }
+  if (o.harBillede && nu - o.sidsteBillede >= OPT_GRAENSER.hjerteslagMs && o.enc.encodeQueueSize <= OPT_GRAENSER.koe) {
+    if (optKod(o, { hjerteslag: true })) o.hjerteslag++;
+  }
+}
+
+function optTik(m) {
+  const o = opt;
+  if (!o || o.id !== m.id || o.slut) return { kendt: false, grund: o && o.id === m.id ? o.grund : null };
+  o.sidsteTik = optNu();
+  if (m.stats && typeof m.stats === 'object') o.swStats = m.stats;
+  // Tallene naar serveren, ogsaa naar der ingen billeder kommer (status: «covered», «dialog», ventetiden).
+  if (optNu() - o.sidsteSkub >= OPT_GRAENSER.statsMs) optSend(o, null, null);
+  return { kendt: true };
+}
+
+// Afslutter: koderens sidste billeder hentes (ikke naar koderen er i stykker, eller de ikke kan naa frem), det aabne fragment lukkes og
+// skubbes med grunden. Var det dokumentet selv, der sluttede, faar service workeren besked (bmcp_rec_ended), saa dens loekke stopper.
+function optAfslut(o, grund, { fraSW = false, stats = null } = {}) {
+  if (o.slut) return o.slutLoefte;
+  o.slut = true;
+  o.grund = grund;
+  clearInterval(o.vagt);
+  if (stats && typeof stats === 'object') o.swStats = stats;
+  if (OPT_UDEN_FLUSH.has(grund)) o.udLukket = true;
+  o.slutLoefte = (async () => {
+    if (!o.udLukket && o.enc.state === 'configured') {
+      let ur;
+      try { await Promise.race([o.enc.flush(), new Promise((ok) => { ur = setTimeout(ok, OPT_GRAENSER.flushMs); })]); } catch { /* koderen er lukket */ }
+      clearTimeout(ur);
+    }
+    o.udLukket = true;
+    try { o.enc.close(); } catch { /* lukket */ }
+    // Det sidste billede vises til nu (hoejst et hjerteslag), saa filens laengde foelger uret.
+    const sidste = o.aabne.at(-1);
+    const naeste = sidste ? Math.max(sidste.ts + 1, Math.min(Math.round(optNu() - o.t0), sidste.ts + OPT_GRAENSER.hjerteslagMs)) : 0;
+    optLukFragment(o, naeste, grund);
+    o.aabne = [];
+    o.laerred = null; o.tegn = null;
+    if (!fraSW) Promise.resolve().then(() => chrome.runtime.sendMessage({ type: 'bmcp_rec_ended', id: o.id, reason: grund })).catch(() => {});
+    return { ok: true };
+  })();
+  return o.slutLoefte;
+}
+
+// Forbindelsen, start kom fra, er lukket: der kan ikke skubbes mere, og serveren har selv lukket filen (connection-closed).
+function optForbindelseLukket(ws) {
+  if (opt && !opt.slut && opt.ws === ws) optAfslut(opt, 'connection-closed');
+}
+
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  const t = m?.type;
+  if (t !== 'bmcp_rec_start' && t !== 'bmcp_rec_frame' && t !== 'bmcp_rec_tick' && t !== 'bmcp_rec_end') return;
+  if (!fraBaggrunden(sender)) return;
+  let arbejde;
+  if (t === 'bmcp_rec_start') arbejde = optStart(m);
+  else if (t === 'bmcp_rec_frame') arbejde = optBillede(m);
+  else if (t === 'bmcp_rec_tick') arbejde = Promise.resolve(optTik(m));
+  else {
+    const o = opt;
+    arbejde = !o || o.id !== m.id ? Promise.resolve({ ok: false, kendt: false })
+      : optAfslut(o, typeof m.reason === 'string' ? m.reason : 'stop', { fraSW: true, stats: m.stats });
+  }
+  arbejde.then(sendResponse, (e) => sendResponse({ ok: false, error: 'recording-failed', note: String(e?.message || e).slice(0, 200) }));
+  return true;
+});
+// ── #133 optagelse: koderen (slut) ────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Initial scan + frequent rescan for new servers
 scanPorts();
