@@ -17,11 +17,13 @@
 import { diagnoseFejl } from './diagnosedom.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lavChromeSele, parringsProever, startMcpServer } from './parring-chrome.mjs';
 
 const her = dirname(fileURLToPath(import.meta.url));
 
@@ -88,10 +90,19 @@ const BAGGRUND_MARKOER = 'kraever et vindue med fokus: ';
 // og den nye vagt afviste dem - gaten der koeres foer butiksudgivelsen, var roed paa korrekt kode. Serveren
 // startes nu i flow-testens egen mappe, og filerne laegges der.
 const flowMappe = mkdtempSync(join(tmpdir(), 'bmcp-flow-'));
+// #188: serveren skriver sine parringsnoegler i ~/.browser-mcp/pairing. I en ISOLERET koersel (FLOW_CDP_PORT, sat af scripts/flow-isoleret.mjs:
+// en frisk profil) faar den et EGET hjem inde i flowmappen, saa koerslen hverken laeser noegler fra en tidligere koersel eller efterlader nye i
+// brugerens rigtige hjem. En ny server med SAMME hjem (parringsproeven) er den samme maskine, som udvidelsen allerede er parret med. I en
+// haandkoersel mod brugerens egen Chrome beholdes hans hjem: dér er udvidelsen parret med hans egen server, og flowet skal ikke bede om en kode
+// for en engangsserver ved hver koersel.
+const flowHjem = join(flowMappe, 'hjem');
+mkdirSync(flowHjem, { mode: 0o700 });
+const serverMiljoe = process.env.FLOW_CDP_PORT ? { ...process.env, HOME: flowHjem, USERPROFILE: flowHjem } : { ...process.env };
 // BMCP_SERVER_INDEX: den udgivne server fra npm i stedet for repoets (samme variabel som flow-isoleret).
 // 27/9: loggen siger hvilken server flow-testen startede - spaerre.yml kraever linjen naar det udgivne maales.
 console.log(`FLOW-SERVER: ${process.env.BMCP_SERVER_INDEX || 'repoets'}`);
-const srv = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js')], { cwd: flowMappe, stdio: ['pipe', 'pipe', 'pipe'] });
+const srv = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js')], { cwd: flowMappe, env: serverMiljoe, stdio: ['pipe', 'pipe', 'pipe'] });
+const SERVER_INDEX = process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js');   // samme server som ovenfor, til den ekstra server i parringsproeven
 let stdoutBuf = '', udvidelseKlar = false;
 const venter = new Map();
 srv.stdout.on('data', d => {
@@ -157,6 +168,13 @@ const kald = async (navn, args = {}, ms) => {
   return { data, tekst };
 };
 let fokusFane = null;
+// Et vaerktoejskald UDEN at kaste paa ok:false: parringsproeverne skal selv laese et pairing-needed-svar og dets kode.
+const raaKald = async (navn, args = {}, ms) => {
+  const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
+  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
+  let data = null; try { data = JSON.parse(tekst); } catch {}
+  return { data, tekst, isError: Boolean(r.result?.isError) };
+};
 // FUNDET 13/9 af Astra: begge fane-skift slugte deres fejl. `kald()` kaster paa ethvert
 // ok:false, saa fejlede switch_tab tavst, laa alle muse- og tasteskridt i en baggrundsfane -
 // og de nye AERLIGE nej'er lignede en regression i vaerktoejerne. Et instrument hvis
@@ -253,10 +271,23 @@ const spring = (vaerktoej, grund) => {
   resultat.set(vaerktoej, { status: 'SPRUNGET', beskrivelse: grund });
   console.log(`  ⃝ ${vaerktoej.padEnd(30)} SPRUNGET - ${grund}`);
 };
+// En proeve, der ikke gaelder i denne kombination (fx parring mod en aeldre udvidelse): hverken OK eller SPRUNGET, og det staar i loggen.
+const ikkeKraevet = (navn, grund) => {
+  resultat.set(navn, { status: 'IKKE-KRAEVET', beskrivelse: grund });
+  console.log(`  - ${navn.padEnd(30)} ikke paakraevet her - ${grund}`);
+};
 const skalVaere = (betingelse, besked) => { if (!betingelse) throw new Error(besked); };
+
+// #188: de proever, en koersel af kandidatens egen kode SKAL have et resultat for. Fjernes en af dem fra flowet, staar den som MANGLER og
+// koerslen er roed - et tjek, der kan forsvinde uden at nogen ser det, er ikke et tjek.
+const KUN_PARRING = process.argv.includes('--kun-parring');   // delkoersel: kun parringen og M1 (til udvikling af dem); skriver ingen DAEKNING-linje
+const ISOLERET = Boolean(process.env.FLOW_CDP_PORT);
+const KANDIDATENS_EGEN = ISOLERET && !process.env.BMCP_UDVIDELSE_KILDE && !process.env.BMCP_SERVER_INDEX;
+const PAAKRAEVEDE = ['#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side'];
 
 // ── kør ─────────────────────────────────────────────────────────────────────
 let kode = 0;
+class DelKoersel extends Error { constructor() { super('delkoersel'); } }
 try {
   await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'flow', version: '0' } });
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
@@ -281,6 +312,79 @@ try {
     process.exit(2);
   }
   console.log(' forbundet.\n');
+
+  // ── Parring (#188): som en bruger goer den, i udvidelsens ægte popup ──────────────────────────────────────────────────────────────
+  // Et nyt installeret Chrome er en ny installation, saa det foerste kald svarer pairing-needed med en engangskode. Koden maa KUN komme
+  // fra popup.html uden fane, og der er ingen genvej i udvidelsen eller serveren. Se test/flow/parring-chrome.mjs for hvordan og hvorfor.
+  console.log('── Parring i rigtig Chrome ──');
+  // FLOW_PLANTET_FEJL (kun test/flow/parring-chrome.mjs): plantede fejl til prøven af prøven. Den kan kun goere koerslen roed, aldrig groen.
+  if (process.env.FLOW_PLANTET_FEJL) console.log(`  ⚠️  PLANTET FEJL: ${process.env.FLOW_PLANTET_FEJL} - denne koersel SKAL blive roed`);
+  const WebSocket = createRequire(join(rod, 'mcp-server', 'index.js'))('ws');
+  const udvidelsesId = process.env.BROWSER_MCP_EXTENSION_ID || '';
+  const sele = (ISOLERET && udvidelsesId)
+    ? lavChromeSele({ cdpPort: Number(process.env.FLOW_CDP_PORT), udvidelsesId, WebSocket, plantet: process.env.FLOW_PLANTET_FEJL || '' })
+    : null;
+  const parring = await parringsProever({
+    proev, spring, skalVaere, ikkeKraevet, raaKald, sele, udvidelsesId, strikt: KANDIDATENS_EGEN, hovedServerPid: srv.pid,
+    startServer2: () => {
+      if (process.env.FLOW_PLANTET_FEJL !== 'andet-hjem') return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: serverMiljoe });
+      // PLANTET FEJL: den nye server faar et ANDET hjem (en anden maskine, saa at sige): udvidelsen kender ikke dens noegle og SKAL bede om en kode.
+      const andet = join(flowMappe, 'andet-hjem');
+      mkdirSync(andet, { mode: 0o700 });
+      return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: { ...serverMiljoe, HOME: andet, USERPROFILE: andet } });
+    },
+  });
+  if (parring.kraevet) console.log('');
+
+  // ── M1 (design 9): agentens kode maa aldrig kunne koere paa udvidelsens egen side ────────────────────────────────────────────────────
+  // MAALT 1/12 paa 1.33.0 og 1.34-kandidaten: browser_navigate til `popup.html` aabnede udvidelsens egen side, og browser_execute_script dér koerte
+  // med udvidelsens rettigheder (chrome.tabs, chrome.cookies, dens eget lager). Del 1 af #188 afviser det. Nu et FAST tjek: tre slags adresser
+  // (relativ, absolut egen, og de to skruede varianter) i begge tilstande (samme fane og ny fane) skal afvises, intet maa vaere sendt, og et
+  // script bagefter skal koere paa fixturen - uden chrome.runtime, chrome.tabs og chrome.cookies.
+  const m1 = () => proev('M1-egen-side', 'navigate afviser udvidelsens egen side (relativ og absolut), og scriptet koerer paa fixturen uden udvidelsens rettigheder', async () => {
+    const adresser = ['popup.html', '/popup.html', './popup.html'];
+    if (udvidelsesId) adresser.push(`chrome-extension://${udvidelsesId}/popup.html`, `chrome-extension:/${udvidelsesId}/popup.html`, `CHROME-EXTENSION://${udvidelsesId}/popup.html`);
+    await kald('browser_navigate', { url: BASE });
+    const antalFoer = (await kald('browser_list_tabs', {})).data.tabs.length;
+    const igennem = [];
+    let afvist = 0;
+    for (const url of adresser) {
+      for (const ekstra of [{}, { new_tab: true }]) {
+        const r = await raaKald('browser_navigate', { url, ...ekstra });
+        const d = r.data;
+        if (d && d.ok === false && d.sent === false && (d.error === 'relative-url' || d.error === 'own-extension-page')) afvist++;
+        else igennem.push(`${url}${ekstra.new_tab ? ' (ny fane)' : ''}: ${r.tekst.replace(/\s+/g, ' ').slice(0, 140)}`);
+      }
+    }
+    const fejl = [];
+    if (igennem.length) fejl.push(`${igennem.length} af ${adresser.length * 2} navigationer blev IKKE afvist: ${igennem.join(' | ')}`);
+    // Scriptet efter forsoegene: en vagt laengere inde (debuggeren naegter en udvidelsesside) kan afvise det, og det er ikke et svar paa, om navigate gjorde sit arbejde.
+    let sted = { href: '(scriptet kunne ikke koere)', runtimeId: null, tabsQuery: 'undefined', cookiesGetAll: 'undefined' };
+    try {
+      sted = JSON.parse((await kald('browser_execute_script', { script:
+        'JSON.stringify({ href: location.href, runtimeId: (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) || null, ' +
+        'tabsQuery: typeof (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.query), ' +
+        'cookiesGetAll: typeof (typeof chrome !== "undefined" && chrome.cookies && chrome.cookies.getAll) })' })).data.result);
+    } catch (e) { fejl.push(`scriptet efter forsoegene kunne ikke koere paa fixturen: ${String(e.message).replace(/\s+/g, ' ').slice(0, 200)}`); }
+    const faner = (await kald('browser_list_tabs', {}).catch(() => ({ data: { tabs: [] } }))).data.tabs;
+    if (!sted.href.startsWith(BASE)) fejl.push(`scriptet koerte ikke paa fixturen: ${sted.href}`);
+    if (sted.runtimeId !== null || sted.tabsQuery !== 'undefined' || sted.cookiesGetAll !== 'undefined') fejl.push(`scriptet koerer med udvidelsens rettigheder: ${JSON.stringify(sted)}`);
+    if (faner.length !== antalFoer || faner.some((t) => String(t.url || '').startsWith('chrome-extension:'))) fejl.push(`en fane paa udvidelsens side blev aabnet: ${faner.map((t) => t.url).join(', ')}`);
+    console.log(`    M1: ${afvist} af ${adresser.length * 2} navigationer afvist (${adresser.length} adresser, samme fane og ny fane), scriptet koerte paa ${sted.href}, runtimeId=${sted.runtimeId}, chrome.tabs=${sted.tabsQuery}, chrome.cookies=${sted.cookiesGetAll}`);
+    if (!parring.kraevet) {
+      // En udvidelse UDEN parring (den udgivne 1.33.0 og 1.34.0, maalt mod kandidatens server) har hullet, og det er maalt og kendt: det er ikke kandidatens
+      // fejl. Det staar her som maaling, ikke som krav. En udvidelse, der kan parres, er fra samme linje som rettelsen (del 1) og SKAL holde.
+      if (fejl.length) console.log(`    M1-AELDRE-UDVIDELSE: udvidelsen har ingen parring og har hullet (ikke et krav til den): ${fejl.join(' · ').slice(0, 300)}`);
+      return;
+    }
+    skalVaere(fejl.length === 0, fejl.join(' · '));
+  });
+
+  const PLANTET_M1_FJERNET = process.env.FLOW_PLANTET_FEJL === 'm1-fjernet';   // PLANTET FEJL: M1-tjekket er taget ud af flowet; koerslen skal blive roed (MANGLER)
+  if (KUN_PARRING) {
+    if (!PLANTET_M1_FJERNET) await m1();
+    throw new DelKoersel();
+  }
 
   // ── Eget vindue paa en anden skaerm ────────────────────────────────────────
   // ⛔ Gustav har sagt tre gange paa to dage at proeve-koersler ikke maa tage skaermen. Det
@@ -336,6 +440,7 @@ try {
     const r = await kald('browser_execute_script', { script: 'document.getElementById("titel").textContent' });
     skalVaere(r.tekst.includes('Flow-fixture'), 'fik ikke vaerdien tilbage');
   });
+  if (!PLANTET_M1_FJERNET) await m1();
   await proev('browser_screenshot', 'tager et billede af fanen', async () => {
     const r = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
     skalVaere(r.result.content.some(c => c.type === 'image'), 'intet billede i svaret');
@@ -910,6 +1015,10 @@ try {
   });
 
   // ── rapport ───────────────────────────────────────────────────────────────
+  // #188: en paakraevet proeve uden resultat er fjernet fra flowet (eller blev aldrig naaet). Den bliver en FEJL i selve listen, ikke kun en
+  // sidebemaerkning: udgivelsesscriptsene (runbrowsermcpupdate.sh, publish-cws.sh) laeser FEJL-listen og DAEKNING-linjen og ser ikke flowets exitkode.
+  const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+  for (const n of mangler) resultat.set(n, { status: 'FEJL', beskrivelse: 'paakraevet proeve', fejl: 'MANGLER - proeven er fjernet fra flowet eller blev aldrig naaet' });
   const vaerktoejer = alle.filter(v => resultat.has(v));
   const udaekket = alle.filter(v => !resultat.has(v));
   const ok = [...resultat.values()].filter(r => r.status === 'OK').length;
@@ -937,17 +1046,38 @@ try {
     console.log('  koert i en baggrundsfane. De aerlige "ikke leveret"-svar herover er saa selens');
     console.log('  skyld, ikke kodens. Foerste fejl: ' + fanesskiftFejl[0].split('\n')[0]);
   }
+  // #188: en paakraevet proeve uden resultat staar i FEJL-listen ovenfor som «MANGLER» (en egen blok her ville blive laest som endnu en fejl af udgivelsesscriptene).
   const advarsler = serverLog.join('').split('\n').filter(l => l.includes('ADVARSEL'));
   if (advarsler.length) { console.log('\nSERVER-ADVARSLER:'); advarsler.forEach(a => console.log('  ' + a.replace('[MCP] ', ''))); }
   console.log('='.repeat(72));
-  kode = (fejl.length || fanesskiftFejl.length) ? 1 : 0;
+  kode = (fejl.length || fanesskiftFejl.length || mangler.length) ? 1 : 0;
 } catch (e) {
+  if (e instanceof DelKoersel) {
+    // --kun-parring: ingen DAEKNING-linje, saa en delkoersel aldrig kan forveksles med spaerren.
+    const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+    const fejl = [...resultat.entries()].filter(([, r]) => r.status === 'FEJL');
+    console.log('\n' + '='.repeat(72));
+    console.log(`DELKOERSEL (kun parring og M1, ingen DAEKNING): ${[...resultat.values()].filter((r) => r.status === 'OK').length} OK · ${fejl.length} FEJL · ${mangler.length} MANGLER`);
+    for (const [v, r] of fejl) console.log(`  ✗ ${v}: ${r.fejl?.split('\n')[0]}`);
+    for (const n of mangler) console.log(`  MANGLER ${n}`);
+    console.log('='.repeat(72));
+    kode = (fejl.length || mangler.length) ? 1 : 0;
+  } else {
   console.log('\n✗ harness kastede:', e.message);
   console.log(serverLog.join('').split('\n').slice(-15).join('\n'));
   kode = 3;
+  }
 } finally {
   srv.kill('SIGTERM');
   web.close();
   fremmed.close();
-  setTimeout(() => { srv.kill('SIGKILL'); process.exit(kode); }, 900);
+  setTimeout(() => {
+    srv.kill('SIGKILL');
+    // Oprydning: KUN den mappe, denne koersel selv lavede med mkdtemp, og kun efter et tjek af dens eget praefiks (aldrig tmpdir() selv).
+    try {
+      const rent = realpathSync(flowMappe);
+      if (basename(rent).startsWith('bmcp-flow-') && dirname(rent) === realpathSync(tmpdir())) rmSync(rent, { recursive: true, force: true });
+    } catch { /* en mappe, der allerede er vaek, er ryddet */ }
+    process.exit(kode);
+  }, 900);
 }

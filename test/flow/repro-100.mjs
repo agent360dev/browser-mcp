@@ -15,6 +15,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ikkeParret, IKKE_PARRET_BESKED, EXIT_IKKE_PARRET } from './parring-chrome.mjs';
 
 const rod = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 if (!process.env.BROWSER_MCP_EXTENSION_ID) { console.error('Koer via scripts/flow-isoleret.mjs --koer (isoleret).'); process.exit(2); }
@@ -51,6 +52,9 @@ srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initiali
 rpc('tools/call', { name: 'browser_list_tabs', arguments: {} }, 90000);
 const frist = Date.now() + 90000; while (!klar && Date.now() < frist) await new Promise((r) => setTimeout(r, 500));
 if (!klar) { console.log('⛔ udvidelsen forbandt aldrig - ingen maaling'); process.exit(3); }
+// #188: uparret er ikke en maaling (serveren svarer pairing-needed). flow-isoleret parrer udvidelsen gennem popuppen foer instrumentet.
+const probe = await kald('browser_list_tabs', {}, 60000);
+if (ikkeParret(probe)) { console.log('⛔ IKKE-PARRET: ' + IKKE_PARRET_BESKED('repro-100')); srv.kill(); web.close(); process.exit(EXIT_IKKE_PARRET); }
 
 const runder = [['A', 1], ['A', 2], ['A', 3], ['B', 1]];
 const domme = [];
@@ -97,7 +101,7 @@ console.log(`REPRO-100-DOM: ${laaste === 0 ? 'IKKE LAAST' : `LAAST i ${laaste} a
 // aldrig bruges som port: en koersel, der GENSKABTE fejlen, meldte groent. Og nul runder er
 // heller ikke groent; da har instrumentet maalt ingenting.
 // Codex R3: alle trin skal vaere gyldige OG titlen praecis RESULT false. Trinfejl har egen exitkode 6;
-// laast = 1, isolation mangler = 2, ingen forbindelse = 3, nul runder = 4, ukendt udfald = 5.
+// laast = 1, isolation mangler = 2, ingen forbindelse = 3, nul runder = 4, ukendt udfald = 5. Ikke parret (#188) = 8.
 // R6: en besvaret confirm efter klikfristen er en gyldig maaling med exit 7.
 // Laasningsporten accepterer 0/7; loeftet om et klik-svar uden frist kraever 0; 1-6 blokerer begge.
 const ukendte = domme.filter((d) => d.includes('udfald ukendt')).length;

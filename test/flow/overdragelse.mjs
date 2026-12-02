@@ -13,7 +13,7 @@
  *   5  modproeve: en almindelig fejl paa en almindelig side (click paa en selector, der ikke findes) -> INGEN opskrift
  * Koeres i den isolerede browser: node scripts/flow-isoleret.mjs --koer test/flow/overdragelse.mjs
  * Exit 0 = alt groent · 1 = mindst én FEJL · 2 = IKKE MAALT (butikken kunne ikke naas, eller ikke en isoleret koersel) ·
- * 3 = proeven selv kastede.
+ * 3 = proeven selv kastede · 8 = serveren er ikke parret (#188).
  * Computer MCP's halvdel (find vinduet, laes siden gennem tilgaengelighedstraeet) er Computer MCP-chattens; se
  * ~/.claude/plans/browsermcp-133/x5-overdragelse-3011/TIL-COMPUTER-MCP.md.
  */
@@ -23,6 +23,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kraevParret, EXIT_IKKE_PARRET } from './parring-chrome.mjs';
 
 const ROD = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 // Review 30/11: hele proeven hoerer til den isolerede browser. Koert direkte mod en persons Chrome ville den aabne butikken der,
@@ -72,6 +73,8 @@ try {
   rpc('tools/call', { name: 'browser_list_tabs', arguments: {} }).catch(() => {});   // serveren binder porten ved foerste kald
   for (let i = 0; i < 80 && !/extension connected/i.test(log); i++) await vent(500);
   if (!/extension connected/i.test(log)) throw new Error('udvidelsen forbandt ikke paa 40 s');
+  // #188: uparret er ikke en maaling (serveren svarer pairing-needed). flow-isoleret parrer udvidelsen gennem popuppen foer instrumentet.
+  kraevParret('overdragelse', await kald('browser_list_tabs', {}));
 
   // 1 · butikkens side
   // MAALT 30/11 04.18: en frisk profil i Danmark sendes forbi Googles samtykkeside (consent.google.com/?continue=…chromewebstore…)
@@ -142,9 +145,9 @@ try {
   if (kode !== 2 && domme.some((d) => !d.ok)) kode = 1;
   console.log(`\nX5-BROWSERSIDEN: ${domme.filter((d) => d.ok).length} OK · ${domme.filter((d) => !d.ok).length} FEJL${kode === 2 ? ' · IKKE MAALT (butikken)' : ''}`);
 } catch (e) {
-  console.log('✗ proeven kastede: ' + e.message);
+  console.log((e.ikkeParret ? '⛔ IKKE-PARRET: ' : '✗ proeven kastede: ') + e.message);
   console.log(log.split('\n').slice(-6).join('\n'));
-  kode = 3;
+  kode = e.ikkeParret ? EXIT_IKKE_PARRET : 3;
 } finally {
   srv.kill('SIGTERM');
   web.close();

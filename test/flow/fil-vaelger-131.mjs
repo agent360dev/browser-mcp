@@ -8,7 +8,7 @@
  *   4  browser_drop_file(selector: "#f_btn")                    -> virker (uaendret)
  * plus: en tekstvaelger, der ikke findes, og en ugyldig CSS-vaelger svarer med en fejlkode, og det midlertidige maerke er vaek.
  * Koeres kun i den isolerede browser: node scripts/flow-isoleret.mjs --koer test/flow/fil-vaelger-131.mjs
- * Exit 0 = alt groent · 1 = mindst én FEJL · 2 = ikke en isoleret koersel · 3 = proeven selv kastede.
+ * Exit 0 = alt groent · 1 = mindst én FEJL · 2 = ikke en isoleret koersel · 3 = proeven selv kastede · 8 = serveren er ikke parret (#188).
  */
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -16,6 +16,7 @@ import { mkdtempSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kraevParret, EXIT_IKKE_PARRET } from './parring-chrome.mjs';
 
 const ROD = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 if (!process.env.BROWSER_MCP_EXTENSION_ID || !process.env.BROWSER_MCP_BASE_PORT) {
@@ -73,6 +74,8 @@ try {
   rpc('tools/call', { name: 'browser_list_tabs', arguments: {} }).catch(() => {});   // serveren binder porten ved foerste kald
   for (let i = 0; i < 80 && !/extension connected/i.test(log); i++) await vent(500);
   if (!/extension connected/i.test(log)) throw new Error('udvidelsen forbandt ikke paa 40 s');
+  // #188: serveren svarer pairing-needed, til udvidelsen er parret (flow-isoleret parrer den foer instrumentet). Uparret er ikke en maaling.
+  kraevParret('fil-vaelger-131', await kald('browser_list_tabs', {}));
 
   for (const [nr, vaelger] of [[1, 'text=Add photo'], [2, 'button:text(Add photo)'], [4, '#f_btn']]) {
     await frem(await kald('browser_navigate', { url: BASE + '?' + nr }));
@@ -95,9 +98,9 @@ try {
   if (domme.some((d) => !d)) kode = 1;
   console.log(`\n131-BROWSEREN: ${domme.filter(Boolean).length} OK · ${domme.filter((d) => !d).length} FEJL`);
 } catch (e) {
-  console.log('✗ proeven kastede: ' + e.message);
+  console.log((e.ikkeParret ? '⛔ IKKE-PARRET: ' : '✗ proeven kastede: ') + e.message);
   console.log(log.split('\n').slice(-6).join('\n'));
-  kode = 3;
+  kode = e.ikkeParret ? EXIT_IKKE_PARRET : 3;
 } finally {
   srv.kill('SIGTERM');
   web.close();
