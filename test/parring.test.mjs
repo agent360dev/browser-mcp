@@ -127,7 +127,7 @@ test('BROWSER_MCP_TOKEN ignoreres: en udvidelse uden noegle kommer ind, og serve
     assert.equal(r.aabnet, true, 'soklen aabnede aldrig - proeven kan ikke maale noget');
     assert.equal(r.lukket, null, `en udvidelse uden noegle blev lukket ude (kode ${r.lukket}) - parringen er ikke trukket tilbage`);
     assert.ok(r.kald, 'udvidelsen uden noegle fik aldrig et vaerktoejskald - serveren holder den stadig ude');
-    assert.match(s.fejl(), /BROWSER_MCP_TOKEN is ignored: pairing was withdrawn/,
+    assert.match(s.fejl(), /BROWSER_MCP_TOKEN is ignored\. From 1\.35 pairing needs no variable/,
       'serveren tier om at noeglen ignoreres - brugeren tror han er beskyttet');
   } finally { s.proces.kill(); }
 });

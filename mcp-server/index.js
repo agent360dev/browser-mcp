@@ -364,12 +364,12 @@ const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
 if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
+// 1.35 (#188): parringen er tilbage uden variabel (engangskoden i pairing-needed). Teksten siger kun det, der er sandt nu.
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
-    '[MCP] BROWSER_MCP_TOKEN is ignored: pairing was withdrawn in 1.30.1 because it did not keep ' +
-    'another program on this machine out. It will return redesigned. The bridge is local and ' +
-    'unauthenticated - see the README.\n',
+    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time, a browser call ' +
+    'answers pairing-needed with a one-time code to paste in the Browser MCP extension. See the README.\n',
   );
 }
 
