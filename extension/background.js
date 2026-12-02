@@ -1576,6 +1576,7 @@ const OPT_FRISTER = {
   maal: 2000,           // sidens maal (Page.getLayoutMetrics) hentes hoejst hvert 2. sekund
   tik: 1000,
   slut: 10000,          // saa laenge ventes paa, at offscreen har skubbet resten
+  askFjern: 5000,       // review F2: saa laenge holdes pausen efter et spoergsmaal, mens prompten fjernes fra siden
   start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
 };
 const OPT_JPEG_KVALITET = 80;
@@ -1603,7 +1604,24 @@ async function optKald(tabId, metode, p, fristMs = OPT_FRISTER.fangst) {
   try { return await Promise.race([raa, frist]); } finally { clearTimeout(ur); }
 }
 
-const optAskPaaFanen = (r) => [...pendingAsks.values()].some((a) => a && a.tabId === r.tabId);
+// Review F2: et spoergsmaal, der er afsluttet, men hvis prompt endnu ikke er fjernet fra siden (fane -> antal). Pausen holder, til den er
+// vaek: ellers kunne naeste billede vise prompten med det, brugeren havde skrevet. Og en taeller pr. fane, der skifter, hver gang et
+// spoergsmaal kommer frem eller afsluttes: en fangst, der var i luften imens, kasseres, ogsaa naar spoergsmaalet er slut, foer den svarer.
+const optAskLukker = new Map();
+const optAskSkift = new Map();
+function optAskSkiftede(tabId) { optAskSkift.set(tabId, (optAskSkift.get(tabId) || 0) + 1); }
+function optAskLukket(tabId, fjernet) {
+  optAskLukker.set(tabId, (optAskLukker.get(tabId) || 0) + 1);
+  optAskSkiftede(tabId);
+  let ur;
+  Promise.race([Promise.resolve(fjernet).catch(() => {}), new Promise((ok) => { ur = setTimeout(ok, OPT_FRISTER.askFjern); })]).then(() => {
+    clearTimeout(ur);
+    const n = (optAskLukker.get(tabId) || 1) - 1;
+    if (n > 0) optAskLukker.set(tabId, n); else optAskLukker.delete(tabId);
+    optAskSkiftede(tabId);
+  });
+}
+const optAskPaaFanen = (r) => [...pendingAsks.values()].some((a) => a && a.tabId === r.tabId) || optAskLukker.has(r.tabId);
 const optDialogPaaFanen = (r) => Boolean(dialogFaner.get(r.tabId)?.boks);
 const optLige = (n) => Math.max(16, Math.round(n / 2) * 2);
 
@@ -1638,7 +1656,7 @@ function optVenter(r, nu = Date.now()) {
 // sove i flere sekunder efter en langsom fangst. Kaldes af loekken, tikket og tallene.
 function optPauseTjek(r, nu = Date.now()) {
   const asks = [...pendingAsks.values()].filter((a) => a && a.tabId === r.tabId);
-  if (asks.length) {
+  if (asks.length || optAskLukker.has(r.tabId)) {
     if (!r.pauseFra) r.pauseFra = Math.max(r.startet, Math.min(nu, ...asks.map((a) => (Number.isFinite(a.startet) ? a.startet : nu))));
     return true;
   }
@@ -1681,6 +1699,7 @@ async function optLoekke(r) {
     // M6: med en aaben JavaScript-dialog haenger fangsten. Der ventes, til dialogen er lukket; optagelsen slutter ikke af den grund.
     if (optDialogPaaFanen(r)) { r.naeste = Date.now() + 500; continue; }
     const start = Date.now();
+    const askFoer = optAskSkift.get(r.tabId) || 0;
     let shot = null;
     try {
       if (!r.maal || start - r.maalTid > OPT_FRISTER.maal) {
@@ -1706,7 +1725,7 @@ async function optLoekke(r) {
     r.naeste = Math.max(start + 1000 / r.fps, slut + OPT_K * (slut - start));
     optTaelOversprungne(r, start);
     // Et billede, der blev taget, mens et spoergsmaal kom frem paa fanen, kan vise det (B4): det kasseres. Det samme efter slut og Stop.
-    if (r.slutter || pausetNu || optPauseTjek(r) || typeof shot?.data !== 'string' || !shot.data) continue;
+    if (r.slutter || pausetNu || optPauseTjek(r) || (optAskSkift.get(r.tabId) || 0) !== askFoer || typeof shot?.data !== 'string' || !shot.data) continue;
     let svar = null;
     try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
     if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
@@ -10644,9 +10663,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         let timer;
         finish = (result) => {
           if (!pendingAsks.has(askId)) return;
+          // #133 (review F2): en optagelse af fanen holder pause, til prompten er fjernet (done og skip fjerner den selv paa siden).
+          optAskLukket(tab.id, result.action !== 'done' && result.action !== 'skip' ? eraseAskPrompt(tab.id, askId) : null);
           pendingAsks.delete(askId);
           clearTimeout(timer);
-          if (result.action !== 'done' && result.action !== 'skip') eraseAskPrompt(tab.id, askId);
           // Restore badge
           const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
@@ -10659,6 +10679,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       });
       const ask = { tabId: tab.id, spec, finish, origin, startet: Date.now() };   // #133: startet - optagelsens pause regnes herfra
       pendingAsks.set(askId, ask);
+      optAskSkiftede(tab.id);   // #133 (review F2): en fangst i luften nu kasseres
 
       try {
         await drawAskPrompt(ask, false);

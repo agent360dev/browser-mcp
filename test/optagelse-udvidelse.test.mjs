@@ -37,7 +37,7 @@ async function venteTil(fn, ms = 4000, hvad = 'betingelsen') {
   }
 }
 
-function sele({ url = 'https://x.dk/side', aktiv = 5, fangst = null, offscreen = null, frister = {}, metrik = MAAL } = {}) {
+function sele({ url = 'https://x.dk/side', aktiv = 5, fangst = null, offscreen = null, frister = {}, metrik = MAAL, ekstra = {} } = {}) {
   const fangster = [];
   const beskeder = [];
   const faner = new Map([[5, { id: 5, url, title: 'Siden', windowId: 1, active: true }], [6, { id: 6, url: 'https://y.dk/', title: 'Anden', windowId: 1 }]]);
@@ -65,6 +65,7 @@ function sele({ url = 'https://x.dk/side', aktiv = 5, fangst = null, offscreen =
       return {};
     },
     'runtime.sendMessage': (m) => { beskeder.push(ren(m)); return offscreen ? offscreen(m, standard) : standard(m); },
+    ...ekstra,
   } });
   Object.assign(u.hent('OPT_FRISTER'), frister);
   u.hent('sessions').set(PORT, { tabIds: new Set([5, 6]), activeTabId: aktiv, groupId: 11, label: 'Claude 1', color: 'blue', gen: 'g-1', faneGen: new Map() });
@@ -295,6 +296,41 @@ test('B4/T3: mens ask_user venter paa den optagne fane, tages intet billede; et 
     const stop = await s.stop();
     assert.ok(stop.paused_for_user_s >= 0.7 && stop.paused_for_user_s < 3, `stop: paused_for_user_s ${stop.paused_for_user_s}`);
   } finally { asks.clear(); await s.ryd(); }
+});
+
+test('F2: et spoergsmaal, der udloeber, holder optagelsen paa pause, til prompten er fjernet fra siden (browser_ask_user selv)', async () => {
+  // Spoergsmaalet glemtes, foer prompten var fjernet: naeste billede kunne vise prompten med det, brugeren havde skrevet.
+  let fjernet = 0;
+  let billederVedFjernet = -1;
+  const s = sele({ ekstra: { 'scripting.executeScript': (o) => {
+    if (typeof o?.args?.[0] !== 'string') return [{ result: true }];   // tegningen
+    return new Promise((ok) => setTimeout(() => { billederVedFjernet = s.af('bmcp_rec_frame').length; fjernet = Date.now(); ok([]); }, 1200));
+  } } });
+  try {
+    await s.start();
+    await venteTil(() => s.af('bmcp_rec_frame').length >= 1, 4000, 'foerste billede');
+    const svar = await s.u.hent('dispatch')(PORT, 'ask_user', { message: 'Kode?', timeout: 300 });
+    assert.equal(svar.action, 'timeout');
+    const vedUdloeb = s.af('bmcp_rec_frame').length;
+    await venteTil(() => fjernet > 0, 4000, 'prompten fjernet');
+    assert.equal(billederVedFjernet, vedUdloeb, 'et billede blev sendt, mens prompten stadig stod paa siden');
+    await venteTil(() => s.af('bmcp_rec_frame').length > vedUdloeb, 4000, 'optagelsen fortsatte efter prompten var vaek');
+    assert.equal(s.live('optAskLukker.size'), 0);
+  } finally { await s.ryd(); }
+});
+
+test('F2: en fangst, der var i luften, mens et spoergsmaal kom og gik, kasseres - ogsaa naar den svarer efter spoergsmaalet', async () => {
+  let slip = null;
+  const s = sele({ fangst: (n) => (n === 2 ? new Promise((ok) => { slip = () => ok({ data: 'TUVEUFJPTVBU' }); }) : { data: 'QUJD' }) });
+  try {
+    await s.start();
+    await venteTil(() => slip, 4000, 'anden fangst i luften');
+    // Et spoergsmaal kommer og gaar (svaret: done), mens fangsten er i luften.
+    s.live("optAskSkiftede(5); pendingAsks.set('kort', { tabId: 5, startet: Date.now() }); pendingAsks.delete('kort'); optAskSkiftede(5)");
+    slip();
+    await venteTil(() => s.fangster.length >= 3, 4000, 'tredje fangst');
+    assert.ok(!s.af('bmcp_rec_frame').some((m) => m.data === 'TUVEUFJPTVBU'), 'billedet fra spoergsmaalets tid naaede offscreen');
+  } finally { await s.ryd(); }
 });
 
 test('B4: pausen taelles fra spoergsmaalets start, ogsaa naar loekken foerst ser det senere', async () => {
