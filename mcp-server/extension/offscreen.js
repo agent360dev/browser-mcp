@@ -809,7 +809,7 @@ async function parringsOp(msg) {
 // Svar paa hjerteslaget. Uden dette svar kan background.js ikke skelne et levende
 // dokument fra et der findes men aldrig fik sit script indlaest — og saa bliver et
 // doedt dokument aldrig erstattet.
-// 1.34 (#188, F8): broens beskeder (ping, frakobling, nyt profilnavn) tages kun fra udvidelsen selv og aldrig fra en fane: en
+// 1.35 (#188, F8): broens beskeder (ping, frakobling, nyt profilnavn) tages kun fra udvidelsen selv og aldrig fra en fane: en
 // indsproejtet funktion i en side har udvidelsens id, men altid en fane.
 function fraUdvidelsenSelv(sender) {
   try { return !!sender && sender.id === chrome.runtime.id && !sender.tab; } catch { return false; }

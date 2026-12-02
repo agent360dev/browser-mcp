@@ -49,7 +49,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
     udtraek('activeConnection'), udtraek('distinctExtensions'), udtraek('forbindelsesAdvarsel'),
     // 1.31 (R117): diagnosen af profilvalget koerer, saa snart der er forbindelser.
     udtraek('profilDiagnose'), udtraek('profilKandidater'), udtraek('beskrivInstallation'),
-    // 1.34 (#58): diagnosen bruger samme opgoerelse som kaldets afvisning (profile-not-chosen).
+    // 1.35 (#58): diagnosen bruger samme opgoerelse som kaldets afvisning (profile-not-chosen).
     udtraek('vaelgerIkkeSelv'), udtraek('navngivneInstallationer'),
     kilde.match(/^const MAKS_VISTE_INSTALLATIONER = \d+;$/m)[0],
     udtraek('skaerTegn'), udtraek('rensFritekst'), udtraek('fingeraftryk'), udtraek('afkortUrl'), udtraek('skrivTilLogbog'),
@@ -105,7 +105,7 @@ test('frisk installation → current, ingen fix-skridt', async () => {
   assert.match(r.instruction, /genuine gap or bug/, 'ved frisk installation skal fejlen tages alvorligt som fejl');
 });
 
-// 1.34 (#58, lovet 17/11): uden BROWSER_MCP_PROFILE og med flere navngivne installationer svarer hvert browserkald
+// 1.35 (#58, lovet 17/11): uden BROWSER_MCP_PROFILE og med flere navngivne installationer svarer hvert browserkald
 // profile-not-chosen. Diagnosen maa ikke kalde det en frisk installation og bede om en fejlrapport.
 const navngiven = (instance, profile) => ({ ...ext('1.34.0', 'a'), harHilst: true, instance, profile });
 test('flere navngivne installationer uden profil → conflict, med navnene og vejen ud - ikke en fejlrapport', async () => {

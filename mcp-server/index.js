@@ -45,7 +45,7 @@ let extensionUpdated = false;
 // Skaermbilledets sti skal ligge i arbejdsmappen - ogsaa set gennem links (se kommentarerne). R175 (Astra, MAALT): tjekket
 // koerte foerst efter optagelsen, saa ../ude.png kostede et billede, og siden lovede noget andet. Det koeres nu foer optagelsen
 // og igen lige foer skrivningen (stien kan aendre sig imellem).
-// 1.34 (#188, F7): ~/.browser-mcp holder Browser MCPs egne noegler og indstillinger (parringens noeglefiler, installationens id,
+// 1.35 (#188, F7): ~/.browser-mcp holder Browser MCPs egne noegler og indstillinger (parringens noeglefiler, installationens id,
 // den udpakkede udvidelse). Stien kommer fra en model, der laeser fremmede sider: et upload ville sende en noeglefil til siden, og
 // et skaermbillede eller en PDF kunne overskrive den. Det gaelder uanset arbejdsmappen - ogsaa naar den er hjemmemappen, hvor
 // mappen ligger INDE i arbejdsmappen og de andre vagter derfor slipper den igennem. Sammenlignes paa den AEGTE sti, som resten.
@@ -460,10 +460,10 @@ function profilFejl(bane, error, felter, note) {
   return new ProfilFejl({ ok: false, error, sent: false, ...felter, connected: installationer(bane), note });
 }
 
-// ── 1.34 (#58): uden profil og med flere NAVNGIVNE installationer vaelger serveren ikke selv ─────────────────────────────────
+// ── 1.35 (#58): uden profil og med flere NAVNGIVNE installationer vaelger serveren ikke selv ─────────────────────────────────
 // Lovet paa GitHub 17/11-2026: «With no profile set and more than one named installation connected, the first call is refused,
 // lists the connected names, and sends nothing. So a chat never acts in a profile it didn't choose. With one installation, or
-// none named, nothing changes.» I 1.31-1.33 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
+// none named, nothing changes.» I 1.31-1.34 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
 // Reglen gaelder hvert kald, der ellers ville VAELGE paa chattens egen bane: foerste kald, og kaldet efter et
 // profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. Gaelder ogsaa en partition
 // uden `profile` (Gustav 18/11: «a chat never acts in a profile it didn't choose» - ogsaa dens underagenter).
@@ -483,7 +483,7 @@ function vaelgerIkkeSelv(bane) {
 // En partition uden `profile` arvede kun klientens BROWSER_MCP_PROFILE (vaelgeren), ikke den installation, chatten faktisk er
 // laast til. Uden BROWSER_MCP_PROFILE valgte den selv (nyeste version, sidst forbundne): med to profiler kunne en underagent
 // arbejde i en anden konto end hovedagenten. Nu laases en saadan partition til chattens installation (samme instans paa
-// partitionens egen port), foer den vaelger noget - ogsaa naar flere navngivne er forbundet: chatten HAR valgt (1.34-reglen
+// partitionens egen port), foer den vaelger noget - ogsaa naar flere navngivne er forbundet: chatten HAR valgt (1.35-reglen
 // lader en laast chat beholde sin installation), saa det er ikke et valg, ingen traf. Er installationen ikke paa porten, er
 // svaret en fejl, aldrig en anden installation (activeConnection med laas). Styrer chatten intet endnu, gaelder reglerne for
 // banen selv (vaelgerIkkeSelv). Er chatten laast til en udvidelse fra foer 1.31 (ingen instans), kan den ikke genkendes paa en
@@ -538,7 +538,7 @@ function profilDiagnose(bane, aktiv = null) {
     return { error: 'profile-ambiguous', finding: `The installation this chat ${bane.laas ? 'drives' : 'would drive'} (instance ${valgt}) is connected ${kopier.length} times at once - probably a copied Chrome profile. Browser calls answer profile-ambiguous and send nothing.`,
       fix: RAAD_KOPI };
   }
-  // 1.34 (#58): samme opgoerelse som kaldets afvisning (vaelgerIkkeSelv) - ellers ville diagnosen kalde opsaetningen sund,
+  // 1.35 (#58): samme opgoerelse som kaldets afvisning (vaelgerIkkeSelv) - ellers ville diagnosen kalde opsaetningen sund,
   // mens hvert browserkald svarer profile-not-chosen.
   if (vaelgerIkkeSelv(bane)) {
     const navne = navngivneInstallationer(bane);
@@ -643,7 +643,7 @@ function mistetFejl(bane) {
     (bane.foelger && standardBane.laas?.instans
       ? 'Calling again looks for the installation this chat drives again (this partition follows it, and does not pick another one)'
       : 'Calling again picks an installation anew' + (bane.vaelger ? ` by BROWSER_MCP_PROFILE ("${bane.vaelger}")` : '') +
-    // 1.34 (#58): uden profil vaelger serveren kun selv, naar hoejst én navngiven installation er forbundet - paa enhver bane,
+    // 1.35 (#58): uden profil vaelger serveren kun selv, naar hoejst én navngiven installation er forbundet - paa enhver bane,
     // ogsaa en partition uden profile (141a8b8; R2: noten betingede stadig paa standardbanen og lovede et nyt valg).
     (!bane.vaelger
       ? ' (with more than one installation with a profile name connected, it answers profile-not-chosen instead and sends nothing)'
@@ -687,7 +687,7 @@ let tomgangsvagt = null;
 // sin tomgang tjekket. Det var den eneste vej hvor en browser-inaktiv server gav sine
 // ~35 MB tilbage; med mange samtidige chats er det maalbart. Nu koerer vagten altid.
 //
-// 1.34 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Den kan saettes LAENGERE
+// 1.35 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Den kan saettes LAENGERE
 // eller helt FRA (0), aldrig under 2 timer: en kort graense ville lade en aaben chat miste
 // browseren permanent - vaerre end en port der staar optaget lidt for laenge. Reglerne staar i
 // `tomgangMs` i vagt.js, som `vagter.test.mjs` koerer direkte; her bor kun timeren, og den
@@ -1260,7 +1260,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       throw kopiFejl(bane, conn.instance, samme, 'The installation this chat would drive');
     }
   }
-  // 1.34 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke - kaldet afvises, foer noget sendes og
+  // 1.35 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke - kaldet afvises, foer noget sendes og
   // foer banen laases. Det sker efter ventetiden foer foerste valg, saa alle profiler har kunnet naa at forbinde.
   if (conn && vaelgerIkkeSelv(bane)) {
     bane.laastForbindelse = null;   // intet er valgt - browser_about maa ikke vise en af dem som styret
@@ -1815,7 +1815,7 @@ function stiTjek(name, method, args) {
       const udfoldet = String(f).replace(/^~(?=\/|$)/, homedir());
       const raaSti = isAbsolute(udfoldet) ? udfoldet : medSkille(rod) + udfoldet;
       let reel = null; try { reel = realpathSync.native(raaSti); } catch {}
-      // 1.34 (#188, F7): foer alt andet, og uanset om filen findes - svaret roeber ikke, hvad der ligger i mappen.
+      // 1.35 (#188, F7): foer alt andet, og uanset om filen findes - svaret roeber ikke, hvad der ligger i mappen.
       // R2: ogsaa den sti, der faktisk sendes (`reel`, med links fulgt foer «..»).
       if (underBrowserMcpMappe(raaSti) || (reel && underBrowserMcpMappe(reel))) {
         return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${BROWSER_MCP_MAPPE_NOTE}` }], isError: true };
@@ -2872,7 +2872,7 @@ try {
   if (k.length) vagtKaede = k;
 } catch {}
 if (!vagtKaede.length) {
-  // 1.34 (#99): med tomgangen slaaet fra er der ingen idle-graense at falde tilbage paa - saa siger linjen det.
+  // 1.35 (#99): med tomgangen slaaet fra er der ingen idle-graense at falde tilbage paa - saa siger linjen det.
   process.stderr.write('[MCP] ingen brugbar foraelder-kaede (ppid=' + parentPid + ') - ' +
     (TOMGANG_MS > 0 ? 'falling back on the idle limit alone\n'
       : 'and the idle exit is off (BROWSER_MCP_IDLE_TIMEOUT_HOURS=0), so only stdin closing ends this server\n'));

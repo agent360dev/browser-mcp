@@ -45,7 +45,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     'fraLukketForbindelse', 'forbindelsenLukket', 'LUKKET_SVAR', 'kommandoFraDokument',   // R138: kald fra lukkede forbindelser
     'parkerBeholdtVedFremmed',   // #95 review (30/11): en beholdt session gives kun til sin egen klient
     'pauseTilstand', 'pauseSvar',   // «Stop all agents» (1.35): proeves i stop-alle.test.mjs
-    'erFraEgetOffscreen',   // 1.34 (#188): afsenderen proeves i egen-side-og-afsender.test.mjs med den aegte funktion; her er kanalen emnet
+    'erFraEgetOffscreen',   // 1.35 (#188): afsenderen proeves i egen-side-og-afsender.test.mjs med den aegte funktion; her er kanalen emnet
     'kommandoStart', 'kommandoSlut',   // 28/11: en ventende butiksopdatering venter paa, at ingen kommando koerer
     `return (${udklipLytter(0)});`,
   )(

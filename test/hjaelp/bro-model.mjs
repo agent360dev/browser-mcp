@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { test as nodeTest, after } from 'node:test';
-// 1.34 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
+// 1.35 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
 // «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
 // ikke en attrap - modellen skal opfoere sig som serveren.
 import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-server/vagt.js';

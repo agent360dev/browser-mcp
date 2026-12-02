@@ -35,7 +35,7 @@ export const ARMERING = 'window.__bmcpVagt = v';
 export const medVagt = (send) => (m, metode, p) => (metode === 'Runtime.evaluate' && String(p?.expression || '').includes(ARMERING)
   ? { result: { value: { armet: true } } } : send(m, metode, p));
 
-// 1.34 (#188, F8): baggrunden udfoerer kun `mcp_command` fra udvidelsens eget offscreen-dokument uden fane. Selens getURL og
+// 1.35 (#188, F8): baggrunden udfoerer kun `mcp_command` fra udvidelsens eget offscreen-dokument uden fane. Selens getURL og
 // runtime.id er ens i alle proever, saa afsenderen er det ogsaa. url baerer forespoergslen, som den aegte gor (?v=...&i=...).
 export const UDVIDELSES_ID = 'test-udvidelse-id';
 export const OFFSCREEN_AFSENDER = Object.freeze({ id: UDVIDELSES_ID, url: 'chrome-extension://test/offscreen.html?v=1.35.0&i=0123456789abcdef' });

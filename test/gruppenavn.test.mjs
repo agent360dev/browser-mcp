@@ -1,7 +1,7 @@
 /**
- * #91 (1.34): agenten kan give sin fanegruppe et navn (og en farve), og navnet holder ved en genstart.
+ * #91 (1.35): agenten kan give sin fanegruppe et navn (og en farve), og navnet holder ved en genstart.
  *
- * Foer 1.34 fik gruppen titlen `Claude N`, da sessionen blev oprettet, og igen ved hver gendannelse efter en genstart af service
+ * Foer 1.35 fik gruppen titlen `Claude N`, da sessionen blev oprettet, og igen ved hver gendannelse efter en genstart af service
  * workeren (restoreSessions byggede altid `Claude ${nummer}`). En omdoebning i Chrome holdt derfor ikke, og intet vaerktoej kunne
  * aendre navnet. Med flere agenter i gang kunne brugeren ikke se, hvilken gruppe der hoerte til hvilken opgave.
  * Nu: browser_set_group_label({ label, color? }) saetter sessionens navn og farve, opdaterer gruppen, hvis den findes, og gemmer

@@ -194,7 +194,7 @@ anything that is not a plain number (`24h`, `-1`, `0x0`), is refused with a line
 never turns the exit off or makes it short. The port is still released when the last tab closes.
 
 **Without a profile set, the server no longer picks one of several named Chrome profiles (#58).** Thanks to
-[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.33, a
+[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.34, a
 chat without `BROWSER_MCP_PROFILE` and with several installations connected ran its first command in the one the server
 picked, and a note in the answer said which afterwards. Now, when more than one connected installation has a name, that call
 answers `profile-not-chosen` with the names in `profiles` and the installations in `connected`, sends nothing and chooses
@@ -206,7 +206,7 @@ connects later. With exactly one named and one or more unnamed, the server also 
 version, then the one that connected last), and that can be an unnamed one; the README's table says so, and naming every
 profile gives `profile-not-chosen` instead. A partition without `profile` (`browser_partition` with `action: "new"`) and
 without `BROWSER_MCP_PROFILE` now drives the installation the chat already drives, so a sub-agent no longer lands in another
-Chrome profile than the agent that started it (up to 1.33 it chose by itself, and with two profiles it could pick the other
+Chrome profile than the agent that started it (up to 1.34 it chose by itself, and with two profiles it could pick the other
 account). If that installation does not connect to the partition's port, `new` answers `profile-not-connected` with
 `follows` and `partition_created: false`; if it goes away later, the partition answers `profile-disconnected` and waits for
 it instead of choosing anew. When the chat drives no installation yet, the partition follows the rule above: with more than

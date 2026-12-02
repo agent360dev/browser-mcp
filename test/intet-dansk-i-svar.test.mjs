@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
-// 1.34 (#188, del 2a): parringens protokolmodul bor i udvidelsen og tages ind af serveren; dets tekster maa heller ikke vaere danske.
+// 1.35 (#188, del 2a): parringens protokolmodul bor i udvidelsen og tages ind af serveren; dets tekster maa heller ikke vaere danske.
 const FILER = ['extension/background.js', 'extension/offscreen.js', 'extension/parring-protokol.js', 'mcp-server/parring.js', 'mcp-server/index.js', 'mcp-server/tools.js', 'mcp-server/batch.js'];
 
 // Aegte engelske ord med oe/ae/aa. Holdes kort med vilje: bliver listen lang, er reglen forkert.

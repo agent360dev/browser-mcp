@@ -1,5 +1,5 @@
 /**
- * 1.34 (#99): BROWSER_MCP_IDLE_TIMEOUT_HOURS styrer serverens tomgangs-exit. Lovet paa GitHub 14/11-2026:
+ * 1.35 (#99): BROWSER_MCP_IDLE_TIMEOUT_HOURS styrer serverens tomgangs-exit. Lovet paa GitHub 14/11-2026:
  * «Unset keeps 4 hours, a number sets the hours (`24`), and `0` turns the idle exit off ... Anything under 2 hours, or not a
  * number, is refused with a line on stderr, and the default is used.»
  *

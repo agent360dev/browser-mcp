@@ -9,7 +9,7 @@
 // ── Session Tab Management ─────────────────────────────────────────────────
 
 const SESSION_COLORS = ['blue', 'green', 'yellow', 'red', 'pink', 'purple', 'cyan', 'orange'];
-// #91 (1.34): de farver chrome.tabGroups kender - browser_set_group_label afviser alt andet.
+// #91 (1.35): de farver chrome.tabGroups kender - browser_set_group_label afviser alt andet.
 const GRUPPE_FARVER = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
 // Select-all modifier is platform-dependent: Cmd (meta=4) on macOS, Ctrl (2) elsewhere.
 // Get this wrong and the field isn't selected — Backspace no-ops and new text concatenates onto the old.
@@ -60,7 +60,7 @@ function restoreSessions() {
           keepTabs: data.keepTabs === true,   // #95
           beholdt: data.beholdt === true,   // #95 review: en beholdt session maa ikke glemme, at den venter paa sin egen klient
           ...generationFraLager(data),
-          ...egetNavnFraLager(data),   // #91 (1.34): kun et navn agenten selv har sat, overskriver standardnavnet
+          ...egetNavnFraLager(data),   // #91 (1.35): kun et navn agenten selv har sat, overskriver standardnavnet
         });
       }
     }
@@ -75,7 +75,7 @@ function restoreSessions() {
 // Derfor: broen (offscreen.js) giver hver forbindelse en generation, som foelger med hver kommando og hver frigivelse.
 // Sessionen husker den generation, der ejer den nu (`gen`), og hver fane den generation, der aabnede den (`faneGen`).
 // En frigivelse for en anden generation end sessionens roerer kun sin egen generations faner (se releaseSession).
-// #91 (1.34): et navn agenten selv har sat med browser_set_group_label, gendannes som det er. Standardnavne foelger fortsat
+// #91 (1.35): et navn agenten selv har sat med browser_set_group_label, gendannes som det er. Standardnavne foelger fortsat
 // nummeret (22/8: ellers kunne to gendannede sessioner hedde «Claude 1» i samme farve).
 function egetNavnFraLager(d) {
   if (d?.egetNavn !== true || typeof d.label !== 'string' || !d.label) return {};
@@ -5566,7 +5566,7 @@ async function rensHandlingslog() {
 
 // ── Message Handler — receives commands from offscreen.js ──────────────────
 
-// 1.34 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
+// 1.35 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
 // udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script
 // og resten uden om broen. sender.url baerer dokumentets forespoergsel (offscreen.html?v=...&i=..., se ensureOffscreen), saa
 // der sammenlignes paa protokol, vaert og sti - ikke med ===.
@@ -6208,7 +6208,7 @@ const OAUTH_DOMAINS = ['accounts.google.com', 'login.microsoftonline.com', 'gith
 // En ny fane hoerer til en session naar den er aabnet FRA en af dens faner (klik paa et
 // link med target=_blank, en OAuth-popup). Det staar i openerTabId. Er der ingen opener,
 // var det brugeren, og saa er den ikke vores.
-// 1.34 (#89): `lastCreatedTabId` var den SENESTE fane i hele Chrome, uden forbindelse til agentens klik. Kom sidens fane et oejeblik
+// 1.35 (#89): `lastCreatedTabId` var den SENESTE fane i hele Chrome, uden forbindelse til agentens klik. Kom sidens fane et oejeblik
 // efter klikket, fik agenten en gammel fane (med ok-lignende felter) eller «Tab no longer exists». Nu huskes nye faner pr. session
 // med det input-nummer, sessionen havde, da fanen blev aabnet; get_new_tab svarer kun med en fane fra sessionens egne faner siden
 // dens sidste input, venter ellers kort og siger no-new-tab-yet. Ejeren afgoeres, mens aabneren stadig staar i sin session
@@ -6255,7 +6255,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   }
 });
 
-// 1.34 (#89): en lukket ny fane er ikke laengere et svar.
+// 1.35 (#89): en lukket ny fane er ikke laengere et svar.
 chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
@@ -7700,7 +7700,7 @@ async function findFrameKontekst(tabId, frames, valgt, slut = null) {
 }
 
 async function dispatch(port, method, params, modtaget = Date.now(), vagt = null) {
-  if (erInput(method)) noterInput(port);   // 1.34 (#89): foer kaldet koerer - en fane, det aabner, er «ny» for get_new_tab
+  if (erInput(method)) noterInput(port);   // 1.35 (#89): foer kaldet koerer - en fane, det aabner, er «ny» for get_new_tab
   switch (method) {
     case 'navigate': {
       // Review 30/11: et script paa udvidelsens EGEN side koerer med adgang til dens lager og kunne fjerne «Stop all agents».
@@ -10365,7 +10365,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     }
 
     case 'get_new_tab': {
-      // 1.34 (#89): se nyeFaner ved onCreated. Kun faner aabnet fra sessionens egne faner, og - uden tab_id - kun siden dens sidste
+      // 1.35 (#89): se nyeFaner ved onCreated. Kun faner aabnet fra sessionens egne faner, og - uden tab_id - kun siden dens sidste
       // input. Brugerens faner og andre sessioners kommer aldrig i betragtning, saa der er intet not-ours-svar med et fremmed fane-id.
       const vent = Math.min(Math.max(Number(params.wait_ms ?? 3000) || 0, 0), 10000);
       const session = getSession(port);
@@ -10415,7 +10415,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     }
 
     case 'set_group_label': {
-      // #91 (1.34): agenten navngiver sin fanegruppe, saa brugeren kan se hvilken gruppe der hoerer til hvilken opgave. Navnet staar
+      // #91 (1.35): agenten navngiver sin fanegruppe, saa brugeren kan se hvilken gruppe der hoerer til hvilken opgave. Navnet staar
       // paa sessionen (som gruppen tegnes ud fra), og maerket egetNavn faar gendannelsen til at beholde det. Tomt navn = standard.
       const session = getSession(port);
       const farve = params.color == null || params.color === '' ? null : String(params.color).toLowerCase();

@@ -208,7 +208,7 @@ Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev
 
 ### Running more than one Claude Code conversation at once
 
-Each conversation gets its own MCP server, which takes its own port (9876-9895) once it first uses the browser, and the extension keeps every session's tabs in a separate color-coded Chrome tab group - one conversation can't see or click another's tabs. Idle sessions auto-exit after 4 hours without commands; from 1.34, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns the idle exit off.
+Each conversation gets its own MCP server, which takes its own port (9876-9895) once it first uses the browser, and the extension keeps every session's tabs in a separate color-coded Chrome tab group - one conversation can't see or click another's tabs. Idle sessions auto-exit after 4 hours without commands; from 1.35, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns the idle exit off.
 
 ---
 

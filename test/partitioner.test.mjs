@@ -254,7 +254,7 @@ test('fremmede svar begge veje: standardbanens sokkel kan ikke besvare et partit
 });
 
 test('inaktiv terminate paa partitionen ignoreres; den aktive slipper kun partitionens port, og partitionen bliver aaben', async () => {
-  // 1.34 (#58): standardbanens kald nedenfor skal have en profil - med to navngivne installationer og ingen vaelger svarer det
+  // 1.35 (#58): standardbanens kald nedenfor skal have en profil - med to navngivne installationer og ingen vaelger svarer det
   // nu profile-not-chosen. Partitionen vaelger selv med profile: 'arbejde', som foer.
   const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' });
   const a = installation(m, 'A');
@@ -570,7 +570,7 @@ test('en partition, der er brugt, men hvis forbindelse er vaek, kan ikke melde t
   } finally { a.luk(); m.luk(); }
 });
 
-// 1.34 (#58): med to NAVNGIVNE installationer afvises new uden profil (prøven nedenfor). Valget og noten gælder stadig
+// 1.35 (#58): med to NAVNGIVNE installationer afvises new uden profil (prøven nedenfor). Valget og noten gælder stadig
 // installationer uden navn, så denne prøve bruger dem.
 test('new uden profil med to installationer: svaret siger hvilken partitionen nu styrer (ikke foerst ved naeste kald)', async () => {
   const m = await bro();
@@ -583,9 +583,9 @@ test('new uden profil med to installationer: svaret siger hvilken partitionen nu
   } finally { a.luk(); b.luk(); m.luk(); }
 });
 
-// 1.34 (#58, Gustav 18/11): «a chat never acts in a profile it didn't choose» gælder også en partition. Uden profile i kaldet
+// 1.35 (#58, Gustav 18/11): «a chat never acts in a profile it didn't choose» gælder også en partition. Uden profile i kaldet
 // og uden BROWSER_MCP_PROFILE, med to installationer med navn, vælger new ikke selv: profile-not-chosen, ingen partition, intet sendt.
-test('1.34 (#58): new uden profil med to NAVNGIVNE installationer afvises - profile-not-chosen, ingen partition, intet sendt', async () => {
+test('1.35 (#58): new uden profil med to NAVNGIVNE installationer afvises - profile-not-chosen, ingen partition, intet sendt', async () => {
   const m = await bro();
   m.k('FOERSTE_VALG_MS = 3000');
   const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
@@ -782,7 +782,7 @@ test('close i ventetiden foer foerste valg: kaldet afbrydes og sendes ikke, selv
 test('new uden profil: ved samme version og samme since vaelges den senest forbundne (hoejeste seq) (R122)', async () => {
   const m = await bro();
   m.k('FOERSTE_VALG_MS = 3000');                    // begge naar at forbinde, foer valget
-  // 1.34 (#58): uden navn, så valget stadig sker (to navngivne afvises nu).
+  // 1.35 (#58): uden navn, så valget stadig sker (to navngivne afvises nu).
   const a = installation(m, 'A', { instance: I1, profile: null });
   const b = installation(m, 'B', { instance: I2, profile: null });
   try {

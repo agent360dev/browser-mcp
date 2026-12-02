@@ -122,14 +122,14 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 **Symptom:** a tool call answers one of these, with `sent: false`.
 
-**Cause:** the client has `BROWSER_MCP_PROFILE` set, the chat was already driving one Chrome profile, or (from 1.34) several named profiles are connected and none is set. Nothing was sent to Chrome:
+**Cause:** the client has `BROWSER_MCP_PROFILE` set, the chat was already driving one Chrome profile, or (from 1.35) several named profiles are connected and none is set. Nothing was sent to Chrome:
 
 - `profile-not-connected`: no connected profile has that name. Check that Chrome is open in that profile and that the name in the extension popup ("This Chrome profile") is exactly the same. `connected` in the answer lists what the server can see.
 - `profile-routing-unsupported`: every connected extension is older than 1.31 and reports no name. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated), or remove `BROWSER_MCP_PROFILE`. Store approval, Chrome download and activation are separate steps; reloading cannot fetch an unapproved version.
 - `profile-ambiguous`: two profiles carry the same name - give each its own name - or one profile is connected twice (a copied Chrome profile). A copy keeps the same installation id, so renaming it does not help: close the copy, or reinstall the extension in it. When a copy and another profile both carry the name, the answer gives both pieces of advice: close or reinstall the copy, and give the profiles their own names. The answer's note says which case it is, and `browser_provide_feedback` says the same.
 - `profile-disconnected`: the profile the chat was driving closed, or its extension reloaded. The server does not move to another profile on its own. Call again: that call picks a profile anew (or answers `profile-not-chosen` when more than one connected profile has a name). In a partition that follows the chat's profile, it looks for that same profile again and does not pick another one.
 - `profile-invalid`: `BROWSER_MCP_PROFILE` is not a valid name (letters, digits, dot, dash and underscore, up to 32). Fix it and restart the client.
-- `profile-not-chosen` (1.34): `BROWSER_MCP_PROFILE` is not set, and more than one connected profile has a name, so the server does not pick one for the chat. `profiles` lists the names. Set `BROWSER_MCP_PROFILE` to the one this client should drive and restart the client; without a restart, `browser_partition` with action `new` and that `profile` gives the agent a partition in it. With one profile, or none named, nothing changes. With exactly one named and others unnamed, the server still picks as before (the newest extension version, then the one that connected last), and that can be an unnamed one: name every profile to be asked instead.
+- `profile-not-chosen` (1.35): `BROWSER_MCP_PROFILE` is not set, and more than one connected profile has a name, so the server does not pick one for the chat. `profiles` lists the names. Set `BROWSER_MCP_PROFILE` to the one this client should drive and restart the client; without a restart, `browser_partition` with action `new` and that `profile` gives the agent a partition in it. With one profile, or none named, nothing changes. With exactly one named and others unnamed, the server still picks as before (the newest extension version, then the one that connected last), and that can be an unnamed one: name every profile to be asked instead.
 
 `browser_about` lists the connected installations.
 
@@ -161,7 +161,7 @@ So v1.25.0 does both: `fill` now sends one `Input.insertText`, verifies the fiel
 
 **Cause:** the server exits on its own after 4 hours without a browser call. That exit is a backstop, not the real watchdog: the server also leaves when its stdin closes or a process in its parent chain exits, which is how it notices that the chat that owns it is gone. Only a browser call resets the 4 hours, so a chat that spends the night on builds or tests counts as idle.
 
-**Status: a setting in 1.34.** `BROWSER_MCP_IDLE_TIMEOUT_HOURS=24` in the server's environment gives it 24 hours; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does. A value under 2 hours, or one that is not a number, is refused with a line on stderr, and the default 4 is used. The port is still released when the last tab closes. The exit stays on by default because on Windows there is no process list to walk: there, besides stdin, only the nearest parent and this limit are left. On 1.33 and earlier, any browser call resets the clock: an agent busy with other work can call `browser_about` more often than every 4 hours.
+**Status: a setting in 1.35.** `BROWSER_MCP_IDLE_TIMEOUT_HOURS=24` in the server's environment gives it 24 hours; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does. A value under 2 hours, or one that is not a number, is refused with a line on stderr, and the default 4 is used. The port is still released when the last tab closes. The exit stays on by default because on Windows there is no process list to walk: there, besides stdin, only the nearest parent and this limit are left. On 1.34 and earlier, any browser call resets the clock: an agent busy with other work can call `browser_about` more often than every 4 hours.
 
 ## `execute_script` fails on strict-CSP sites
 
@@ -182,7 +182,7 @@ extension cannot tell that apart from "the chat is gone": an unexpectedly droppe
 where its tabs must be closed, or every abandoned chat would leave tabs behind in a coloured group with no owner.
 So every reply ended a session, and the session's tabs went with it.
 
-**Status: a switch in 1.34.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
+**Status: a switch in 1.35.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
 The tabs then stay open when the connection ends and the session is kept, so the next reply picks the same tabs
 back up instead of opening new ones, also when the client starts the server through `npx` (on macOS and Linux; on
 Windows through `npx` the client cannot be found, so the switch is off for that server and it says so). If another program starts in between and gets the same

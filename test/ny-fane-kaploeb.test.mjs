@@ -1,7 +1,7 @@
 /**
  * get_new_tab maa ikke tage brugerens fane, heller ikke naar to faner aabnes naesten samtidig.
  *
- * 1.34 (#89): get_new_tab slaar ikke laengere den seneste fane i hele Chrome op, saa kaploebet nedenfor (10/9) kan ikke ske mere.
+ * 1.35 (#89): get_new_tab slaar ikke laengere den seneste fane i hele Chrome op, saa kaploebet nedenfor (10/9) kan ikke ske mere.
  * Prøverne staar, fordi det de vogter, stadig skal holde: brugerens fane kommer aldrig ind.
  *
  * MAALT 10/9 af Astra (anden runde), reproduceret: aabneren blev gemt i EN global variabel for
@@ -23,7 +23,7 @@ function sele() {
   return { u };
 }
 
-// 1.34 (#89): get_new_tab slaar ikke laengere den seneste fane i hele Chrome op, saa kaploebet om tabs.get(99) findes ikke.
+// 1.35 (#89): get_new_tab slaar ikke laengere den seneste fane i hele Chrome op, saa kaploebet om tabs.get(99) findes ikke.
 // Det der skal holde, er det samme: brugerens fane kommer aldrig ind, og agentens egen fane, der aabnes mens kaldet venter, er svaret.
 test('en agent-fane der aabnes MENS get_new_tab venter, er svaret - brugerens fane kommer aldrig ind', async () => {
   const { u } = sele();

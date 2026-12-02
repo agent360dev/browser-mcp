@@ -278,7 +278,7 @@ test('samme instans tilbage paa en ny forbindelse: kaldet fortsaetter uden fejl'
 });
 
 test('uden vaelger: dagens foerste valg, én note ved flere installationer, og laasen holder ved afbrydelse', async () => {
-  // 1.34 (#58): to NAVNGIVNE installationer uden vaelger afvises nu (profile-not-chosen, se proeverne nedenfor). Lovet 17/11:
+  // 1.35 (#58): to NAVNGIVNE installationer uden vaelger afvises nu (profile-not-chosen, se proeverne nedenfor). Lovet 17/11:
   // «With one installation, or none named, nothing changes» - saa her koeres 1.31-reglen med ingen navngivne og med én.
   for (const [hvad, profilA] of [['ingen af dem navngivet', null], ['kun én navngivet', 'arbejde']]) {
     const m = await bro({});
@@ -301,7 +301,7 @@ test('uden vaelger: dagens foerste valg, én note ved flere installationer, og l
   }
 });
 
-// ── 1.34 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke selv ─────────────────────────────
+// ── 1.35 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke selv ─────────────────────────────
 // Lovet paa GitHub 17/11-2026: «With no profile set and more than one named installation connected, the first call is refused,
 // lists the connected names, and sends nothing. So a chat never acts in a profile it didn't choose. With one installation, or
 // none named, nothing changes.» I 1.33 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
@@ -553,7 +553,7 @@ test('R115 Opus 1: uden vaelger ses en sen anden installation ogsaa - noten om f
   const m = await bro({}, { foersteValgMs: 600 });
   try {
     const p = await port(m);
-    // 1.34 (#58): to NAVNGIVNE afvises nu (se «#58: en sen anden navngiven ...»); noten gaelder, naar hoejst én har et navn.
+    // 1.35 (#58): to NAVNGIVNE afvises nu (se «#58: en sen anden navngiven ...»); noten gaelder, naar hoejst én har et navn.
     await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
     const svar = kald(m);
     await vent(350);
@@ -741,7 +741,7 @@ test('R115: foer foerste kommando kommer en nyere udvidelse, der forbinder bagef
   const m = await bro({});
   try {
     const p = await port(m);
-    // 1.34 (#58): uden navne - med to navngivne og ingen vaelger afvises kaldet nu, og den foreloebige laas er saa ikke det,
+    // 1.35 (#58): uden navne - med to navngivne og ingen vaelger afvises kaldet nu, og den foreloebige laas er saa ikke det,
     // proeven maaler.
     const a = await installation(p, 'A', { instance: I1, profile: null, version: '1.31.0' });
     assert.ok(await hilst(m, 1));

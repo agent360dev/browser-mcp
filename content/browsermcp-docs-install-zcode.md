@@ -190,7 +190,7 @@ Browser MCP is a standard stdio MCP server - it has no idea which agent is drivi
 
 ### Running more than one agent session at once
 
-Each session gets its own MCP server on its own port (9876-9895), and the extension keeps every session's tabs in a separate color-coded Chrome tab group - one session can't see or click another's tabs. Idle sessions auto-exit after 4 hours without commands; from 1.34, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns the idle exit off.
+Each session gets its own MCP server on its own port (9876-9895), and the extension keeps every session's tabs in a separate color-coded Chrome tab group - one session can't see or click another's tabs. Idle sessions auto-exit after 4 hours without commands; from 1.35, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns the idle exit off.
 
 ---
 

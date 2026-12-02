@@ -252,7 +252,7 @@ test('SIKKERHED: npm-tjekket starter paa Windows aldrig «npm» fra arbejdsmappe
 });
 
 test('idle-graensen er en bagstopper, ikke den primaere vagt', async () => {
-  // 1.34 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Tidligere laeste proeven en literal ud af
+  // 1.35 (#99): graensen er en kontakt, BROWSER_MCP_IDLE_TIMEOUT_HOURS. Tidligere laeste proeven en literal ud af
   // index.js; nu koeres reglen selv (tomgangMs i vagt.js), og index.js maa ikke have en haardkodet graense tilbage.
   const { tomgangMs, TOMGANG_STANDARD_TIMER, TOMGANG_MINDST_TIMER } = await import('../mcp-server/vagt.js');
   const T = 60 * 60 * 1000;

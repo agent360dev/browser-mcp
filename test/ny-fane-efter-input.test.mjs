@@ -1,8 +1,8 @@
 /**
- * #89 (1.34): browser_get_new_tab svarer med den fane, et klik eller tastetryk faktisk aabnede - eller siger aerligt, at den
+ * #89 (1.35): browser_get_new_tab svarer med den fane, et klik eller tastetryk faktisk aabnede - eller siger aerligt, at den
  * ikke er kommet endnu.
  *
- * Foer 1.34 slog get_new_tab den SENESTE fane i hele Chrome op (`lastCreatedTabId`), uden forbindelse til agentens input:
+ * Foer 1.35 slog get_new_tab den SENESTE fane i hele Chrome op (`lastCreatedTabId`), uden forbindelse til agentens input:
  *   1. aabnede siden sin fane et oejeblik efter klikket, og var den forrige nye fane lukket, blev svaret «Tab no longer exists»;
  *   2. stod den forrige nye fane stadig, blev svaret DEN - med felter der ligner et ok - og agenten arbejdede i den forkerte fane;
  *   3. var den seneste fane brugerens, blev svaret not-ours med brugerens fane-id, selv om sessionen aldrig fik en ny fane.
