@@ -56,7 +56,7 @@ function sele({ url = 'https://x.dk/side', aktiv = 5, fangst = null, offscreen =
     'tabs.get': (id) => { const t = faner.get(id); if (!t) throw new Error(`No tab with id: ${id}.`); return t; },
     'tabs.group': 77,
     'debugger.sendCommand': (maal, metode, p) => {
-      if (metode === 'Page.getLayoutMetrics') return metrik;
+      if (metode === 'Page.getLayoutMetrics') return typeof metrik === 'function' ? metrik() : metrik;
       if (metode === 'Page.captureScreenshot') {
         const f = { t: Date.now(), p: ren(p), tabId: maal.tabId };
         fangster.push(f);
@@ -111,6 +111,37 @@ test('start: sessionens aktive fane, kassen og forbindelsen til offscreen; fangs
     // stop igen: intet koerer
     assert.equal((await s.stop()).error, 'not-recording');
   } finally { await s.ryd(); }
+});
+
+test('start under last: sidens maal faar OPT_FRISTER.start (15 s, hoejst det halve af serverens 30 s); svarer Chrome aldrig, afvises start', { timeout: 30000 }, async () => {
+  // e2e ved belastning 109 (2/12): start fejlede med «Page.getLayoutMetrics did not answer within 5000 ms», mens serveren giver hele
+  // start 30 s (KALD_FRIST_MS). M3 viste, at CDP kan staa stille i mange sekunder under last.
+  const server = readFileSync(join(ROD, 'mcp-server/index.js'), 'utf8');
+  const kaldFrist = Number(/let KALD_FRIST_MS = proeveFrist\('BROWSER_MCP_TEST_CALL_TIMEOUT_MS', (\d+)\)/.exec(server)?.[1]);
+  assert.equal(kaldFrist, 30000, 'serverens frist for et kald blev ikke fundet');
+  {
+    const s = sele();
+    assert.equal(s.u.hent('OPT_FRISTER').start, 15000);
+    assert.ok(s.u.hent('OPT_FRISTER').start <= kaldFrist / 2, 'svaret skal naa tilbage, foer serveren giver op');
+  }
+  // Maalene svarer efter 7 s (over den gamle 5 s): start lykkes med standardfristen.
+  const s = sele({ metrik: () => vent(7000).then(() => MAAL) });
+  try {
+    const r = await s.start();
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual([r.width, r.height], [1280, 1024]);
+  } finally { await s.ryd(); }
+  // Svarer Chrome aldrig: afvist med recording-failed efter fristen (her kortet ned), og offscreen fik aldrig en start.
+  const aldrig = sele({ frister: { start: 300 }, metrik: () => new Promise(() => {}) });
+  try {
+    const r = await aldrig.start();
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'recording-failed');
+    assert.equal(r.sent, false);
+    assert.match(r.note, /Page\.getLayoutMetrics did not answer within 300 ms.*Nothing was recorded\./);
+    assert.deepEqual(aldrig.af('bmcp_rec_start'), [], 'offscreen fik en start');
+    assert.equal(aldrig.optager(), false);
+  } finally { await aldrig.ryd(); }
 });
 
 test('S5: en hoej side passes ind i kassen i hoejden, og formen bevares', async () => {

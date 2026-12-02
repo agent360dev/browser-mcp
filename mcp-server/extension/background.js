@@ -1576,6 +1576,7 @@ const OPT_FRISTER = {
   maal: 2000,           // sidens maal (Page.getLayoutMetrics) hentes hoejst hvert 2. sekund
   tik: 1000,
   slut: 10000,          // saa laenge ventes paa, at offscreen har skubbet resten
+  start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
 };
 const OPT_JPEG_KVALITET = 80;
 const OPT_MAERKE = '● REC';       // maerket i fanegruppens navn, mens den optager (S8)
@@ -1850,7 +1851,7 @@ async function optagelseStart(port, params) {
   r.tabId = tab.id;
   try {
     await debuggerAttach(tab.id);
-    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, 5000);
+    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);
     const kasse = optKasse(maal, r.maxBredde);
     if (!kasse) throw new Error('the page reported no size');
     r.bredde = kasse.bredde; r.hoejde = kasse.hoejde; r.maal = maal; r.maalTid = Date.now();
