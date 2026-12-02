@@ -1588,9 +1588,19 @@ let optSlot = null;       // den ene CDP-kommando fra optageren i hele browseren
 let optIFlugt = 0;        // til proeverne: kommandoer i luften nu, og det hoejeste nogensinde
 let optIFlugtMaks = 0;
 
-// Én kommando ad gangen. Svaret gives senest ved fristen; pladsen holdes, til Chrome har svaret (B1, T6).
+// Én kommando ad gangen. Svaret gives senest ved fristen; pladsen holdes, til Chrome har svaret (B1, T6). Fristen gaelder ogsaa
+// ventetiden paa pladsen (review F4: en fangst, Chrome aldrig svarede paa, holdt ellers en ny start, til serverens 30 s var gaaet).
 async function optKald(tabId, metode, p, fristMs = OPT_FRISTER.fangst) {
-  while (optSlot) await optSlot;
+  const fristVed = Date.now() + fristMs;
+  while (optSlot) {
+    const rest = fristVed - Date.now();
+    if (rest <= 0) {
+      throw Object.assign(new Error(`${metode} was not sent: the previous capture had not answered within ${fristMs} ms`), { optFrist: true });
+    }
+    let ventUr;
+    await Promise.race([optSlot, new Promise((ok) => { ventUr = setTimeout(ok, rest); })]);
+    clearTimeout(ventUr);
+  }
   const raa = Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId }, metode, p));
   const afgjort = raa.then(() => {}, () => {});
   optSlot = afgjort;
@@ -1599,7 +1609,8 @@ async function optKald(tabId, metode, p, fristMs = OPT_FRISTER.fangst) {
   afgjort.then(() => { optIFlugt--; if (optSlot === afgjort) optSlot = null; });
   let ur;
   const frist = new Promise((_, afvis) => {
-    ur = setTimeout(() => afvis(Object.assign(new Error(`${metode} did not answer within ${fristMs} ms`), { optFrist: true })), fristMs);
+    ur = setTimeout(() => afvis(Object.assign(new Error(`${metode} did not answer within ${fristMs} ms`), { optFrist: true })),
+      Math.max(1, fristVed - Date.now()));
   });
   try { return await Promise.race([raa, frist]); } finally { clearTimeout(ur); }
 }

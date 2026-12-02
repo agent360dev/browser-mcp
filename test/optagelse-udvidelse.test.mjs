@@ -145,6 +145,24 @@ test('start under last: sidens maal faar OPT_FRISTER.start (15 s, hoejst det hal
   } finally { await aldrig.ryd(); }
 });
 
+test('F4: en fangst, Chrome aldrig svarer paa, holder pladsen - en ny start venter hoejst sin frist og afvises med recording-failed', async () => {
+  // Pladsen holdes, til Chrome svarer (B1). Uden loft paa ventetiden hang en ny start bag fangsten, til serverens 30 s var gaaet.
+  const s = sele({ frister: { start: 500 }, fangst: () => new Promise(() => {}) });
+  try {
+    await s.start();
+    await venteTil(() => s.fangster.length >= 1, 2000, 'fangsten i luften');
+    await s.stop();
+    const t0 = Date.now();
+    const r = await Promise.race([s.start(), vent(4000).then(() => 'haenger')]);
+    assert.notEqual(r, 'haenger', 'start ventede paa pladsen uden loft');
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'recording-failed');
+    assert.match(r.note, /previous capture/);
+    assert.ok(Date.now() - t0 < 2500, `start svarede efter ${Date.now() - t0} ms`);
+    assert.deepEqual(s.af('bmcp_rec_start').length, 1, 'offscreen fik en start mere');
+  } finally { await s.ryd(); }
+});
+
 test('S5: en hoej side passes ind i kassen i hoejden, og formen bevares', async () => {
   // 400 x 1000 CSS-pixel med taethed 2 = 800 x 2000 enhedspixel: kassen er 512 x 1280, og fangstens scale 0,64 (x taetheden 2 = kassen).
   const s = sele({ metrik: { cssVisualViewport: { clientWidth: 400, clientHeight: 1000, pageX: 0, pageY: 0 }, visualViewport: { clientWidth: 800 } } });
