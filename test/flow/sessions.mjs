@@ -122,9 +122,13 @@ const kald = async (s, navn, args = {}, ms) => {
 
 // ── rapportering ────────────────────────────────────────────────────────────
 const fejl = [];
+const sprungne = [];
+// Review af deltaet (2/12, fund 5): et sprunget tjek taeller med i slutlinjen og afslutningskoden, ellers ender koersel uden den
+// isolerede browser i «✅ hele livscyklussen holder» og kode 0.
+const EXIT_SPRUNGET = 5;
 async function proev(navn, fn) {
   // Review F5 (2/12): et sprunget tjek er ikke bestaaet og faar ikke et flueben.
-  try { const note = await fn(); console.log(note === 'sprunget' ? `  – ${navn.padEnd(46)} SPRUNGET (ikke maalt)` : `  ✓ ${navn.padEnd(46)} ${note || ''}`); }
+  try { const note = await fn(); if (note === 'sprunget') sprungne.push(navn); console.log(note === 'sprunget' ? `  – ${navn.padEnd(46)} SPRUNGET (ikke maalt)` : `  ✓ ${navn.padEnd(46)} ${note || ''}`); }
   catch (e) { fejl.push([navn, e.message]); console.log(`  ✗ ${navn.padEnd(46)}\n      → ${e.message.split('\n')[0].slice(0, 190)}`); }
 }
 const skal = (b, m) => { if (!b) throw new Error(m); };
@@ -251,7 +255,10 @@ try {
       .map(l => l.replace('[MCP] ', '').trim()).slice(-8).join(' | ') || '(intet)';
     // Review F5 (2/12): kun loglinjen «frigiver port» er bestaaet. En server, der doede (exitCode sat), har ogsaa sluppet porten, men
     // siden f215665e skal den leve videre - et nedbrud er en regression, ikke et «sluppet».
-    const doede = (s.p.exitCode !== null && s.p.exitCode !== 0) || s.p.signalCode !== null;
+    // Review af deltaet (2/12, fund 5): ogsaa en server, der slipper porten og SAA afslutter med kode 0, er doed - den skal leve videre.
+    // Et halvt sekund efter loglinjen maa den ikke vaere afsluttet paa nogen maade.
+    if (sluppet()) await vent(500);
+    const doede = s.p.exitCode !== null || s.p.signalCode !== null;
     if (!sluppet() || doede) console.log(`      chrome.tabs.remove: ${fjernet.join(', ')}\n      serveren sagde: ${hvadServerenSagde()}\n      exitCode: ${s.p.exitCode} signal: ${s.p.signalCode}\n      hele serverloggen:\n${s.log.join('').split('\n').map(l => '        ' + l).join('\n')}`);
     skal(!doede, `serveren doede (exitCode ${s.p.exitCode}), da et menneske lukkede sidste fane - den skal slippe porten og leve videre. ` +
       `Serveren: ${hvadServerenSagde()}`);
@@ -346,10 +353,10 @@ try {
   });
 
   console.log('\n' + '='.repeat(72));
-  console.log(fejl.length ? `${fejl.length} FEJL` : '✅ hele livscyklussen holder');
+  console.log(fejl.length ? `${fejl.length} FEJL` : sprungne.length ? `⚠️ ${sprungne.length} tjek sprunget over - livscyklussen er ikke fuldt maalt: ${sprungne.join(', ')}` : '✅ hele livscyklussen holder');
   for (const [n, m] of fejl) console.log(`  ${n}: ${m.split('\n')[0].slice(0, 160)}`);
   console.log('='.repeat(72));
-  kode = fejl.length ? 1 : 0;
+  kode = fejl.length ? 1 : sprungne.length ? EXIT_SPRUNGET : 0;
 } catch (e) {
   console.log(e.ikkeParret ? `\n⛔ IKKE-PARRET: ${e.message}` : `\n✗ harness kastede: ${e.message}`);
   kode = e.ikkeParret ? EXIT_IKKE_PARRET : 3;
