@@ -43,11 +43,11 @@ The killer move: it hits a login wall, opens your Gmail, reads the verification 
 
 **Rather not do it by hand?** Paste this to your AI assistant - Claude Code, Cursor, Codex, VS Code, Windsurf, Cline - and it sets itself up:
 
-> Set up Browser MCP for me. Read https://browsermcp.dev/llms-install.md and follow it for whichever AI client you are running in. One step only I can do - tell me which one, and wait for me. When I confirm, call `browser_list_tabs` to prove both halves are talking.
+> Set up Browser MCP for me. Read https://browsermcp.dev/llms-install.md and follow it for whichever AI client you are running in. Some steps only I can do - tell me which, and wait for me. When I confirm, call `browser_list_tabs` to prove both halves are talking.
 >
 > If you cannot open URLs: `npx @agent360/browser-mcp install`
 
-It reads the same guide the four steps below spell out by hand. One step stays yours either way: Chrome will not let an extension install itself, so you load it once.
+It reads the same guide the four steps below spell out by hand. Two steps stay yours either way: Chrome will not let an extension install itself, so you load it once, and from 1.35 you paste a one-time code from your agent into it once (step 4).
 
 **1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Updates follow [store approval, Chrome download and idle activation](#keeping-it-updated). No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
 
@@ -63,6 +63,8 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 > Open example.com and take a screenshot.
 
+The first time (from 1.35), your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#youre-in-now-what)
 
 Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config - the prompt at the top handles it, or see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-cursor/). Unpacked install, the zip, and the store path on its own: [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md).
@@ -77,7 +79,7 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 
 | Say this | What it shows |
 |---|---|
-| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. |
+| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. The first time (from 1.35) you get a one-time code to paste in the extension instead; then say it again. |
 | *"Open Gmail and tell me who sent my last 3 emails."* | The one that shows the difference - it works because it is *your* browser, already signed in. A fresh headless browser would hit a login wall here. |
 | *"Go to my analytics dashboard, pull this month's numbers, and put them in a table."* | A dashboard you are signed into in this Chrome. No API key, no export, no integration to build first. |
 | *"Fill in the signup form at example.com/signup with my details. Stop and ask me before anything sensitive."* | You stay in the loop - the agent can pause and ask you before passwords, payment details, or anything it should not decide alone. |
@@ -176,7 +178,7 @@ All six are optional. None is needed for normal use.
 | `BROWSER_MCP_PROFILE=<name>` | From 1.31: drive the Chrome profile whose extension popup carries this name ("This Chrome profile"). Letters, digits, dot, dash and underscore, up to 32. Works together with `BROWSER_MCP_EXTENSION_ID` (both must match). An invalid value is not ignored: every browser call answers `profile-invalid`. From 1.35, without it and with more than one named profile connected, browser calls answer `profile-not-chosen` instead of the server picking one. See [Several Chrome profiles](#several-chrome-profiles). |
 | `BROWSER_MCP_IDLE_TIMEOUT_HOURS=<hours>` | From 1.35: how many hours the server may go without a browser call before it exits on its own. Unset, it is 4. A longer limit (`24`) suits a chat you leave running overnight; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does (its stdin closes, or its parent process exits; on Windows only the nearest parent is watched). A value under 2, or one that is not a number, is refused with a line on stderr, and 4 is used. The port is released when the last tab closes either way. |
 | `BROWSER_MCP_KEEP_TABS=1` | From 1.35: keep a session's tabs open when the connection ends, instead of closing them. Off by default. Use it with a client that stops the MCP server between replies - LM Studio does - where every reply would otherwise end a session and close its tabs; with the switch on, the next reply starts the server again and it picks the same tabs back up. Accepts `1`, `true` or `yes` (and `0`, `false`, `no`); anything else is refused with a line on stderr and the tabs are closed as usual. If the client is closed or restarted, the tabs stay open and are not picked up again - closing them yourself ends the session. Chats inside the same client share the kept tabs, and on Windows through `npx` the client cannot be found, so the switch is off for that server (it says so on stderr). |
-| `BROWSER_MCP_TOKEN` | **Withdrawn in 1.30.1 and ignored** - the server says so when it starts. Pairing shipped in 1.30.0 but kept nobody out, so it was taken back rather than left as false protection. It will return redesigned. |
+| `BROWSER_MCP_TOKEN` | **Ignored** - the server says so when it starts. It belonged to the pairing of 1.30.0, which kept nobody out and was withdrawn in 1.30.1. From 1.35 pairing needs no variable: the first time, your agent gives you a one-time code to paste in the extension (see [Privacy](#privacy)). |
 
 ## 46 Tools
 
@@ -513,9 +515,14 @@ account and no server of ours between you and the page.
   when you submit it. Delete the file to clear it.
 - The bridge between the extension and the MCP client runs on `localhost`, on
   the same machine; the server reaches the network only for the npm version check
-  you can turn on with `BROWSER_MCP_CHECK_NPM=1`. That bridge is **local and unauthenticated**:
-  another program running as you on the same machine can connect to it. Browser
-  MCP does not protect you from software you already run.
+  you can turn on with `BROWSER_MCP_CHECK_NPM=1`. From 1.35 that bridge is **paired**:
+  the first time, you paste a one-time code from your agent into the extension, and
+  after that both sides prove a shared key on every connection. The extension runs
+  nothing for a server that cannot prove it, such as a program on another user
+  account. A program running as you can still read the server's key in
+  `~/.browser-mcp/pairing`: Browser MCP does not protect you from software you
+  already run. An extension older than 1.35 cannot pair; the server still serves
+  it, with a warning in every answer, until this computer has completed one pairing.
 - **JavaScript your agent sends** (`browser_execute_script`, `browser_select_frame`)
   runs only through Chrome's Debugger API (1.31), in a tab of the agent's session;
   it is not part of the extension, and Chrome shows its notice that the extension is
@@ -523,8 +530,9 @@ account and no server of ours between you and the page.
   session's tabs to your MCP client; Browser MCP does not read Chrome's history.
 - The profile name you set in the extension popup (1.31) and the installation id
   are labels for choosing a Chrome profile, not credentials. The extension sends
-  them unsigned to every Browser MCP server on the port range, and another
-  program on the machine can claim the same name. The id is random, created once
+  the id to every Browser MCP server on the port range, and from 1.35 the name only
+  to a server that has proved the pairing key; another program on the machine can
+  claim the same name. The id is random, created once
   per Chrome profile and kept in the extension's local storage. Both appear in
   `browser_about` and in the `profile-*` error answers, so they go to your agent
   like any other tool answer - and from there to the model provider your agent
