@@ -22,7 +22,7 @@ key is kept in the extension's own IndexedDB as a key that cannot be read out, a
 The popup has a field for the code (it goes through the background to the bridge page, and only popup.html is taken as its source), says
 why a pairing failed (also when Chrome cannot read or save the key), warns when an extension that is already paired is asked to pair again
 (the time of the last proof survives Remove), never pairs a server it already holds a key for (and never advises Remove while that server is
-connected), and lists the paired servers with Remove. While a program waits for a code and no connection is proved, the toolbar icon shows PAIR. The icon's number and the
+connected), and lists the paired servers with Remove. While a program waits for a code and no connection is proved, the toolbar icon shows PAIR (the Stop all agents mark comes first). The icon's number and the
 release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.
 
 **The extension only takes commands from its own bridge page, and Browser MCP's own folder is off limits (#188).** 1.34.0 stopped the
