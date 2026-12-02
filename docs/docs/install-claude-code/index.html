@@ -52,7 +52,7 @@
 <div class="code"><pre tabindex="0" translate="no">npx @agent360/browser-mcp install</pre><button class="copy">Copy</button></div>
 <p>It copies the extension to <code translate="no">~/.browser-mcp/extension/</code> and prints the path - copy it, you'll need it in Step 2. Do not rely on it to configure Claude Code; use the <code translate="no">claude mcp add</code> command above for that.</p>
 <h3 id="step-2-load-the-extension-in-chrome">Step 2 - Load the extension in Chrome</h3>
-<p>Chrome doesn't let extensions install themselves from npm, so this one step is manual:</p>
+<p>Chrome doesn't let extensions install themselves from npm, so this step is manual:</p>
 <ol><li>Open Chrome and go to <code translate="no">chrome://extensions</code></li><li>Toggle <b>Developer mode</b> ON (top right)</li><li>Click <b>Load unpacked</b> (top left, next to "Pack extension")</li><li>Navigate to <code translate="no">~/.browser-mcp/extension/</code> and select it</li><li><b>Mac:</b> in the file picker, press <code translate="no">Cmd+Shift+G</code>, paste <code translate="no">~/.browser-mcp/extension/</code>, hit Enter</li><li><b>Windows:</b> paste <code translate="no">%USERPROFILE%\.browser-mcp\extension\</code> into the address bar</li><li><b>Linux:</b> type <code translate="no">~/.browser-mcp/extension/</code> into the path field</li></ol>
 <p>Don't want Developer mode on? Use the <a href="#no-developer-mode-chrome-web-store">Chrome Web Store install</a> instead - see below.</p>
 <h3 id="step-3-restart-claude-code">Step 3 - Restart Claude Code</h3>
