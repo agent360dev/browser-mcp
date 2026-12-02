@@ -21,7 +21,7 @@ import {
 
 const typer = (s) => s.sendt.filter((m) => m.type).map((m) => m.type);   // fejlsvar paa en kommando ({ id, error }) har ingen type
 const A = 19001, B = 19002, C = 19003;
-const TOO_OLD = 'This extension needs Browser MCP server 1.35 or newer. Restart your AI client to start the newest server; if this message stays, the new server is not on npm yet.';
+const TOO_OLD = 'This extension needs Browser MCP server 1.35 or newer. Restart your AI client to start the newest server; if its MCP config pins an older version (such as @1.34.0), change it to @latest first. If this message stays, the new server is not on npm yet.';
 const bevist = (b, s) => b.forb(s)?.tilstand === 'bevist';
 const kommandoer = (b) => b.sendt('mcp_command');
 

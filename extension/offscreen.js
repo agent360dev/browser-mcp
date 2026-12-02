@@ -249,7 +249,8 @@ const venterPaaKode = (ws) => !!ws && VENTER_PAA_KODE.has(forb.get(ws)?.tilstand
 
 // 4.4: en server, der ikke taler parring (en aeldre server), faar hver kommando afvist med denne tekst, og intet udfoeres.
 const SERVER_FOR_GAMMEL = 'server-too-old: This extension needs Browser MCP server 1.35 or newer. Restart your AI client to start the ' +
-  'newest server; if this message stays, the new server is not on npm yet.';
+  'newest server; if its MCP config pins an older version (such as @1.34.0), change it to @latest first. If this message stays, the ' +
+  'new server is not on npm yet.';
 
 // Protokolmodulet indlaeses ved behov. Et fejlet forsoeg huskes ikke, saa naeste haandtryk proever igen.
 let protokolLoefte = null;

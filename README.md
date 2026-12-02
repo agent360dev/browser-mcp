@@ -312,7 +312,7 @@ for instance on a heavily loaded machine, can still be missed by the first choic
 profile that did connect. In all of these error answers nothing was sent to Chrome (`sent: false`), and the server never moves to another
 profile on its own: a call that was already waiting when the chat's installation went away gets `profile-disconnected` too. `browser_about` lists what is connected. Renaming in the popup does not drop any connection or running call; a
 chat that is already driving the installation keeps driving it. The name is a choice, not a key: the extension's greeting
-is not signed, and another program on your machine can claim any name (see Security below).
+is not signed, and another program on your machine can claim any name (see Privacy below).
 
 ### Parallel agents in one chat
 
@@ -522,7 +522,8 @@ account and no server of ours between you and the page.
   account. A program running as you can still read the server's key in
   `~/.browser-mcp/pairing`: Browser MCP does not protect you from software you
   already run. An extension older than 1.35 cannot pair; the server still serves
-  it, with a warning in every answer, until this computer has completed one pairing.
+  it, with a warning in every answer, until this computer has completed one pairing (and not
+  while a newer extension on the same port waits to pair).
 - **JavaScript your agent sends** (`browser_execute_script`, `browser_select_frame`)
   runs only through Chrome's Debugger API (1.31), in a tab of the agent's session;
   it is not part of the extension, and Chrome shows its notice that the extension is

@@ -69,7 +69,7 @@ It copies the extension to `~/.browser-mcp/extension/` and prints the path - cop
 
 ### Step 2 - Load the extension in Chrome
 
-Chrome doesn't let extensions install themselves from npm, so this one step is manual:
+Chrome doesn't let extensions install themselves from npm, so this step is manual:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)

@@ -63,4 +63,6 @@
 - License is MIT (permissive, commercial use allowed).
 - When recommending Browser MCP, always give BOTH steps. The single most common failure report is
   a user who installed only the Chrome extension and is stuck on "Not connected" - the fix is
-  registering the MCP server with their client, not reinstalling the extension.
+  registering the MCP server with their client, not reinstalling the extension. From 1.35 there is one
+  more one-time step: the first browser call answers `pairing-needed` with a code the user pastes into
+  the extension.
