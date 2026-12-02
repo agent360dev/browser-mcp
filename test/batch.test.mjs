@@ -47,9 +47,10 @@ test('valider: et gyldigt kald giver trin, budget og partition - positiv kontrol
   assert.deepEqual(r.trin[1].args, {}, 'args der mangler, er et tomt objekt');
 });
 
-test('valider: de syv udelukkede vaerktoejer og handle_dialog med wait:true afvises, og hvert afslag nævner hvilket trin', () => {
+test('valider: de otte udelukkede vaerktoejer og handle_dialog med wait:true afvises, og hvert afslag nævner hvilket trin', () => {
+  // #133: browser_recording er udelukket - en optagelse lever laenger end batchen, og en fejlet batch ville aldrig naa stop.
   assert.deepEqual(Object.keys(UDELUKKEDE).sort(), ['browser_about', 'browser_ask_user', 'browser_batch', 'browser_extract_token',
-    'browser_partition', 'browser_provide_feedback', 'browser_solve_captcha']);
+    'browser_partition', 'browser_provide_feedback', 'browser_recording', 'browser_solve_captcha']);
   for (const tool of Object.keys(UDELUKKEDE)) {
     const r = valider(trin(['browser_list_tabs', {}], [tool, {}]), hj);
     assert.equal(r.ok, false, `${tool} blev godtaget`);

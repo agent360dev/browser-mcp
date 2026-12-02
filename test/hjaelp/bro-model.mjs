@@ -21,6 +21,8 @@ import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-serve
 // en midlertidig noeglemappe: en proeve maa aldrig laese eller skrive Gustavs egen ~/.browser-mcp/pairing - og et flag, som hans egen
 // parring har sat, ville ellers afvise de gamle falske udvidelser i alle de proever, der ikke handler om parring.
 import { lavParring, lavLager } from '../../mcp-server/parring.js';
+// #133: broens blok bruger optagelserne (hilsenens evne, recording_data, en sokkel der lukker). Den AEGTE modul-fabrik; en proeve kan give sin egen.
+import { lavOptagelser } from '../../mcp-server/optagelse.js';
 import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
@@ -42,7 +44,7 @@ export function broKilde() {
  * `genforsoegMs` korter broens genforsoeg (5 x 1500 ms, plus 5 til hvis porten lige er aabnet) ned, saa en proeve af et
  * udtoemt budget ikke tager 15 s. Kun de 1500 ms aendres; alle andre frister er broens egne.
  */
-export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null } = {}) {
+export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null } = {}) {
   const log = [];
   const egenMappe = parringsMappe ? null : realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-model-')));
   const parringen = lavParring({ lager: lavLager({ mappe: parringsMappe || join(egenMappe, '.browser-mcp'), log: (t) => log.push(`[MCP] ${t}\n`) }),
@@ -62,6 +64,7 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, par
     setInterval: (f, ms) => { const t = setInterval(f, ms); t.unref?.(); timere.add(t); return t; },
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
     parring: parringen,
+    optagelser: optagelser || lavOptagelser({ log: (t) => log.push(`[MCP] ${t}\n`) }),
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
     tomgangMs, beholdFaner, klientPid, beholdVirker,

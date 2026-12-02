@@ -27,6 +27,7 @@ export const UDELUKKEDE = {
   browser_about: 'it is an answer to you, not a step in a task',
   browser_partition: 'a new lane in the middle of a batch would make "all steps on the same lane" untrue (pass partition at the top level of browser_batch)',
   browser_extract_token: 'it hands the work back to you with instructions instead of a result a later step can build on',
+  browser_recording: 'it starts something that outlives the batch: start it before browser_batch and stop it after',
 };
 
 // Trin, der kun LAESER: efter et usikkert svar (maybe_landed) maa kun de koere (§6.5). Ligger her som en eksplicit liste, ikke som

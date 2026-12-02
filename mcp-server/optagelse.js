@@ -30,8 +30,9 @@ export const UDVIDELSENS_GRUNDE = new Set(['stop', 'max-duration', 'size-cap', '
   'extension-background-restarted', 'page-not-recordable']);
 
 // Tal, udvidelsen kan melde med hvert stykke (og kun dem). Alt andet i `stats` smides vaek.
-const STATS_TAL = ['frames', 'keyframes', 'heartbeats', 'dropped_frames', 'capture_timeouts', 'paused_for_user_s', 'seconds_without_frames',
-  'fps_reached', 'tab_id', 'width', 'height', 'first_frame_after_s'];
+// skipped_frames: de billeder, max_fps ville have givet, men som tempo-reglen sprang over (en tung side, maalt 2/12: ned til ca. ét hvert 4-5 s).
+const STATS_TAL = ['frames', 'keyframes', 'heartbeats', 'dropped_frames', 'skipped_frames', 'capture_timeouts', 'paused_for_user_s',
+  'seconds_without_frames', 'fps_reached', 'tab_id', 'width', 'height', 'first_frame_after_s'];
 const STATS_VENTER = new Set(['covered', 'dialog', 'paused-for-user']);
 
 export class OptagelsesFejl extends Error {
@@ -352,6 +353,12 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     return reg.afsluttet;
   }
 
+  /** Tal, udvidelsen gav ved start (fanen, billedets stoerrelse), med samme regler som skubbets stats. */
+  function noter(id, stats) {
+    const reg = alle.get(id);
+    if (reg) reg.stats = rensStats(stats, reg.stats);
+  }
+
   function forbindelseLukket(conn) {
     for (const reg of alle.values()) if (reg.conn === conn && !reg.grund) slut(reg, 'connection-closed', 'forbindelsen');
   }
@@ -389,7 +396,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
   }
 
   return {
-    aabn, bind, modtag, slut, forbindelseLukket, lukAlleNu, svar, aktiv,
+    aabn, bind, modtag, slut, noter, forbindelseLukket, lukAlleNu, svar, aktiv,
     hent: (id) => alle.get(id) || null,
     senest: () => senest,
     _tjekDisk: tjekDisk,

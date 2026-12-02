@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, l
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 import { lavParring } from './parring.js';
+import { lavOptagelser, OptagelsesFejl, MAKS_BYTES as OPTAGELSE_MAKS_BYTES, DISK_GULV as OPTAGELSE_DISK_GULV } from './optagelse.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -120,6 +121,19 @@ const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own
 // intet miljoe eller kontakt springer parringen over (F13). Model-proeverne (test/hjaelp/bro-model.mjs) giver broen en `parring` med en
 // midlertidig mappe, som de giver den en anden stderr.
 const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`) });
+
+// #133 (browser_recording): optagelserne i denne server - filen og det, udvidelsen skubber (mcp-server/optagelse.js). Broen nedenfor
+// bruger den tre steder: hilsenens evne (recording: true), `recording_data` fra en forbindelse, og en sokkel, der lukker. Slutter
+// SERVEREN en optagelse (disk, loft, data), faar udvidelsen et stop. Loftet og diskgulvet kan saenkes i proever (som PDF'ens loft).
+const optagelser = lavOptagelser({
+  log: (t) => process.stderr.write(`[MCP] ${t}\n`),
+  maksBytes: proeveFrist('BROWSER_MCP_TEST_RECORDING_MAX_BYTES', OPTAGELSE_MAKS_BYTES),
+  diskGulv: process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR !== undefined && Number(process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR) >= 0
+    ? Number(process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR) : OPTAGELSE_DISK_GULV,
+  naarSlut: (reg, grund) => {
+    sendTilBane(reg.bane || standardBane, 'recording', { action: 'stop', id: reg.id, reason: grund }, 15000, 0).catch(() => {});
+  },
+});
 
 // Spaendet kan flyttes med env - ellers ville en test af port-udsultning skulle
 // beslaglaegge de RIGTIGE porte og dermed sulte brugerens oevrige chats imens.
@@ -869,6 +883,8 @@ function createWSS(bane, port = BASE_PORT) {
         // 1.35 (browser_batch, §6.3): evnen, ikke nummeret. Kun en udvidelse, der har pausen («Stop all agents») og dialogvagten,
         // melder batch_safe: true; en batch hviler paa dem, og uden dem afviser serveren browser_batch. Sat af den FOERSTE hilsen.
         conn.batchSafe = msg.batch_safe === true;
+        // #133: evnen til at optage (browser_recording). Uden den afviser serveren start, foer noget optages.
+        conn.optagelse = msg.recording === true;
         conn.name = typeof msg.name === 'string' ? msg.name : null;
         // Fingeraftryk af udvidelsens egen background.js (plan 1.10 / R2): versionsnummeret siger ikke hvilken KODE der
         // koerer. Udgivelsens flowtest sammenligner det med repoets fil, saa en gammel kopi med samme nummer ikke kan
@@ -924,6 +940,14 @@ function createWSS(bane, port = BASE_PORT) {
         // nok til andre (processen doede foerst efter oprydning) eller genvundet af chatten
         // selv. Nu slippes kun porten; naeste browser-kald tager en ny (se sikrePort).
         frigivPort(bane, 'udvidelsen meldte: sidste fane lukket');
+        return;
+      }
+
+      // #133 (B2): en optagelses data skubbes af udvidelsen. Kun den forbindelse, start blev sendt til, for en optagelse, serveren
+      // har registreret, med seq praecis én hoejere og under loftet (optagelse.js); alt andet smides vaek og logges. Det gaelder ogsaa
+      // en gammel, uparret udvidelse, som parring.modtag sender lige igennem.
+      if (msg.type === 'recording_data') {
+        optagelser.modtag(conn, msg);
         return;
       }
 
@@ -1008,6 +1032,7 @@ function createWSS(bane, port = BASE_PORT) {
       bane.connections.delete(conn);
       parring.lukket(conn);
       afvisVentende('the extension disconnected');
+      optagelser.forbindelseLukket(conn);   // #133: optagelsen slutter med connection-closed, filen lukkes ved sidste hele fragment
       process.stderr.write(`[MCP] Chrome extension disconnected (${liveConnections(bane).length} tilbage)\n`);
       // R62 (Opus, maalt mod den aegte server): efter en lukning og en ny forbindelse tav stderr, fordi den samme tekst var
       // skrevet foer. Og lukkede den forbindelse serveren STYREDE, gik kommandoerne stille videre til en anden profil.
@@ -1369,6 +1394,12 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   // armering 60 s - ogsaa hen over et sideskift (v1.30.3:background.js:6846-6849). Butikken er dage bagud, npm minutter,
   // saa serveren holder vaerktoejstekstens loefte, til udvidelsen kan: accept uden leave_page:true sendes ikke, og
   // armeringen er hoejst 30 s. test/dialog-gammel-udvidelse.test.mjs
+  // #133: kun en udvidelse, der melder recording: true i sin hilsen, kan optage. Intet sendes til en aeldre.
+  if (method === 'recording' && params?.action === 'start' && !conn.optagelse) {
+    throw new ProfilFejl({ ok: false, error: 'extension-too-old-for-recording', sent: false, extension_version: conn.version || null,
+      note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) cannot record a video. Nothing was ` +
+        'recorded. Update the extension (from the Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again.' });
+  }
   if (method === 'handle_dialog' && foer133(conn)) {
     params = params || {};
     if (params.action !== 'dismiss' && params.leave_page !== true) {
@@ -1422,6 +1453,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
           'installation on its own. To choose, name each Chrome profile in the extension popup and set BROWSER_MCP_PROFILE.';
       }
     }
+    // #133 (B2): optagelsens data tages kun fra den forbindelse, start gaar til - bundet her, foer start sendes.
+    if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
       keepTabs: bane.medPid ? BEHOLD.virker : false }));
@@ -1794,6 +1827,62 @@ function kaldFrist(method, args) {
          AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
 }
 
+// #133 (reviewets S17): paa Windows er «a.txt:x.mp4» en skjult datastroem i filen a.txt, og «CON.mp4» er en enhed, ikke en fil. Begge
+// passerer endelsestjekket. De afvises for PDF'en og optagelsen, og kun paa win32 (paa macOS og Linux er det almindelige navne).
+const WINDOWS_ENHEDER = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3]|conin\$|conout\$)$/i;
+function windowsNavnFejl(raa, platform = process.platform) {
+  if (platform !== 'win32') return null;
+  const udenDrev = String(raa).replace(/^[A-Za-z]:/, '');
+  if (udenDrev.includes(':')) return 'contains ":" after the drive letter, which Windows reads as a hidden data stream of another file';
+  for (const del of udenDrev.split(/[\\/]/)) {
+    const stamme = del.split('.')[0].replace(/[ .]+$/, '');
+    if (WINDOWS_ENHEDER.test(stamme)) return `uses "${del}", a name Windows reserves for a device`;
+  }
+  return null;
+}
+
+// 1.35 browser_pdf (og #133 browser_recording): filens sti afgoeres, FOER Chrome laver noget (R173-laeren: ellers koster en afvist
+// sti et helt kald). Stien er paakraevet. Alt, der kan afgoeres uden Chrome, afgoeres her (review 30/11): ogsaa NUL, for lange navne,
+// en fil som forfader og et maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse
+// hele serveren. `t` er vaerktoejets ord (endelse, eksempel, «intet er lavet»), saa PDF'ens tekster er uaendrede.
+const PDF_STI = { endelse: 'pdf', hvad: 'the PDF', eksempel: 'pdf/page.pdf', indhold: 'the file holds PDF data', ingen: 'No PDF was made.',
+  ingenLille: 'no PDF was made' };
+const OPTAGELSE_STI = { endelse: 'mp4', hvad: 'the video', eksempel: 'video/run.mp4', indhold: 'the recording is an MP4 video',
+  ingen: 'Nothing was recorded.', ingenLille: 'nothing was recorded' };
+function filStiTjek(args, t) {
+  if (!args || typeof args.path !== 'string' || !args.path.trim()) {
+    throw new Error(`path is required: where to save ${t.hvad}, inside the working directory (e.g. "${t.eksempel}"). ${t.ingen}`);
+  }
+  const raa = String(args.path);
+  if (raa.includes('\0')) throw new Error(`path contains a NUL character. ${t.ingen}`);
+  if (/^~(?:[\\/]|$)/.test(raa)) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "${t.eksempel}". ${t.ingen}`);
+  if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raa)) throw new Error(`"${raa}" is a Windows path, and this server runs on ${process.platform}: give a path inside the working directory. ${t.ingen}`);
+  const win = windowsNavnFejl(raa);
+  if (win) throw new Error(`"${raa}" ${win}: choose another name. ${t.ingen}`);
+  const oensket = resolve(process.cwd(), raa);
+  if (!new RegExp(`\\.${t.endelse}$`, 'i').test(oensket)) {
+    throw new Error(`path must end in .${t.endelse} ("${args.path}"): ${t.indhold}. ${t.ingen}`);
+  }
+  // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
+  const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
+  if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. ${t.ingen}`);
+  let st = null; try { st = lstatSync(oensket); } catch {}
+  if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and ${t.ingenLille}. Choose a file name.`);
+  skaermStiInde(args.path);   // arbejdsmappen og links
+  if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and ${t.ingenLille}. Choose another name.`);
+  // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
+  let forfader = dirname(oensket);
+  for (;;) {
+    let fst = null; try { fst = statSync(forfader); } catch {}
+    if (fst) { if (!fst.isDirectory()) throw new Error(`${forfader} is a file, not a folder, so nothing can be saved under it. ${t.ingen}`); break; }
+    if (dirname(forfader) === forfader) break;
+    forfader = dirname(forfader);
+  }
+  if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
+    throw new Error(`A file already exists at ${oensket}, and ${t.ingenLille}. Pass overwrite: true to replace it, or choose another name.`);
+  }
+}
+
 // Stiens regler for upload, skaermbillede og PDF - ÉN ren funktion, som kaldVaerktoej koerer lige foer trinnet OG browser_batch
 // koerer ved valideringen (§6.7: en forkert sti i trin 5 maa ikke koste de fire foerste). Giver null, naar stierne er i orden;
 // upload svarer med det svar, kaldet skal give, og skaermbillede/PDF kaster (kaldVaerktoejs catch goer kastet til et fejlsvar).
@@ -1887,37 +1976,9 @@ function stiTjek(name, method, args) {
   // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.
   // Alt, der kan afgoeres uden Chrome, afgoeres her (review 30/11): ogsaa NUL, for lange navne, en fil som forfader og et
   // maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse hele serveren.
-  if (name === 'browser_pdf') {
-    if (!args || typeof args.path !== 'string' || !args.path.trim()) {
-      throw new Error('path is required: where to save the PDF, inside the working directory (e.g. "pdf/page.pdf"). No PDF was made.');
-    }
-    const raa = String(args.path);
-    if (raa.includes('\0')) throw new Error('path contains a NUL character. No PDF was made.');
-    if (/^~(?:[\\/]|$)/.test(raa)) throw new Error(`"~" is not expanded here ("${raa}"): give a path inside the working directory, e.g. "pdf/page.pdf". No PDF was made.`);
-    if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raa)) throw new Error(`"${raa}" is a Windows path, and this server runs on ${process.platform}: give a path inside the working directory. No PDF was made.`);
-    const oensket = resolve(process.cwd(), raa);
-    if (!/\.pdf$/i.test(oensket)) {
-      throw new Error(`path must end in .pdf ("${args.path}"): the file holds PDF data. No PDF was made.`);
-    }
-    // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
-    const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
-    if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. No PDF was made.`);
-    let st = null; try { st = lstatSync(oensket); } catch {}
-    if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and no PDF was made. Choose a file name.`);
-    skaermStiInde(args.path);   // arbejdsmappen og links
-    if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and no PDF was made. Choose another name.`);
-    // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
-    let forfader = dirname(oensket);
-    for (;;) {
-      let fst = null; try { fst = statSync(forfader); } catch {}
-      if (fst) { if (!fst.isDirectory()) throw new Error(`${forfader} is a file, not a folder, so nothing can be saved under it. No PDF was made.`); break; }
-      if (dirname(forfader) === forfader) break;
-      forfader = dirname(forfader);
-    }
-    if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
-      throw new Error(`A file already exists at ${oensket}, and no PDF was made. Pass overwrite: true to replace it, or choose another name.`);
-    }
-  }
+  if (name === 'browser_pdf') filStiTjek(args, PDF_STI);
+  // #133: optagelsens fil har PDF'ens regler (afgjort FOER Chrome optager noget), med .mp4. Kun start har en sti.
+  if (name === 'browser_recording' && args && args.action === 'start') filStiTjek(args, OPTAGELSE_STI);
   return null;
 }
 
@@ -1970,6 +2031,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       browser_click_xy: 'click_xy',
       browser_reattach_debugger: 'reattach_debugger',
       browser_extract_list: 'extract_list',
+      browser_recording: 'recording',
     };
 
     if (name === 'browser_about') {
@@ -2023,6 +2085,9 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
 
     const stiSvar = stiTjek(name, method, args);
     if (stiSvar) return stiSvar;
+
+    // #133: optagelsen har sin egen gang (filen aabnes her, foer start sendes; stop og status svares af serveren).
+    if (name === 'browser_recording') return await handleRecording(args || {}, bane);
 
     // extract_list scrolls a container in a loop (up to 300 rounds × wait_ms), so the 30 s
     // default would kill a long mail list mid-walk and report a partial set as complete.
@@ -2766,6 +2831,97 @@ async function handlePartition(args) {
   return { content: [{ type: 'text', text: JSON.stringify(svar, null, 2) }] };
 }
 
+// ── #133: browser_recording ───────────────────────────────────────────────────────────────────────────────────────────────────
+// Designet: ~/.claude/plans/browsermcp-133/DESIGN-OPTAGELSE-133.md §7 og reviewet REVIEW-DESIGN-133-EFTER-MAALINGER-0212.md.
+// start: tallene tjekkes, filen aabnes (optagelse.js: wx, diskgulvet, én optagelse ad gangen), og udvidelsen faar start med optagelsens
+// id - bundet til den forbindelse, kaldet gaar til (sendTilBane). Afviser udvidelsen, eller naar intet svar frem, lukkes filen, og en tom
+// fil fjernes. stop: udvidelsen skubber resten og sin slutgrund, foer den svarer; serveren lukker filen, naar alt er skrevet. status:
+// serverens egne tal (opdateret med hvert skub), ogsaa mens «Stop all agents» staar, hvor udvidelsen ikke svarer paa kommandoer.
+const OPTAGELSE_FPS_LOFT = 2;
+const OPTAGELSE_BREDDE_LOFT = 1280;
+const OPTAGELSE_VARIGHED_LOFT = 3600;
+const jsonSvar = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 2) }] });
+
+function optagelsesTal(args) {
+  const tal = (navn, standard, min, max) => {
+    const v = args[navn];
+    if (v === undefined || v === null) return { v: standard };
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min) {
+      throw new OptagelsesFejl('invalid-argument', `${navn} must be a number of at least ${min} (at most ${max}). Nothing was recorded.`);
+    }
+    return { v: Math.min(v, max), kappet: v > max };
+  };
+  const fps = tal('max_fps', 2, 0.1, OPTAGELSE_FPS_LOFT);
+  const bredde = tal('max_width', OPTAGELSE_BREDDE_LOFT, 160, OPTAGELSE_BREDDE_LOFT);
+  const varighed = tal('max_duration_s', 600, 1, OPTAGELSE_VARIGHED_LOFT);
+  const kappet = [fps.kappet && `max_fps is capped at ${OPTAGELSE_FPS_LOFT}`, bredde.kappet && `max_width is capped at ${OPTAGELSE_BREDDE_LOFT}`,
+    varighed.kappet && `max_duration_s is capped at ${OPTAGELSE_VARIGHED_LOFT}`].filter(Boolean);
+  return { max_fps: fps.v, max_width: Math.round(bredde.v), max_duration_s: Math.round(varighed.v), kappet };
+}
+
+// Udvidelsens afslag gaar videre med fejlkode og note - intet andet (svaret maa aldrig baere billeddata, T24).
+function optagelsesAfslag(res) {
+  const error = typeof res?.error === 'string' && /^[a-z0-9-]{1,60}$/.test(res.error) ? res.error : 'recording-failed';
+  const note = typeof res?.note === 'string' ? res.note.slice(0, 600) : 'The extension did not start the recording.';
+  return { ok: false, error, sent: true, note: `${note} Nothing was recorded.` };
+}
+
+async function handleRecording(args, bane) {
+  const action = args.action;
+  if (action === 'status') return jsonSvar(optagelser.svar(optagelser.senest()));
+  if (action === 'stop') {
+    const reg = optagelser.aktiv() || optagelser.senest();
+    if (!reg) return jsonFejl({ ok: false, error: 'not-recording', note: 'No recording has been started by this server, so there is nothing to stop.' });
+    if (!reg.grund) {
+      try {
+        await sendTilBane(reg.bane || bane, 'recording', { action: 'stop', id: reg.id }, KALD_FRIST_MS, 0);
+      } catch (e) {
+        process.stderr.write(`[MCP] recording ${reg.id}: stop reached no answer (${e?.message || e}); closing the file with what was written\n`);
+      }
+      // Udvidelsen har skubbet resten og sin slutgrund foer sit svar. Kom grunden ikke, slutter serveren selv: stop.
+      optagelser.slut(reg, 'stop', 'stop');
+    }
+    await reg.afsluttet;
+    return jsonSvar(optagelser.svar(reg));
+  }
+  if (action !== 'start') {
+    return jsonFejl({ ok: false, error: 'invalid-action', note: 'action must be "start", "stop" or "status".' });
+  }
+  let tal;
+  try { tal = optagelsesTal(args); } catch (e) { if (e.svar) return jsonFejl({ ...e.svar, sent: false }); throw e; }
+  const sti = resolve(process.cwd(), String(args.path));
+  let rodReel = resolve(process.cwd()); try { rodReel = realpathSync.native(rodReel); } catch {}
+  let reg;
+  try {
+    reg = optagelser.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: (x) => skaermStiInde(x), bane });
+  } catch (e) {
+    if (e.svar) return jsonFejl({ ...e.svar, sent: false });
+    throw e;
+  }
+  let res;
+  try {
+    res = await sendTilBane(bane, 'recording', { action: 'start', id: reg.id, max_fps: tal.max_fps, max_width: tal.max_width,
+      max_duration_s: tal.max_duration_s }, KALD_FRIST_MS);
+  } catch (e) {
+    // Intet sendt (en aeldre udvidelse, ingen forbindelse): filen fjernes. Uvist om start naaede frem: udvidelsen faar et stop.
+    optagelser.slut(reg, 'start-failed', e && e.svar && e.svar.sent === false ? 'start' : 'server');
+    await reg.afsluttet;
+    throw e;
+  }
+  if (!res || res.ok !== true) {
+    optagelser.slut(reg, 'start-refused', 'start');
+    await reg.afsluttet;
+    return jsonFejl(optagelsesAfslag(res));
+  }
+  optagelser.noter(reg.id, { tab_id: res.tab_id, width: res.width, height: res.height });
+  const ud = { ok: true, recording: true, id: reg.id, path: sti, tab_id: Number.isFinite(res.tab_id) ? res.tab_id : null,
+    width: Number.isFinite(res.width) ? res.width : null, height: Number.isFinite(res.height) ? res.height : null,
+    max_fps: tal.max_fps, max_width: tal.max_width, max_duration_s: tal.max_duration_s,
+    note: 'Recording this session\'s tab (only that tab, also after browser_switch_tab). Call browser_recording with action "stop" ' +
+      'to finish the file; "status" shows how far it has come.' + (tal.kappet.length ? ` ${tal.kappet.join('; ')}.` : '') };
+  return jsonSvar(ud);
+}
+
 async function handleExtractToken(args, bane) {   // bane: den bane kaldet er rettet til (undefined = standardbanen)
   const { provider } = args;
   // R52 (Astra, MAALT): «constructor», «toString» og «__proto__» findes paa objektets prototype og gik uden om
@@ -2802,6 +2958,9 @@ function gracefulShutdown(reason, code = 0) {
   shuttingDown = true;
   process.stderr.write(`[MCP] ${reason} - shutting down\n`);
 
+  // #133: en optagelse lukkes ved sidste hele fragment, foer processen gaar (filen kan afspilles).
+  try { optagelser.lukAlleNu(); } catch {}
+
   // Stop timers so they can't re-enter gracefulShutdown
   if (parentCheck) clearInterval(parentCheck);
   if (tomgangsvagt) clearInterval(tomgangsvagt);
@@ -2823,6 +2982,7 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('exit', () => {
   // Safety net for direct process.exit calls that bypass gracefulShutdown
+  try { optagelser.lukAlleNu(); } catch {}
   for (const bane of baner) {
     if (bane.wss) try { bane.wss.close(); } catch {}
     for (const c of bane.connections) try { c.ws.close(); } catch {}
