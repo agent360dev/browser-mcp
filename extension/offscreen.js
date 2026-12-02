@@ -1062,7 +1062,6 @@ function optOutput(o, chunk, meta) {
   const s = { data, key: chunk.type === 'key', ts: Math.round(chunk.timestamp / 1000) };
   // Et fragment begynder altid med et noeglebillede; et nyt noeglebillede lukker det forrige (da kendes det sidste billedes varighed).
   if (s.key && o.aabne.length) optLukFragment(o, s.ts);
-  if (o.udLukket) return;
   // Et billede, der ikke er et noeglebillede, kan ikke staa foerst i et fragment: det springes over, og naeste billede bliver et.
   if (!s.key && !o.aabne.length) { o.sidsteNoegleTs = null; return; }
   o.aabne.push(s);
