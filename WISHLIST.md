@@ -32,6 +32,8 @@ sker hver gang noget shipper, og ingen vagt fanger det.
   Den blev bygget i 1.30.0 (specificeret af roth-arasys), men holdt ingen ude: nøglen blev sendt
   til enhver server i portområdet og taget tilbage som bevis. Den kommer igen redesignet (udfordring
   og svar, bundet til forbindelsen). Indtil da ignorerer serveren `BROWSER_MCP_TOKEN`.
+  Den er kommet igen i 1.35 (#188): en engangskode første gang, derefter udfordring og svar ved
+  hver forbindelse. Variablen ignoreres stadig.
 - **Hele svar-fladen er engelsk.** Beskeder, fejlkoder og feltnavne. Gammel→ny-tabel i CHANGELOG.
 
 ---

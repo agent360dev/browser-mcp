@@ -146,7 +146,7 @@ Three steps the agent takes one call at a time: (1) `browser_solve_captcha` dete
 Yes - MIT-licensed, open source, no paywall, no account, no API key. Built by [Agent360](https://agent360.dk) as part of its developer-tools work.
 
 **How do I remove it?**
-`codex mcp remove browser-mcp` drops the entry from `config.toml`, then remove the extension from `chrome://extensions`. There's no global npm install to clean up - `npx` runs the server directly each time. Delete `~/.browser-mcp/` too: it holds a local problem log and, for an unpacked install, the extension files.
+`codex mcp remove browser-mcp` drops the entry from `config.toml`, then remove the extension from `chrome://extensions`. There's no global npm install to clean up - `npx` runs the server directly each time. Delete `~/.browser-mcp/` too: it holds a local problem log, the pairing keys (from 1.35) and, for an unpacked install, the extension files.
 
 **What if I already have Browser MCP set up for Claude Code?**
 The Chrome extension is shared - you only load it once, regardless of how many MCP clients point at it. You just need one more `codex mcp add` (or manual config.toml entry) so Codex starts its own copy of the server, and that copy finds the same extension.
