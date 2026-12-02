@@ -819,10 +819,14 @@ test('R117 Astra 3: et koldt kald uden profilmatch tager ca. 17,5 s (2,5 s + dob
     // den korrekte 2,5 s under haard belastning (20.311 ms), saa den er 25.000. Selve graensen ved 2,5 s - ogsaa en fordoblet
     // ventetid (T7) - vogtes af R119-graenseproeven (>= 2450 og < 3600 ms).
     assert.ok(ms > 17000 && ms < 25000, `ventetiden var ${ms} ms`);
-    for (const f of ['README.md', 'CHANGELOG.md']) {
-      assert.match(readFileSync(join(rod, f), 'utf8'), /up to about 17\.5 seconds/, `${f} siger ikke den maalte ventetid`);
-    }
   } finally { m.luk(); }
+});
+
+// Tekstkontrollen kan koeres uden at aabne porte; tidsmaalingen ovenfor er fortsat en netvaerksproeve.
+test('R117 tekster: fladerne siger den maalte ventetid ved manglende profilmatch', () => {
+  for (const f of ['README.md', 'CHANGELOG.md']) {
+    assert.match(readFileSync(join(rod, f), 'utf8'), /up to about 17\.5 seconds/, `${f} siger ikke den maalte ventetid`);
+  }
 });
 
 test('R117 Astra 2 / Opus A (aegte server): browser_provide_feedback ved en kopieret profil - konflikt og kopi-raadet, med og uden vaelger', async () => {

@@ -1,0 +1,58 @@
+# Den faelles tal.json skal vaere frisk og komplet. Ukendt svar er altid roedt.
+name: tal-frisk
+
+on:
+  schedule:
+    - cron: "53 6 * * *"   # dagligt 06:53 UTC, efter butik-npm og flader-ens
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vagt-tal-frisk
+  cancel-in-progress: false
+
+jobs:
+  tal-frisk:
+    runs-on: ubuntu-latest
+    outputs:
+      fund: ${{ steps.fund.outputs.tekst }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: maal og doem tal.json (inklusive selvtest)
+        id: maal
+        run: |
+          set -o pipefail
+          python3 scripts/tal-frisk.py 2>&1 | tee "$RUNNER_TEMP/tal-frisk.txt"
+      - name: gem fund til besked-jobbet
+        id: fund
+        if: ${{ !cancelled() }}
+        run: |
+          skel=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+          {
+            echo "tekst<<$skel"
+            grep -E '✗' "$RUNNER_TEMP/tal-frisk.txt" || true
+            echo "$skel"
+          } >> "$GITHUB_OUTPUT"
+
+  besked:
+    needs: tal-frisk
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: besked til et menneske (roed -> issue, groen -> luk den)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FUND: ${{ needs.tal-frisk.outputs.fund }}
+        run: |
+          printf '%s\n' "$FUND" > "$RUNNER_TEMP/fund.txt"
+          bash scripts/vagt-besked.sh tal-frisk "${{ needs.tal-frisk.result == 'success' && 'ok' || 'roed' }}" "$RUNNER_TEMP/fund.txt"

@@ -6,7 +6,7 @@ Thanks for your interest in contributing! Browser MCP is open source and welcome
 
 ```bash
 # Clone the repo
-git clone https://github.com/Agent360dk/browser-mcp.git
+git clone https://github.com/agent360dev/browser-mcp.git
 cd browser-mcp
 
 # Install MCP server dependencies
@@ -97,17 +97,17 @@ assets/              # Demo video + GIF
 ## How to Contribute
 
 ### Bug Reports
-Open a [🐛 Bug Report](https://github.com/Agent360dk/browser-mcp/issues/new?template=bug.yml) - the template guides you through expected/actual/repro/version/OS.
+Open a [🐛 Bug Report](https://github.com/agent360dev/browser-mcp/issues/new?template=bug.yml) - the template guides you through expected/actual/repro/version/OS.
 
 Or, in any Claude Code session with browser-mcp installed, say *"report a browser-mcp bug: …"* and Claude will draft + offer the submit link via the `browser_about` tool.
 
 ### Feature Requests
-Open a [💡 Feature Wish](https://github.com/Agent360dk/browser-mcp/issues/new?template=wish.yml) - describe what you want it to do, why (your use case), and an optional example call. Wishes are curated into [WISHLIST.md](WISHLIST.md) and move to **✅ Shipped** when implemented.
+Open a [💡 Feature Wish](https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml) - describe what you want it to do, why (your use case), and an optional example call. Wishes are curated into [WISHLIST.md](WISHLIST.md) and move to **✅ Shipped** when implemented.
 
 Or, in any Claude Code session, say *"I wish browser-mcp could …"* and Claude will draft + offer the submit link.
 
 ### Share a Use-Case
-Built something cool with Browser MCP? [🎯 Share it](https://github.com/Agent360dk/browser-mcp/issues/new?template=use-case.yml) - fill in what you built, how, and (optionally) why Browser MCP was the right tool. Approved use-cases land in [USE_CASES.md](USE_CASES.md).
+Built something cool with Browser MCP? [🎯 Share it](https://github.com/agent360dev/browser-mcp/issues/new?template=use-case.yml) - fill in what you built, how, and (optionally) why Browser MCP was the right tool. Approved use-cases land in [USE_CASES.md](USE_CASES.md).
 
 ### Code Contributions
 

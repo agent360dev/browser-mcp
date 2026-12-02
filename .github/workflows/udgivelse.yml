@@ -23,7 +23,11 @@ on:
         type: boolean
         default: false
       genoptag:
-        description: 'Genoptag efter butikstrinnet - ogsaa efter «indsendt, ikke godkendt endnu»: kraever at butikken UDLEVERER versionen, springer Chrome Web Store over (den afviser samme version to gange).'
+        description: 'Genoptag: naar butikken udleverer versionen efter indsendelsen (trin 3b standsede koerslen), eller efter en fejl EFTER butikstrinnet. Springer Chrome Web Store over (butikken afviser samme version to gange).'
+        type: boolean
+        default: false
+      butik_klar:
+        description: 'Butikken foerst fra grenen: pakken er indsendt i konsollen, og butikken udleverer allerede versionen. Springer indsendelsen over; trin 3b maaler, at butikken udleverer netop maerkets bytes, foer GitHub og npm.'
         type: boolean
         default: false
 
@@ -113,6 +117,10 @@ jobs:
     permissions:
       contents: write   # tag og release paa GitHub - aldrig et push til main (26/9)
       id-token: write   # npm trusted publishing
+    # 29/11: butikken foerst. Scriptets trin 3b standser efter indsendelsen, til butikken offentligt udleverer versionen.
+    # «ja» = pakken er indsendt og venter paa Google; GitHub-udgivelsen, npm, det kolde tjek og registret er IKKE koert.
+    outputs:
+      venter_paa_butik: ${{ steps.skript.outputs.venter_paa_butik }}
     steps:
       # Ved genoptagelse tjekkes PRAECIS den commit kandidat testede ud (ikke tagget igen: et flyttet tag kunne ellers give en anden commit).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +150,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: udgivelses-scriptet
+        id: skript
         env:
           GH_TOKEN: ${{ github.token }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -152,6 +161,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHIP: ${{ inputs.ship }}
           GENOPTAG: ${{ inputs.genoptag }}
+          BUTIK_KLAR: ${{ inputs.butik_klar }}
           # Spaerrens RESULTAT, ikke et flag: kun det maa fjerne advarslen «udgiver i blinde».
           SPAERRE_RESULTAT: ${{ needs.spaerre.result }}
           # Fortaeller scriptet at tests, pakketjek, kold pakkekoersel og registret koerer i de isolerede job - uden dette afviser en rigtig udgivelse flagene.
@@ -164,12 +174,16 @@ jobs:
           # --skip-local: at genindlaese udvidelsen paa en Mac er Gustavs maskine, ikke runnerens.
           if [[ "$SHIP" == "true" ]]; then
             flag=(--ship "${flag[@]}")
+            if [[ "$BUTIK_KLAR" == "true" && "$GENOPTAG" != "true" ]]; then
+              # 30/11: butikken fik pakken fra grenen (UDGIVELSE-134 trin 5-6). Ingen ny indsendelse; trin 3b standser koerslen,
+              # hvis butikken ikke udleverer netop denne version byte for byte.
+              echo "::notice::Butikken foerst: indsendelsen springes over, og trin 3b maaler butikken foer GitHub og npm."
+              flag+=(--skip-cws)
+            fi
             if [[ "$GENOPTAG" == "true" ]]; then
-              # R2 (regel 10, butikken foerst): --npm-efter-butik kraever tagget paa HEAD og at butikkens opdateringsadresse
-              # UDLEVERER versionen (det brugerne faar - ikke konsollens status). Foerste koersel stopper i trin 3b efter
-              # indsendelsen; denne genoptagelse udgiver GitHub, npm og (jobbet «registry») registret, naar butikken har godkendt.
-              echo "::notice::Genoptagelse: scriptet tjekker tag og at butikken udleverer versionen, foer det springer butikstrinnet over."
-              flag+=(--npm-efter-butik)
+              # --genoptag kraever tagget paa HEAD og at butikken selv svarer at den har versionen.
+              echo "::notice::Genoptagelse: scriptet tjekker tag og butik foer det springer butikstrinnet over."
+              flag+=(--genoptag)
             fi
           else
             echo "::notice::Proevekoersel: intet sendes ud. Butikkens noegler findes kun i miljoeet «udgivelse», saa butikstrinnet springes over."
@@ -183,7 +197,8 @@ jobs:
   # Er `udgiv` roedt EFTER npm-udgivelsen, koerer dette job ikke: genoptag (genoptag=true), saa koeres det kolde tjek og registret.
   efter:
     needs: [kandidat, udgiv]
-    if: ${{ inputs.ship }}
+    # Venter pakken paa Google, er der ingen udgivet npm-pakke at tjekke endnu (29/11, butikken foerst).
+    if: ${{ inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -208,7 +223,7 @@ jobs:
   # I en proevekoersel koerer det UDEN --ship: det henter og kontrollerer den fastlaaste mcp-publisher og server.json, men udgiver intet.
   registry:
     needs: [kandidat, udgiv, efter]
-    if: ${{ !cancelled() && needs.udgiv.result == 'success' && (!inputs.ship || needs.efter.result == 'success') }}
+    if: ${{ !cancelled() && needs.udgiv.result == 'success' && needs.udgiv.outputs.venter_paa_butik != 'ja' && (!inputs.ship || needs.efter.result == 'success') }}
     runs-on: macos-latest
     timeout-minutes: 15
     permissions:

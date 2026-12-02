@@ -574,7 +574,8 @@ async function udfoerKommando(ws, st, cmd) {
   const { id, method, params, pid, keepTabs } = cmd;
   try {
     // Include port so background.js knows which session owns this command
-    const result = await chrome.runtime.sendMessage({
+    // 30/11 (1.34): gennem sendTilBaggrund - et nyt forsoeg, naar Chromes baggrundsdel ikke lytter, og ellers en forklaring til agenten.
+    const result = await sendTilBaggrund({
       type: 'mcp_command',
       port: st.port,
       pid,
@@ -680,6 +681,29 @@ function tryConnect(port) {
     clearTimeout(connectTimeout);
     ws.close();
   };
+}
+
+// 30/11-2026: «Could not establish connection. Receiving end does not exist.» betyder, at Chrome ikke fandt en lytter i
+// udvidelsens baggrundsdel (service workeren). Beskeden er altsaa IKKE leveret, og kommandoen er IKKE udfoert. Maalt 29/11 i
+// Gustavs Chrome: hvert kald fra denne og mindst én anden chat, og fra en frisk 1.33.0-server, svarede saadan fra 12.55, til Chrome
+// genstartede 21.42, og agenterne fik kun Chromes raa ord. Chrome melder kun dette, naar ingen lytter fik beskeden (Chromium:
+// extension_message_port.cc, CloseChannel uden port_was_created_), saa et nyt forsoeg efter en kort pause er sikkert; lykkes det heller ikke,
+// faar agenten en forklaring og et naeste skridt. Alle andre fejl sendes uaendret videre.
+const BAGGRUND_IKKE_NAAET = /Receiving end does not exist/i;
+async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await chrome.runtime.sendMessage(besked);
+    } catch (err) {
+      const tekst = (err && err.message) || String(err);
+      if (!BAGGRUND_IKKE_NAAET.test(tekst)) throw err;
+      if (i >= forsoeg) {
+        throw new Error('Browser MCP\'s background part in Chrome did not answer (Chrome: "' + tekst + '"), so the command was NOT run. '
+          + 'Reload the extension in chrome://extensions (the reload arrow on Agent360 Browser MCP) or restart Chrome, then try again.');
+      }
+      await new Promise((r) => setTimeout(r, pauseMs));
+    }
+  }
 }
 
 // Ikonets tal og portlisten gaelder kun BEVISTE forbindelser (design 7, nr. 18), og `venter` er de forbindelser, der venter paa en kode:

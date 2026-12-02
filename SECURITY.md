@@ -4,7 +4,7 @@ Browser MCP drives a real, signed-in Chrome, so a security problem in it can rea
 
 ## How to report
 
-Use GitHub's private vulnerability reporting: **[Report a vulnerability](https://github.com/Agent360dk/browser-mcp/security/advisories/new)**
+Use GitHub's private vulnerability reporting: **[Report a vulnerability](https://github.com/agent360dev/browser-mcp/security/advisories/new)**
 (the Security tab of this repository). Only the maintainers see the report. If you cannot use GitHub, email **hello@agent360.dk**.
 
 Include:

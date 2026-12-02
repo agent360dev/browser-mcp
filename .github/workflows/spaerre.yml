@@ -76,12 +76,22 @@ jobs:
       - name: installer serveren
         run: npm install --prefix mcp-server --no-audit --no-fund
 
-      # Chrome for Testing er ~150 MB. Uden cache hentes den ved hver koersel.
+      # Chrome for Testing er ~150 MB. Uden cache hentes den ved hver koersel. Noeglen baerer den aktuelle stabile version:
+      # med den faste noegle «…-stable» blev en Chrome fra 24/9 genbrugt ved hver koersel i to maaneder (maalt 25/11-2026),
+      # mens brugerne og udgivelseslinjen koerer den nyeste. Kommer der en ny stabil, hentes den ved foerste koersel.
+      - name: aktuel stabil Chrome for Testing
+        id: cft
+        run: |
+          v=$(curl -fsS --retry 3 --max-time 20 https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json | jq -r '.channels.Stable.version') || v=''
+          case "$v" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; (*) v=ukendt ;; esac
+          echo "Chrome for Testing, stabil: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
       - name: cache Chrome for Testing
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: chrome
-          key: cft-${{ runner.os }}-${{ runner.arch }}-stable
+          key: cft-${{ runner.os }}-${{ runner.arch }}-${{ steps.cft.outputs.version }}
 
       - name: hent det udgivne (kun ved haandkoersel med version)
         id: hent

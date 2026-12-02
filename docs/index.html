@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BrowserMCP (Browser MCP) - your AI agent in your real Chrome</title>
 <link rel="canonical" href="https://browsermcp.dev/">
-<meta name="description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, any MCP client.">
+<meta name="description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Give Claude Code Your Real, Logged-In Chrome">
-<meta property="og:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, any MCP client.">
+<meta property="og:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Browser MCP">
 <meta property="og:locale" content="en_US">
@@ -21,15 +21,15 @@
 <meta property="og:image:alt" content="Browser MCP: an AI agent asks you for a 2FA code in your own Chrome, then carries on">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Give Claude Code Your Real, Logged-In Chrome">
-<meta name="twitter:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, any MCP client.">
+<meta name="twitter:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
 <meta name="twitter:image" content="https://browsermcp.dev/og-image.jpg">
 <meta name="twitter:image:alt" content="Browser MCP: an AI agent asks you for a 2FA code in your own Chrome, then carries on">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Browser MCP", "alternateName": ["Browser MCP by Agent360", "@agent360/browser-mcp"], "description": "An MCP server that gives your AI agent control of your real, already-logged-in Chrome - so it can work on 2FA-gated and login-gated sites where headless tools get blocked. 46 tools, MIT-licensed, runs on your own machine.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any system that runs desktop Chrome and Node.js 20 or newer", "softwareRequirements": "Google Chrome (desktop), Node.js 20 or newer", "softwareVersion": "1.31.0", "url": "https://browsermcp.dev/", "downloadUrl": "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "publisher": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "sameAs": ["https://github.com/Agent360dk/browser-mcp", "https://www.npmjs.com/package/@agent360/browser-mcp", "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl"], "creator": {"@type": "Person", "name": "Gustav Louv", "url": "https://gustavlouv.com/"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "Agent360", "url": "https://agent360.dk", "sameAs": ["https://github.com/Agent360dk", "https://computermcp.dev", "https://jesperai.com"]}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "I installed the extension from the Chrome Web Store and it says “not connected”. What now?", "acceptedAnswer": {"@type": "Answer", "text": "That is normal: the store gives you only half of it. Paste claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest in a terminal and restart Claude Code. The badge turns green the first time your agent uses the browser."}}, {"@type": "Question", "name": "What is Browser MCP?", "acceptedAnswer": {"@type": "Answer", "text": "A free, open-source Chrome extension plus a small local MCP server. It lets Claude Code, Cursor, Codex or VS Code work in the Chrome you are already signed into, so your logins, cookies and 2FA work as they do for you."}}, {"@type": "Question", "name": "How is this different from Playwright MCP?", "acceptedAnswer": {"@type": "Answer", "text": "Playwright MCP is a fine tool, and its extension can also use your real Chrome. What it has no tool for is stopping to ask you. Browser MCP has browser_ask_user: a prompt in the tab for a code or a choice."}}, {"@type": "Question", "name": "Is my data safe? What does the extension see?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the privacy page; the source is on GitHub."}}, {"@type": "Question", "name": "Why does it need so many permissions?", "acceptedAnswer": {"@type": "Answer", "text": "It drives Chrome for you: tabs and scripting to open pages and click, the debugger for real input on strict sites, cookies for the cookie tools, and all URLs so it can open what you ask for. Every permission, explained."}}, {"@type": "Question", "name": "Does it work with anything other than Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is a standard local MCP server, so Cursor, VS Code, Codex, Windsurf, Cline, Continue and others can use it. The install guides have the exact config for each client."}}, {"@type": "Question", "name": "How does CAPTCHA assistance actually work?", "acceptedAnswer": {"@type": "Answer", "text": "It detects the CAPTCHA and can tick a reCAPTCHA checkbox, then check again. If a challenge is left, your agent can read the images itself or ask you to solve it. What it can and cannot get past."}}, {"@type": "Question", "name": "Is it really free? What's the catch?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. MIT-licensed, no account, no paid tier. Agent360 builds and maintains it, and bug reports and pull requests are welcome."}}, {"@type": "Question", "name": "How do I uninstall it?", "acceptedAnswer": {"@type": "Answer", "text": "Remove the extension in chrome://extensions, run claude mcp remove --scope user browser-mcp (or delete the block in your client’s config), and delete ~/.browser-mcp/. Full details and permissions."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Browser MCP", "alternateName": ["Browser MCP by Agent360", "@agent360/browser-mcp"], "description": "An MCP server that gives your AI agent control of your real, already-logged-in Chrome - so it can work on 2FA-gated and login-gated sites where headless tools get blocked. 46 tools, MIT-licensed, runs on your own machine.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any system that runs desktop Chrome and Node.js 20 or newer", "softwareRequirements": "Google Chrome (desktop), Node.js 20 or newer", "softwareVersion": "1.34.0", "url": "https://browsermcp.dev/", "downloadUrl": "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "publisher": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "sameAs": ["https://github.com/agent360dev/browser-mcp", "https://www.npmjs.com/package/@agent360/browser-mcp", "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl"], "creator": {"@type": "Person", "name": "Gustav Louv", "url": "https://gustavlouv.com/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "Agent360", "url": "https://agent360.dk", "sameAs": ["https://github.com/agent360dev"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "I installed the extension from the Chrome Web Store and it says “not connected”. What now?", "acceptedAnswer": {"@type": "Answer", "text": "That is normal: the store gives you only half of it. Paste claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest in a terminal and restart Claude Code. The badge turns green the first time your agent uses the browser."}}, {"@type": "Question", "name": "What is Browser MCP?", "acceptedAnswer": {"@type": "Answer", "text": "A free, open-source Chrome extension plus a small local MCP server. It lets Claude Code, Cursor, Codex or VS Code work in the Chrome you are already signed into, so your logins, cookies and 2FA work as they do for you."}}, {"@type": "Question", "name": "How is this different from Playwright MCP?", "acceptedAnswer": {"@type": "Answer", "text": "Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; browser_annotate (opt-in, --caps=devtools) waits for you to mark up the page, but asks nothing (checked 2026-11-22). Browser MCP has browser_ask_user: a prompt in the tab for a code or a choice."}}, {"@type": "Question", "name": "Is my data safe? What does the extension see?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the privacy page; the source is on GitHub."}}, {"@type": "Question", "name": "Why does it need so many permissions?", "acceptedAnswer": {"@type": "Answer", "text": "It drives Chrome for you: tabs and scripting to open pages and click, the debugger for real input on strict sites, cookies for the cookie tools, and all URLs so it can open what you ask for. Every permission, explained."}}, {"@type": "Question", "name": "Does it work with anything other than Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is a standard local MCP server, so Cursor, VS Code, Codex, Windsurf, Cline, Continue and others can use it. The install guides have the exact config for each client."}}, {"@type": "Question", "name": "How does CAPTCHA assistance actually work?", "acceptedAnswer": {"@type": "Answer", "text": "It detects the CAPTCHA and can tick a reCAPTCHA checkbox, then check again. If a challenge is left, your agent can read the images itself or ask you to solve it. What it can and cannot get past."}}, {"@type": "Question", "name": "Is it really free? What's the catch?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. MIT-licensed, no account, no paid tier. Agent360 builds and maintains it, and bug reports and pull requests are welcome."}}, {"@type": "Question", "name": "How do I uninstall it?", "acceptedAnswer": {"@type": "Answer", "text": "Remove the extension in chrome://extensions, run claude mcp remove --scope user browser-mcp (or delete the block in your client’s config), and delete ~/.browser-mcp/. Full details and permissions."}}]}</script>
 <style>
 :root{
   color-scheme:light dark;
@@ -363,6 +363,17 @@ td code{word-break:normal;overflow-wrap:anywhere}
 .hero :focus-visible{outline-color:#8AB4F8}
 /* runde 5: paa telefonen spiller et 4:5-klip med stoerre tekst (byttes i bundscriptet, samme brudpunkt) */
 @media (max-width:37.5rem){.hero .film video{aspect-ratio:4/5}}
+.hero .film.fuld{margin-top:clamp(1.25rem,3vw,2rem)}
+@media (max-width:37.5rem){.hero .film.fuld video{aspect-ratio:16/10}}
+/* 25/11: stor afspilknap midt paa plakaten. Chrome starter ikke en film med preload="none" ved et klik paa billedet, kun paa
+   den lille knap i bjaelken (maalt). Knappen daekker billedet over bjaelken (62,5 % af bredden = 16:10) og forsvinder, naar
+   filmen spiller (bundscriptet). Ingen display-regel her, saa hidden-attributten skjuler den uden script og efter start. */
+.hero .film .spil{position:absolute;left:0;top:0;width:100%;height:0;box-sizing:content-box;padding:0 0 calc(62.5% - 4.5rem);margin:0;background:none;border:0;border-radius:16px 16px 0 0;cursor:pointer}
+.hero .film .spil::before{content:"";position:absolute;left:50%;top:calc(50% + 2.25rem);width:4.5rem;height:4.5rem;transform:translate(-50%,-50%);border-radius:50%;background:rgba(11,13,16,.72) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='%23fff'/%3E%3C/svg%3E") 55% 50%/46% no-repeat;box-shadow:0 0 0 1px rgba(255,255,255,.22),0 12px 32px -8px rgba(0,0,0,.6);transition:transform .15s ease}
+.hero .film .spil:hover::before{transform:translate(-50%,-50%) scale(1.06)}
+.hero .film .spil:focus-visible{outline:none}.hero .film .spil:focus-visible::before{outline:3px solid #8AB4F8;outline-offset:3px}
+@media (max-width:37.5rem){.hero .film .spil::before{width:3.5rem;height:3.5rem}}
+@media (prefers-reduced-motion:reduce){.hero .film .spil::before{transition:none}}
 /* 9/10 (Gustav: «forstå direkte hvad det er», flest installationer): begge trin paa foerste skaerm; paa en telefon,
    der ikke kan installere udvidelser, i stedet «send linket til din computer» og GitHub-stjernen */
 .inst{width:100%;max-width:60rem;display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.5fr);gap:1rem 2rem;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:1.4rem 1.5rem}
@@ -401,7 +412,7 @@ html:not(.js) #pauselbl{display:none}
       <a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a>
       <a href="/docs/install-claude-code/">Docs</a>
       <a class="navcta" href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Add to Chrome</a>
-      <a class="gh" href="https://github.com/Agent360dk/browser-mcp" aria-label="Browser MCP on GitHub, 64 stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg><span class="n" title="GitHub stars on 17 Nov 2026">64</span></a>
+      <a class="gh" href="https://github.com/agent360dev/browser-mcp" aria-label="Browser MCP on GitHub, 68 stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg><span class="n" title="GitHub stars on 27 Nov 2026">68</span></a>
     </nav>
   </div>
 </header>
@@ -410,7 +421,7 @@ html:not(.js) #pauselbl{display:none}
 <section class="hero">
   <div class="wrap">
     <div class="hero-t">
-      <a class="oss" href="https://github.com/Agent360dk/browser-mcp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span><b>Free and open source</b> · MIT</span></a>
+      <a class="oss" href="https://github.com/agent360dev/browser-mcp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span><b>Free and open source</b> · MIT</span></a>
       <h1>Let your AI agent use your real Chrome.</h1>
       <p class="lede">A free, open-source Chrome extension and MCP server for Claude Code, Cursor, Codex and VS Code. Your agent opens its own tabs in the Chrome you’re already signed into, reads emailed 2FA codes, and asks you when it’s stuck.</p>
     </div>
@@ -427,7 +438,7 @@ html:not(.js) #pauselbl{display:none}
           <p class="cmdnote">Windsurf and the rest: <a href="/docs/install-windsurf/">see the guides</a>.</p>
       </div></div>
     </div>
-    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/Agent360dk/browser-mcp">Star on GitHub</a></div></div>
+    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/agent360dev/browser-mcp">Star on GitHub</a></div></div>
     <a class="watch" href="#film">Watch it work ↓</a>
 
     <figure class="film" id="film">
@@ -436,10 +447,16 @@ html:not(.js) #pauselbl{display:none}
       <figcaption><span>Illustration, 20 seconds. The tab-group names and colours follow the real extension; the pages and the activity log are drawn.</span><span><label for="pause" class="sbtn" id="pauselbl">Pause</label></span></figcaption>
     </figure>
 
+    <figure class="film fuld" id="full-film">
+      <video id="fuldfilm" src="/film/browser-mcp-film-en.mp4" poster="/film/browser-mcp-film-en.jpg" width="1280" height="800" controls playsinline preload="none" aria-label="An illustration of Browser MCP, 1 minute 53 seconds, with sound and English captions: seven tasks an agent does in your own Chrome, and up to twenty agents side by side."><track kind="captions" src="/film/browser-mcp-film-en.vtt" srclang="en" label="English" default></video>
+      <button type="button" class="spil" id="spilfilm" aria-label="Play the film" hidden></button>
+      <figcaption><span>Illustration, 1 min 53 s, with sound and captions. The voice is AI-generated.</span></figcaption>
+    </figure>
+
     <div class="hero-t">
-      <ul class="proof">
-        <li><b data-tal="cws-brugere">2,000</b><span>Chrome users</span></li>
-        <li><b data-tal="npm-maaned">4,888</b><span>npm downloads last month</span></li>
+      <ul class="proof" data-maalt="2026-11-27" data-cws-dato="2026-11-25">
+        <li><b data-tal="cws" title="Weekly users in Chrome on 25 Nov 2026">2,968</b><span>weekly users in Chrome</span></li>
+        <li><b data-tal="npm" title="Downloads since the first release, 2 Apr 2026">23,555</b><span>downloads from npm</span></li>
         <li><b>MIT</b><span>no account, no paid tier</span></li>
       </ul>
       <p class="works">Works with Claude Code · Cursor · Codex · VS Code · Windsurf</p>
@@ -523,9 +540,9 @@ html:not(.js) #pauselbl{display:none}
   <div class="wrap">
     <h2>Install</h2>
     <p class="measure muted" style="margin:-1rem 0 2rem">Two halves: the Chrome extension and a local server. You need both, and Node.js 20 or newer.</p>
-    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/Agent360dk/browser-mcp">Star on GitHub</a></div></div>
+    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/agent360dev/browser-mcp">Star on GitHub</a></div></div>
     <ol class="steps kun-pc">
-      <li><div><h3>Add the Chrome extension</h3><p>One click. The store opens in a new tab; Chrome keeps it updated.</p><a class="btn pri" href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Add to Chrome</a></div></li>
+      <li><div><h3>Add the Chrome extension</h3><p>One click. The store opens in a new tab; <a href="https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated">updates follow store approval, Chrome download and idle activation</a>.</p><a class="btn pri" href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Add to Chrome</a></div></li>
       <li><div><h3>Add the MCP server, then restart Claude Code</h3><p>Paste this in a terminal. Restarting is what starts the server.</p><div class="cmd"><code id="c2" translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code><button type="button" class="copy" data-for="c2" hidden>Copy</button></div></div></li>
       <li><div><h3>Say this to check it worked</h3><p>A screenshot back means you’re running. The extension shows no badge until that first call.</p><div class="cmd"><code id="c3">Open example.com and take a screenshot.</code><button type="button" class="copy" data-for="c3" hidden>Copy</button></div></div></li>
     </ol>
@@ -546,9 +563,9 @@ html:not(.js) #pauselbl{display:none}
           <tr><th scope="row">Already logged in</th><td class="us"><span class="check">Yes</span></td><td><span class="check">Yes, in extension mode</span></td><td><span class="check">Yes</span></td></tr>
           <tr><th scope="row">CAPTCHA assistance</th><td class="us"><span class="check">Checkbox click, screenshot, then you</span></td><td><span class="cross">None</span></td><td>Not documented</td></tr>
           <tr><th scope="row">Multi-session</th><td class="us"><span class="check">Up to 20</span></td><td><span class="check">One tab group per client</span></td><td><span class="check">Tabs of its own per AI app; no limit documented</span></td></tr>
-          <tr><th scope="row">Human-in-the-loop</th><td class="us"><span class="check">browser_ask_user, any time mid-task</span></td><td><span class="cross">None</span></td><td>A pairing click at setup; no mid-task prompt documented</td></tr>
+          <tr><th scope="row">Human-in-the-loop</th><td class="us"><span class="check">browser_ask_user, any time mid-task</span></td><td><span class="cross">No tool that asks you a question mid-task and takes your answer</span>; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 2026-11-22)</td><td>A pairing click at setup; no mid-task prompt documented</td></tr>
           <tr><th scope="row">Token-finding guides</th><td class="us"><span class="check">9 providers</span></td><td><span class="cross">None</span></td><td>Not documented</td></tr>
-          <tr><th scope="row">Tool count</th><td class="us"><span class="check">46 tools</span></td><td>72 (counted 2026-09-19)</td><td>One tool (<code translate="no">browser</code>) with 30 commands in <code translate="no">2.5.0</code></td></tr>
+          <tr><th scope="row">Tool count</th><td class="us"><span class="check">46 tools</span></td><td>72 (counted 2026-11-22)</td><td>One tool (<code translate="no">browser</code>) with 30 commands in <code translate="no">2.5.0</code> (counted 2026-11-22)</td></tr>
           <tr><th scope="row">Install</th><td class="us"><code translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code></td><td><code translate="no">npx @playwright/mcp</code></td><td>npm + extension</td></tr>
         </tbody>
       </table>
@@ -569,11 +586,11 @@ html:not(.js) #pauselbl{display:none}
   </details>
     <details>
     <summary>How is this different from Playwright MCP?</summary>
-    <div class="answer">Playwright MCP is a fine tool, and its extension can also use your real Chrome. What it has no tool for is stopping to ask you. Browser MCP has <code translate="no">browser_ask_user</code>: a prompt in the tab for a code or a choice.</div>
+    <div class="answer">Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 2026-11-22). Browser MCP has <code translate="no">browser_ask_user</code>: a prompt in the tab for a code or a choice.</div>
   </details>
     <details>
     <summary>Is my data safe? What does the extension see?</summary>
-    <div class="answer">Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the <a href="/privacy.html">privacy page</a>; the source is <a href="https://github.com/Agent360dk/browser-mcp">on GitHub</a>.</div>
+    <div class="answer">Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the <a href="/privacy.html">privacy page</a>; the source is <a href="https://github.com/agent360dev/browser-mcp">on GitHub</a>.</div>
   </details>
     <details>
     <summary>Why does it need so many permissions?</summary>
@@ -589,7 +606,7 @@ html:not(.js) #pauselbl{display:none}
   </details>
     <details>
     <summary>Is it really free? What's the catch?</summary>
-    <div class="answer">Yes. MIT-licensed, no account, no paid tier. <a href="https://agent360.dk">Agent360</a> builds and maintains it, and bug reports and pull requests are welcome.</div>
+    <div class="answer">Yes. MIT-licensed, no account, no paid tier. <a href="https://agent360.dk" rel="nofollow">Agent360</a> builds and maintains it, and bug reports and pull requests are welcome.</div>
   </details>
     <details>
     <summary>How do I uninstall it?</summary>
@@ -608,8 +625,8 @@ html:not(.js) #pauselbl{display:none}
     <p class="cmdlbl">2 · Then paste this and restart your agent:</p>
     <div class="cmd"><code id="c4" translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code><button type="button" class="copy" data-for="c4" hidden>Copy</button></div>
     </div>
-    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/Agent360dk/browser-mcp">Star on GitHub</a></div></div>
-    <p class="fine">Free, MIT-licensed, no account. Nothing is sent to Agent360: <a href="/privacy.html">privacy</a>. <a href="https://github.com/Agent360dk/browser-mcp">Star it on GitHub</a>.</p>
+    <div class="paa-tlf kun-tlf"><p><b>Install it on your computer.</b> Chrome extensions don’t run on phones.</p><div class="acts"><button type="button" class="btn pri sendlink" hidden>Send the link to my computer</button><a class="btn sec2" href="https://github.com/agent360dev/browser-mcp">Star on GitHub</a></div></div>
+    <p class="fine">Free, MIT-licensed, no account. Nothing is sent to Agent360: <a href="/privacy.html">privacy</a>. <a href="https://github.com/agent360dev/browser-mcp">Star it on GitHub</a>.</p>
   </div>
 </section>
 </main>
@@ -619,9 +636,9 @@ html:not(.js) #pauselbl{display:none}
     <div class="cols">
       <div><h2>Use it</h2><ul><li><a href="/docs/install-claude-code/">Install</a></li><li><a href="/docs/tools/">Tools</a></li><li><a href="/use-cases/read-2fa-from-gmail/">Read a 2FA code</a></li><li><a href="/privacy.html">Privacy</a></li></ul></div>
       <div><h2>Learn</h2><ul><li><a href="/learn/what-is-an-mcp-server/">What is an MCP server</a></li><li><a href="/learn/model-context-protocol/">Model Context Protocol</a></li><li><a href="/compare/browser-automation-mcp-servers/">Compare servers</a></li><li><a href="/learn/browser-automation-react-forms/">Automating React forms</a></li><li><a href="/learn/check-if-ai-mentions-your-brand/">Check AI mentions</a></li></ul></div>
-      <div><h2>Project</h2><ul><li><a href="https://github.com/Agent360dk/browser-mcp">GitHub</a></li><li><a href="https://www.npmjs.com/package/@agent360/browser-mcp">npm</a></li><li><a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Chrome Web Store</a></li><li><a href="https://x.com/browsermcp">@browsermcp</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/agent360dev/browser-mcp">GitHub</a></li><li><a href="https://www.npmjs.com/package/@agent360/browser-mcp">npm</a></li><li><a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Chrome Web Store</a></li><li><a href="https://x.com/browsermcp">@browsermcp</a></li></ul></div>
     </div>
-    <div class="fb"><span>MIT License. Built by <a href="https://agent360.dk">Agent360</a>, who also build <a href="https://computermcp.dev">Computer MCP</a> for the rest of the Mac and <a href="https://jesperai.com">JesperAI</a>. Made by <a href="https://gustavlouv.com/" rel="author">Gustav Louv</a>.</span></div>
+    <div class="fb"><span>MIT License. Built by <a href="https://agent360.dk" rel="nofollow">Agent360</a>, who also build <a href="https://computermcp.dev" rel="nofollow">Computer MCP</a> for the rest of the Mac and <a href="https://jesperai.com" rel="nofollow">JesperAI</a>. Made by <a href="https://gustavlouv.com/" rel="author">Gustav Louv</a>.</span></div>
   </div>
 </footer>
 
@@ -650,6 +667,14 @@ document.querySelectorAll('.sendlink').forEach(function (send) { send.hidden = f
 // Kortet med 20 grupper: tones ind én gang, naar det kommer frem, og bliver staaende.
 var g20 = document.querySelector ? document.querySelector('.g20') : null;
 if (g20) { try { var o20 = new IntersectionObserver(function (e) { if (e[0].isIntersecting) { g20.classList.add('in'); o20.disconnect(); } }, { threshold: 0.5 }); o20.observe(g20); } catch (e) { g20.classList.add('in'); } }
+// Hele filmen: den store knap midt paa plakaten starter den (Chrome starter ikke en film med preload="none" ved et klik paa
+// selve billedet). Knappen forsvinder, saa snart filmen spiller, ogsaa naar den er startet med browserens egen knap.
+var ff = document.getElementById('fuldfilm'), fk = document.getElementById('spilfilm');
+if (ff && fk) {
+  fk.hidden = false;
+  fk.addEventListener('click', function () { try { var p = ff.play(); if (p && p.catch) p.catch(function () {}); ff.focus({ preventScroll: true }); } catch (e) {} });
+  ff.addEventListener('play', function () { fk.hidden = true; });
+}
 // Filmen: spiller kun uden «reduceret bevægelse». Pause-knappen styrer den; afspilningsfejl (fx en browser der
 // nægter autoplay) giver blot plakatbilledet og knappen «Play».
 var film = document.getElementById('filmv'), pz = document.getElementById('pause'), pl = document.getElementById('pauselbl');
@@ -663,9 +688,12 @@ if (film && pz) {
   if (reduceret) { pz.checked = true; mark(); } else { spil(); }
   pz.addEventListener('change', function () { if (pz.checked) { film.pause(); mark(); } else { spil(); } });
 }
-// Tallene hentes ved hvert besoeg fra gustavlouv.com/tal.json (Gustav 17/11-2026: «programmatiske tal hentet direkte paa
-// tvaers af alle siderne»). Samme fil som agent360.dk, saa alle sider viser samme tal. Tallene i HTML'en er reserven: fejler
-// hentningen, eller er et felt ikke et positivt heltal, staar de. Chrome-tallet er butikkens eget afrundede tal (cws_butik).
+// Samme kilder og felter som gustavlouv.com (forsiden og maal-tal.py). Tallene i HTML'en er reserven.
+// Chrome: ugentlige brugere, feltet cws i gustavlouv.com/tal.json (users-7d). Ikke butikkens afrundede tal.
+// npm: hentninger siden 2026-04-02, foerst browser.npm_i_alt, derefter summen af api.npmjs.org/downloads/range.
+//      Et lavere tal beholdes, for et afkortet svar ligner et fald.
+// Stjerner: foerst browser.stjerner, derefter api.github.com stargazers_count.
+// Fejler et kald, eller er tallet ikke et positivt heltal, staar det forrige. En aeldre tal.json ruller ikke et nyere tal tilbage.
 // Ingen cookies og ingen henvisning sendes med.
 (function () {
   if (!window.fetch) return;
@@ -673,18 +701,55 @@ if (film && pz) {
   var dato = function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : ''); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? +m[3] + ' ' + mdr[+m[2] - 1] + ' ' + m[1] : null; };
   var heltal = function (n) { return typeof n === 'number' && n > 0 && n % 1 === 0; };
   var vis = function (n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
-  window.fetch('https://gustavlouv.com/tal.json', { credentials: 'omit', referrerPolicy: 'no-referrer' })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (d) {
-      if (!d || typeof d !== 'object') return;
-      var b = d.browser || {}, md = dato(d.maalt);
-      var cws = document.querySelector('[data-tal="cws-brugere"]'), npm = document.querySelector('[data-tal="npm-maaned"]');
-      var gh = document.querySelector('a.gh'), n = gh && gh.querySelector('.n');
-      if (cws && heltal(d.cws_butik)) cws.textContent = vis(d.cws_butik);
-      if (npm && heltal(b.npm_30_dage)) npm.textContent = vis(b.npm_30_dage);
-      if (n && heltal(b.stjerner) && md) { n.textContent = vis(b.stjerner); n.title = 'GitHub stars on ' + md; gh.setAttribute('aria-label', 'Browser MCP on GitHub, ' + vis(b.stjerner) + ' stars'); }
-    })
-    .catch(function () {});
+  var talNu = function (el) { var x = el && parseInt(String(el.textContent).replace(/,/g, ''), 10); return x > 0 ? x : 0; };
+  var cws = document.querySelector('[data-tal="cws"]'), npm = document.querySelector('[data-tal="npm"]');
+  var gh = document.querySelector('a.gh'), n = gh && gh.querySelector('.n');
+  var bagt = document.querySelector('[data-maalt]');
+  var laest = function (k) { return bagt && bagt.getAttribute ? (bagt.getAttribute(k) || '') : ''; };
+  var nyNok = function (iso, b) { return !!dato(iso) && (!b || iso >= b); };
+  var saetCws = function (v, md) { if (cws && heltal(v) && md) { cws.textContent = vis(v); cws.title = 'Weekly users in Chrome on ' + md; } };
+  var saetNpm = function (v) { if (npm && heltal(v) && v >= talNu(npm)) npm.textContent = vis(v); };
+  var saetStjerner = function (v, md) { if (n && gh && heltal(v) && md) { n.textContent = vis(v); n.title = 'GitHub stars on ' + md; gh.setAttribute('aria-label', 'Browser MCP on GitHub, ' + vis(v) + ' stars'); } };
+  var hent = function (url) {
+    return window.fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }).then(function (r) {
+      if (!r || !r.ok) throw new Error('http');
+      return r.json();
+    });
+  };
+  // Samme vinduer som gustavlouv.com: npm svarer hoejst 18 maaneder ad gangen, saa 364 dage ad gangen fra 2026-04-02.
+  var npmIalt = function () {
+    var iso = function (d) { return d.toISOString().slice(0, 10); };
+    var a = new Date('2026-04-02T00:00:00Z'), slut = new Date(), dage = [];
+    var skridt = function () {
+      if (a > slut) {
+        var sum = 0;
+        for (var i = 0; i < dage.length; i++) sum += dage[i].downloads || 0;
+        return Promise.resolve(sum);
+      }
+      var b = new Date(Math.min(a.getTime() + 364 * 864e5, slut.getTime()));
+      var url = 'https://api.npmjs.org/downloads/range/' + iso(a) + ':' + iso(b) + '/@agent360/browser-mcp';
+      var naeste = new Date(b.getTime() + 864e5);
+      return hent(url).then(function (j) {
+        if (!j || !j.downloads || !j.downloads.length) throw new Error('npm');
+        dage = dage.concat(j.downloads);
+        a = naeste;
+        return skridt();
+      });
+    };
+    return skridt();
+  };
+  var idag = function () { var d = new Date(); return d.getUTCDate() + ' ' + mdr[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+  hent('https://gustavlouv.com/tal.json').then(function (d) {
+    if (!d || typeof d !== 'object') return;
+    var b = d.browser || {};
+    if (nyNok(d.cws_dato, laest('data-cws-dato'))) saetCws(d.cws, dato(d.cws_dato));
+    if (nyNok(d.maalt, laest('data-maalt'))) { saetNpm(b.npm_i_alt); saetStjerner(b.stjerner, dato(d.maalt)); }
+  }).catch(function () {}).then(function () {
+    return Promise.all([
+      npmIalt().then(saetNpm).catch(function () {}),
+      hent('https://api.github.com/repos/agent360dev/browser-mcp').then(function (j) { if (j) saetStjerner(j.stargazers_count, idag()); }).catch(function () {})
+    ]);
+  }).catch(function () {});
 })();
 </script>
 </body>

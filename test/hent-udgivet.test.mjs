@@ -102,6 +102,41 @@ test('spaerre.yml saetter det udgivne EFTER nulstillingen og kun fra hent-trinne
   assert.match(wf, /if: \$\{\{ github\.event_name == 'workflow_dispatch' &&/, 'hent-trinnet koerer ogsaa ved PR og udgivelse');
 });
 
+// 30/11: butikkens pakke hentes med curl foerst (HTTP/2) og urllib som reserve; urllib fik timeout fra Gustavs Mac.
+test('hent_bytes: curl foerst, urllib som reserve, og to fejl er en hoejlydt maalefejl', () => {
+  const py = (krop) => spawnSync('python3', ['-c', `import importlib.util, sys, subprocess, shutil
+spec = importlib.util.spec_from_file_location('h', ${JSON.stringify(join(rod, 'scripts/hent-udgivet.py'))})
+h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+class R:
+    def __init__(s, kode, ud, fejl=b''): s.returncode, s.stdout, s.stderr = kode, ud, fejl
+class Svar:
+    def read(s): return b'URLLIB'
+kald = []
+${krop}
+try: print(h.hent_bytes('https://x/crx'), kald)
+except Exception as e: print('FEJL', e, kald)`], { encoding: 'utf8' });
+  const curlOk = py(`h.shutil.which = lambda n: '/usr/bin/curl'
+h.subprocess.run = lambda a, **k: (kald.append(a[0] if '-fsSL' in a else 'curl UDEN -f'), R(0, b'CURL'))[1]
+h.urllib.request.urlopen = lambda *a, **k: (kald.append('urllib'), Svar())[1]`);
+  assert.match(curlOk.stdout, /^b'CURL' \['\/usr\/bin\/curl'\]/, curlOk.stdout + curlOk.stderr);
+  const curlFejl = py(`h.shutil.which = lambda n: '/usr/bin/curl'
+h.subprocess.run = lambda a, **k: (kald.append('curl'), R(28, b'', b'Operation timed out'))[1]
+h.urllib.request.urlopen = lambda *a, **k: (kald.append('urllib'), Svar())[1]`);
+  assert.match(curlFejl.stdout, /^b'URLLIB' \['curl', 'urllib'\]/, curlFejl.stdout + curlFejl.stderr);
+  const tomCurl = py(`h.shutil.which = lambda n: '/usr/bin/curl'
+h.subprocess.run = lambda a, **k: (kald.append('curl'), R(0, b''))[1]
+h.urllib.request.urlopen = lambda *a, **k: (kald.append('urllib'), Svar())[1]`);
+  assert.match(tomCurl.stdout, /^b'URLLIB' \['curl', 'urllib'\]/, 'et tomt curl-svar er ikke en pakke: ' + tomCurl.stdout);
+  const begge = py(`h.shutil.which = lambda n: '/usr/bin/curl'
+h.subprocess.run = lambda a, **k: (kald.append('curl'), R(28, b'', b'Operation timed out'))[1]
+def ned(*a, **k): kald.append('urllib'); raise TimeoutError('The read operation timed out')
+h.urllib.request.urlopen = ned`);
+  assert.match(begge.stdout, /^FEJL IKKE MAALT: butikken kunne ikke laeses \(curl exit 28: Operation timed out; urllib: TimeoutError: The read operation timed out\)/, begge.stdout + begge.stderr);
+  const udenCurl = py(`h.shutil.which = lambda n: None
+h.urllib.request.urlopen = lambda *a, **k: (kald.append('urllib'), Svar())[1]`);
+  assert.match(udenCurl.stdout, /^b'URLLIB' \['urllib'\]/, udenCurl.stdout + udenCurl.stderr);
+});
+
 /** En syntetisk CRX med de givne filer. */
 const crxPy = (filer) => `import io, zipfile
 b = io.BytesIO(); z = zipfile.ZipFile(b, 'w')
@@ -121,7 +156,7 @@ test('hent_udvidelse: hver hentning faar sin egen mappe - en genbrugt --ud bland
 spec = importlib.util.spec_from_file_location('h', ${JSON.stringify(join(rod, 'scripts/hent-udgivet.py'))})
 h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 ${crxPy(filer)}
-h.urllib.request.urlopen = lambda *a, **k: Svar(CRX)
+h.hent_bytes = lambda *a, **k: CRX
 print(h.hent_udvidelse('9.9.9', ${JSON.stringify(ud)}, ${JSON.stringify(repo)}))`], { encoding: 'utf8' });
     const foerste = hent(TAG);
     assert.equal(foerste.status, 0, foerste.stderr);

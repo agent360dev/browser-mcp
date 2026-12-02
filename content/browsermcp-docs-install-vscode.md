@@ -22,7 +22,7 @@ You still need the Chrome extension - the server is only half of it.
 
 ## The whole thing, in four steps
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? The unpacked install is further down.
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); [Updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). No store? The unpacked install is further down.
 
 **2 - Register the MCP server with VS Code.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -154,7 +154,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ### No npm? Manual zip download
 
-1. Download the extension zip from the [latest GitHub release](https://github.com/Agent360dk/browser-mcp/releases/latest)
+1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
 3. Follow Step 3 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Register the server with VS Code - `code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent360/browser-mcp@latest\"]}"`, or add the `.vscode/mcp.json` block from Step 2C by hand
@@ -163,7 +163,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
 
-No Developer mode toggle needed, and Chrome updates the extension automatically in the background. Then register the server with VS Code using either method from Step 2 above - the extension and the MCP server config are independent of each other.
+No Developer mode toggle needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). Then register the server with VS Code using either method from Step 2 above - the extension and the MCP server config are independent of each other.
 
 ---
 
@@ -190,7 +190,7 @@ The same real-session advantage is why it works on 2FA- and CAPTCHA-gated sites 
 
 `browser_extract_token` opens the API page of 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn) and returns instructions for finding or creating the credentials there; it reads nothing itself. Any other provider answers `Unknown provider`, and the agent can use `browser_navigate` + `browser_get_page_content` on that provider's own dashboard instead.
 
-Full source: [github.com/Agent360dk/browser-mcp](https://github.com/Agent360dk/browser-mcp).
+Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
 ### How this differs from Playwright MCP
 
@@ -199,7 +199,7 @@ Full source: [github.com/Agent360dk/browser-mcp](https://github.com/Agent360dk/b
 | Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension |
 | Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension |
 | 2FA / CAPTCHA-gated sites | Works, and `browser_ask_user` can ask you for the code mid-run | Reachable in extension mode, but nothing can ask you for a code |
-| Human-in-the-loop | `browser_ask_user` pauses, asks you for a code, and continues in the same tab | None. 72 tools, none of which can ask the person anything (checked 2026-09-19) |
+| Human-in-the-loop | `browser_ask_user` pauses, asks you for a code, and continues in the same tab | 72 tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) |
 | Several agents at once | 20 concurrent, color-coded tab groups | Also supported via their extension: one tab group per connected client |
 | Provider shortcuts | 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn); any other through browser_navigate and reading the page | None |
 | Install | Chrome extension + `code --add-mcp` | `npx @playwright/mcp` |
@@ -218,9 +218,9 @@ Each running MCP server - whether spawned by VS Code, Claude Code, or Cursor - b
 
 ---
 
-## Works with any MCP client
+## Works with MCP clients that run local servers
 
-Browser MCP is a standard MCP server over stdio - nothing about it is VS Code-specific under the hood. The exact same `npx @agent360/browser-mcp` command works in Claude Code, Cursor, or any other MCP-compatible client; only the config file, and its root key (`servers` here vs. `mcpServers` elsewhere), differs. Also using Claude Code? See the [Claude Code install guide](/docs/install-claude-code).
+Browser MCP is a standard MCP server over stdio - nothing about it is VS Code-specific under the hood. The exact same `npx @agent360/browser-mcp` command works in Claude Code, Cursor, or any other MCP client that runs local servers; only the config file, and its root key (`servers` here vs. `mcpServers` elsewhere), differs. Also using Claude Code? See the [Claude Code install guide](/docs/install-claude-code).
 
 ---
 
@@ -248,13 +248,13 @@ Yes. MIT license, no account, no paid tier. (GitHub Copilot's free tier is enoug
 Not to us. The MCP server runs locally over stdio, talks to the extension over a local WebSocket, and the extension talks to Chrome through Chrome's own APIs. What your agent reads goes to your AI client and on to its model provider, like anything else you show it - there is no Agent360 server.
 
 **How do I update it?**
-The MCP server updates itself - every session runs `npx @agent360/browser-mcp@latest`, so there's nothing to do. The extension auto-updates only if you installed it from the Chrome Web Store; if you loaded it unpacked, re-run `npx @agent360/browser-mcp install` and click **↻ reload** on `chrome://extensions`.
+The MCP server updates itself - every session runs `npx @agent360/browser-mcp@latest`, so there's nothing to do. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Chrome extension says "not connected" - what do I check?**
 First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added `browser-mcp` to VS Code's MCP config, that is the whole problem - the extension has nothing to connect to. Add the config block from Step 2 above and restart VS Code. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).
 
 **Is this the same as browsermcp.io?**
-No - different project, same underlying idea (MCP + your real Chrome), separate codebase. If you found this page searching generically for "browser mcp," make sure you're grabbing the one you meant: this one is `@agent360/browser-mcp` on npm, `github.com/Agent360dk/browser-mcp` on GitHub.
+No - different project, same underlying idea (MCP + your real Chrome), separate codebase. If you found this page searching generically for "browser mcp," make sure you're grabbing the one you meant: this one is `@agent360/browser-mcp` on npm, `github.com/agent360dev/browser-mcp` on GitHub.
 
 **Can I run it in more than one VS Code window at once?**
 Yes - each running server instance gets its own port (9876-9895) and its own color-coded Chrome tab group, so concurrent windows or clients don't see or control each other's tabs.

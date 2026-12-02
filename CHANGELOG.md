@@ -4,7 +4,7 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/Agent360dk/browser-mcp/releases).
 
 
-## 1.34.0 (not released yet)
+## 1.35.0 (not released yet)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
 server knows, and the server proves it back, before the server sends it a single command; a program that merely answers on a port in
@@ -25,17 +25,12 @@ why a pairing failed (also when Chrome cannot read or save the key), warns when 
 connected), and lists the paired servers with Remove. While a program waits for a code and no connection is proved, the toolbar icon shows PAIR. The icon's number and the
 release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.
 
-**The agent can no longer reach Browser MCP's own pages, and the extension only takes commands from its own bridge page (#188).**
-An extension page has the extension's rights and its storage, so code the agent ran there could read or change what the
-extension keeps. `browser_navigate` used to refuse only an address whose text began with `chrome-extension://<id>`: a relative
-address such as `popup.html` (Chrome resolves it to the extension's own page) and `chrome-extension:/<id>/popup.html` with one
-slash both got through. Now `browser_navigate` takes only an absolute address (a relative one answers `relative-url`) and refuses
-every `chrome-extension:` address, whatever the host or letter case (`own-extension-page`). Every tool that attaches the
-debugger or injects code in a tab first reads both the tab's address and its pending address, and refuses a tab that shows an
-extension page. The extension also runs a command only when it comes from its own bridge page (`offscreen.html`), never from a
-tab or another extension page, and that page takes pings, disconnects and profile changes only from the extension itself. And
-`browser_upload_file`, `browser_drop_file`, `browser_screenshot` and `browser_pdf` never read or write anything under
-`~/.browser-mcp`, where Browser MCP keeps its own files, even when the working directory is your home folder.
+**The extension only takes commands from its own bridge page, and Browser MCP's own folder is off limits (#188).** 1.34.0 stopped the
+agent from opening or running code on Browser MCP's own pages. Two more things from the same report: the extension runs a command
+only when it comes from its own bridge page (`offscreen.html`), never from a tab or another extension page, and that page takes
+pings, disconnects and profile changes only from the extension itself. And `browser_upload_file`, `browser_drop_file`,
+`browser_screenshot` and `browser_pdf` never read or write anything under `~/.browser-mcp`, where Browser MCP keeps its own files,
+even when the working directory is your home folder.
 
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
@@ -219,12 +214,25 @@ one named installation connected, it answers `profile-not-chosen` with `partitio
 created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
 choice.
 
-**Releases: the Chrome Web Store goes first.** The release script now stops after submitting the extension until the
-store's own update address serves the same version; only then do the GitHub release, npm and the MCP registry go out
-(`--npm-efter-butik` resumes). An answer that did not come is never taken as a yes. So `npx @agent360/browser-mcp@latest`
-no longer gets a server whose extension the store does not hand out yet, as happened with 1.31 for 20 days.
+## 1.34.0 (2026-11-30)
 
-## 1.33.0 (not released yet)
+**The agent can no longer open or run code on Browser MCP's own pages (#188).** An extension page has the extension's own rights,
+so code the agent ran there could list every tab and read every cookie, also for a page that had talked the agent into it.
+`browser_navigate` let this through: a relative address such as `popup.html` is resolved by Chrome to the extension's own page.
+Now `browser_navigate` takes only an absolute address (a relative one answers `relative-url`) and refuses every `chrome-extension:`
+address, whatever the host, letter case or number of slashes (`own-extension-page`). Every tool that attaches the debugger or
+injects code in a tab first reads both the tab's address and its pending address, and refuses a tab that shows an extension page.
+
+**Install pending store updates when idle.** When Chrome reports a downloaded extension update, the extension reloads
+itself once no command is running and 30 seconds have passed since the last command finished, without restarting Chrome.
+The pending update is remembered across service-worker suspensions, and the heartbeat retries it.
+
+**A clear answer when the extension's background part does not answer.** When Chrome says «Could not establish connection.
+Receiving end does not exist.», the command never reached the extension's service worker and was not run. The bridge now
+tries once more after half a second, and if that fails too, the agent is told that the command was not run and to reload the
+extension in chrome://extensions or restart Chrome, instead of only Chrome's own words. Other errors pass through unchanged.
+
+## 1.33.0 (2026-11-27)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.
 

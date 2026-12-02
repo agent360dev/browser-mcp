@@ -16,7 +16,7 @@ Maaler to ting pr. aaben traad:
   * timer siden sidste besked fra en UDENFORSTAAENDE uden svar (naar der ikke er)
 
 Frist: 72 timer. Over den bliver kommandoen roed.
-Koeres uden argumenter mod Agent360dk/browser-mcp, eller med --repo <ejer/navn>.
+Koeres uden argumenter mod agent360dev/browser-mcp, eller med --repo <ejer/navn>.
 Kraever `gh` med laeseadgang. Skriver intet, sender intet.
 """
 import json, subprocess, sys, argparse
@@ -97,7 +97,7 @@ def selvtest():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--repo', default='Agent360dk/browser-mcp')
+    p.add_argument('--repo', default='agent360dev/browser-mcp')
     # Fristen er et argument, saa vagten kan proeves mod et kendt-sandt tilfaelde.
     # En vagt der svarer "ingen over fristen" uden at kunne blive roed, maaler ingenting.
     p.add_argument('--frist', type=float, default=FRIST_TIMER, help='timer (standard 72)')

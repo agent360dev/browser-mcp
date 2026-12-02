@@ -715,7 +715,7 @@ test('3.3: «not connected» naevner profilens vindue og begge installationsmaad
 // Raadet bruger nu serverens egen version.
 test('4.1: serverens installationsraad bruger serverens egen version, ikke den nyeste', () => {
   assert.doesNotMatch(indexSrc, /npx @agent360\/browser-mcp install/, 'et raad uden version henter den nyeste pakke');
-  assert.equal(indexSrc.split('npx @agent360/browser-mcp@${PKG_VERSION} install').length - 1, 3, 'de tre raad (ukendt metode, fix_steps x2)');
+  assert.equal(indexSrc.split('npx @agent360/browser-mcp@${PKG_VERSION} install').length - 1, 2, 'de to raad (ukendt metode og faelles fix_steps for kendt/ukendt version)');
 });
 
 // R173 (Opus): wait med en timeout over 30 s ramte serverens frist foer sin egen. Begge ender har nu samme loft paa 60 s.

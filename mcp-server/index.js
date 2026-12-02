@@ -560,7 +560,7 @@ function profilDiagnose(bane, aktiv = null) {
     }
     if (live.every((c) => !c.instance)) {
       return { error: 'profile-routing-unsupported', finding: `BROWSER_MCP_PROFILE is set, but all ${live.length} connected extension(s) are older than 1.31 and report no profile name.`,
-        fix: 'Update the extension (from the Chrome Web Store it can take 1-3 days after a release), or remove BROWSER_MCP_PROFILE.' };
+        fix: 'Update the extension, or remove BROWSER_MCP_PROFILE. Store approval, Chrome download and activation are separate steps; reloading cannot fetch an unapproved version. Update steps: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated' };
     }
     return { error: 'profile-not-connected', finding: `${live.length} extension connection(s) are open, but none has the profile name "${bane.vaelger}" (BROWSER_MCP_PROFILE).`,
       fix: 'Open Chrome in that profile, and check that the name in the extension popup ("This Chrome profile") is exactly the same.' };
@@ -658,8 +658,9 @@ function ingenProfilFejl(bane) {
   if (live.length && live.every((c) => !c.instance)) {
     return profilFejl(bane, 'profile-routing-unsupported', { profile: bane.vaelger },
       'BROWSER_MCP_PROFILE is set, but every connected extension is older than 1.31 and reports no profile name, so the ' +
-      'server cannot choose by it. Nothing was sent. Update the extension (from the Chrome Web Store it can take 1-3 days ' +
-      'after a release), or remove BROWSER_MCP_PROFILE.');
+      'server cannot choose by it. Nothing was sent. Update the extension, or remove BROWSER_MCP_PROFILE. ' +
+      'Store approval, Chrome download and activation are separate steps; reloading cannot fetch an unapproved version. ' +
+      'Update steps: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated');
   }
   return profilFejl(bane, 'profile-not-connected', { profile: bane.vaelger },
     `No connected Browser MCP installation has the profile name "${bane.vaelger}" (BROWSER_MCP_PROFILE). Nothing was sent. ` +
@@ -807,7 +808,7 @@ function createWSS(bane, port = BASE_PORT) {
     process.stderr.write(`[MCP] Chrome extension connected on port ${port}${fraOrigin ? ` (${fraOrigin})` : ''}\n`);
     advarOmKonflikt(conn, bane);
 
-    // If extension was auto-updated, trigger reload
+    // If extension files were copied from npm, request a reload
     // R123 (Astra, MAALT): kun paa en bane, der kan bruges. Kom foerste forbindelse til en partition under oprettelse, gik
     // reload-kaldet uden om baneForKald; opgav new, bandt det den opgivne partitions port igen og sendte. Opdateringen
     // gemmes saa til naeste forbindelse paa en bane, der kan bruges - ogsaa hvis banen er lukket, foer sekundet er gaaet.
@@ -1702,9 +1703,9 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 - partition-not-found, or partition-closed with sent: false, means nothing was sent; the call never falls back to the default partition. partition-closed with sent: true means the command was sent and was still waiting for its answer when the partition was closed: it may have been carried out. browser_about lists the partitions
 
 ## Extension updates
-The server updates through npm: clients configured with @agent360/browser-mcp@latest get the newest version when a session starts. When that version carries newer extension files, the server copies them into ~/.browser-mcp/extension and tells the extension to reload itself on its next connection to the default partition or to an open partition (never while a partition is still being created). Chrome Web Store installs update through the store.
-If browser_provide_feedback reports that the extension is older than this server, or that more than one Browser MCP extension is connected, ask the user:
-"Please go to chrome://extensions, find 'Agent360 Browser MCP', and click the reload icon (🔄). If two Browser MCP extensions are listed, turn one of them off."
+The server updates through npm: clients configured with @agent360/browser-mcp@latest get the newest version when a session starts. When that version carries newer extension files, the server copies them into an existing ~/.browser-mcp/extension and requests a reload on its next connection to the default partition or to an open partition (never while a partition is still being created). The new files take effect only if Chrome loads that folder. For a manual zip or another folder, put the new files in the loaded folder, then reload on chrome://extensions.
+Chrome Web Store installs need store approval, then Chrome download, then activation. A running version 1.34 or newer activates a downloaded update when idle; unfinished commands can postpone activation. Older installed versions must first reach 1.34. Reloading the extension or restarting Chrome can activate an already downloaded update; reloading cannot fetch an unapproved version. Conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated
+If browser_provide_feedback reports an older extension, relay its fix_steps for the installation method. If it reports multiple Browser MCP extensions, ask the user to disable the extras on chrome://extensions.
 You cannot navigate to chrome:// pages - the user must do this manually.
 
 ## When Browser MCP itself is the obstacle - call browser_provide_feedback
@@ -2230,9 +2231,9 @@ async function handleBatch(args, kald) {
 }
 
 // Naar udvidelsen er aeldre end serveren, svarer den `Unknown method: X` - og det er
-// alt brugeren ser. Det sker GARANTERET: serveren kommer fra npm og opdateres straks,
-// mens udvidelsen skal gennem Chrome Web Stores review paa 1-3 dage. I det vindue
-// findes otte vaerktoejer i serveren som en 1.25.0-udvidelse ikke kender
+// alt brugeren ser. Serveren kan faa en nyere npm-version ved opstart, mens udvidelsen
+// venter paa butiksgodkendelse, Chrome-download eller aktivering. Historisk eksempel:
+// otte vaerktoejer i serveren som en 1.25.0-udvidelse ikke kender
 // (click_xy, double_click, right_click, extract_list, reattach_debugger og de tre
 // udklipsholder-vaerktoejer, alle fra v1.26.0).
 //
@@ -2320,15 +2321,19 @@ function forklarSkaevhed(besked) {
   if (aktiv && aktiv.version) return `Error: ${besked}`;
   const alt = ERSTATNINGER[m[1]];
   return `Error: browser_${m[1]} exists in this server, but not in your Chrome extension.\n\n` +
-    'The extension is updated through the Chrome Web Store and can be 1-3 days behind after a ' +
-    'release - the server updates immediately via npm. Features and safeguards newer than the installed extension are unavailable until it updates.\n' +
+    'The server can get a newer npm version at startup while a Chrome Web Store extension waits for review approval, ' +
+    'Chrome download or activation. A running version 1.34 or newer activates a downloaded update when idle; ' +
+    'unfinished commands can postpone activation. Older installed versions must first reach 1.34. ' +
+    'Features and safeguards newer than the installed extension are unavailable until it updates.\n' +
     (alt ? `\nUntil then: ${alt}.\n` : '') +
-    '\nCheck whether an update is waiting: chrome://extensions → Agent360 Browser MCP. ' +
+    '\nFor a store install, reloading on chrome://extensions or restarting Chrome can activate an already downloaded update; ' +
+    'reloading cannot fetch an unapproved version. ' +
     `If it is loaded as "unpacked", run \`npx @agent360/browser-mcp@${PKG_VERSION} install\` (this server's version, so ` +
-    'the extension matches it and a version you pinned stays pinned).';
+    'the extension matches it and a version you pinned stays pinned). Chrome must load ~/.browser-mcp/extension; ' +
+    'for a manual zip or another folder, put the new files there before reloading. Update conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated';
 }
 
-const REPO_URL = 'https://github.com/Agent360dk/browser-mcp';
+const REPO_URL = 'https://github.com/agent360dev/browser-mcp';
 const ISSUE_TEMPLATES = { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' };
 
 function installationsNote(bane = standardBane) {
@@ -2592,25 +2597,21 @@ async function handleProvideFeedback(args) {
         ? `The connected extension is so old that it does not report its version (before v${PKG_VERSION}). It is missing everything fixed since.`
         : `The extension is v${extVersion}, the server is v${PKG_VERSION}. The extension is missing fixes from the versions in between.`,
     );
-    // MAALT 22/8: "↻ reload" er ubrugeligt for en Chrome Web Store-bruger. Butikken
-    // skubber paa Googles tidsplan efter et review paa 1-3 dage - der er ingen nyere
-    // version at hente endnu, saa raadet foerer i ring. Serveren kan ikke se hvilken
-    // slags installation det er (den gamle udvidelse oplyser intet), saa begge tilfaelde
-    // skal staa der - og det skal siges at ventetiden er forventet, ikke en fejl.
+    // Historik 22/8-2026: "↻ reload" kunne ikke hente en endnu ikke godkendt butiksversion.
+    // Versionsforskellen alene siger ikke, om der ventes paa review, download eller aktivering.
+    // Serveren kan ikke se installationsformen, saa begge veje skal forklares.
+    // Historik 11/9-2026 (Fable, e2e-review): ogsaa en udvidelse med kendt version kan komme fra butikken;
+    // reload henter ikke en version foer godkendelse. Begge tilfaelde faar derfor samme forklaring.
     fix_steps.push(
-      extVersion === null
-        ? 'If the extension came from the Chrome Web Store: there is probably a newer version in review ' +
-          '(1-3 days after a release). ↻ reload does NOT fetch it before Google has approved - ' +
-          'that is expected and passes by itself. Features and safeguards newer than the installed extension are unavailable until it updates. ' +
-          `If it is loaded as "unpacked": run \`npx @agent360/browser-mcp@${PKG_VERSION} install\` (this server's version) ` +
-          'and then chrome://extensions → Agent360 Browser MCP → ↻ reload.'
-        // MAALT 11/9 af Fable (e2e-review): ogsaa med kendt version kan det vaere en Chrome Web Store-installation, og saa
-        // henter reload ingenting foer Google har godkendt. Begge tilfaelde skal staa der, ellers foerer raadet i ring.
-        : `If the extension is loaded as "unpacked": run \`npx @agent360/browser-mcp@${PKG_VERSION} install\` (this ` +
-          'server\'s version) and then chrome://extensions → Agent360 Browser MCP → ↻ reload. If it came from the Chrome ' +
-          'Web Store: the new version ' +
-          'is probably in review (1-3 days after a release), and ↻ reload does NOT fetch it before Google has ' +
-          'approved - that is expected and passes by itself. Features and safeguards newer than the installed extension are unavailable until it updates.',
+      'If the extension came from the Chrome Web Store: store review approval, Chrome download and activation ' +
+      'are separate steps. A running version 1.34 or newer activates a downloaded update when idle; ' +
+      'unfinished commands can postpone activation. Older installed versions must first reach 1.34. ' +
+      'Reloading on chrome://extensions or restarting Chrome can activate an already downloaded update; ' +
+      'reloading cannot fetch an unapproved version. Features and safeguards newer than the installed extension are unavailable until it updates. ' +
+      `If it is loaded as "unpacked": run \`npx @agent360/browser-mcp@${PKG_VERSION} install\` (this server's version) ` +
+      'for ~/.browser-mcp/extension. Chrome must load that folder; for a manual zip or another folder, put the new files ' +
+      'in the loaded folder. Then chrome://extensions → Agent360 Browser MCP → ↻ reload. ' +
+      'Update conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated',
     );
   }
 

@@ -10,7 +10,7 @@
 
 ## The whole thing, in four steps
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? The unpacked install is further down.
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); [Updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). No store? The unpacked install is further down.
 
 **2 - Add the MCP server to Codex.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -53,17 +53,17 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 **Recommended - Chrome Web Store (auto-updates, zero config):**
 
 1. [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
-2. Done. Chrome updates it in the background on its own.
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
 
-1. [Download the latest release zip](https://github.com/Agent360dk/browser-mcp/releases/latest) and unzip it anywhere
+1. [Download the latest release zip](https://github.com/agent360dev/browser-mcp/releases/latest) and unzip it anywhere
 2. Open Chrome → `chrome://extensions`
 3. Toggle **Developer mode** on (top right)
 4. Click **Load unpacked** (top left) and select the unzipped folder
 5. The Agent360 Browser MCP icon appears in your toolbar
 
-With the manual route, Chrome won't auto-update the extension - re-download the zip and click **↻ reload** on `chrome://extensions` when you want the latest version.
+With the manual zip route, Chrome does not fetch store updates. Download a new zip, extract it into the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`.
 
 ### Step 3: Restart Codex and verify
 
@@ -122,9 +122,9 @@ This is what a fresh headless browser without your login can't do: Codex hits a 
 
 Runs up to 20 concurrent browser sessions with color-coded Chrome tab groups, so parallel Codex tasks don't step on each other's tabs.
 
-## Works with any MCP client
+## Works with MCP clients that run local servers
 
-Browser MCP is a standard stdio MCP server - it doesn't know or care which client is talking to it. The same `~/.codex/config.toml` entry is shared by the **ChatGPT desktop app**, **Codex CLI**, and the **Codex IDE extension**, so one setup unlocks all three. Outside the Codex/ChatGPT family it works identically with Claude Code, Claude Desktop, Cursor, Cline, Continue, or anything else that speaks MCP - same package, same extension, same `npx @agent360/browser-mcp` command, just wired in with that client's own config format instead of `codex mcp add`.
+Browser MCP is a standard stdio MCP server - it doesn't know or care which client is talking to it. The same `~/.codex/config.toml` entry is shared by the **ChatGPT desktop app**, **Codex CLI**, and the **Codex IDE extension**, so one setup unlocks all three. Outside the Codex/ChatGPT family it works identically with Claude Code, Claude Desktop, Cursor, Cline, Continue, or any other MCP client that runs local servers - same package, same extension, same `npx @agent360/browser-mcp` command, just wired in with that client's own config format instead of `codex mcp add`.
 
 ## FAQ
 
@@ -135,7 +135,7 @@ No - Browser MCP is an independent, open-source MCP server built by [Agent360](h
 No. `codex mcp add` writes straight to Codex's own `~/.codex/config.toml` - nothing about this path touches Claude Code at all.
 
 **Is my browsing data safe? What does the extension see?**
-It runs on your machine. The extension talks to an MCP server on `127.0.0.1` that you started - nothing is sent to Agent360, and there is no telemetry or analytics. What your agent reads goes to your AI client and its model provider, like anything else you show it. Cookies and tokens are only pulled when your agent explicitly asks for them, one call at a time. Source is [open and auditable on GitHub](https://github.com/Agent360dk/browser-mcp).
+It runs on your machine. The extension talks to an MCP server on `127.0.0.1` that you started - nothing is sent to Agent360, and there is no telemetry or analytics. What your agent reads goes to your AI client and its model provider, like anything else you show it. Cookies and tokens are only pulled when your agent explicitly asks for them, one call at a time. Source is [open and auditable on GitHub](https://github.com/agent360dev/browser-mcp).
 
 **How does CAPTCHA assistance actually work?**
 Three steps the agent takes one call at a time: (1) `browser_solve_captcha` detects the kind and can click a reCAPTCHA v2 checkbox, (2) for an image challenge the agent takes its own screenshot and tells the tool which grid cells to click, (3) `browser_ask_user` brings the tab forward and asks you to solve it by hand, and the agent continues after your answer. Nothing is routed through a third-party CAPTCHA-solving service. We publish no solve-rate figure - we haven't benchmarked it rigorously enough to stand behind one.
@@ -151,4 +151,4 @@ The Chrome extension is shared - you only load it once, regardless of how many M
 
 ---
 
-by [Agent360](https://agent360.dk) · MIT License · [GitHub](https://github.com/Agent360dk/browser-mcp) · [npm](https://www.npmjs.com/package/@agent360/browser-mcp)
+by [Agent360](https://agent360.dk) · MIT License · [GitHub](https://github.com/agent360dev/browser-mcp) · [npm](https://www.npmjs.com/package/@agent360/browser-mcp)

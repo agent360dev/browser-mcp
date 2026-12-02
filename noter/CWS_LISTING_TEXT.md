@@ -238,7 +238,7 @@ and, after asking you, the agent can bring the tab and Chrome in front of you wi
 (bring_to_front). Without that, Chrome stays where it is. This is a Chrome limitation, not a bug we
 are about to fix.
 
-MIT licensed, source at https://github.com/Agent360dk/browser-mcp
+MIT licensed, source at https://github.com/agent360dev/browser-mcp
 ```
 
 ---
@@ -266,6 +266,8 @@ Google's rule for screenshots is that they must *"demonstrate the actual user ex
 on the core features and content."* So four of the five below are the product's own interface -
 the popup, the session cards, the action log and the in-page dialog are rendered from
 `extension/popup.html` and the overlay code in `extension/background.js`, not drawn freehand.
+
+> 24/11-2026: de fire mapper `docs/store-2026-09-08`, `-09-11`, `-10-02` og `-10-12` er fjernet fra browsermcp.dev (de blev serveret offentligt uden henvisninger, og 09-08-saettet har kendte fejl, se nedenfor). Filerne ligger i git-historikken, fx `git show e6a0aa9:docs/store-2026-09-08/01.png` (main 24/11, før fjernelsen).
 
 New set: `docs/store-2026-09-08/`, upload in this order.
 

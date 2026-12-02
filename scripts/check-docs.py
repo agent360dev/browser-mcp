@@ -40,7 +40,8 @@ if len(GEN_URLS) < 5:
 import re as _re1
 _uden = []
 for _f in sorted(os.listdir(os.path.join(ROOT, 'content'))):
-    if not _f.endswith('.md'):
+    # AI-installationsguiden er instruktioner med kommandoer og verifikation, ikke en samtale-demo.
+    if not _f.endswith('.md') or _f == 'llms-install.md':
         continue
     _t = open(os.path.join(ROOT, 'content', _f), encoding='utf-8').read()
     _citat = bool(_re1.search(r'^>\s+\S', _t, _re1.M)) and bool(
@@ -122,7 +123,11 @@ KONKURRENT_TAL = {
     72,   # microsoft/playwright-mcp, genoptalt 2026-09-19 EFTER at vagten fyrede: de fjernede
           # browser_webmcp_call + browser_webmcp_list og tilfoejede browser_emulate_media samme dag
     73,   # samme, foer den aendring - beholdt saa gamle henvisninger ikke bliver falsk roede
-    59,   # ChromeDevTools/chrome-devtools-mcp, genoptalt 2026-09-24 af konkurrent-vagten.
+    63,   # ChromeDevTools/chrome-devtools-mcp, genoptalt 2026-11-22 i tagget chrome-devtools-mcp-v1.13.0
+          # (npm latest, udgivet 2026-11-11): 63 ###-overskrifter i docs/tool-reference.md = summen af
+          # dokumentets egne kategorital; 16 kraever et flag. Nye siden 1.12.0 (59): configure_webauthn,
+          # mock_network, remove_network_mock, set_logpoints. 59 er fjernet, saa det gamle tal ikke er fredet.
+          # (Foerst skrev jeg 61 - forkert optalt; rettet samme dag.)
           # ⛔ Her stod 52, og det tal var FREDET: vagten sprang det over som «verificeret
           # konkurrent-tal», saa vores side sagde 52 i ugevis mens de voksede til 59. Et tal paa
           # denne liste skal genmaales naar konkurrent-vagten melder nye vaerktoejer - ellers

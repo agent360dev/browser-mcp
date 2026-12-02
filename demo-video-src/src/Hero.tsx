@@ -893,7 +893,7 @@ const SceneClose: React.FC = () => {
             opacity: clampInterp(frame, [start + 28, start + 42], [0, 1]),
           }}
         >
-          <span style={{ color: C.amber }}>★</span> MIT · free · yours to fork - build it with us · github.com/Agent360dk/browser-mcp
+          <span style={{ color: C.amber }}>★</span> MIT · free · yours to fork - build it with us · github.com/agent360dev/browser-mcp
         </div>
       </div>
     </AbsoluteFill>

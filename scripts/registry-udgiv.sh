@@ -20,7 +20,7 @@ elif [[ $# -ne 1 ]]; then die "ukendte argumenter: ${*:2} (brug: registry-udgiv.
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PAUSE="${REGISTRY_PAUSE:-3}"
 BUDGET="${REGISTRY_BUDGET:-240}"    # tid til at STARTE nye opslag efter publish; ét opslag (op til 45 s) og én pause kan overskride det (Astra runde 7). Jobbets graense er 15 min
-NAVN="io.github.Agent360dk/browser-mcp"
+NAVN="io.github.agent360dev/browser-mcp"
 NAVN_URL="${NAVN//\//%2F}"
 URL="https://registry.modelcontextprotocol.io/v0/servers/${NAVN_URL}/versions/latest"
 
@@ -78,16 +78,6 @@ PY
 LIVE="$(registrets_version)" || die "registret kunne ikke laeses (eller svarede med noget der ikke er vores server) - kan hverken afgoere om $V allerede er udgivet eller bevise kontakt til registret"
 if [[ "$LIVE" == "$V" ]]; then ok "registret viser allerede v$V - intet at goere (genoptagelse)"; exit 0; fi
 say "registret viser '${LIVE:-ingen version endnu}'"
-
-# 3 · Butikken foerst (regel 10; R2, scripts-review F3, 19/11): registret annoncerer foerst versionen, naar Chrome Web Stores
-# opdateringsadresse udleverer den. Jobbet «registry» koerer kun efter «udgiv», som selv stopper i trin 3b - men det her trin
-# maa ikke hvile paa et andet jobs vagt (en manuel koersel, en genoptagelse efter en npm-udgivelse uden om scriptet).
-. "$REPO_ROOT/scripts/butik-foerst.sh"
-if butik_foerst "$V"; then BUTIK_RC=0; else BUTIK_RC=$?; fi
-if [[ $BUTIK_RC == 0 ]]; then ok "Chrome Web Store udleverer v$V (maalt paa opdateringsadressen)"
-elif [[ $SHIP != 1 ]]; then say "proevekoersel: Chrome Web Store udleverer ${BUTIK_SVAR:-ikke noget, der kunne maales} - en rigtig udgivelse af registret stopper her, til den udleverer v$V"
-elif [[ $BUTIK_RC == 1 ]]; then die "Chrome Web Store udleverer v$BUTIK_SVAR, ikke v$V - registret udgives foerst, naar butikken udleverer v$V (regel 10, butikken foerst)"
-else die "Chrome Web Stores opdateringsadresse kunne ikke maales - det er ikke et ja; registret udgives ikke"; fi
 
 if [[ $SHIP != 1 ]]; then
   say "ville: mcp-publisher login github-oidc -> mcp-publisher publish server.json -> laese tilbage til registret viser v$V"

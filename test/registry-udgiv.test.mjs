@@ -21,16 +21,14 @@ const POSIX = process.platform === 'win32' && 'registry-udgiv.sh koerer kun paa 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const script = join(rod, 'scripts/registry-udgiv.sh');
 const SERVER_VERSION = JSON.parse(readFileSync(join(rod, 'mcp-server/server.json'), 'utf8')).version;
-const NAVN = 'io.github.Agent360dk/browser-mcp';
+const NAVN = 'io.github.agent360dev/browser-mcp';
 const svar = (navn, version) => JSON.stringify({ server: { name: navn, version }, _meta: { 'io.modelcontextprotocol.registry/official': { isLatest: true } } });
 
 /**
  * Falsk mcp-publisher + curl. Registrets tilstand er to filer (status, body); en vellykket `publish` skriver server.json's version dertil.
  * Den falske curl forstaar -o <fil> og -w '%{http_code}' som den aegte.
  */
-// R2 (regel 10, butikken foerst): scriptet maaler ogsaa, hvad Chrome Web Stores opdateringsadresse udleverer, foer registret
-// udgives. `butik` er den version, den falske curl svarer derfra (en omdirigering til crx-filen som den aegte); null = intet svar.
-function opsaet({ foer = '0.0.1', status = 200, body = null, loginFejler = false, publishFejler = false, opdatererIkke = false, versionDefekt = false, foerstFejler = 0, butik = SERVER_VERSION } = {}) {
+function opsaet({ foer = '0.0.1', status = 200, body = null, loginFejler = false, publishFejler = false, opdatererIkke = false, versionDefekt = false, foerstFejler = 0 } = {}) {
   const d = mkdtempSync(join(tmpdir(), 'registry-udgiv-'));
   const stubs = join(d, 'stubs'); mkdirSync(stubs);
   const filStatus = join(d, 'status'); writeFileSync(filStatus, String(status));
@@ -53,10 +51,6 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2"; shift ;; -w) w="$2"; shift ;; --connect-timeout|--max-time) shift ;; -*) ;; *) url="$1" ;; esac
   shift
 done
-case "$url" in https://clients2.google.com/service/update2/crx?*)
-  echo "$url" >> "${urls}.butik"
-  ${butik === null ? 'exit 28' : `printf '302 https://clients2.googleusercontent.com/crx/blobs/X/JDEHGALFFMFFHFHMMHAOKFBFNAFNMGCL_%s_0.crx' '${String(butik).replace(/\./g, '_')}'; exit 0`} ;;
-esac
 echo "$url" >> "${urls}"
 n=$(cat "${taeller}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${taeller}"
 [ "$n" -le ${foerstFejler} ] && exit 28
@@ -71,8 +65,7 @@ exit 0
   });
   const kald = () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
   const besoegte = () => readFileSync(urls, 'utf8').split('\n').filter(Boolean);
-  const butikken = () => { try { return readFileSync(urls + '.butik', 'utf8').split('\n').filter(Boolean); } catch { return []; } };
-  return { koer, kald, besoegte, butikken, registreret: () => JSON.parse(readFileSync(filBody, 'utf8')).server?.version, ryd: () => rmSync(d, { recursive: true, force: true }) };
+  return { koer, kald, besoegte, registreret: () => JSON.parse(readFileSync(filBody, 'utf8')).server?.version, ryd: () => rmSync(d, { recursive: true, force: true }) };
 }
 const OIDC = { ACTIONS_ID_TOKEN_REQUEST_URL: 'https://oidc.example/token', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'x', GITHUB_ACTIONS: 'true' };
 const publiceret = (o) => o.kald().some((l) => l.startsWith('publish'));
@@ -103,7 +96,7 @@ test('registry-udgiv: opslaget gaar paa PRAECIST servernavn (ikke en substring-s
     o.koer([SERVER_VERSION], OIDC);
     const u = o.besoegte();
     assert.ok(u.length > 0, 'ingen opslag blev lavet');
-    for (const url of u) assert.match(url, /\/v0\/servers\/io\.github\.Agent360dk%2Fbrowser-mcp\/versions\/latest$/, `forkert opslag: ${url}`);
+    for (const url of u) assert.match(url, /\/v0\/servers\/io\.github\.agent360dev%2Fbrowser-mcp\/versions\/latest$/, `forkert opslag: ${url}`);
   } finally { o.ryd(); }
 });
 
@@ -187,7 +180,7 @@ test('registry-udgiv: en defekt mcp-publisher (--version fejler) bestaar IKKE pr
 });
 
 for (const [navn, body] of Object.entries({
-  'en ANDEN servers navn': svar('io.github.Agent360dk/browser-mcp-other', SERVER_VERSION),
+  'en ANDEN servers navn': svar('io.github.agent360dev/browser-mcp-other', SERVER_VERSION),
   'tomt objekt {}': '{}',
   'fejlobjekt': '{"error":"unavailable"}',
   'server uden version': JSON.stringify({ server: { name: NAVN } }),
@@ -281,41 +274,4 @@ test('registry-udgiv: ukendte argumenter afvises', { skip: POSIX }, () => {
     const o = opsaet();
     try { assert.notEqual(o.koer(args, OIDC).status, 0, `${args.join(' ')} blev accepteret`); } finally { o.ryd(); }
   }
-});
-
-// ═══ R2 (scripts-review F3, 19/11): butikken foerst - registret annoncerer ikke en version, butikken ikke udleverer ═══════════
-
-test('registry-udgiv: --ship og butikken udleverer en anden version -> STOP, intet logget ind eller publiceret', { skip: POSIX }, () => {
-  const o = opsaet({ butik: '1.0.0' });
-  try {
-    const r = o.koer([SERVER_VERSION, '--ship'], OIDC);
-    assert.notEqual(r.status, 0, `registret blev udgivet, mens butikken udleverer 1.0.0: ${r.stdout}`);
-    assert.match(r.stderr, /Chrome Web Store udleverer v1\.0\.0, ikke v/);
-    assert.deepEqual(o.kald().filter((l) => /^(login|publish)/.test(l)), [], `${o.kald()}`);
-    assert.ok(o.butikken().length > 0, 'butikken blev ikke maalt');
-  } finally { o.ryd(); }
-});
-
-test('registry-udgiv: --ship og butikken kunne ikke maales -> STOP (et svar der ikke kom er aldrig et ja)', { skip: POSIX }, () => {
-  const o = opsaet({ butik: null });
-  try {
-    const r = o.koer([SERVER_VERSION, '--ship'], OIDC);
-    assert.notEqual(r.status, 0, r.stdout);
-    assert.match(r.stderr, /kunne ikke maales/);
-    assert.ok(!publiceret(o));
-  } finally { o.ryd(); }
-});
-
-test('registry-udgiv: proevekoersel med en anden butiksversion melder det og stopper ikke; samme version udgives som foer', { skip: POSIX }, () => {
-  const p = opsaet({ butik: '1.0.0' });
-  try {
-    const r = p.koer([SERVER_VERSION], OIDC);
-    assert.equal(r.status, 0, `${r.stdout} ${r.stderr}`);
-    assert.match(r.stdout, /proevekoersel: Chrome Web Store udleverer 1\.0\.0/);
-  } finally { p.ryd(); }
-  const o = opsaet();
-  try {
-    assert.equal(o.koer([SERVER_VERSION, '--ship'], OIDC).status, 0);
-    assert.ok(publiceret(o));
-  } finally { o.ryd(); }
 });

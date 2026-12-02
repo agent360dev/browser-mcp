@@ -1,7 +1,9 @@
-# Browser MCP by [Agent360](https://agent360.dk)
+# [Agent360 Browser MCP](https://agent360.dk)
 
 **The browser tool that can stop and ask you.** A 2FA code, a CAPTCHA, a choice only you can
 make: it asks on your own screen, then carries on in the same signed-in Chrome.
+
+> Not browsermcp.io - this is Agent360 Browser MCP (@agent360/browser-mcp).
 
 It drives the Chrome you are already signed into: no login step to fail, no API key to wire
 up, no fresh profile that is a stranger to every account you have. Up to 20 agents at once, each
@@ -12,21 +14,26 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 
 [![npm version](https://img.shields.io/npm/v/@agent360/browser-mcp)](https://www.npmjs.com/package/@agent360/browser-mcp)
 [![npm downloads](https://img.shields.io/npm/dw/@agent360/browser-mcp)](https://www.npmjs.com/package/@agent360/browser-mcp)
-[![GitHub stars](https://img.shields.io/github/stars/Agent360dk/browser-mcp)](https://github.com/Agent360dk/browser-mcp)
+[![GitHub stars](https://img.shields.io/github/stars/agent360dev/browser-mcp)](https://github.com/agent360dev/browser-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blue)](https://modelcontextprotocol.io)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-live-green)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+[![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/jdehgalffmffhfhmmhaokfbfnafnmgcl)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
 
 
 [![Add to Cursor](https://img.shields.io/badge/Add%20to-Cursor-000?logo=cursor)](https://cursor.com/install-mcp?name=browser-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBhZ2VudDM2MC9icm93c2VyLW1jcEBsYXRlc3QiXX0%3D)
 [![Add to VS Code](https://img.shields.io/badge/Add%20to-VS%20Code-0098FF?logo=visualstudiocode)](https://vscode.dev/redirect/mcp/install?name=browser-mcp&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40agent360%2Fbrowser-mcp%40latest%22%5D%7D)
 [![Glama quality](https://glama.ai/mcp/servers/Agent360dk/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Agent360dk/browser-mcp)
 
-[![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/Agent360dk/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
+[![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/agent360dev/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
 
-▶ **[Watch the 15-second film →](https://browsermcp.dev/film.mp4)**
+▶ **[Watch the film (1 min 53 s, with sound) →](https://browsermcp.dev/#full-film)**
 
-Browser MCP gives Claude Code (and MCP clients that run local servers, such as Cursor and VS Code agent mode) control of your actual Chrome: your cookies, your sessions, your 2FA. So it works on CAPTCHA, 2FA and anti-bot sites where Playwright and Puppeteer get blocked - because it's *you* browsing.
+⭐ **If it saves you a login dance, [star it on GitHub](https://github.com/agent360dev/browser-mcp)** - it helps the next person find it. Weighing it up? See [how it compares with Playwright MCP and BrowserMCP.io](#why-this-over-playwright-mcp--browsermcp).
+
+🖥️ **Beyond the browser:** [Agent360 Computer MCP](https://github.com/agent360dev/computerMCP) is the sister project for the rest of your Mac - Finder, Mail, System Settings, any app's accessibility tree - with password fields blacked out before a screenshot is written. Run both and let each do its half: [how they split the work](https://computermcp.dev/use-cases/with-browser-mcp/).
+
+Agent360 Browser MCP gives Claude Code (and MCP clients that run local servers, such as Cursor and VS Code agent mode) control of your actual Chrome: your cookies, your sessions, your 2FA. So it works on CAPTCHA, 2FA and anti-bot sites where Playwright and Puppeteer get blocked - because it's *you* browsing.
 
 The killer move: it hits a login wall, opens your Gmail, reads the verification code, and continues the sign-in. There is no email API to set up. Operate platforms with no API, QA your own web app end-to-end, or work dashboards, LinkedIn and Reddit at human pace - with you approving the sensitive steps.
 
@@ -42,7 +49,7 @@ The killer move: it hits a login wall, opens your Gmail, reads the verification 
 
 It reads the same guide the four steps below spell out by hand. One step stays yours either way: Chrome will not let an extension install itself, so you load it once.
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? See the unpacked install below.
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Updates follow [store approval, Chrome download and idle activation](#keeping-it-updated). No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
 
 **2 - Add the MCP server.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -58,75 +65,11 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#youre-in-now-what)
 
-Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config - the prompt at the top handles it, or see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-cursor/). Everything below is the long version.
+Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config - the prompt at the top handles it, or see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-cursor/). Unpacked install, the zip, and the store path on its own: [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md).
 
 ## The long version - install, step by step
 
-> **Browser MCP is two halves and you need both:** a **Chrome extension** (drives the browser) and a **local MCP server** (what your agent actually talks to). Installing only the extension - e.g. straight from the Chrome Web Store - leaves it stuck on *"Not connected"*, because there is no server for it to reach. Chrome cannot install the server, and npm cannot install the extension. Hence two steps.
-
-### Step 1: Register the MCP server with Claude Code
-
-```bash
-claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
-```
-
-That is Claude Code's own MCP command, so the entry lands in the config Claude Code actually reads. `--scope user` makes it available in every project.
-
-Want the extension files on disk for the unpacked install in Step 2? Also run:
-
-```bash
-npx @agent360/browser-mcp install
-```
-
-It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them.)
-
-### Step 2: Load the extension in Chrome
-
-> Chrome won't let extensions install themselves from npm - you load it manually one time. To **update** later, re-run the install command and reload it (see [Keeping it updated](#keeping-it-updated)). Prefer the [Chrome Web Store](#chrome-web-store-no-developer-mode-auto-updating-extension) install if you'd rather have the extension auto-update.
-
-1. **Open Chrome** and type `chrome://extensions` in the address bar
-2. **Toggle "Developer mode"** ON (top right corner)
-3. **Click "Load unpacked"** (top left, next to "Pack extension")
-4. **Navigate to `~/.browser-mcp/extension/`** and click "Select"
-   - On Mac: Press `Cmd+Shift+G` in the file picker, paste `~/.browser-mcp/extension/`, press Enter
-   - On Windows: Paste `%USERPROFILE%\.browser-mcp\extension\` in the address bar (Windows is not yet verified: our automated tests do not pass there)
-   - On Linux: Type `~/.browser-mcp/extension/` in the path field
-5. **Restart Claude Code** so it picks up the new MCP server
-
-That's it. The Browser MCP icon will appear in your toolbar, and 46 browser tools are now available in Claude Code.
-
-### Alternative: Manual zip download (no npm)
-
-If you don't want to use npm, download the extension directly:
-
-1. [Download the extension zip](https://github.com/Agent360dk/browser-mcp/releases/latest) (`agent360-browser-mcp-<version>.zip`) from the latest GitHub release
-2. Unzip the file (anywhere - e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow Step 2 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
-4. Register the server - run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`, or add this to `~/.claude.json` by hand:
-   ```json
-   {
-     "mcpServers": {
-       "browser-mcp": {
-         "command": "npx",
-         "args": ["@agent360/browser-mcp@latest"]
-       }
-     }
-   }
-   ```
-
-### Chrome Web Store (no Developer mode, auto-updating extension)
-
-**This replaces Step 2 only - you still need Step 1.**
-
-1. [**Install the extension from the Chrome Web Store →**](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - no Developer mode toggle, and Chrome keeps it updated for you.
-2. Register the MCP server:
-   ```bash
-   claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
-   ```
-   (For Cursor / VS Code / Codex, use that client's own MCP config instead - see [browsermcp.dev/docs](https://browsermcp.dev/docs/install-claude-code/).)
-3. Restart Claude Code.
-
-Skip step 2 and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
+The four steps above are the install. File-picker details, the zip, and the store path on its own are in [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md). Same text, including the two-halves warning: the extension alone sits on "Not connected" until the server is registered.
 
 ## You're in. Now what?
 
@@ -150,10 +93,10 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
 | **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension | Your real Chrome |
-| **Maintained** | Actively - latest release v1.31.0 (2026-10-29) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
+| **Maintained** | Actively - latest release v1.34.0 (2026-11-30) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |
-| **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | None: 72 documented tools, none that can ask the person (checked 2026-09-19) | A pairing click at setup; no mid-task prompt documented |
+| **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | 72 documented tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | A pairing click at setup; no mid-task prompt documented |
 | **Token-finding guides** | 9 built-in (Stripe, HubSpot, Slack...) | None | Not documented |
 | **CORS bypass** | `browser_fetch` from extension background | N/A | Not documented |
 | **Network monitoring** | `browser_network` lists a tab's last 500 requests, redacted; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
@@ -209,7 +152,7 @@ real double-click makes is browser behaviour rather than an event.
 
 That last group matters most. A tool that quietly reports success is worse than one that
 fails, because you build on the answer. Where we still fall short of it, it is written
-down: see [#19](https://github.com/Agent360dk/browser-mcp/issues/19).
+down: see [#19](https://github.com/agent360dev/browser-mcp/issues/19).
 
 > **Corrected 2026-09-07, and again 2026-09-19.** This table used to say Playwright MCP was
 > headless and made you log in every time. That was wrong. The row we then called "the one that
@@ -217,10 +160,10 @@ down: see [#19](https://github.com/Agent360dk/browser-mcp/issues/19).
 > belongs to their persistent-profile mode, and their Chrome extension explicitly gives each
 > connected client its own coloured tab group, which is the same mechanism we describe on our own
 > row. We had corrected one page and not the pattern. The row that actually survives is
-> human-in-the-loop, and it is the one we measured: the Playwright MCP README lists 72 documented tools (counted 2026-09-19)
-> and none of them can stop and ask the person for a code.
+> human-in-the-loop, and it is the one we measured: the Playwright MCP README lists 72 documented tools (counted 2026-11-22)
+> and no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22).
 
-> **On the name:** the similarly-named `browsermcp.io` (`@browsermcp/mcp`) is a different, unaffiliated project - larger than this one (100,000 Chrome Web Store users to our 2,000) and, after eighteen months without a commit in its public GitHub repo (24 April 2025 to 27 October 2026), shipping again: six npm versions, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Their `2.0.0` replaced the thirteen named tools with a single `browser` tool that takes command lines, so a config written for `0.1.3` no longer matches. This is Browser MCP by Agent360 (`@agent360/browser-mcp`). The BrowserMCP.io column in the table above was read from their published `2.5.0` package; all figures measured 13 November 2026. [Full side-by-side →](https://browsermcp.dev/compare/browsermcp-io/)
+> **On the name:** the similarly-named `browsermcp.io` (`@browsermcp/mcp`) is a different, unaffiliated project - larger than this one (100,000 Chrome Web Store users to our 2,000) and, after eighteen months without a commit in its public GitHub repo (24 April 2025 to 27 October 2026), shipping again: six npm versions, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Their `2.0.0` replaced the thirteen named tools with a single `browser` tool that takes command lines, so a config written for `0.1.3` no longer matches. This is Agent360 Browser MCP (`@agent360/browser-mcp`). The BrowserMCP.io column in the table above was read from their published `2.5.0` package; all figures measured 13 November 2026. [Full side-by-side →](https://browsermcp.dev/compare/browsermcp-io/)
 
 ### Environment variables
 
@@ -371,7 +314,7 @@ is not signed, and another program on your machine can claim any name (see Secur
 
 ### Parallel agents in one chat
 
-From 1.33 (the idea and the first version are [@ugbodagadave](https://github.com/ugbodagadave)'s, [#20](https://github.com/Agent360dk/browser-mcp/pull/20)).
+From 1.33 (the idea and the first version are [@ugbodagadave](https://github.com/ugbodagadave)'s, [#20](https://github.com/agent360dev/browser-mcp/pull/20)).
 Agents that share one chat - a coordinator and its subagents - also share that chat's tab group and active tab, so they take
 over each other's tabs. `browser_partition` with `action: "new"` gives each of them its own partition: the server opens one
 more port in the same range, the extension connects to it like to any other, and the partition gets its own tab group and
@@ -396,7 +339,7 @@ The extension only connects to `127.0.0.1`, deliberately - it will not talk to a
 WebSocket. If your MCP gateway runs on a different box than your browser, forward the port
 range over SSH.
 
-Recipe below contributed by [@bkuri](https://github.com/Agent360dk/browser-mcp/issues/1),
+Recipe below contributed by [@bkuri](https://github.com/agent360dev/browser-mcp/issues/1),
 who ran into exactly this and solved it. Linux + systemd; needs `autossh` locally and your
 public key already on the server:
 
@@ -474,12 +417,12 @@ Browser MCP has two parts, and they update independently - how the **extension**
 | Part | Install method | How it updates |
 |------|----------------|----------------|
 | **MCP server** | any | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
-| **Extension** | **Chrome Web Store** | **Automatic, but not immediate.** A new version first has to pass Google's review, which usually takes 1-3 days; Chrome then picks it up in the background within hours. Nothing to do, but a fix published today does not reach you today. |
-| **Extension** | **Unpacked** (`npx … install` or manual zip) | **Manual.** Chrome never auto-updates a load-unpacked extension. Re-run `npx @agent360/browser-mcp install`, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
+| **Extension** | **Chrome Web Store** | **Automatic, with separate delivery and activation steps.** Google must approve each version, then Chrome decides when to download it. On Chrome's update notification, a running version 1.34 or newer reloads when no command is running and at least 30 seconds have passed since the last command completed in that background worker. An unfinished command or repeated activity can postpone this indefinitely. The pending version is saved in session storage; the heartbeat, scheduled once a minute, retries after suspension. A fresh worker has no command history and may reload immediately. There is no fixed time for approval, download or activation. Older installed versions must first reach 1.34; reloading the extension or restarting Chrome can activate an already downloaded update. |
+| **Extension** | **Unpacked** (`npx … install` or manual zip) | Chrome does not fetch store updates for unpacked extensions. On server startup, a newer npm package copies files into an existing `~/.browser-mcp/extension/` and requests a reload on a usable connection. This updates the loaded extension only if Chrome uses that folder. To update manually, run `npx @agent360/browser-mcp@latest install` for that folder, or extract a new zip into the folder Chrome actually loads, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
 
-**Not sure which you have?** Open `chrome://extensions` and find Browser MCP. If it shows a **"Loaded from /path/…"** line, it's unpacked (manual updates). If there's no such line, it came from the Chrome Web Store (auto-updates).
+**Not sure which you have?** Check Browser MCP's installation source in `chrome://extensions`: installed from the Chrome Web Store, or loaded unpacked from a local folder. For unpacked installs, check which folder Chrome loads before replacing files.
 
-**Want zero-maintenance updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. After that, both parts stay current on their own - as long as your config uses `@agent360/browser-mcp@latest`.
+**Want automatic updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. The server requests the latest npm release when it starts; the extension follows the store delivery and idle activation steps above.
 
 ## Troubleshooting
 
@@ -515,22 +458,20 @@ Browser MCP is built in the open and shaped by the people using it.
 - 🎯 **[Use-cases →](USE_CASES.md)** - what others have built (LinkedIn ICP scraping, vendor research, daily ops, …)
 
 ### Contribute in 30 seconds
-- 💡 [Wish for a feature](https://github.com/Agent360dk/browser-mcp/issues/new?template=wish.yml)
-- 🎯 [Share a use-case](https://github.com/Agent360dk/browser-mcp/issues/new?template=use-case.yml)
-- 🐛 [Report a bug](https://github.com/Agent360dk/browser-mcp/issues/new?template=bug.yml)
+- 💡 [Wish for a feature](https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml)
+- 🎯 [Share a use-case](https://github.com/agent360dev/browser-mcp/issues/new?template=use-case.yml)
+- 🐛 [Report a bug](https://github.com/agent360dev/browser-mcp/issues/new?template=bug.yml)
+- 🌱 [Good first issues](https://github.com/agent360dev/browser-mcp/issues?q=is%3Aissue+is%3Aopen+label%3A%22good%20first%20issue%22) - the `good first issue` label. How a change lands is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Or just **ask Claude** - it knows about the `browser_about` tool and will draft the report and hand you a link to review and submit when you say things like *"I wish browser-mcp could …"* or *"share my browser-mcp use-case"*.
 
 ### If it works for you
 
-The Chrome Web Store ranks on ratings, and we have none - so a sentence from you moves this
-further than anything we can write. [Leave a review](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl/reviews)
-if it earned one, and say so honestly if it did not. No signup, no reward, nothing gated
-behind it - we just have no signal at all right now.
+[![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/jdehgalffmffhfhmmhaokfbfnafnmgcl)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) use the extension, and 4 have rated it. If it saved you a login dance, a ⭐ on GitHub or a line in the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl/reviews) helps the next person find it.
 
-## The same idea, for the rest of your Mac
+## Sister project
 
-This drives your browser. [Computer MCP](https://computermcp.dev) drives everything
+The same idea, for the rest of your Mac. This drives your browser. [Agent360 Computer MCP](https://github.com/agent360dev/computerMCP) ([computermcp.dev](https://computermcp.dev)) drives everything
 else on macOS - menus, windows, the Dock, any app's accessibility tree - with the same
 stance: password fields are blacked out in memory before a screenshot is written, writes
 go through a consent gate, and every action lands in an append-only log. It runs in the

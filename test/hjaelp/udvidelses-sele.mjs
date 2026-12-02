@@ -98,6 +98,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       onMessage: haendelse('runtime.onMessage'),
       onStartup: haendelse('runtime.onStartup'),
       onInstalled: haendelse('runtime.onInstalled'),
+      onUpdateAvailable: haendelse('runtime.onUpdateAvailable'),
     },
     tabs: {
       get: kald('tabs.get'), update: kald('tabs.update'), create: kald('tabs.create'),

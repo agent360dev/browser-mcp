@@ -79,10 +79,10 @@ if reg and reg.get("servers"):
     reg_ver = srv.get("version", "?")
     reg_desc = srv.get("description", "")
 
-tjs, _ = fetch("https://raw.githubusercontent.com/Agent360dk/browser-mcp/main/mcp-server/tools.js")
+tjs, _ = fetch("https://raw.githubusercontent.com/agent360dev/browser-mcp/main/mcp-server/tools.js")
 tools = len(re.findall(r"""name: ['\"]browser_""", tjs)) if tjs else "?"
 # Sessionstallet laeses paa samme maade fra kilden: portintervallet i index.js (9876-9895 = 20 sessioner).
-idx, _ = fetch("https://raw.githubusercontent.com/Agent360dk/browser-mcp/main/mcp-server/index.js")
+idx, _ = fetch("https://raw.githubusercontent.com/agent360dev/browser-mcp/main/mcp-server/index.js")
 _porte = re.search(r"BASE_PORT\)\s*\|\|\s*(\d+).*?MAX_PORT\)\s*\|\|\s*(\d+)", idx or "", re.S)
 sessioner = int(_porte.group(2)) - int(_porte.group(1)) + 1 if _porte else None
 
@@ -211,7 +211,7 @@ else:
     rows.append(("Chrome Web Store", "\u26a0", "kunne ikke laeses"))
 
 pk, _ = fetch("https://raw.githubusercontent.com/punkpeye/awesome-mcp-servers/main/README.md")
-if pk and "Agent360dk" in pk:
+if pk and ("Agent360dk" in pk or "agent360dev" in pk):
     green.append("punkpeye/awesome-mcp-servers (91k★): merget")
     rows.append(("punkpeye awesome (91k★)", "🟢", "merget"))
 else:
@@ -228,7 +228,7 @@ def _meta(html):
 
 _facit_tools = tools if tools != "?" else None
 _mcpso, _ = fetch("https://mcp.so/servers/browser-mcp-agent360dk")
-_pk_linje = "\n".join(l for l in (pk or "").splitlines() if "Agent360dk" in l)
+_pk_linje = "\n".join(l for l in (pk or "").splitlines() if ("Agent360dk" in l or "agent360dev" in l))
 for navn, tekst, fund in [
     ("mcp.so-beskrivelsen", _meta(_mcpso), katalog_fejl(_meta(_mcpso), _facit_tools, sessioner)),
     ("punkpeye-linjen", _pk_linje, katalog_fejl(_pk_linje, _facit_tools, sessioner)),
@@ -247,7 +247,7 @@ for navn, tekst, fund in [
 # vedligeholdes ét sted. Vagten tjekkede kun registret, saa de to andre kunne drifte
 # i det uendelige. Nu tjekkes de sammen.
 gh_desc = ""
-gh_meta = fetch("https://api.github.com/repos/Agent360dk/browser-mcp", as_json=True)[0]
+gh_meta = fetch("https://api.github.com/repos/agent360dev/browser-mcp", as_json=True)[0]
 if isinstance(gh_meta, dict):
     gh_desc = gh_meta.get("description") or ""
 if tools != "?" and gh_desc and str(tools) not in gh_desc:
@@ -312,7 +312,7 @@ competitors = [
     ("browser-use/browser-use",             None),
     ("BrowserMCP/mcp",                       "@browsermcp%2Fmcp"),
     ("hangwin/mcp-chrome",                   None),
-    ("Agent360dk/browser-mcp",               "@agent360%2Fbrowser-mcp"),
+    ("agent360dev/browser-mcp",               "@agent360%2Fbrowser-mcp"),
 ]
 # ⛔ OMLAGT 13/11-2026. Her stod: `if repo == "BrowserMCP/mcp" and last > "2025-04-24"`. Vagten
 # VIRKEDE - den fyrede 2026-11-01 - men graensen var en FAST dato, der nu er passeret for altid, saa

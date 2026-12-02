@@ -128,8 +128,11 @@ test('afbryderen ligger OVER Chromes 5-sekunders bremse', () => {
 test('broen videresender faktisk kommandoer til background', () => {
   // 1.35 (#188): kommandoen udfoeres af udfoerKommando, som behandl kalder, naar forbindelsen er bevist.
   const blok = udklip('udfoerKommando');
-  assert.match(blok, /chrome\.runtime\.sendMessage\(/,
+  // 30/11: kaldet gaar nu gennem sendTilBaggrund (et nyt forsoeg, naar baggrundsdelen ikke lytter), og den skal selv sende det.
+  assert.match(blok, /await sendTilBaggrund\(/,
     'uden det her kald er udvidelsen fuldstaendig stum - den modtager kommandoer og goer intet');
+  const hjaelper = kilde.slice(kilde.indexOf('async function sendTilBaggrund'), kilde.indexOf('function updateStatus'));
+  assert.match(hjaelper, /return await chrome\.runtime\.sendMessage\(besked\)/, 'sendTilBaggrund skal faktisk sende beskeden til background');
   assert.match(blok, /port/, 'porten skal med, ellers ved background ikke hvilken session der ejer fanen');
   assert.match(blok, /type: 'mcp_command'/);
   assert.match(udklip('behandl'), /udfoerKommando\(ws, st, msg\)/, 'en bevist forbindelses kommando naar aldrig udfoerKommando');
