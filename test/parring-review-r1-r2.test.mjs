@@ -258,3 +258,30 @@ describe('R1/R2: en udvidelse med en gyldig noegle faar aldrig et agentkald til 
   });
 });
 
+
+// Flyttet fra parring-server («en raa sokkel med forfalsket Origin»), hvor det afhang af et TIDSPUNKT: agentens foerste kald beder om koden i sit naeste genforsoeg
+// (hvert 1,5 s), og paa en travl maskine naaede det foer angriberens pair_ready. Her er der ingen agent, saa ingen har bedt om en kode - hver gang.
+describe('pair_ready foer nogen har bedt om en kode', () => {
+  test('afslaas med no-code uden bevis; en bekraeftelse uden bevis aendrer intet; og en kode, der saa bedes om, gaar til samme forbindelse', async () => {
+    const { par } = lavUnit();
+    const c = await tilbudtUnit(par);
+    par.modtag(c, { type: 'pair_pub', pub_e: P.tilB64u((await P.lavNoeglepar()).offentlig) }, 9881, ingenVidere);
+    par.modtag(c, { type: 'pair_ready' }, 9881, ingenVidere);
+    await c.parring.koe;
+    const afslag = c.sendt.filter((m) => m.type === 'pair_refused');
+    assert.equal(afslag.length, 1, 'pair_ready uden en kode skal faa praecis ét afslag');
+    assert.equal(afslag[0].reason, 'no-code');
+    assert.equal(c.antal('pair_proof'), 0, 'et bevis under en kode, ingen har bedt om');
+    assert.equal(c.parring.tilstand, 'pub');
+    par.modtag(c, { type: 'pair_confirm', mac_e: P.tilB64u(P.tilfaeldige(32)) }, 9881, ingenVidere);
+    await c.parring.koe;
+    assert.equal(c.lukketMed, null, 'en bekraeftelse uden et bevis foer lukker ikke forbindelsen (den ignoreres)');
+    assert.equal(c.antal('pair_ok'), 0);
+    assert.equal(c.parring.tilstand, 'pub');
+    // Naar agentens kald saa beder om koden, giver det samme pair_ready et bevis (afslaget lukkede intet).
+    par.kodeTilKald();
+    par.modtag(c, { type: 'pair_ready' }, 9881, ingenVidere);
+    assert.ok(await venteTil(() => c.antal('pair_proof'), 3000), 'ingen pair_proof, efter at koden var bedt om');
+    assert.equal(c.parring.tilstand, 'bevis-sendt');
+  });
+});

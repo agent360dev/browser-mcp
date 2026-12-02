@@ -323,7 +323,7 @@ async function gemNoegle(serverId, kNoegle) {
 // «Senest bevist» bruges kun til advarslen i popuppen (4.3). Et slaaet fejl her aendrer intet ved beviset. Den staar i sin egen post (BEVIST_STORE),
 // som «Remove» ikke roerer.
 function noterBevist(serverId) {
-  lagerKald('readwrite', (s) => {
+  return lagerKald('readwrite', (s) => {
     const r = s.get(serverId);
     r.onsuccess = () => {
       const rec = r.result;

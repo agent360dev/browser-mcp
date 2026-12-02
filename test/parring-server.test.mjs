@@ -40,7 +40,7 @@ async function tilbudt(s, opts = {}) {
   const u = await new FalskUdvidelse({ port: s.port, ...opts }).forbind();
   u.hilsen();
   const tilbud = await u.ventPaa('pair_offer');
-  await venteTil(() => u.noeglepar, 3000);
+  await venteTil(() => u.noeglepar, 30000);
   return Object.assign(u, { tilbudsbesked: tilbud });
 }
 
@@ -144,8 +144,8 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
       assert.equal((await fetch(`http://127.0.0.1:${s.port}/`)).status, 426, '...og den rigtige er ikke til at skelne fra den paa et GET');
       const e = await new FalskUdvidelse({ port: fp, noegler: u.noegler, profil: 'hemmeligt-navn' }).forbind();
       e.hilsen();
-      await venteTil(() => e.afvistServer || e.antal('auth') > 0, 3000);
-      await venteTil(() => e.afvistServer, 3000);
+      await venteTil(() => e.afvistServer || e.antal('auth') > 0, 30000);
+      await venteTil(() => e.afvistServer, 30000);
       assert.match(e.afvistServer || '', /did not hold/, 'udvidelsen afviser en server, der ikke kender noeglen');
       assert.equal(e.kommandoer.length, 2, 'kommandoerne kom (en falsk server kan sende hvad som helst)');
       assert.deepEqual(modtaget.map((m) => m.type), ['hello'], 'den faar KUN den foerste hilsen: intet bevis, ingen kommandosvar');
@@ -167,7 +167,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     try {
       const e = await new FalskUdvidelse({ port: X, noegler: u.noegler, svar: () => ({ ok: true, fra: 'mellemmand' }) }).forbind();
       e.hilsen();
-      await venteTil(() => e.afvistServer, 4000);
+      await venteTil(() => e.afvistServer, 30000);
       assert.match(e.afvistServer || '', /did not hold/, 'serverens bevis har serverens port (Y), udvidelsens tjek har X');
       assert.equal(e.antal('auth_e'), 0);
       assert.deepEqual(m.fraKlient.map((x) => x.type), ['hello'], 'udvidelsen sendte intet bevis videre');
@@ -178,7 +178,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
       const auth = await raa.ventPaa('auth');
       const felter = (port) => ({ serverId: auth.server_id, port, instans: INSTANS_A, nonceE: raa.nonceE, nonceS: P.fraB64u(auth.nonce_s, 16) });
       raa.send({ type: 'auth_e', mac_e: P.tilB64u(await P.udvidelsesBevis(hs, felter(X))) });   // porten udvidelsen troede, den havde
-      await venteTil(() => raa.lukketMed, 3000);
+      await venteTil(() => raa.lukketMed, 30000);
       assert.equal(raa.lukketMed?.kode, 1008, 'et bevis for en anden port lukker forbindelsen');
       assert.equal(raa.antal('auth_ok'), 0);
       // Kontrol: det samme bevis med serverens EGEN port godtages.
@@ -202,10 +202,17 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
       return { a, tilbud, par };
     };
     // 1) Foer nogen har bedt om en kode findes der ingen: pair_ready faar et afslag, og en bekraeftelse uden bevis er ikke en del af forloebet.
+    // Premissen er et TIDSPUNKT: agentens foerste kald (serverMedPort) beder om koden i sit naeste genforsoeg (hvert 1,5 s), saa snart en uparret, parringsklar
+    // forbindelse staar paa banen. Paa en travl maskine (load 80-160, MAALT 1/12) gaar der mere end 1,5 s, foer angriberens pair_ready naar serveren, og saa er
+    // koden bedt om, og svaret er pair_proof, ikke pair_refused. Begge svar er rigtige for deres tilstand, og proeven siger hvilken, den fik: et afslag skal vaere
+    // no-code; et bevis kraever, at agentens kald faktisk har bedt om en kode (ellers har serveren et bevis under en kode, ingen har bedt om). Det, afsnittet
+    // vaerner (ingen noegle, ingen pair_ok uden koden), tjekkes bagefter i begge tilfaelde.
     const { a: a1 } = await angreb();
     await vent(60);
     a1.send({ type: 'pair_ready' });
-    assert.equal((await a1.ventPaa('pair_refused')).reason, 'no-code');
+    const foerste = await a1.ventPaa((m) => m.type === 'pair_refused' || m.type === 'pair_proof');
+    if (foerste.type === 'pair_refused') assert.equal(foerste.reason, 'no-code');
+    else assert.equal((await s.foerste).json?.error, 'pairing-needed', 'et pair_proof uden, at nogen har bedt om en kode');
     a1.send({ type: 'pair_confirm', mac_e: P.tilB64u(P.tilfaeldige(32)) });
     await vent(150);
     assert.equal(a1.aaben, true, 'en bekraeftelse uden et bevis foer den ignoreres');
@@ -227,7 +234,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
       const hs = await P.afledHaandtryksnoegle(await P.importerK(K));
       const macS = P.fraB64u(bevis.mac_s, 32);
       a.send({ type: 'pair_confirm', mac_e: P.tilB64u(await P.parMac(hs, P.ROLLE_PAR_UDVIDELSE, udskrift, macS)) });
-      await venteTil(() => a.lukketMed, 3000);
+      await venteTil(() => a.lukketMed, 30000);
       assert.equal(a.lukketMed?.kode, 1008, `et forkert bevis (${gaet}) lukker forbindelsen`);
       assert.equal(a.antal('pair_ok'), 0);
     }
@@ -261,7 +268,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
         await venteTil(() => e.noeglepar);
         await vent(100);
         e.indsaetKode(kode);   // brugeren indsaetter den RIGTIGE kode (den fra agentens svar) i udvidelsen
-        await venteTil(() => e.forkertBevis || e.parret, 4000);
+        await venteTil(() => e.forkertBevis || e.parret, 30000);
         assert.equal(e.parret, false, 'udvidelsen parrede ikke');
         assert.equal(e.forkertBevis, true, 'udvidelsen afviste serverens bevis: ECDH, porten og nonce passer ikke');
         assert.equal(m.fraKlient.some((x) => x.type === 'pair_confirm'), false, 'og sendte intet bevis, mellemmanden kunne give videre');
@@ -302,7 +309,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.notEqual(a2.nonce_s, a1.nonce_s, 'nonce_s er ny for hver forbindelse');
     assert.notEqual(a2.mac_s, a1.mac_s, 'og dermed er serverens bevis det ogsaa, selv med samme nonce_e');
     e2.send({ type: 'auth_e', mac_e: P.tilB64u(macE1) });   // genafspilningen
-    await venteTil(() => e2.lukketMed, 3000);
+    await venteTil(() => e2.lukketMed, 30000);
     assert.equal(e2.lukketMed?.kode, 1008, 'en genafspilning af udvidelsens bevis lukkes');
     assert.equal(e2.antal('auth_ok'), 0);
     // Den anden retning: serverens bevis fra forbindelse 1 er ikke et bevis paa forbindelse 2's nonce_e, og omvendt.
@@ -500,7 +507,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     snyder.send({ type: 'pair_ready' });
     await snyder.ventPaa((m) => m.type === 'pair_refused' || m.type === 'pair_proof');
     snyder.send({ type: 'pair_confirm', mac_e: P.tilB64u(P.tilfaeldige(32)) });   // den kender ikke koden
-    await venteTil(() => snyder.lukketMed, 3000);
+    await venteTil(() => snyder.lukketMed, 30000);
     assert.equal(snyder.lukketMed?.kode, 1008);
     assert.ok(readFileSync(noeglefil(s.hjem, INSTANS_A)).equals(gammelK), 'og den gamle noegle er stadig uroert');
     e.indsaetKode(krav.json.code);
@@ -519,7 +526,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const e = await tilbudt(s, { afbrydEfterConfirm: true });
     const krav = await s.kald('browser_list_tabs');
     e.indsaetKode(krav.json.code);
-    await venteTil(() => existsSync(noeglefil(s.hjem, INSTANS_A)), 4000);
+    await venteTil(() => existsSync(noeglefil(s.hjem, INSTANS_A)), 30000);
     assert.equal(e.noegler.size, 0, 'udvidelsen naaede ikke at gemme noeglen');
     assert.ok(existsSync(noeglefil(s.hjem, INSTANS_A)), 'serveren har gemt den');
     await vent(150);
@@ -560,7 +567,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const proev = async (hilsen) => {
       const x = await new FalskUdvidelse({ port: s.port, auto: false }).forbind();
       x.send(hilsen);
-      await venteTil(() => x.lukketMed || x.mod.length, 2000);
+      await venteTil(() => x.lukketMed || x.mod.length, 30000);
       return x;
     };
     const nonce = P.tilB64u(P.lavNonce());
@@ -613,7 +620,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     const s = await serverMedPort({ hjem });
     const u = await new FalskUdvidelse({ port: s.port, auto: false }).forbind();
     u.hilsen();
-    await venteTil(() => u.lukketMed, 3000);
+    await venteTil(() => u.lukketMed, 30000);
     assert.equal(u.lukketMed?.kode, 1011);
     const r = await s.kald('browser_list_tabs', {}, 30000);
     assert.equal(r.json?.error, 'pairing-store-unusable', r.tekst);

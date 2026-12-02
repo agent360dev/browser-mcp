@@ -110,8 +110,14 @@ test('R1b: «senest bevist» skrives hoejst én gang i timen: en post over en ti
     b.idb.saet('bmcp-parring', 'bevist', 'serverId', { serverId: id, senest: gammel });
     s.close();
     const ny = await b.aabn(B, proces);    // en ny forbindelse bevises med udfordring og svar (ingen ny kode)
-    await venteTil(() => bevist(b, ny));
-    await vent(40);
+    await venteTil(() => bevist(b, ny), 60000);
+    // Beviset kalder noterBevist, uden at nogen venter paa det; det er fire-og-glem. Intet fast vent (paa en travl maskine tog det over 40 ms): en fornyelse
+    // afventes paa, at posten aendrer sig, og «ikke fornyet» afventes paa selve funktionen, som den samme forbindelses bevis ogsaa har kaldt (laeser og lader
+    // posten, som den er, naar den er under en time gammel).
+    if (skalFornys) await venteTil(() => b.idb.laes('bmcp-parring', 'bevist', id).senest > gammel + TIMER, 60000, 10);
+    await b.ctx.noterBevist(id);
+    // Lagerets egne skridt er timere paa 0 ms i FIFO-raekkefoelge: nogle ture efter det, er alt, der laa i koe foer vores kald, afsluttet - uanset maskinens hastighed.
+    for (let k = 0; k < 8; k++) await new Promise((ok) => setTimeout(ok, 0));
     const nu = b.idb.laes('bmcp-parring', 'bevist', id).senest;
     if (skalFornys) assert.ok(nu > gammel + TIMER, `tidspunktet for et bevis, der er ${alder} ms gammelt, blev ikke fornyet`);
     else assert.equal(nu, gammel, 'tidspunktet blev skrevet igen inden for en time');
