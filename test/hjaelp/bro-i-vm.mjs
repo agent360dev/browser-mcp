@@ -261,7 +261,10 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
       });
     },
     /** Det, popuppen faar at vide: en bmcp_bro_parring-besked fra baggrunden. */
-    op(op, ekstra = {}, afsender = BAGGRUND) { return b.svar({ type: 'bmcp_bro_parring', op, ...ekstra }, afsender); },
+    // Fra baggrunden venter den paa SVARET (op til 30 s; den giver det foerste svar, saa en hurtig maskine ikke venter): paa en travl maskine tog et
+    // status-svar over 400 ms, og proeven fik `undefined` («Cannot read properties of undefined (reading 'venter')»). En afsender, der IKKE er baggrunden,
+    // skal slet ikke svares: der er 400 ms nok til at se, at der intet kommer.
+    op(op, ekstra = {}, afsender = BAGGRUND, ms = afsender === BAGGRUND ? 30000 : 400) { return b.svar({ type: 'bmcp_bro_parring', op, ...ekstra }, afsender, ms); },
     status: () => b.op('status'),
     /** Hvad der blev sendt til baggrunden af en bestemt slags. */
     sendt(type) { return tilBaggrund.filter((m) => m?.type === type); },

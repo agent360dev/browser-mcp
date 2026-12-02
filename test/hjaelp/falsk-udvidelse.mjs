@@ -21,7 +21,9 @@ export const vent = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const aabne = new Set();
 after(() => { for (const x of aabne) { try { x.terminate?.(); x.close?.(); } catch {} } aabne.clear(); });
 
-export async function venteTil(f, ms = 5000, trin = 15) {
+// En ventetid er en grænse for at noget SKER (en besked, en lukning): en groen proeve venter ikke laengere, end det tager. 5 s var for lidt, naar den aegte
+// server er en egen proces paa en maskine med load 80-150 (MAALT 1/12); proever, der skal se, at noget IKKE sker, venter ikke paa den (de har egne, faste vinduer).
+export async function venteTil(f, ms = 30000, trin = 15) {
   const t0 = Date.now();
   for (;;) {
     const v = f();
@@ -96,7 +98,7 @@ export class FalskUdvidelse {
     this.send({ type: 'pair_ready' });
   }
 
-  async ventPaa(naar, ms = 5000) {
+  async ventPaa(naar, ms = 30000) {
     const pred = typeof naar === 'string' ? (m) => m.type === naar : naar;
     const m = await venteTil(() => this.mod.find(pred), ms);
     if (!m) throw new Error(`ventede forgaeves paa ${typeof naar === 'string' ? naar : 'en besked'}; modtaget: ${this.mod.map((x) => x.type || (x.method && 'cmd:' + x.method)).join(', ') || '(intet)'}`);

@@ -511,13 +511,13 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
       srv.stdout.on('data', (d) => { rest += d; let i; while ((i = rest.indexOf('\n')) > -1) { const l = rest.slice(0, i); rest = rest.slice(i + 1); try { ud.push(JSON.parse(l)); } catch {} } });
       const skriv = (o) => srv.stdin.write(JSON.stringify(o) + '\n');
       skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p', version: '0' } } });
-      assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 5000));
+      assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 40000), 'serveren svarede ikke paa initialize');   // 5 s var for lidt ved load 40-90 (MAALT 1/12)
       skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
       // Kaldet binder porten og venter inden for budgettet; de to installationer forbinder imens, og saa er svaret
       // profile-ambiguous straks.
       skriv({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_list_tabs', arguments: {} } });
       if (udvidelser) {
-        const p = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 5000))[1]);
+        const p = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 40000))[1]);
         await installation(p, 'A', { instance: I1, profile: 'arbejde' });
         await installation(p, 'B', { instance: I2, profile: 'arbejde' });
       }
@@ -674,7 +674,7 @@ async function aegteServer(env) {
   let n = 10;
   const send = (name, args = {}) => { const id = ++n; skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }); return id; };
   const svar = (id, ms = 25000) => venteTil(() => ud.find((x) => x.id === id), ms);
-  const lytter = async () => Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 5000))[1]);
+  const lytter = async () => Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 40000))[1]);
   return { srv, send, svar, lytter, fejl: () => fejl, modtagetTid: (id) => modtaget.get(id) };
 }
 
