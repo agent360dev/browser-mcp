@@ -213,6 +213,9 @@ export function lavKodeudsteder({ nu = Date.now, levetid = KODE_LEVETID_MS } = {
 
 // ── Haandtrykket ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// Raekke 188 (port-hilsen, 2/12): saa laenge venter serveren paa en ny forbindelses hilsen, foer den regnes for en udvidelse fra foer 1.28
+// (den hilser aldrig). 1.28-1.34 hilser straks i onopen; 1.35 hilser, naar protokolmodulet er hentet. Samme 3 s som R117 i index.js.
+export const HILSEN_FRIST_MS = 3000;
 const AUTH_FRIST_MS = 10000;          // en forbindelse, der har faaet en udfordring, skal svare inden for 10 s
 const PARRING_FRIST_MS = 10 * 60000;  // en forbindelse, der venter paa en kode, lukkes efter 10 min uden en besked (udvidelsen forbinder igen)
 const MAKS_PARRINGSTILBUD = 32;       // hoejst saa mange forbindelser staar med et aabent parringstilbud ad gangen (R1)
@@ -221,7 +224,7 @@ const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
 
 /**
  * Haandtrykkets tilstand pr. forbindelse bor paa `conn.parring` (null = en forbindelse, der ikke har sagt `pairing: 1`: en gammel
- * udvidelse eller en, der ikke har hilst endnu). Tilstande:
+ * udvidelse eller en, der ikke har hilst endnu - erGammel skelner dem). Tilstande:
  *   ny -> auth-sendt (serveren kender K) -> bevist
  *   ny / auth-sendt (no_key) -> tilbudt -> pub (udvidelsens nogle er kommet) -> bevis-sendt (koden er brugt til et bevis) -> bevist
  */
@@ -234,7 +237,12 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
 
   const tilstand = (c) => c.parring?.tilstand ?? null;
   const erBevist = (c) => tilstand(c) === 'bevist';
-  const erGammel = (c) => !c.parring;
+  // Har forbindelsen meldt sig: hilst, eller tavs i HILSEN_FRIST_MS siden aabningen (`since`)? En hilsen med `pairing` saetter `parring`
+  // straks (modtag), alle andre saetter `harHilst` (index.js), saa en forbindelse uden nogen af dem har ikke hilst endnu.
+  const harMeldtSig = (c) => Boolean(c.harHilst) || nu() - c.since > HILSEN_FRIST_MS;
+  // Raekke 188 (port-hilsen): `parring` er ogsaa null for en NY forbindelse, hvis hilsen ikke er laest endnu. Den er ikke gammel, foer den
+  // har meldt sig: foer da faar den ingen kommando (filtrer), og den meldes ikke som for gammel (afviste). Kaldet venter i sine genforsoeg.
+  const erGammel = (c) => !c.parring && harMeldtSig(c);
   const erUparretKlar = (c) => TILSTANDE_UPARRET_KLAR.has(tilstand(c));
 
   function send(conn, o) { try { conn.ws.send(JSON.stringify(o)); } catch {} }
@@ -432,7 +440,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   return {
     lager,
     kodeudsteder: udsteder,
-    erBevist, erGammel, erUparretKlar,
+    erBevist, erGammel, erUparretKlar, harMeldtSig,
 
     /** Den gamle besked-vej (videre) eller haandtrykket: alt paa en forbindelse koeres efter hinanden. */
     modtag(conn, msg, port, videre) {
@@ -453,6 +461,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     /**
      * Gaten (liveConnections): kun beviste forbindelser, og gamle (uden `pairing`), saa laenge maskinen ikke har fuldfoert en parring
      * OG ingen uparret, parringsklar forbindelse staar paa banen (den gaar forud for en gammel, N3). Flaget laeses ved hvert kald.
+     * En forbindelse, der ikke har hilst endnu, kommer ikke igennem (erGammel): den kan vaere en 1.35-udvidelse om et oejeblik.
      */
     filtrer(aabne) {
       const flag = lager.maskinenHarParret();
@@ -460,7 +469,11 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
       return aabne.filter((c) => erBevist(c) || (erGammel(c) && !flag && !uparret));
     },
 
-    /** Gamle forbindelser, der er afvist af gaten, og som en agent derfor ikke kan bruge (efter en fuldfoert parring eller foran en uparret). */
+    /**
+     * Gamle forbindelser, der er afvist af gaten, og som en agent derfor ikke kan bruge (efter en fuldfoert parring eller foran en uparret).
+     * En forbindelse, der ikke har hilst endnu, er ikke med: den er ikke afvist, den er ukendt (kaldet venter i stedet for at svare
+     * extension-too-old-to-pair).
+     */
     afviste(aabne) {
       const flag = lager.maskinenHarParret();
       const uparret = aabne.some(erUparretKlar);

@@ -246,7 +246,7 @@ function forbindelsesAdvarsel(bane = standardBane) {
   // laasen og noten ved foerste kommando klarer det (se sendTilBane). Advarslen gaelder kun, naar én af dem ikke kan skelnes.
   // R117 (Astra): en forbindelse, der lige er aabnet og endnu ikke har hilst, mangler sin instans, fordi hilsenen ikke er
   // kommet - den taeller foerst som «uden installation», naar den har hilst uden, eller efter 3 s uden hilsen (foer 1.28).
-  const udenInstallation = (c) => !c.instance && (c.harHilst || Date.now() - c.since > 3000);
+  const udenInstallation = (c) => !c.instance && parring.harMeldtSig(c);
   const dubletter = [...prId].filter(([id, n]) => n > 1 && live.some((c) => c.extensionId === id && udenInstallation(c)));
   if (!dubletter.length) return null;   // forskellige udvidelser: dem daekker advarOmKonflikt og provide_feedback
   return `${live.length} Browser MCP extension connections are open to this server, ` +
@@ -267,8 +267,8 @@ function medForbindelsesNote(svar, bane = standardBane) {
     bane.valgNote = '';
   }
   // 1.35 (#188, afsnit 6 raekke 3): en udvidelse uden parring tages imod, men siges i HVERT svar - ikke kun paa stderr, ikke kun én gang.
-  // En forbindelse, der lige er aabnet og ikke har hilst, tæller ikke endnu (den kan vaere en ny udvidelse om et oejeblik).
-  if (liveConnections(bane).some((c) => parring.erGammel(c) && (c.harHilst || Date.now() - c.since > 3000))) {
+  // En forbindelse, der lige er aabnet og ikke har hilst, tæller ikke endnu (den kan vaere en ny udvidelse om et oejeblik): erGammel.
+  if (liveConnections(bane).some(parring.erGammel)) {
     svar.content.push({ type: 'text', text: '\n⚠️ ' + GAMMEL_UDVIDELSE_ADVARSEL });
   }
   const a = forbindelsesAdvarsel(bane);
@@ -2180,7 +2180,7 @@ async function batchForbindelse(bane, signal) {
   for (;;) {
     const c = activeConnection(bane);
     // En udvidelse fra foer 1.28 hilser aldrig: efter 3 s uden hilsen er svaret afgjort (den melder ikke batch_safe).
-    if (c && (c.harHilst || Date.now() - c.since > 3000)) return c;
+    if (c && parring.harMeldtSig(c)) return c;
     if (Date.now() >= slut || signal?.aborted) return c;
     await ventPaaBane(bane, 250);
     stopHvisLukket(bane, false);

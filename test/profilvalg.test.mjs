@@ -592,6 +592,10 @@ test('R115 Astra 2: valgt foer sin hilsen - den foerste hilsen faerdiggoer laase
     a.ws.removeAllListeners('message');                         // ingen automatik: hilsen og svar styres her
     const tidlig = await falskUdvidelse(p, { hello: null });     // forbinder, men har ikke hilst endnu
     a.luk();
+    // Raekke 188 (port-hilsen): en sokkel uden hilsen kan foerst vaelges, naar 3 s er gaaet uden en (som en udvidelse fra foer 1.28).
+    // Den aeldes her i stedet for at vente; hilsenen, der saa kommer sent, skal stadig faerdiggoere laasen.
+    assert.ok(await venteTil(() => m.k('aabneForbindelser(standardBane).length') === 1));
+    m.k('for (const c of standardBane.connections) if (!c.harHilst) c.since -= 3001');
     assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 1));
     const svar = kald(m);
     assert.ok(await venteTil(() => tidlig.kom.length === 1), 'kaldet gik ikke til forbindelsen uden hilsen');
@@ -790,7 +794,8 @@ test('R117 Astra: ingen falsk advarsel, naar to 1.31-forbindelser forbinder foer
     const p = await port(m);
     const a = await falskUdvidelse(p, { hello: null });
     const b = await falskUdvidelse(p, { hello: null });
-    assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 2));
+    // Raekke 188 (port-hilsen): foer hilsenen er de aabne, men ikke gennem gaten.
+    assert.ok(await venteTil(() => m.k('aabneForbindelser(standardBane).length') === 2));
     a.send({ type: 'hello', extensionId: ID, version: '1.31.0', name: null, instance: I1, profile: 'arbejde' });
     await vent(50);
     b.send({ type: 'hello', extensionId: ID, version: '1.31.0', name: null, instance: I2, profile: 'hjem' });
