@@ -297,9 +297,10 @@ test('S10: et tik hvert sekund med tallene - ogsaa uden billeder; kender offscre
     await s.start();
     // Ogsaa uden billeder (en dialog staar): tikket kommer stadig.
     dialoger.set(5, { boks: { type: 'alert' }, udestaaende: new Set() });
-    await vent(450);
+    // Maalt 2/12 ved load 85-91: en fast ventetid paa 450 ms gav 2 tik i 1 af 3 koersler (timeren naaede ikke at fyre). Der ventes nu
+    // paa tre tik, hoejst 2 s: med tik hvert 100 ms kommer de langt inden; et tik, der ignorerer indstillingen (1 s), naar kun 2 og er roedt.
+    await venteTil(() => s.af('bmcp_rec_tick').length >= 3, 2000, 'tre tik med tik hvert 100 ms');
     const tik = s.af('bmcp_rec_tick');
-    assert.ok(tik.length >= 3, `${tik.length} tik paa 450 ms med tik hvert 100 ms`);
     const sidste = tik.at(-1);
     assert.equal(sidste.id, ID);
     assert.equal(sidste.stats.tab_id, 5);
