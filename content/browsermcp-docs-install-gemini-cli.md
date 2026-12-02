@@ -28,6 +28,8 @@ Add `-s user` if you want it available in every project rather than just this on
 
 > Open example.com and take a screenshot.
 
+The first time (from 1.35), your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.**
 
 ## If you would rather edit the file

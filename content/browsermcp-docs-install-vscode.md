@@ -36,6 +36,8 @@ code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent
 
 > Open example.com and take a screenshot.
 
+The first time (from 1.35), your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#now-what-things-to-actually-say)
 
 Everything below is the long version.
@@ -118,7 +120,7 @@ Paste this to Copilot Chat in Agent mode:
 
 > Open example.com and take a screenshot.
 
-If you get an image back instead of *"I don't have browser access"*, both halves are talking to each other. That is the whole test.
+If you get an image back instead of *"I don't have browser access"*, both halves are talking to each other. That is the whole test. The first time (from 1.35), a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again.
 
 ### Now what - things to actually say
 

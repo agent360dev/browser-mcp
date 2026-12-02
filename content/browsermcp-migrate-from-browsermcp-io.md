@@ -44,7 +44,7 @@ Claude:  [browser_navigate, then browser_screenshot]
 ```
 
 If you get an image back, the migration is done. If you get *"I don't have
-browser access"*, the client is still holding the old server - restart it.
+browser access"*, the client is still holding the old server - restart it. The first time (from 1.35), a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again.
 
 ## Their `0.1.3` tool names: seven are identical
 

@@ -45,6 +45,8 @@ Configured MCP servers:
 
 > Open example.com and take a screenshot.
 
+The first time (from 1.35), your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+
 ## If you would rather edit the file
 
 `qwen mcp add` writes to `~/.qwen/settings.json` by default. The same thing by hand:
