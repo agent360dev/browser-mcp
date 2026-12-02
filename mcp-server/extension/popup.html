@@ -15,6 +15,7 @@
     .section-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; margin: 10px 0 4px; font-weight: 600; }
     .sessions { display: flex; flex-direction: column; gap: 6px; }
     .session-card { padding: 8px 10px; background: #1e293b; border-radius: 8px; border-left: 3px solid; }
+    .recording { font-size: 11px; color: #fecaca; background: #450a0a; border-left: 3px solid #dc2626; border-radius: 8px; padding: 8px 10px; margin-top: 6px; }
     .session-header { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
     .session-tabs { font-size: 10px; color: #94a3b8; }
     .session-tabs div { margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -113,6 +114,7 @@
     <p id="stopError" role="alert" hidden>Could not save that. Nothing changed - try again.</p>
     <button id="resumeAll" hidden>Resume agents</button>
   </div>
+  <div class="recording" id="recording" role="status" aria-live="polite" hidden></div>
 
   <div class="setup" id="setup">
     <p><b>Already registered the server?</b> Then this is normal: the server only takes a port the first time your agent actually uses the browser. Ask it for a screenshot once, and this turns into "Connected".</p>

@@ -78,6 +78,26 @@ function renderSessions() {
 
 renderSessions();
 
+// ── #133 (S8): a recording in progress ──────────────────────────────────────
+// The service worker keeps one entry in chrome.storage.session while an agent records a tab. It shows here also for a tab in its
+// own window, which has no group to carry the mark. Plain text only: the label is the agent's and the address the page's.
+function renderRecording() {
+  const el = document.getElementById('recording');
+  if (!el || !chrome.storage || !chrome.storage.session) return;
+  try {
+    chrome.storage.session.get({ bmcpOptagelse: null }, (r) => {
+      const o = r && r.bmcpOptagelse;
+      if (!o || typeof o !== 'object') { el.hidden = true; el.textContent = ''; return; }
+      const url = String(o.url || '');
+      const since = Number.isFinite(o.since) ? new Date(o.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      el.textContent = `● Recording: ${String(o.label || 'an agent')} · ${url.length > 40 ? url.slice(0, 40) + '…' : url}` +
+        `${since ? ` (since ${since})` : ''}. Stop all agents ends it; the video keeps what was recorded.`;
+      el.hidden = false;
+    });
+  } catch (e) { /* no session storage in this context */ }
+}
+renderRecording();
+
 // ── Action Log ──────────────────────────────────────────────────────────────
 
 function renderLog() {
@@ -267,6 +287,7 @@ document.getElementById('pairedList').addEventListener('click', async (e) => {
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes && ('mcpVenter' in changes || 'mcpCount' in changes)) pairingLoop();
+    if (area === 'session' && changes && 'bmcpOptagelse' in changes) renderRecording();   // #133
   });
 } catch (e) { /* no change events in this context */ }
 pairingLoop();

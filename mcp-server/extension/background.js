@@ -306,7 +306,7 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
       const groupId = await chrome.tabs.group({ tabIds: samme.length ? samme : [tabId] });
       session.groupId = groupId;
       await chrome.tabGroups.update(groupId, {
-        title: session.label,
+        title: gruppeTitel(session),   // #133 (S8): med optagelsens maerke, hvis sessionen optager
         color: session.color,
         collapsed: false,
       });
@@ -366,6 +366,8 @@ async function releaseSession(port, gen = null) {
   netRydSession(session);
   // #132: det samme gaelder emuleringen - fanen skal ikke staa i telefonbredde, naar agenten er vaek.
   emuRydSession(session);
+  // #133: og en optagelse af sessionens fane (ogsaa med BROWSER_MCP_KEEP_TABS: forbindelsen er slut, filen lukkes hos serveren).
+  optRydSession(session);
   // Frigivelsen gaelder sessionen. En frivillig bestilling taeller kun, hvis den blev bestilt for netop denne forbindelse.
   const frivillig = behold || (frivilligtFrigivet.has(port)
     && (!bestiltFor || frivilligtFrigivet.get(port) === null || frivilligtFrigivet.get(port) === bestiltFor));
@@ -752,6 +754,7 @@ function debuggerForceDetach(tabId) {
   // #134 review: vores EGEN frakobling fyrer ikke onDetach (R108), saa optagelsen maerkes afbrudt her.
   netAfbryd(tabId, 'the debugger was detached');
   emuFrakoblet(tabId);   // #132
+  optFrakoblet(tabId);   // #133 (B3): vores egen frakobling fyrer ikke onDetach; optagelsen slutter og tilsluttes ikke igen
   if (!debuggerAttached.has(tabId)) return;
   debuggerAttached.delete(tabId);
   try {
@@ -766,6 +769,16 @@ chrome.debugger.onDetach.addListener((source, reason) => {
     // #134: optagelsen lever af debugger-forbindelsen. Det, der blev set, bliver staaende, og naeste laesning siger det.
     emuFrakoblet(source.tabId);   // #132: Chrome har glemt emuleringen; den saettes paa igen ved naeste tilkobling
     netAfbryd(source.tabId, reason === 'target_closed' ? 'the tab closed or left the web' : 'the debugger was detached' + (reason ? ` (${reason})` : ''));
+    // #133 (B3, T2): optagelsen slutter og tilsluttes ikke igen. target_closed kommer ogsaa, naar fanen gaar til chrome:// og lever (R108).
+    if (optagelse && optagelse.tabId === source.tabId) {
+      if (reason === 'target_closed') {
+        const id0 = source.tabId;
+        Promise.resolve().then(() => chrome.tabs.get(id0))
+          .then((t) => optFrakoblet(id0, t ? 'page-not-recordable' : 'tab-closed'), () => optFrakoblet(id0, 'tab-closed'));
+      } else {
+        optFrakoblet(source.tabId, 'debugger-detached');
+      }
+    }
     // #69 (1.30.3): en boks, koordinatoren kendte, er nu ukendt - ingen Closed kommer herfra.
     // R108 (Opus, maalt i Chrome): target_closed kommer OGSAA, naar fanen navigerer til chrome:// eller Chrome-butikken,
     // og fanen lever. Chrome spoerges, foer fanen regnes som lukket.
@@ -1522,6 +1535,8 @@ function standsForhaandsarbejde() {
   for (const [tabId] of [...netOptagelser]) { netAfbryd(tabId, 'the user stopped all agents'); netSluk(tabId); }   // og Network slukkes (#134 r4)
   emuRydAlle();   // #132: brugeren tager over - fanerne skal se ud, som de plejer
   for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
+  // #133: en optagelse slutter; filen beholder det optagne (offscreen skubber resten og grunden, foer forbindelsen bruges til andet).
+  if (optagelse) optagelseSlut('stopped-by-user');
 }
 pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
 chrome.storage.onChanged.addListener((aendringer, omraade) => {
@@ -1539,6 +1554,344 @@ chrome.storage.onChanged.addListener((aendringer, omraade) => {
     }).catch(() => {});
   } catch { /* intet ikon i proever */ }
 });
+
+// ── #133 optagelse: optageren (start) ────────────────────────────────────────────────────────────────────────────────
+// browser_recording: service workeren fanger billeder af SESSIONENS fane og giver dem til offscreen-dokumentet, der koder dem
+// (H.264) og skubber fragmenterne til serveren paa den forbindelse, start kom fra. Designet: DESIGN-OPTAGELSE-133.md §7 og
+// REVIEW-DESIGN-133-EFTER-MAALINGER-0212.md (B1, B3, B4, S8, S9, S10, S14).
+//  - Fangsten gaar DIREKTE til chrome.debugger.sendCommand, aldrig gennem cdpSend (B3): cdpSend tilslutter debuggeren igen. Loesnes
+//    debuggeren (brugerens Annullér, fanen lukkes), slutter optagelsen med debugger-detached og tilsluttes ikke igen.
+//  - Hoejst ÉN fangst i gang i hele browseren, frigivet foerst naar Chrome har svaret - ikke ved tidsgraensen (B1, T6).
+//  - Tempo: naeste fangst tidligst max(sidste start + 1/max_fps, sidste slut + OPT_K x sidste fangsttid). Efter en tidsgraense eller
+//    fejl fordobles ventetiden op til 10 s. Fangsten sker i den faerdige stoerrelse (clip + scale), aldrig i fuld stoerrelse (M3).
+//  - Én optagelse i browseren (v1). Fanen er sessionens aktive fane ved start; switch_tab flytter den ikke.
+//  - Ingen billeder, mens ask_user venter paa den optagne fane (B4): videoen holder sidste billede, og tiden taelles.
+//  - Et tik hvert sekund til offscreen, ogsaa uden billede (S10). Svarer offscreen, at den ikke kender optagelsen, stopper loekken.
+const OPT_K = 3;                       // tempo-reglen (B1): fangsten optager hoejst ca. 25 % af tiden
+// Tiderne i ét objekt (som NAV_FRISTER), saa proeverne kan korte dem ned uden at vente sekunder.
+const OPT_FRISTER = {
+  fangst: 10000,        // en fangst, der ikke har svaret efter dette, regnes som en tidsgraense (vinduet tegnes ikke)
+  backoffStart: 500,    // foerste tidsgraense venter 1 s, saa 2, 4, 8 og hoejst 10 s
+  backoffLoft: 10000,
+  maal: 2000,           // sidens maal (Page.getLayoutMetrics) hentes hoejst hvert 2. sekund
+  tik: 1000,
+  slut: 10000,          // saa laenge ventes paa, at offscreen har skubbet resten
+};
+const OPT_JPEG_KVALITET = 80;
+const OPT_MAERKE = '● REC';       // maerket i fanegruppens navn, mens den optager (S8)
+const OPT_GRUNDE_FRA_SERVER = new Set(['stop', 'disk-full', 'write-error', 'size-cap', 'invalid-data', 'disk-too-slow', 'start-failed',
+  'start-refused', 'server-shutdown', 'ended']);
+let optagelse = null;     // den ene optagelse i browseren (v1)
+let optSlot = null;       // den ene CDP-kommando fra optageren i hele browseren; frigives foerst, naar Chrome har svaret
+let optIFlugt = 0;        // til proeverne: kommandoer i luften nu, og det hoejeste nogensinde
+let optIFlugtMaks = 0;
+
+// Én kommando ad gangen. Svaret gives senest ved fristen; pladsen holdes, til Chrome har svaret (B1, T6).
+async function optKald(tabId, metode, p, fristMs = OPT_FRISTER.fangst) {
+  while (optSlot) await optSlot;
+  const raa = Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId }, metode, p));
+  const afgjort = raa.then(() => {}, () => {});
+  optSlot = afgjort;
+  optIFlugt++;
+  optIFlugtMaks = Math.max(optIFlugtMaks, optIFlugt);
+  afgjort.then(() => { optIFlugt--; if (optSlot === afgjort) optSlot = null; });
+  let ur;
+  const frist = new Promise((_, afvis) => {
+    ur = setTimeout(() => afvis(Object.assign(new Error(`${metode} did not answer within ${fristMs} ms`), { optFrist: true })), fristMs);
+  });
+  try { return await Promise.race([raa, frist]); } finally { clearTimeout(ur); }
+}
+
+const optAskPaaFanen = (r) => [...pendingAsks.values()].some((a) => a && a.tabId === r.tabId);
+const optDialogPaaFanen = (r) => Boolean(dialogFaner.get(r.tabId)?.boks);
+const optLige = (n) => Math.max(16, Math.round(n / 2) * 2);
+
+// Billedets kasse (S5): sidens stoerrelse i enhedspixel, passet ind i max_width x max_width med formen bevaret. Fast for hele optagelsen.
+function optKasse(maal, maxBredde) {
+  const css = maal?.cssVisualViewport;
+  if (!css?.clientWidth || !css?.clientHeight) return null;
+  const dpr = maal?.visualViewport?.clientWidth ? maal.visualViewport.clientWidth / css.clientWidth : 1;
+  const w = css.clientWidth * dpr;
+  const h = css.clientHeight * dpr;
+  const f = Math.min(1, maxBredde / w, maxBredde / h);
+  return { bredde: optLige(w * f), hoejde: optLige(h * f) };
+}
+// Fangstens clip: det synlige udsnit i CSS-pixel, skaleret saa billedet passer i kassen (M3: fang i den faerdige stoerrelse).
+function optClip(maal, kasse) {
+  const css = maal?.cssVisualViewport;
+  if (!css?.clientWidth || !css?.clientHeight) return null;
+  const dpr = maal?.visualViewport?.clientWidth ? maal.visualViewport.clientWidth / css.clientWidth : 1;
+  const skala = Math.min(1, kasse.bredde / (css.clientWidth * dpr), kasse.hoejde / (css.clientHeight * dpr)) * dpr;
+  return { x: css.pageX || 0, y: css.pageY || 0, width: css.clientWidth, height: css.clientHeight, scale: Math.round(skala * 10000) / 10000 };
+}
+
+function optVenter(r, nu = Date.now()) {
+  if (optAskPaaFanen(r)) return 'paused-for-user';
+  if (optDialogPaaFanen(r)) return 'dialog';
+  if (r.sidsteFejl && nu - (r.sidsteBillede || r.startet) > 2000) return 'covered';
+  return null;
+}
+// Venter ask_user paa fanen? Pausen regnes fra spoergsmaalets start (ask.startet), ikke fra naar loekken opdager det: loekken kan
+// sove i flere sekunder efter en langsom fangst. Kaldes af loekken, tikket og tallene.
+function optPauseTjek(r, nu = Date.now()) {
+  const asks = [...pendingAsks.values()].filter((a) => a && a.tabId === r.tabId);
+  if (asks.length) {
+    if (!r.pauseFra) r.pauseFra = Math.max(r.startet, Math.min(nu, ...asks.map((a) => (Number.isFinite(a.startet) ? a.startet : nu))));
+    return true;
+  }
+  if (r.pauseFra) { r.pauseMs += Math.max(0, nu - r.pauseFra); r.pauseFra = 0; }
+  return false;
+}
+function optStats(r, nu = Date.now()) {
+  if (!r.slutter) optPauseTjek(r, nu);
+  const sek = (ms) => Math.round(ms / 100) / 10;
+  const gaaet = Math.max(1, nu - r.startet);
+  return {
+    tab_id: r.tabId, width: r.bredde, height: r.hoejde, frames: r.billeder, capture_timeouts: r.tidsgraenser, skipped_frames: r.oversprunget,
+    paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
+    seconds_without_frames: sek(nu - (r.sidsteBillede || r.startet)),
+    fps_reached: Math.round((r.billeder / (gaaet / 1000)) * 100) / 100,
+    ...(r.foersteBillede ? { first_frame_after_s: sek(r.foersteBillede - r.startet) } : {}),
+    waiting: optVenter(r, nu),
+  };
+}
+
+// De billeder, max_fps ville have givet mellem denne fangst og den naeste, men som tempo-reglen (eller ventetiden efter en fejl)
+// springer over. status melder dem som skipped_frames: paa en tung side kan optagelsen falde til ca. ét billede hvert 4-5 s (maalt 2/12).
+function optTaelOversprungne(r, start) {
+  const plads = 1000 / r.fps;
+  r.oversprunget += Math.max(0, Math.floor((r.naeste - start) / plads + 1e-6) - 1);
+}
+
+// Sover, men vaagner, naar optagelsen slutter.
+function optSov(r, ms) {
+  return new Promise((ok) => { const ur = setTimeout(ok, Math.max(0, ms)); r.vaekkere.add(() => { clearTimeout(ur); ok(); }); });
+}
+
+async function optLoekke(r) {
+  while (!r.slutter) {
+    const vent = r.naeste - Date.now();
+    if (vent > 0) { await optSov(r, vent); continue; }
+    if (pausetNu) { await optSov(r, 250); continue; }   // «Stop all agents»: standsForhaandsarbejde afslutter optagelsen
+    // B4: mens ask_user venter paa fanen, tages intet billede. Videoen holder sidste billede; tiden taelles.
+    if (optPauseTjek(r)) { r.naeste = Date.now() + 250; continue; }
+    // M6: med en aaben JavaScript-dialog haenger fangsten. Der ventes, til dialogen er lukket; optagelsen slutter ikke af den grund.
+    if (optDialogPaaFanen(r)) { r.naeste = Date.now() + 500; continue; }
+    const start = Date.now();
+    let shot = null;
+    try {
+      if (!r.maal || start - r.maalTid > OPT_FRISTER.maal) {
+        r.maal = await optKald(r.tabId, 'Page.getLayoutMetrics', {});
+        r.maalTid = Date.now();
+      }
+      if (r.slutter) break;
+      const clip = optClip(r.maal, r);
+      if (!clip) throw new Error('the page reported no size');
+      shot = await optKald(r.tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: OPT_JPEG_KVALITET, clip });
+    } catch (e) {
+      if (e && e.optFrist) r.tidsgraenser++;
+      r.sidsteFejl = String(e?.message || e).slice(0, 200);
+      r.maal = null;   // maalene hentes igen efter en fejl (vinduet kan have skiftet stoerrelse)
+      r.backoff = Math.min(OPT_FRISTER.backoffLoft, (r.backoff || OPT_FRISTER.backoffStart) * 2);
+      r.naeste = Math.max(start + 1000 / r.fps, Date.now() + r.backoff);
+      optTaelOversprungne(r, start);
+      continue;
+    }
+    const slut = Date.now();
+    r.backoff = 0;
+    r.sidsteFejl = null;
+    r.naeste = Math.max(start + 1000 / r.fps, slut + OPT_K * (slut - start));
+    optTaelOversprungne(r, start);
+    // Et billede, der blev taget, mens et spoergsmaal kom frem paa fanen, kan vise det (B4): det kasseres. Det samme efter slut og Stop.
+    if (r.slutter || pausetNu || optPauseTjek(r) || typeof shot?.data !== 'string' || !shot.data) continue;
+    let svar = null;
+    try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
+    if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
+    if (svar && svar.ok) {
+      r.billeder++;
+      r.sidsteBillede = Date.now();
+      if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
+    }
+  }
+}
+
+async function optTik(r) {
+  if (r.slutter) return;
+  const stats = optStats(r);
+  let svar = null;
+  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_tick', id: r.id, stats }); } catch { return; }
+  if (svar && svar.kendt === false) optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r });
+}
+
+// ── Synligheden (S8): gruppens navn, en notifikation, ikonets maerke og en raekke i popuppen ──
+// ÉN funktion bygger gruppens navn; alle steder, der saetter det, bruger den (ny gruppe, set_group_label, optagelsens start og slut).
+function gruppeTitel(session) {
+  const optager = optagelse && !optagelse.slutter && optagelse.session === session;
+  return optager ? `${session.label} ${OPT_MAERKE}` : session.label;
+}
+function optOpdaterGruppe(session) {
+  if (!session || session.groupId === null || session.groupId === undefined) return;
+  Promise.resolve().then(() => chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session) })).catch(() => {});
+}
+// REC paa ikonet, mens der optages - medmindre «Stop all agents» (II) eller et spoergsmaal (!) har forrang.
+function malOptagelsesMaerke() {
+  if (!optagelse || optagelse.slutter || !optagelse.koerer || pausetNu || pendingAsks.size > 0) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'REC' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - an agent is recording a tab (Stop all agents ends it)' });
+  } catch { /* intet ikon i proever */ }
+  return true;
+}
+function malMaerkeEfterOptagelse() {
+  if (pendingAsks.size > 0) return;   // spoergsmaalets ! staar; det rydder selv op
+  try {
+    chrome.action.setTitle({ title: '' });
+    const antal = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;
+    chrome.action.setBadgeText({ text: antal > 0 ? String(antal) : '' });
+    chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+  } catch { /* intet ikon i proever */ }
+  malPauseMaerke();
+}
+function optSynligStart(r, tab) {
+  optOpdaterGruppe(r.session);
+  malOptagelsesMaerke();
+  Promise.resolve(chrome.notifications.create(`bmcp-rec-${r.id}`, {
+    type: 'basic', iconUrl: 'icons/icon-128.png', title: `${r.session.label} is recording a tab`,
+    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to a video file on this computer. ` +
+      'It ends when the agent stops it, or when you click Stop all agents in the Browser MCP popup.',
+    priority: 0, silent: true,
+  })).catch(() => {});
+  Promise.resolve(chrome.storage.session.set({ bmcpOptagelse: { label: r.session.label, tab_id: r.tabId,
+    url: String(tab.url || '').slice(0, 200), since: r.startet } })).catch(() => {});
+}
+function optSynligSlut(r) {
+  optOpdaterGruppe(r.session);
+  malMaerkeEfterOptagelse();
+  Promise.resolve(chrome.notifications.clear(`bmcp-rec-${r.id}`)).catch(() => {});
+  Promise.resolve(chrome.storage.session.set({ bmcpOptagelse: null })).catch(() => {});
+}
+
+// Afslutter optagelsen (foerste grund vinder). Offscreen faar grunden og skubber resten, foer svaret kommer - medmindre det var
+// offscreen selv, der sluttede (fraOffscreen). Pladsen i browseren frigives, naar offscreen har svaret (eller efter 10 s).
+function optagelseSlut(grund, { fraOffscreen = false, r = optagelse } = {}) {
+  if (!r) return Promise.resolve(null);
+  if (r.slutter) return r.slutLoefte;
+  r.slutter = true;
+  r.grund = grund;
+  clearInterval(r.tik);
+  clearTimeout(r.varighedsUr);
+  try { chrome.debugger.onEvent.removeListener(optSidenFaldt); } catch { /* ingen lytter */ }
+  for (const v of r.vaekkere) { try { v(); } catch { /* sovet faerdig */ } }
+  r.vaekkere.clear();
+  if (r.pauseFra) { r.pauseMs += Date.now() - r.pauseFra; r.pauseFra = 0; }
+  r.slutLoefte = (async () => {
+    let svar = null;
+    if (!fraOffscreen && r.koerer) {
+      let ur;
+      try {
+        svar = await Promise.race([
+          chrome.runtime.sendMessage({ type: 'bmcp_rec_end', id: r.id, reason: grund, stats: optStats(r) }),
+          new Promise((ok) => { ur = setTimeout(() => ok(null), OPT_FRISTER.slut); }),
+        ]);
+      } catch { svar = null; } finally { clearTimeout(ur); }
+    }
+    if (optagelse === r) optagelse = null;
+    if (r.koerer) optSynligSlut(r);
+    // S9: en ventende opdatering ventede paa optagelsen.
+    if (opdateringVenter && kommandoerIGang === 0) planlaegOpdatering(OPDATERING_STILLE_MS);
+    return svar;
+  })();
+  return r.slutLoefte;
+}
+
+// Slutvejene, der ikke er et kald: fanen lukkes, debuggeren loesnes, siden gaar ned, sessionen frigives, «Stop all agents».
+function optFaneLukket(tabId) { if (optagelse && optagelse.tabId === tabId) optagelseSlut('tab-closed'); }
+function optFrakoblet(tabId, grund = 'debugger-detached') { if (optagelse && optagelse.tabId === tabId) optagelseSlut(grund); }
+function optRydSession(session) { if (optagelse && optagelse.session === session) optagelseSlut('session-released'); }
+function optSidenFaldt(kilde, metode) {
+  if (metode === 'Inspector.targetCrashed' && optagelse && kilde && kilde.tabId === optagelse.tabId) optagelseSlut('tab-crashed');
+}
+// En genstartet service worker har ingen optagelse i hukommelsen: popuppens raekke ryddes (offscreen afslutter selv efter 10 s uden tik).
+Promise.resolve().then(() => chrome.storage.session.set({ bmcpOptagelse: null })).catch(() => {});
+
+const OPT_IKKE_OPTAGBAR = /^(about|chrome|chrome-extension|chrome-search|chrome-untrusted|devtools|edge|view-source):/i;
+
+async function optagelseStart(port, params) {
+  const id = typeof params.id === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(params.id) ? params.id : null;
+  if (!id) return { ok: false, error: 'invalid-argument', sent: false, note: 'The recording has no valid id. Nothing was recorded.' };
+  if (optagelse) {
+    return { ok: false, error: 'recording-running', sent: false,
+      note: `A recording is already running in this browser (${optagelse.session?.label || 'another session'}). One recording at a time: ` +
+        'stop it first. Nothing was recorded.' };
+  }
+  const tal = (v, standard, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : standard);
+  const session = getSession(port);
+  // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
+  const r = { id, port, session, gen: session.gen ?? null, tabId: null, fps: tal(params.max_fps, 2, 0.1, 2),
+    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1280)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
+    bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
+    sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,
+    koerer: false, grund: null, tik: null, varighedsUr: null, slutLoefte: null };
+  optagelse = r;
+  const afvis = (svar) => { if (optagelse === r) optagelse = null; return { sent: false, ...svar }; };
+  // S14: kun sessionens aktive fane, og der oprettes ingen fane (getSessionTab ville lave en tom about:blank).
+  const tabId = session.activeTabId;
+  const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  if (!tab) {
+    return afvis({ ok: false, error: 'no-active-tab', note: 'This session has no active tab to record. Open the page with ' +
+      'browser_navigate (or pick a tab with browser_switch_tab) first. Nothing was recorded, and no tab was opened.' });
+  }
+  const adresse = String(tab.url || tab.pendingUrl || '');
+  if (!adresse || OPT_IKKE_OPTAGBAR.test(adresse)) {
+    const art = adresse ? adresse.split(':')[0] : 'an empty';
+    return afvis({ ok: false, error: 'page-not-recordable', tab_id: tab.id,
+      note: `Cannot record ${art}: pages — navigate to a real page first. Nothing was recorded.` });
+  }
+  r.tabId = tab.id;
+  try {
+    await debuggerAttach(tab.id);
+    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, 5000);
+    const kasse = optKasse(maal, r.maxBredde);
+    if (!kasse) throw new Error('the page reported no size');
+    r.bredde = kasse.bredde; r.hoejde = kasse.hoejde; r.maal = maal; r.maalTid = Date.now();
+  } catch (e) {
+    return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id,
+      note: `The extension could not start recording the tab (${String(e?.message || e).slice(0, 200)}). Nothing was recorded.` });
+  }
+  if (r.slutter) return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id, note: `The recording ended before it started (${r.grund}).` });
+  // Offscreen-dokumentet koder og skubber paa den forbindelse, start kom fra (port + generation). Det tjekker selv, at den er bevist.
+  let klar = null;
+  try {
+    klar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
+  } catch (e) { klar = { ok: false, error: 'recording-failed', note: `The extension's bridge did not answer (${String(e?.message || e).slice(0, 160)}).` }; }
+  if (!klar || klar.ok !== true) {
+    return afvis({ ok: false, error: typeof klar?.error === 'string' ? klar.error : 'recording-failed', tab_id: tab.id,
+      note: typeof klar?.note === 'string' ? klar.note : 'The extension could not start the video encoder. Nothing was recorded.' });
+  }
+  if (r.slutter) return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id, note: `The recording ended before it started (${r.grund}).` });
+  // Inspector.targetCrashed kommer kun med domaenet slaaet til (fanen gaar ned: tab-crashed). Ingen fare, hvis det fejler.
+  optKald(tab.id, 'Inspector.enable', {}, 5000).catch(() => {});
+  // Lytteren findes kun, mens der optages (ellers ville hver haendelse fra hver fane gaa gennem den).
+  if (!chrome.debugger.onEvent.hasListener(optSidenFaldt)) chrome.debugger.onEvent.addListener(optSidenFaldt);
+  r.koerer = true;
+  r.startet = Date.now();
+  r.tik = setInterval(() => { optTik(r).catch(() => {}); }, OPT_FRISTER.tik);
+  r.varighedsUr = setTimeout(() => optagelseSlut('max-duration', { r }), r.varighedS * 1000);
+  optSynligStart(r, tab);
+  optLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
+  return { ok: true, recording: true, id, tab_id: tab.id, width: r.bredde, height: r.hoejde };
+}
+
+async function optagelseStop(params) {
+  const r = optagelse;
+  if (!r || (typeof params.id === 'string' && params.id !== r.id)) {
+    return { ok: false, error: 'not-recording', sent: false, note: 'No recording with this id is running in the extension.' };
+  }
+  const grund = typeof params.reason === 'string' && OPT_GRUNDE_FRA_SERVER.has(params.reason) ? params.reason : 'stop';
+  await optagelseSlut(grund, { r });
+  return { ok: true, recording: false, id: r.id, reason: r.grund, ...optStats(r) };
+}
+// ── #133 optagelse: optageren (slut) ─────────────────────────────────────────────────────────────────────────────────
 
 // tabId -> { aktiv, ejer (sessionens objekt), startet, brugt, naeste, poster: [], vedRid: Map, droppet, afbrudt, afbrudtVed }
 // Posterne rummer KUN rensede adresser og headere. Ingen kroppe.
@@ -2522,6 +2875,7 @@ async function hydrerSessionerRaat() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  optFaneLukket(tabId);   // #133: den optagne fane er lukket
   emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
   dialogFaneMistet(tabId, true);
@@ -5737,6 +6091,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     parringVenter = Number(msg.venter) || 0;
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
     if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
+    if (malOptagelsesMaerke()) { /* #133: en optagelse koerer: REC, medmindre et spoergsmaal (!) staar */ } else
     if (malParringsMaerke(count)) { /* en parring venter paa en kode og ingen forbindelse er bevist: PAIR i stedet for antallet */ } else
     if (count > 0) {
       chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
@@ -9817,6 +10172,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
     }
 
+    case 'recording': {
+      // #133 browser_recording. Serveren svarer selv paa status; her kommer start og stop (ogsaa et stop, serveren sender, naar den
+      // selv har afsluttet: disk, loft, data).
+      if (params.action === 'start') return await optagelseStart(port, params);
+      if (params.action === 'stop') return await optagelseStop(params);
+      return { ok: false, error: 'invalid-action', sent: false, note: 'action must be "start" or "stop".' };
+    }
+
     case 'pdf': {
       // 1.35: gem siden som PDF - det, «Print → Save as PDF» giver, uden dialogen. Udvidelsen kan ikke skrive filer; den
       // sender dataene, og SERVEREN skriver dem, efter samme regler som skaermbilledets sti (arbejdsmappen, ingen links,
@@ -10285,13 +10648,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
           chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
-          malPauseMaerke();
+          malPauseMaerke() || malOptagelsesMaerke();   // #133: REC vender tilbage, naar spoergsmaalet er besvaret
           notifKlar.then(() => chrome.notifications.clear(notifId)).catch(() => {});
           resolve(result);
         };
         timer = setTimeout(() => finish({ acknowledged: false, action: 'timeout', values: {} }), timeout);
       });
-      const ask = { tabId: tab.id, spec, finish, origin };
+      const ask = { tabId: tab.id, spec, finish, origin, startet: Date.now() };   // #133: startet - optagelsens pause regnes herfra
       pendingAsks.set(askId, ask);
 
       try {
@@ -10445,7 +10808,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       let anvendt = false;
       if (session.groupId != null) {
-        try { await chrome.tabGroups.update(session.groupId, { title: session.label, color: session.color }); anvendt = true; }
+        try { await chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session), color: session.color }); anvendt = true; }
         catch { /* gruppen er vaek; naeste gruppe tegnes med navnet */ }
       }
       persistSessions();
@@ -10692,6 +11055,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
 
     case 'reload_extension': {
       // MCP server signals that extension files were updated via npx
+      // #133 (S9): en koerende optagelse afsluttes foerst med extension-update, saa filen har det optagne.
+      if (optagelse) await optagelseSlut('extension-update');
       // Reload after a short delay to allow response to be sent
       setTimeout(() => chrome.runtime.reload(), 500);
       return { ok: true, message: 'Extension reloading in 500ms' };
@@ -10967,6 +11332,13 @@ chrome.runtime.onInstalled.addListener(async (detaljer) => {
   genbygOffscreen().catch(console.error);
 });
 
+// #133 (browser_recording): staar efter hovedlytteren - test/beskeder.test.mjs laeser den FOERSTE onMessage-lytter som mcp_command-lytteren.
+// #133: offscreen sluttede selv (koderen, forbindelsen, serveren holdt ikke trit): loekken stopper, og synligheden ryddes.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type !== 'bmcp_rec_ended' || !erFraEgetOffscreen(sender)) return;
+  if (optagelse && optagelse.id === msg.id) optagelseSlut(typeof msg.reason === 'string' ? msg.reason : 'ended', { fraOffscreen: true });
+});
+
 // ── Butiksopdatering, der venter paa tomgang ────────────────────────────────
 // MAALT 28/11-2026 i en rigtig Chrome: butikken udleverede 1.33.0 fra 06.15, Chrome hentede den 07.18.35 og lagde den i
 // «idle_install_info» med delay_install_reason 2 (vent paa tomgang) - og koerte stadig 1.31.0 over fire timer senere. Broen
@@ -11001,6 +11373,8 @@ async function opdaterVedTomgang() {
     opdateringVenter = true;
   }
   if (kommandoerIGang > 0) return false;   // kommandoSlut planlaegger naeste forsoeg
+  // #133 (S9): en koerende optagelse taeller som arbejde (hoejst en time). optagelseSlut planlaegger naeste forsoeg.
+  if (optagelse) return false;
   const stille = Date.now() - sidsteKommandoSlut;
   if (stille < OPDATERING_STILLE_MS) { planlaegOpdatering(OPDATERING_STILLE_MS - stille); return false; }
   clearTimeout(opdateringsUr);
