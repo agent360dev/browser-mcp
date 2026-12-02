@@ -9650,6 +9650,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R109 (Opus 2e): en kendt, aaben boks kan ikke besvares af vaerktoejerne efter frakoblingen (Chrome viser den ikke
       // til en ny debugger, maalt F7) - svaret siger det.
       const kendtBoks = dialogFaner.get(tab.id)?.boks || null;
+      optFrakoblet(tab.id);   // #133 (review F3): en optagelse af fanen slutter (debugger-detached), som beskrivelsen siger
       try { await chrome.debugger.detach({ tabId: tab.id }); } catch {}
       // R108 (Astra 4): Chrome sender intet onDetach for vores egen frakobling, saa dialogtilstanden ugyldiggoeres her.
       debuggerAttached.delete(tab.id);

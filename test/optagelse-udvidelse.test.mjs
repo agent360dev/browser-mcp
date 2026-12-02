@@ -412,7 +412,7 @@ const SLUTVEJE = [
   ['brugeren annullerer debuggerens bjaelke (T2)', 'debugger-detached', (s) => s.u.fyr('debugger.onDetach', { tabId: 5 }, 'canceled_by_user')],
   ['fanen gaar til chrome:// (target_closed, fanen lever)', 'page-not-recordable', (s) => s.u.fyr('debugger.onDetach', { tabId: 5 }, 'target_closed')],
   ['target_closed, og fanen er vaek', 'tab-closed', (s) => { s.faner.delete(5); return s.u.fyr('debugger.onDetach', { tabId: 5 }, 'target_closed'); }],
-  ['vores egen frakobling (browser_reattach_debugger)', 'debugger-detached', (s) => s.u.hent('debuggerForceDetach')(5)],
+  ['vores egen frakobling (debuggerForceDetach, fx naar sessionen frigives)', 'debugger-detached', (s) => s.u.hent('debuggerForceDetach')(5)],
   ['siden gaar ned', 'tab-crashed', (s) => s.u.fyr('debugger.onEvent', { tabId: 5 }, 'Inspector.targetCrashed', {})],
   ['«Stop all agents»', 'stopped-by-user', (s) => s.u.fyr('storage.onChanged', { bmcpPauset: { newValue: { siden: Date.now() } } }, 'local')],
   ['sessionen frigives (forbindelsen er slut)', 'session-released', (s) => s.u.hent('releaseSession')(PORT, 'g-1')],
@@ -436,6 +436,25 @@ for (const [hvad, grund, udloes] of SLUTVEJE) {
     } finally { await s.ryd(); }
   });
 }
+
+test('F3: browser_reattach_debugger afslutter optagelsen med debugger-detached (vaerktoejets egen vej), og loekken fanger ikke videre', async () => {
+  // Beskrivelsen lover, at optagelsen slutter, naar debuggeren loesnes. reattach_debugger loesner den selv (Chrome sender intet onDetach
+  // for vores egen frakobling), saa uden et kald her optog den videre med et hul. Vaerktoejet tilslutter selv igen - kun den ene gang.
+  const s = sele();
+  try {
+    await s.start();
+    await venteTil(() => s.fangster.length >= 1, 2000, 'foerste fangst');
+    const attach = s.attach();
+    const svar = await s.u.hent('dispatch')(PORT, 'reattach_debugger', {});
+    assert.equal(svar.reattached, true);
+    await venteTil(() => s.af('bmcp_rec_end').length === 1 && !s.optager(), 2000, 'slut med debugger-detached');
+    assert.equal(s.af('bmcp_rec_end')[0].reason, 'debugger-detached');
+    const n = s.fangster.length;
+    await vent(700);
+    assert.ok(s.fangster.length <= n + 1, 'loekken blev ved med at fange efter reattach');
+    assert.equal(s.attach(), attach + 1, 'kun vaerktoejets egen tilslutning');
+  } finally { await s.ryd(); }
+});
 
 test('max_duration_s: optagelsen slutter med max-duration', async () => {
   const s = sele();
