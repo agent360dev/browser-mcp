@@ -154,23 +154,30 @@ test('stiens regler og tallene afgoeres, foer noget sendes; intet oprettes', { t
     writeFileSync(join(arbejd, 'findes.mp4'), 'gammel');
     mkdirSync(join(arbejd, 'mappe.mp4'));
     symlinkSync(ude, join(arbejd, 'ud'));
+    // Svaret er JSON med beskrivelsens fejlkoder (e2e 2/12: en fil, der fandtes, gav ren tekst «Error: A file already exists»).
     const tilfaelde = [
-      [{ action: 'start' }, /path is required/],
-      [{ action: 'start', path: 'x.mov' }, /must end in \.mp4/],
-      [{ action: 'start', path: '../x.mp4' }, /inside the working directory/],
-      [{ action: 'start', path: 'ud/x.mp4' }, /inside the working directory/],
-      [{ action: 'start', path: 'findes.mp4' }, /already exists/],
-      [{ action: 'start', path: 'mappe.mp4' }, /is a folder/],
-      [{ action: 'start', path: '~/x.mp4' }, /not expanded/],
-      [{ action: 'start', path: 'a\0b.mp4' }, /NUL/],
-      [{ action: 'start', path: 'ok.mp4', max_fps: 'hurtigt' }, /max_fps must be a number/],
-      [{ action: 'start', path: 'ok.mp4', max_duration_s: 0 }, /max_duration_s must be a number/],
-      [{ action: 'begin', path: 'ok.mp4' }, /action must be/],
+      [{ action: 'start' }, 'invalid-argument', /path is required/],
+      [{ action: 'start', path: 'x.mov' }, 'invalid-argument', /must end in \.mp4/],
+      [{ action: 'start', path: '../x.mp4' }, 'invalid-argument', /inside the working directory/],
+      [{ action: 'start', path: 'ud/x.mp4' }, 'invalid-argument', /inside the working directory/],
+      [{ action: 'start', path: 'findes.mp4' }, 'file-exists', /already exists/],
+      [{ action: 'start', path: 'mappe.mp4' }, 'invalid-argument', /is a folder/],
+      [{ action: 'start', path: '~/x.mp4' }, 'invalid-argument', /not expanded/],
+      [{ action: 'start', path: 'a\0b.mp4' }, 'invalid-argument', /NUL/],
+      [{ action: 'start', path: `${'n'.repeat(300)}.mp4` }, 'invalid-argument', /longer than 255/],
+      [{ action: 'start', path: 'C:\\x.mp4' }, 'invalid-argument', /Windows path/],
+      [{ action: 'start', path: 'findes.mp4/x.mp4' }, 'invalid-argument', /is a file, not a folder/],
+      [{ action: 'start', path: 'ok.mp4', max_fps: 'hurtigt' }, 'invalid-argument', /max_fps must be a number/],
+      [{ action: 'start', path: 'ok.mp4', max_duration_s: 0 }, 'invalid-argument', /max_duration_s must be a number/],
+      [{ action: 'begin', path: 'ok.mp4' }, 'invalid-action', /action must be/],
     ];
-    for (const [args, moenster] of tilfaelde) {
+    for (const [args, kode, moenster] of tilfaelde) {
       const r = await s.kald('browser_recording', args);
       assert.equal(r.isError, true, `${JSON.stringify(args)} blev ikke afvist`);
-      assert.match(r.tekst, moenster, JSON.stringify(args));
+      assert.equal(r.json?.error, kode, `${JSON.stringify(args)}: ${r.tekst}`);
+      assert.equal(r.json.ok, false);
+      if (kode !== 'invalid-action') assert.equal(r.json.sent, false, `${JSON.stringify(args)}: sent`);
+      assert.match(r.json.note, moenster, JSON.stringify(args));
     }
     assert.equal(u.optagelsesKald().length, 0, 'en afvist start naaede udvidelsen');
     assert.equal(readFileSync(join(arbejd, 'findes.mp4'), 'utf8'), 'gammel');

@@ -1879,7 +1879,8 @@ function filStiTjek(args, t) {
     forfader = dirname(forfader);
   }
   if (args.overwrite !== true && st && st.isFile() && st.nlink === 1) {
-    throw new Error(`A file already exists at ${oensket}, and ${t.ingenLille}. Pass overwrite: true to replace it, or choose another name.`);
+    // kode: optagelsen svarer JSON med fejlkoden file-exists (PDF'en bruger kun teksten).
+    throw Object.assign(new Error(`A file already exists at ${oensket}, and ${t.ingenLille}. Pass overwrite: true to replace it, or choose another name.`), { kode: 'file-exists' });
   }
 }
 
@@ -1978,7 +1979,12 @@ function stiTjek(name, method, args) {
   // maal, der findes, men ikke er en almindelig fil - en navngiven pipe fik ellers skrivningen til at fryse hele serveren.
   if (name === 'browser_pdf') filStiTjek(args, PDF_STI);
   // #133: optagelsens fil har PDF'ens regler (afgjort FOER Chrome optager noget), med .mp4. Kun start har en sti.
-  if (name === 'browser_recording' && args && args.action === 'start') filStiTjek(args, OPTAGELSE_STI);
+  // Optagelsen svarer JSON med beskrivelsens fejlkoder (e2e 2/12: en fil, der fandtes, gav ren tekst og aldrig file-exists).
+  if (name === 'browser_recording' && args && args.action === 'start') {
+    try { filStiTjek(args, OPTAGELSE_STI); } catch (e) {
+      return jsonFejl({ ok: false, error: e?.kode === 'file-exists' ? 'file-exists' : 'invalid-argument', sent: false, note: String(e?.message || e) });
+    }
+  }
   return null;
 }
 
