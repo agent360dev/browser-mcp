@@ -381,12 +381,22 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
 
   async function trin(conn, msg, port, videre) {
     const p = conn.parring;
-    if (conn.ws.readyState !== 1) return;
     // Efter beviset er det de gamle beskeder igen (fuld hilsen, aftryk, svar). En fuld hilsen skal baere samme instans.
+    // Raekke 188: en BEVIST forbindelses besked, der allerede er modtaget, behandles ogsaa, selv om forbindelsen lukker imens. Beskederne
+    // staar i koeen (p.koe), og kommer en besked og klientens lukkeramme i samme stykke, er soklen CLOSING, naar koeen naar beskeden. Det
+    // ramte `terminate`: udvidelsen sender den og kalder straks ws.close(), og serveren slap aldrig porten. Beskeden er modtaget fra en
+    // forbindelse, der HAR bevist noeglen; at den lukker bagefter, goer den ikke mindre aegte. Her sendes intet til soklen (videre
+    // svarer ikke paa den), og haandtrykkets egne trin (nedenfor) er ikke naaet.
     if (p.tilstand === 'bevist') {
       if (msg.type === 'hello' && !conn.harHilst && msg.instance !== p.instans) return luk(conn, 'the full hello names another installation');
       return videre(msg);
     }
+    // Alle andre tilstande taber beskeden, naar soklen ikke er aaben. Det er linjens egentlige opgave, og den bliver: et haandtryk, der
+    // er halvt lukket, maa ikke fortsaette. pair_confirm fra en forbindelse, der allerede gik, ville bruge den ene kode og skrive en
+    // noegle, udvidelsen aldrig faar at vide om (og erstatte en gammel); en hilsen ville starte et haandtryk (noegler, frist, plads i
+    // `ventende`) med en sokkel, der ikke kan svare; pair_ready og auth_e ville rykke en doed forbindelse frem. Intet af det er noget
+    // at vinde for en forbindelse, der er vaek, og udvidelsen gentager det paa den naeste (den gemmer foerst noeglen efter kvitteringen).
+    if (conn.ws.readyState !== 1) return;
     switch (msg.type) {
       case 'hello':
         if (p.tilstand === 'ny') {

@@ -827,7 +827,8 @@ function createWSS(bane, port = BASE_PORT) {
     // 1.35 (#188, del 2a): beskederne gaar foerst gennem parringens haandtryk (parring.modtag). En forbindelse, der ikke har sagt
     // `pairing: 1`, faar sin besked straks videre hertil (en gammel udvidelse, uaendret); en, der har, faar kun haandtrykkets
     // beskeder igennem, indtil den har bevist noeglen - og saa de gamle (fuld hilsen, aftryk, svar) bagefter.
-    const gammelBesked = (msg) => {
+    // `aktivVedModtagelse`: var afsenderen den aktive forbindelse, DA beskeden kom (kun udregnet for terminate, se ws.on('message')).
+    const gammelBesked = (msg, aktivVedModtagelse = false) => {
       // Identitets-haandtryk fra offscreen-dokumentet (v1.28+).
       if (msg.type === 'hello') {
         // 1.31 (S2): en ny hilsen paa en sokkel, der allerede har hilst, er en OMDOEBNING (popuppen). Kun betegnelsen
@@ -904,7 +905,8 @@ function createWSS(bane, port = BASE_PORT) {
           process.stderr.write('[MCP] terminate ignored - no valid handshake\n');
           return;
           }
-        if (activeConnection(bane) !== conn) {
+        // #188 (raekke 188): er soklen allerede CLOSING, gaelder svaret fra modtagelsen (ws.on('message')): activeConnection ser kun aabne.
+        if (conn.ws.readyState === 1 ? activeConnection(bane) !== conn : !aktivVedModtagelse) {
           process.stderr.write('[MCP] terminate ignoreret - kom fra en inaktiv udvidelses-forbindelse\n');
           return;
         }
@@ -940,7 +942,15 @@ function createWSS(bane, port = BASE_PORT) {
       // 26/9: `null` er gyldig JSON, og `null.type` kastede inde i lytteren - serveren doede af fire
       // tegn fra en sokkel der aldrig hilste. Kun objekter er beskeder.
       if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
-      parring.modtag(conn, msg, port, gammelBesked);
+      // #188 (raekke 188): udvidelsen sender terminate og kalder straks ws.close(), og beskeden staar i koeen (parring.modtag), til
+      // lukkerammen har gjort soklen CLOSING. En CLOSING sokkel er ikke aaben, og activeConnection ser kun aabne: den var aldrig den
+      // aktive, og terminate blev smidt vaek, saa porten aldrig blev sluppet. Derfor stilles «er afsenderen den aktive?» for terminate
+      // HER, mens soklen er aaben; terminate-grenen bruger svaret, naar soklen er lukket (aaben: spoergsmaalet nu, som foer). En
+      // uparret forbindelse er ikke aktiv, og parring.js lader kun en BEVIST forbindelses besked komme hertil efter lukningen.
+      // Spoergsmaalet stilles KUN for en bevist forbindelse: activeConnection VAELGER ogsaa (den laaser banens forbindelse), og et
+      // program, der ikke har bevist noeglen, maa ikke kunne udloese det valg ved at sende `terminate`.
+      const aktivVedModtagelse = msg.type === 'terminate' && parring.erBevist(conn) ? activeConnection(bane) === conn : false;
+      parring.modtag(conn, msg, port, (m) => gammelBesked(m, aktivVedModtagelse));
     });
 
     // ── En doed socket skal AFVISE de kald der var undervejs (MAALT 23/8) ──────
