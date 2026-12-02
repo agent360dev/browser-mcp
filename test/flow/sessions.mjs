@@ -123,7 +123,8 @@ const kald = async (s, navn, args = {}, ms) => {
 // ── rapportering ────────────────────────────────────────────────────────────
 const fejl = [];
 async function proev(navn, fn) {
-  try { const note = await fn(); console.log(`  ✓ ${navn.padEnd(46)} ${note || ''}`); }
+  // Review F5 (2/12): et sprunget tjek er ikke bestaaet og faar ikke et flueben.
+  try { const note = await fn(); console.log(note === 'sprunget' ? `  – ${navn.padEnd(46)} SPRUNGET (ikke maalt)` : `  ✓ ${navn.padEnd(46)} ${note || ''}`); }
   catch (e) { fejl.push([navn, e.message]); console.log(`  ✗ ${navn.padEnd(46)}\n      → ${e.message.split('\n')[0].slice(0, 190)}`); }
 }
 const skal = (b, m) => { if (!b) throw new Error(m); };
@@ -248,8 +249,13 @@ try {
     // Naar det fejler, staar det, serveren selv sagde om forbindelsen og om terminate - ellers maa den naeste gaette, om beskeden blev sendt eller afvist.
     const hvadServerenSagde = () => s.log.join('').split('\n').filter(l => /connected|disconnect|terminate|frigiver|ignor|Afviser|Pairing|ADVARSEL/.test(l))
       .map(l => l.replace('[MCP] ', '').trim()).slice(-8).join(' | ') || '(intet)';
-    if (!sluppet() && s.p.exitCode === null) console.log(`      chrome.tabs.remove: ${fjernet.join(', ')}\n      serveren sagde: ${hvadServerenSagde()}\n      hele serverloggen:\n${s.log.join('').split('\n').map(l => '        ' + l).join('\n')}`);
-    skal(sluppet() || s.p.exitCode !== null,
+    // Review F5 (2/12): kun loglinjen «frigiver port» er bestaaet. En server, der doede (exitCode sat), har ogsaa sluppet porten, men
+    // siden f215665e skal den leve videre - et nedbrud er en regression, ikke et «sluppet».
+    const doede = (s.p.exitCode !== null && s.p.exitCode !== 0) || s.p.signalCode !== null;
+    if (!sluppet() || doede) console.log(`      chrome.tabs.remove: ${fjernet.join(', ')}\n      serveren sagde: ${hvadServerenSagde()}\n      exitCode: ${s.p.exitCode} signal: ${s.p.signalCode}\n      hele serverloggen:\n${s.log.join('').split('\n').map(l => '        ' + l).join('\n')}`);
+    skal(!doede, `serveren doede (exitCode ${s.p.exitCode}), da et menneske lukkede sidste fane - den skal slippe porten og leve videre. ` +
+      `Serveren: ${hvadServerenSagde()}`);
+    skal(sluppet(),
       'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger. ' +
       `chrome.tabs.remove: ${fjernet.join(', ')}. Serveren: ${hvadServerenSagde()}`);
     s.doedAfTerminate = true;
