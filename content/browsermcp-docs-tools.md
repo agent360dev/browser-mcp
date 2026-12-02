@@ -1,6 +1,6 @@
 # Tools
 
-Browser MCP exposes **46 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
+Browser MCP exposes **47 tools** to the connected agent. Page and tab tools act on the session's own tabs, inside its own tab group: the tab it last used, or a tab or frame it targets explicitly. `browser_fetch` sends its request from the extension in the background, without a tab, and `browser_about` and `browser_provide_feedback` are answered by the local server. From 1.33 every tool that reaches the browser also takes `partition`, the id of a partition from `browser_partition`, so parallel agents in one chat each work in their own tab group. The browser work runs in your Chrome through the Browser MCP extension - no headless browser, no Playwright binary.
 
 ---
 
@@ -68,13 +68,14 @@ The list below is what the client has to choose from.
 | `browser_set_local_storage` | Write a `localStorage` key/value pair on the current page. |
 | `browser_console_logs` | Return recent `console.log`/`warn`/`error` messages captured from the page. |
 
-## Files - 3 tools
+## Files - 4 tools
 
 | Tool | Description |
 |---|---|
 | `browser_upload_file` | Upload file(s) to an `<input type="file">` via the Chrome Debugger API - no OS file dialog needed. Files must be regular files inside the folder your agent's server runs in; anything else is refused. Chrome only hands a file to the page when "Allow access to file URLs" is on for the Agent360 Browser MCP extension (off by default for Chrome Web Store installs); the switch also lets the extension open any local file as a page, so turning it on is your call. A "Not allowed" error from the handoff is reported as `file-access-off` unless Chrome confirms that file access is on. |
 | `browser_drop_file` | Upload into a drag-drop zone by using the target itself if it is a file input, then a hidden file input inside it; with none it clicks the target and intercepts the native file chooser. Other file inputs on the page do not get the file - the error lists them instead, each with a selector when it has one. The answer describes the input used, and says `cleared_by_page` when the page emptied the field after its change handler saw the file - check the page before attaching again. Use when `browser_upload_file` finds no input. Needs the same switch as `browser_upload_file`. Files must be regular files inside the folder your agent's server runs in; anything else is refused. |
 | `browser_pdf` | From 1.35: save the current tab as a PDF file, the way Chrome's Print → Save as PDF does, without the dialog and without headers or footers. `path` is required, must end in `.pdf` and stay inside the working directory (also through links); an existing file is only replaced with `overwrite: true`. `format`, `landscape`, `scale`, `page_ranges`, `print_background` and `prefer_css_page_size` are optional. |
+| `browser_recording` | From 1.35: record the session's tab as a video file (MP4, H.264, no sound), without bringing Chrome forward. `start` records the tab that is the session's active tab at that moment, and only that tab; `status` shows how far it has come; `stop` finishes the file. `path` is required for `start`, must end in `.mp4` and stay inside the working directory (also through links); an existing file is only replaced with `overwrite: true`. `max_fps` (default 2, at most 2), `max_width` (default 1280, at most 1280) and `max_duration_s` (default 600, at most 3600) set the limits. The file is written in pieces and stays playable if the recording ends early; it ends on stop, at `max_duration_s`, at 500 MB, when the tab closes, or on Stop all agents, and stop and status give the reason. The answer holds only numbers and the path, never pictures. One recording at a time. |
 
 ## Network - 4 tools
 
@@ -100,7 +101,7 @@ The list below is what the client has to choose from.
 ## Frequently asked questions
 
 **How many tools are there?**
-46 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
+47 tools. A check on every release counts the tool definitions in the server and compares them with every "N tools" claim on the site and in the README.
 
 **What does it mean when a tool answers "unverified"?**
 That the action was sent and the effect could not be read back. It is not a failure and not a success. Repeating the action blindly is the one thing you should not do - read the page instead. Nine tools were changed in 1.29.2 to be able to give this answer rather than a false yes.
@@ -127,4 +128,4 @@ Yes. `browser_ask_user` pauses, asks you on your own screen - a 2FA code, a CAPT
 |---|---|
 | `browser_partition` | From 1.33 (idea and first version: [@ugbodagadave](https://github.com/ugbodagadave), [#20](https://github.com/agent360dev/browser-mcp/pull/20)). `action: "new"` opens a partition with its own port, tab group and active tab, chooses its Chrome profile right away (`profile`, otherwise `BROWSER_MCP_PROFILE`; without either, from 1.35, the installation the chat already drives, never another one) and answers an id like `p1`; ids are never reused while the server runs (after a restart of the server, numbering starts at `p1` again). Pass `partition: "p1"` to every tool that agent calls. `action: "close"` closes its tabs through its own connection and frees its port: `port_released`, and `tabs_closed` is `true` only when the extension confirmed it, or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise `"unknown"`. Errors: `partition-limit` (4 open per server), `port-capacity-exhausted`, the `profile-*` answers (no partition is created), `partition-closed` from `new` when the partition is closed while it is being created, and `partition-not-found` / `partition-closed` on a call with an unknown or closed id (also `partition-not-found` while `new` is still creating the partition) - such a call is never sent to the default partition instead. |
 
-**Total: 46 tools** (6 + 15 + 7 + 5 + 3 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.
+**Total: 47 tools** (6 + 15 + 7 + 5 + 4 + 4 + 1 + 1 + 3 + 1), verified against `mcp-server/tools.js` line-by-line - no invented tools.

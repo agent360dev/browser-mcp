@@ -50,8 +50,20 @@ kept for the next answer leaves out the page text of the oldest reading steps fi
 lines, the closing lines and the stopping step's answer stay.
 `browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
 `browser_provide_feedback` and `browser_batch` itself cannot be steps. It needs the 1.35 extension, which says so when it
-connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_emulate`, `browser_pdf` and
-`browser_network` below, that makes 46 tools.
+connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_recording`, `browser_emulate`,
+`browser_pdf` and `browser_network` below, that makes 47 tools.
+
+**`browser_recording`: record the session's tab as a video file (#133).** `action: "start"` records the tab that is the
+session's active tab at that moment, and only that tab, as an MP4 file (H.264, no sound) at `path`; `"stop"` finishes the file
+and `"status"` shows how far it has come. Chrome is not brought forward, and the user's own tabs are never recorded. `path`
+follows the same rules as `browser_pdf` and is checked before anything is sent: it ends in `.mp4`, stays inside the working
+directory (also through links), and an existing file is replaced only with `overwrite: true`. `max_fps` (default 2, at most 2),
+`max_width` (default 1280, at most 1280) and `max_duration_s` (default 600, at most 3600) set the limits. The file is written in
+pieces while the recording runs, so it stays playable if the recording ends early. The answer holds only numbers and the path,
+never pictures. While `browser_ask_user` waits for the user in the recorded tab, no frames are taken. The recording ends on stop,
+at `max_duration_s`, at 500 MB, when the tab closes, when the debugger is detached, when the connection to the extension ends,
+when the user clicks Stop all agents, when the extension updates, or when the disk is full; stop and status give the reason. One
+recording runs at a time. It needs the 1.35 extension; with an older one the answer is `extension-too-old-for-recording`.
 
 **`browser_emulate`: see the page the way a phone sees it (#132).** Wished for by
 [@arasmileska](https://github.com/arasmileska). There was no way to look at a page at phone width: the extension cannot make
