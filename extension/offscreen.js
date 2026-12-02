@@ -884,6 +884,73 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   }
 });
 
+// ── #133 optagelse: MP4-skriveren (start) ─────────────────────────────────────────────────────────────────────────────────────────
+// En fragmenteret MP4 (H.264, ét videospor, ingen lyd), skrevet forfra og aldrig omskrevet: hovedet (ftyp + moov) og derefter ét
+// moof + mdat pr. fragment. Maalt 2/12 (M2): saadan en fil afspilles, viser laengden og kan spoles i Apples afspiller, ffprobe og Chrome,
+// og en afbrudt fil kan ses op til sidste hele fragment. Porteret fra maaleredskabet (i133/ext-maaling/mux.js), med tre aendringer:
+//  - spor-hovederne (tkhd, mdhd) og mvhd har varighed 0 i hovedet: med varigheden ogsaa i tkhd/mdhd viste Apple dobbelt laengde (M2);
+//  - mvex starter med en `free`-plads af samme stoerrelse som en `mehd`. Ved stop skriver serveren laengden ind paa stedet (S11):
+//    16 byte, faste felter, intet flyttes. En afbrudt fil har stadig `free` og varighed 0, og afspilles som den maalte live-fil;
+//  - tfdt er den loebende sum af varighederne (ikke billedets raa tidspunkt), saa fragment n+1 starter praecis, hvor fragment n slutter.
+// Tidsskalaen er millisekunder. Kun rene funktioner: proeverne skaerer blokken ud og koerer den (test/optagelse-mp4.test.mjs).
+const MP4_TIDSSKALA = 1000;
+const MP4_MEHD_STOERRELSE = 16;   // 8 (stoerrelse + type) + 4 (version + flag) + 4 (varighed, version 0)
+function mp4Saml(dele) {
+  let n = 0;
+  for (const d of dele) n += d.length;
+  const ud = new Uint8Array(n);
+  let i = 0;
+  for (const d of dele) { ud.set(d, i); i += d.length; }
+  return ud;
+}
+const mp4B = (...a) => Uint8Array.from(a);
+const mp4U16 = (n) => mp4B((n >> 8) & 255, n & 255);
+const mp4U32 = (n) => mp4B((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+const mp4U64 = (n) => mp4Saml([mp4U32(Math.floor(n / 4294967296)), mp4U32(n >>> 0)]);
+const mp4Nul = (n) => new Uint8Array(n);
+const mp4Tekst = (t) => new TextEncoder().encode(t);
+function mp4Aeske(type, ...indhold) {
+  const krop = mp4Saml(indhold);
+  return mp4Saml([mp4U32(8 + krop.length), mp4Tekst(type), krop]);
+}
+function mp4FuldAeske(type, version, flag, ...indhold) {
+  return mp4Aeske(type, mp4B(version, (flag >> 16) & 255, (flag >> 8) & 255, flag & 255), ...indhold);
+}
+const MP4_MATRIX = () => mp4Saml([mp4U32(0x00010000), mp4U32(0), mp4U32(0), mp4U32(0), mp4U32(0x00010000), mp4U32(0), mp4U32(0), mp4U32(0), mp4U32(0x40000000)]);
+
+/** Filens hoved: ftyp + moov. `avcC` er koderens decoderConfig.description (H.264-parametrene). */
+function mp4Hoved({ width, height, avcC }) {
+  const ftyp = mp4Aeske('ftyp', mp4Tekst('iso5'), mp4U32(512), ...['iso5', 'iso6', 'mp41', 'avc1', 'isom'].map(mp4Tekst));
+  const mvhd = mp4FuldAeske('mvhd', 0, 0, mp4U32(0), mp4U32(0), mp4U32(MP4_TIDSSKALA), mp4U32(0), mp4U32(0x00010000), mp4U16(0x0100), mp4U16(0),
+    mp4Nul(8), MP4_MATRIX(), mp4Nul(24), mp4U32(2));
+  const tkhd = mp4FuldAeske('tkhd', 0, 3, mp4U32(0), mp4U32(0), mp4U32(1), mp4U32(0), mp4U32(0), mp4Nul(8), mp4U16(0), mp4U16(0), mp4U16(0), mp4U16(0),
+    MP4_MATRIX(), mp4U32(width << 16 >>> 0), mp4U32(height << 16 >>> 0));
+  const mdhd = mp4FuldAeske('mdhd', 0, 0, mp4U32(0), mp4U32(0), mp4U32(MP4_TIDSSKALA), mp4U32(0), mp4U16(0x55c4), mp4U16(0));
+  const hdlr = mp4FuldAeske('hdlr', 0, 0, mp4U32(0), mp4Tekst('vide'), mp4Nul(12), mp4Tekst('VideoHandler\0'));
+  const vmhd = mp4FuldAeske('vmhd', 0, 1, mp4U16(0), mp4U16(0), mp4U16(0), mp4U16(0));
+  const dinf = mp4Aeske('dinf', mp4FuldAeske('dref', 0, 0, mp4U32(1), mp4FuldAeske('url ', 0, 1)));
+  const avc1 = mp4Aeske('avc1', mp4Nul(6), mp4U16(1), mp4U16(0), mp4U16(0), mp4Nul(12), mp4U16(width), mp4U16(height), mp4U32(0x00480000), mp4U32(0x00480000),
+    mp4U32(0), mp4U16(1), mp4Nul(32), mp4U16(0x18), mp4U16(0xffff), mp4Aeske('avcC', avcC));
+  const stbl = mp4Aeske('stbl', mp4FuldAeske('stsd', 0, 0, mp4U32(1), avc1), mp4FuldAeske('stts', 0, 0, mp4U32(0)), mp4FuldAeske('stsc', 0, 0, mp4U32(0)),
+    mp4FuldAeske('stsz', 0, 0, mp4U32(0), mp4U32(0)), mp4FuldAeske('stco', 0, 0, mp4U32(0)));
+  const trak = mp4Aeske('trak', tkhd, mp4Aeske('mdia', mdhd, hdlr, mp4Aeske('minf', vmhd, dinf, stbl)));
+  const plads = mp4Aeske('free', mp4Nul(MP4_MEHD_STOERRELSE - 8));
+  const mvex = mp4Aeske('mvex', plads, mp4FuldAeske('trex', 0, 0, mp4U32(1), mp4U32(1), mp4U32(0), mp4U32(0), mp4U32(0)));
+  return mp4Saml([ftyp, mp4Aeske('moov', mvhd, trak, mvex)]);
+}
+
+/** Ét fragment: moof + mdat. `samples`: [{ data (laengde-praefikset H.264), key, dur (ms) }]; `baseTime` i ms. */
+function mp4Fragment({ seq, baseTime, samples }) {
+  const SYNC = 0x02000000, IKKE_SYNC = 0x01010000;
+  const moof = (dataOffset) => mp4Aeske('moof', mp4FuldAeske('mfhd', 0, 0, mp4U32(seq)),
+    mp4Aeske('traf', mp4FuldAeske('tfhd', 0, 0x020000, mp4U32(1)), mp4FuldAeske('tfdt', 1, 0, mp4U64(baseTime)),
+      mp4FuldAeske('trun', 0, 0x000701, mp4U32(samples.length), mp4U32(dataOffset),
+        ...samples.flatMap((s) => [mp4U32(s.dur), mp4U32(s.data.length), mp4U32(s.key ? SYNC : IKKE_SYNC)]))));
+  const laengde = moof(0).length;
+  return mp4Saml([moof(laengde + 8), mp4Aeske('mdat', ...samples.map((s) => s.data))]);
+}
+// ── #133 optagelse: MP4-skriveren (slut) ──────────────────────────────────────────────────────────────────────────────────────────
+
 // Initial scan + frequent rescan for new servers
 scanPorts();
 setInterval(scanPorts, 2000);
