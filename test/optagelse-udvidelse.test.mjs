@@ -90,10 +90,10 @@ test('start: sessionens aktive fane, kassen og forbindelsen til offscreen; fangs
     // 2000 x 1600 enhedspixel passet ind i 1280 x 1280: 1280 x 1024 (S5).
     assert.deepEqual(s.af('bmcp_rec_start'), [{ type: 'bmcp_rec_start', id: ID, port: PORT, gen: 'g-1', width: 1280, height: 1024, fps: 2 }]);
     await venteTil(() => s.af('bmcp_rec_frame').length >= 2, 4000, 'to billeder til offscreen');
-    // M3: fang i den faerdige stoerrelse. scale er i forhold til CSS-pixel: 0,64 x taetheden 2.
+    // M3: fang i den faerdige stoerrelse. Chrome tegner clip x scale x taetheden: 1000 x 0,64 x 2 = 1280 (review F1).
     for (const f of s.fangster) {
       assert.equal(f.tabId, 5, 'en anden fane blev fanget');
-      assert.deepEqual(f.p, { format: 'jpeg', quality: 80, clip: { x: 0, y: 120, width: 1000, height: 800, scale: 1.28 } });
+      assert.deepEqual(f.p, { format: 'jpeg', quality: 80, clip: { x: 0, y: 120, width: 1000, height: 800, scale: 0.64 } });
     }
     assert.deepEqual(s.af('bmcp_rec_frame')[0], { type: 'bmcp_rec_frame', id: ID, data: 'QUJD' });
     // B3: loekken tilslutter aldrig selv; kun start gjorde det (én gang).
@@ -145,14 +145,36 @@ test('start under last: sidens maal faar OPT_FRISTER.start (15 s, hoejst det hal
 });
 
 test('S5: en hoej side passes ind i kassen i hoejden, og formen bevares', async () => {
-  // 400 x 1000 CSS-pixel med taethed 2 = 800 x 2000 enhedspixel: kassen er 512 x 1280, og fangstens scale 0,64 x 2.
+  // 400 x 1000 CSS-pixel med taethed 2 = 800 x 2000 enhedspixel: kassen er 512 x 1280, og fangstens scale 0,64 (x taetheden 2 = kassen).
   const s = sele({ metrik: { cssVisualViewport: { clientWidth: 400, clientHeight: 1000, pageX: 0, pageY: 0 }, visualViewport: { clientWidth: 800 } } });
   try {
     const r = await s.start();
     assert.deepEqual([r.width, r.height], [512, 1280]);
     await venteTil(() => s.fangster.length >= 1, 2000, 'foerste fangst');
-    assert.deepEqual(s.fangster[0].p.clip, { x: 0, y: 0, width: 400, height: 1000, scale: 1.28 });
+    assert.deepEqual(s.fangster[0].p.clip, { x: 0, y: 0, width: 400, height: 1000, scale: 0.64 });
   } finally { await s.ryd(); }
+});
+
+test('F1: Chrome faar netop kassen - clip x scale x taetheden er kassen ved taethed 1, 1,25, 2 og 3, og en lille side skaleres ikke op', () => {
+  // Chrome tegner clip.width x scale x DPR enhedspixel (M3: 1440 x 0,4444 x 2 = 1280). Ganges skalaen med DPR igen, bliver hver
+  // fangst paa en Retina-skaerm dobbelt saa bred og hoej som kassen (4 gange pixlerne), og den hovedloese e2e (taethed 1) ser det ikke.
+  const s = sele();
+  const optKasse = s.u.hent('optKasse');
+  const optClip = s.u.hent('optClip');
+  for (const dpr of [1, 1.25, 2, 3]) {
+    for (const [w, h] of [[1440, 757], [1000, 800], [400, 1000], [2560, 1440], [600, 400], [300, 200]]) {
+      const maal = { cssVisualViewport: { clientWidth: w, clientHeight: h, pageX: 0, pageY: 0 }, visualViewport: { clientWidth: w * dpr } };
+      const kasse = optKasse(maal, 1280);
+      const clip = optClip(maal, kasse);
+      const ud = [clip.width * clip.scale * dpr, clip.height * clip.scale * dpr];
+      const hvad = `taethed ${dpr}, ${w} x ${h}: Chrome tegner ${ud.map((v) => v.toFixed(1)).join(' x ')}, kassen er ${kasse.bredde} x ${kasse.hoejde}`;
+      assert.ok(ud[0] <= kasse.bredde + 0.5 && ud[1] <= kasse.hoejde + 0.5, `stoerre end kassen: ${hvad}`);
+      // Kassen er lige tal (optLige), saa siderne kan afvige med et par pixel; den side, der bestemmer, rammer kassen.
+      assert.ok(Math.min(Math.abs(ud[0] - kasse.bredde), Math.abs(ud[1] - kasse.hoejde)) <= 1, `rammer ikke kassen: ${hvad}`);
+      assert.ok(Math.abs(ud[0] - kasse.bredde) <= 2 && Math.abs(ud[1] - kasse.hoejde) <= 2, `formen passer ikke: ${hvad}`);
+      if (w * dpr <= 1280 && h * dpr <= 1280) assert.equal(clip.scale, 1, `en lille side blev skaleret: ${hvad}`);
+    }
+  }
 });
 
 test('S14: ingen aktiv fane eller en about:/chrome://-side afvises, og ingen fane oprettes eller tilsluttes', async () => {

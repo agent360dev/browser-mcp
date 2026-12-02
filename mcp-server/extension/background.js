@@ -1618,11 +1618,13 @@ function optKasse(maal, maxBredde) {
   return { bredde: optLige(w * f), hoejde: optLige(h * f) };
 }
 // Fangstens clip: det synlige udsnit i CSS-pixel, skaleret saa billedet passer i kassen (M3: fang i den faerdige stoerrelse).
+// Chrome tegner clip x scale x DPR enhedspixel (M3: 1440 x 0,4444 x 2 = 1280), saa skalaen er kassen delt med enhedspixlerne -
+// ikke ganget med DPR igen (review F1: det gav 2560 px paa en Retina-skaerm i en kasse paa 1280).
 function optClip(maal, kasse) {
   const css = maal?.cssVisualViewport;
   if (!css?.clientWidth || !css?.clientHeight) return null;
   const dpr = maal?.visualViewport?.clientWidth ? maal.visualViewport.clientWidth / css.clientWidth : 1;
-  const skala = Math.min(1, kasse.bredde / (css.clientWidth * dpr), kasse.hoejde / (css.clientHeight * dpr)) * dpr;
+  const skala = Math.min(1, kasse.bredde / (css.clientWidth * dpr), kasse.hoejde / (css.clientHeight * dpr));
   return { x: css.pageX || 0, y: css.pageY || 0, width: css.clientWidth, height: css.clientHeight, scale: Math.round(skala * 10000) / 10000 };
 }
 
