@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const STILLE = 30_000;
 
@@ -38,8 +38,10 @@ function udvidelse({ session = {}, sessionerHoldes = null } = {}) {
   return { u, gemt, frem: (ms) => { nu += ms; }, genindlaest: () => u.optager.antal('runtime.reload') };
 }
 
+// 1.35 (F8): baggrunden udfoerer kun en kommando fra udvidelsens eget offscreen-dokument uden fane. Med en tom afsender afviser den
+// kommandoen, foer kommandoStart() koerer, og saa er ingen kommando «i gang» - proeven maaler da intet. Derfor broens egen afsender.
 const kommando = (u, svar) => u.fyr('runtime.onMessage',
-  { type: 'mcp_command', port: 9009, method: 'findes_ikke', params: {}, pid: 1, gen: 1 }, {}, svar);
+  { type: 'mcp_command', port: 9009, method: 'findes_ikke', params: {}, pid: 1, gen: 1 }, OFFSCREEN_AFSENDER, svar);
 const naeste = () => new Promise((r) => setImmediate(r));
 
 test('udvidelsen lytter paa onUpdateAvailable', () => {
