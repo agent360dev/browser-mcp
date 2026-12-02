@@ -22,6 +22,9 @@ Claude:  [browser_navigate, then browser_screenshot]
 **An image back** - you are running; whatever you are chasing is a specific
 problem below, not a broken install.
 
+**A one-time code** (from 1.35, the first time) - paste it in the extension, press **Pair**, then say it
+again. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
+
 **"I don't have browser access"** - the client never loaded the server. Restart the
 client, then check the config file for your client on its install page.
 
@@ -132,6 +135,15 @@ Nothing listed means no server, which means nothing for the extension to find. (
 - `profile-not-chosen` (1.35): `BROWSER_MCP_PROFILE` is not set, and more than one connected profile has a name, so the server does not pick one for the chat. `profiles` lists the names. Set `BROWSER_MCP_PROFILE` to the one this client should drive and restart the client; without a restart, `browser_partition` with action `new` and that `profile` gives the agent a partition in it. With one profile, or none named, nothing changes. With exactly one named and others unnamed, the server still picks as before (the newest extension version, then the one that connected last), and that can be an unnamed one: name every profile to be asked instead.
 
 `browser_about` lists the connected installations.
+
+## `pairing-needed`, `extension-too-old-to-pair` or `server-too-old` (1.35)
+
+**Symptom:** a browser call answers one of these, and nothing is run in Chrome.
+
+- `pairing-needed`: the extension has to be paired with this computer once for this Chrome profile. The answer carries a one-time `code`: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 2 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
+- `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and this computer has already completed a pairing, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
+- `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server; if this message stays, the new server is not on npm yet.
+- `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.
 
 ## The debugger detaches after 2-3 actions on one tab
 
