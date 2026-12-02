@@ -682,7 +682,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
 
   test('ingen kontakt springer parringen over: intet i serverens kilder laeser en miljoevariabel om den, hverken ved navn eller gennem en klamme (F13, N5, R5)', () => {
     // Alle serverens egne kilder, ogsaa bin/cli.js (som starter serveren). extension/ er udvidelsens og laeses ikke af serveren.
-    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'bin/cli.js'];
+    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'optagelse.js', 'bin/cli.js'];
     const kilder = Object.fromEntries(filer.map((f) => [f, readFileSync(new URL(`../mcp-server/${f}`, import.meta.url), 'utf8')]));
     const alt = Object.values(kilder).join('\n');
     const navne = [...alt.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
@@ -691,7 +691,9 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.doesNotMatch(alt, /BROWSER_MCP_TEST_PAIR|SKIP_PAIR|NO_PAIR/i);
     // R5: en klamme-opslag (process.env[navn]) ser en navnemoenster-proeve ikke. Den eneste, der findes, er proeveFrist's, og hver
     // proeveFrist-kald har en kendt bogstavelig tekst som navn (kun frister: ingen af dem er en parrings-kontakt).
-    const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 'BROWSER_MCP_TEST_PDF_MAX_BASE64'];
+    // #133: optagelsens loft paa filens stoerrelse i proeverne (et loft, ingen parrings-kontakt).
+    const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 'BROWSER_MCP_TEST_PDF_MAX_BASE64',
+      'BROWSER_MCP_TEST_RECORDING_MAX_BYTES'];
     const klammer = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env\s*\[\s*([^\]]*?)\s*\]/g)].map((m) => `${f}: process.env[${m[1]}]`));
     assert.deepEqual(klammer, ['index.js: process.env[navn]'], 'et opslag med klamme findes kun i proeveFrist');
     assert.match(kilder['index.js'], /function proeveFrist\(navn, standard\) \{\s*const v = Number\(process\.env\[navn\]\);/, 'og det er proeveFrist, der laeser det');
