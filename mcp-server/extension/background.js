@@ -1576,6 +1576,7 @@ const OPT_FRISTER = {
   maal: 2000,           // sidens maal (Page.getLayoutMetrics) hentes hoejst hvert 2. sekund
   tik: 1000,
   slut: 10000,          // saa laenge ventes paa, at offscreen har skubbet resten
+  tavs: 10000,          // review F5: saa laenge uden et svar fra offscreen, foer optagelsen slutter (samme vindue som offscreens S10)
   askFjern: 5000,       // review F2: saa laenge holdes pausen efter et spoergsmaal, mens prompten fjernes fra siden
   start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
 };
@@ -1740,6 +1741,7 @@ async function optLoekke(r) {
     let svar = null;
     try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
     if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
+    if (!optOffscreenSvarede(r, svar)) continue;
     if (svar && svar.ok) {
       r.billeder++;
       r.sidsteBillede = Date.now();
@@ -1748,12 +1750,24 @@ async function optLoekke(r) {
   }
 }
 
+// Review F5: er offscreen-dokumentet vaek (det gik ned, eller Chrome lukkede det), fejler hver besked. Tre fejl i traek (billede eller
+// tik), eller 10 s uden et svar, afslutter optagelsen - ellers blev siden ved med at blive fanget, og REC stod, uden at noget blev skrevet.
+const OPT_SEND_FEJL = 3;
+function optOffscreenSvarede(r, svar) {
+  if (svar && typeof svar === 'object') { r.sendFejl = 0; r.sidsteSvar = Date.now(); return true; }
+  r.sendFejl = (r.sendFejl || 0) + 1;
+  if (r.sendFejl >= OPT_SEND_FEJL || Date.now() - (r.sidsteSvar || r.startet) > OPT_FRISTER.tavs) optagelseSlut('ended', { r });
+  return false;
+}
+
 async function optTik(r) {
   if (r.slutter) return;
   const stats = optStats(r);
   let svar = null;
-  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_tick', id: r.id, stats }); } catch { return; }
-  if (svar && svar.kendt === false) optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r });
+  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_tick', id: r.id, stats }); } catch { svar = null; }
+  if (r.slutter) return;
+  if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); return; }
+  optOffscreenSvarede(r, svar);
 }
 
 // ── Synligheden (S8): gruppens navn, en notifikation, ikonets maerke og en raekke i popuppen ──

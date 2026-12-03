@@ -474,6 +474,33 @@ test('F3: browser_reattach_debugger afslutter optagelsen med debugger-detached (
   } finally { await s.ryd(); }
 });
 
+test('F5: er offscreen-dokumentet vaek (hver besked fejler), slutter optagelsen, og loekken fanger ikke videre', async () => {
+  // Foer slugte baade billedet og tikket fejlen, saa siden blev ved med at blive fanget, og REC stod, uden at noget blev skrevet.
+  const vaek = () => { throw new Error('Could not establish connection. Receiving end does not exist.'); };
+  const s = sele({ offscreen: (m, std) => (m.type === 'bmcp_rec_frame' || m.type === 'bmcp_rec_tick' ? vaek() : std(m)) });
+  try {
+    await s.start();
+    await venteTil(() => !s.optager(), 6000, 'optagelsen sluttede');
+    assert.equal(s.af('bmcp_rec_end').length, 1, 'offscreen fik ikke et slut (det fejler stille, hvis dokumentet er vaek)');
+    const n = s.fangster.length;
+    await vent(700);
+    assert.ok(s.fangster.length <= n + 1, 'loekken blev ved med at fange');
+  } finally { await s.ryd(); }
+});
+
+test('F5: én fejlet besked afslutter ikke - et svar imellem nulstiller taellingen', async () => {
+  let n = 0;
+  const s = sele({ offscreen: (m, std) => {
+    if (m.type === 'bmcp_rec_frame' && ++n % 2 === 0) throw new Error('Receiving end does not exist.');
+    return std(m);
+  } });
+  try {
+    await s.start();
+    await venteTil(() => s.af('bmcp_rec_frame').length >= 7, 6000, 'syv billeder, hvert andet fejlet');
+    assert.equal(s.optager(), true, 'en enkelt fejl afsluttede optagelsen');
+  } finally { await s.ryd(); }
+});
+
 test('max_duration_s: optagelsen slutter med max-duration', async () => {
   const s = sele();
   try {
