@@ -264,7 +264,8 @@ async function proev(vaerktoej, beskrivelse, fn) {
       return;
     }
     resultat.set(vaerktoej, { status: 'FEJL', beskrivelse, fejl: e.message, ms: Date.now() - t0 });
-    console.log(`  ✗ ${vaerktoej.padEnd(30)} ${beskrivelse}\n      → ${e.message.split('\n')[0].slice(0, 200)}`);
+    // 3/12: et vaerktoejs JSON-svar begynder med «{» paa sin egen linje, og kun den stod i loggen - hele svaret vises nu paa én linje.
+    console.log(`  ✗ ${vaerktoej.padEnd(30)} ${beskrivelse}\n      → ${e.message.replace(/\s+/g, ' ').slice(0, 400)}`);
   }
 }
 const spring = (vaerktoej, grund) => {
@@ -757,6 +758,32 @@ try {
     }
     skalVaere(/points outside/.test(ude), `en sti ud af arbejdsmappen blev ikke afvist: ${ude.slice(0, 160)}`);
   });
+  await proev('browser_recording', 'optager fanen til en MP4-fil i arbejdsmappen og stopper den', async () => {
+    // 1.35 (#133): start, mindst ét stykke paa disken, stop. Proeven laeser FILEN: den er en MP4 (ftyp), og dens stoerrelse er svarets.
+    // Et stykke kommer ogsaa, naar Chrome ikke kan tegne (et hjerteslag lukker et stykke efter 2 s uden billeder), saa proeven maaler
+    // optagelsens vej gennem udvidelse, offscreen og server - ikke billedhastigheden, som e2e-proeven test/flow/optagelse.mjs maaler.
+    await kald('browser_navigate', { url: BASE });
+    const sti = `flow-optagelse-${Date.now()}.mp4`;
+    const start = (await kald('browser_recording', { action: 'start', path: sti }, 40000)).data;
+    skalVaere(start?.recording === true, `start: ${JSON.stringify(start).slice(0, 200)}`);
+    let st = null;
+    let stop = null;
+    try {
+      for (const t0 = Date.now(); Date.now() - t0 < 20000;) {
+        st = (await kald('browser_recording', { action: 'status' })).data;
+        if (st?.fragments >= 1) break;
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+      stop = (await kald('browser_recording', { action: 'stop' }, 40000)).data;
+    } finally {
+      if (!stop) { try { await kald('browser_recording', { action: 'stop' }, 40000); } catch {} }
+    }
+    skalVaere(st?.fragments >= 1, `intet stykke paa 20 s: ${JSON.stringify(st).slice(0, 300)}`);
+    skalVaere(stop?.recording === false && stop.reason === 'stop' && String(stop.saved).endsWith(sti), `stop: ${JSON.stringify(stop).slice(0, 300)}`);
+    const fil = readFileSync(join(flowMappe, sti));
+    skalVaere(fil.length === stop.bytes && fil.subarray(4, 8).toString('latin1') === 'ftyp',
+      `filen er ${fil.length} bytes og begynder med ${JSON.stringify(fil.subarray(4, 8).toString('latin1'))}, svaret siger ${stop.bytes} bytes`);
+  });
   await proev('browser_extract_token', 'kender sine udbydere og afviser ukendte pænt', async () => {
     const r = await kald('browser_extract_token', { provider: 'findes-ikke-som-udbyder' });
     skalVaere(/Unknown provider/i.test(r.tekst) && /stripe/i.test(r.tekst), 'listede ikke de kendte udbydere');
@@ -1039,7 +1066,7 @@ try {
   if (udaekket.length) console.log(`UDAEKKET: ${udaekket.join(', ')}`);
   if (fejl.length) {
     console.log('\nFEJL:');
-    for (const [v, r] of fejl) console.log(`  ${v}: ${r.fejl?.split('\n')[0]}`);
+    for (const [v, r] of fejl) console.log(`  ${v}: ${String(r.fejl ?? '').replace(/\s+/g, ' ').slice(0, 400)}`);
   }
   if (fanesskiftFejl.length) {
     console.log(`\n⚠ UGYLDIG MAALING: ${fanesskiftFejl.length} fane-skift fejlede, saa proeverne kan have`);
