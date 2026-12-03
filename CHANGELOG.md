@@ -214,6 +214,12 @@ one named installation connected, it answers `profile-not-chosen` with `partitio
 created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
 choice.
 
+**For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
+server works with the 1.34 extension the store serves today, while a 1.35 extension can do nothing with an older server, so
+this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably
+serves 1.34 byte for byte, and only after the full browser test passed with the new server against that store extension on
+the same commit. The store submission is still a person's press in the console.
+
 ## 1.34.0 (2026-11-30)
 
 **The agent can no longer open or run code on Browser MCP's own pages (#188).** An extension page has the extension's own rights,

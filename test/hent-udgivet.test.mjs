@@ -99,7 +99,12 @@ test('spaerre.yml saetter det udgivne EFTER nulstillingen og kun fra hent-trinne
   const saet = wf.indexOf('export BMCP_SERVER_INDEX="$UDGIVET_SERVER"');
   const koer = wf.indexOf('node scripts/flow-isoleret.mjs --spaerre');
   assert.ok(nul > 0 && saet > nul && koer > saet, 'det udgivne skal saettes efter flow_nulstil_arv og foer spaerren');
-  assert.match(wf, /if: \$\{\{ github\.event_name == 'workflow_dispatch' &&/, 'hent-trinnet koerer ogsaa ved PR og udgivelse');
+  // 3/12 (1.35-undtagelsen): inputtene afgoer det, ikke github.event_name (i et kaldt workflow er det kalderens). Ved PR, den daglige og en
+  // almindelig udgivelse er begge tomme: workflow_call har kun udvidelse_fra_butik, med '' som standard.
+  assert.match(wf, /if: \$\{\{ inputs\.udvidelse_fra_butik != '' \|\| inputs\.server_fra_npm != '' \}\}/, 'hent-trinnet koerer ogsaa ved PR og udgivelse');
+  const kald = wf.slice(wf.indexOf('  workflow_call:'), wf.indexOf('  pull_request:'));
+  assert.doesNotMatch(kald, /server_fra_npm/, 'en udgivelse maa ikke kunne bytte serveren ud med npm-serveren');
+  assert.match(kald, /udvidelse_fra_butik:\n[^\n]*\n\s+type: string\n\s+default: ''/, 'workflow_call-inputtet er ikke tomt som standard');
 });
 
 // 30/11: butikkens pakke hentes med curl foerst (HTTP/2) og urllib som reserve; urllib fik timeout fra Gustavs Mac.

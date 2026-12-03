@@ -155,7 +155,10 @@ test('butikken foerst: en kladde (--cws-draft) siges som kladde, ikke som indsen
 
 test('butikken foerst: trin 3b laeser kun de variabler, udfaldet maa afhaenge af', () => {
   const tilladt = new Set(['SKIP_GITHUB', 'SKIP_NPM', 'SKIP_REGISTRY', 'SKIP_CWS', 'SKIP_LOCAL', 'SHIP', 'CWS_DRAFT', 'REPO_ROOT', 'NEW_VERSION',
-    'GITHUB_OUTPUT', 'GITHUB_ACTIONS', 'BUTIK_UD', 'BUTIK_SVAR', 'BUTIK_GRUND', 'BUTIK_OK', 'VENTER_PAA_BUTIK', 'MAERKE_SKUBBET', 'Y', 'Z']);
+    'GITHUB_OUTPUT', 'GITHUB_ACTIONS', 'BUTIK_UD', 'BUTIK_SVAR', 'BUTIK_GRUND', 'BUTIK_OK', 'VENTER_PAA_BUTIK', 'MAERKE_SKUBBET', 'Y', 'Z',
+    // 3/12 (1.35-undtagelsen, raekke 44 - fjernes i 1.36): npm foer butikken kun med flagene og den anden spaerres resultat, commit og
+    // maalte version (test/npm-foerst-135.test.mjs). SPAERRE_BUTIK_* saettes kun af udgivelse.yml; mangler de, standser trin 3b.
+    'NPM_FOERST', 'BUTIK_HAR', 'NPM_FOERST_GRUND', 'NPM_FOERST_HEAD', 'NPM_FOERST_SVAR', 'SPAERRE_BUTIK_RESULTAT', 'SPAERRE_BUTIK_UDVIDELSE', 'SPAERRE_BUTIK_SHA']);
   const laest = new Set([...blok().replace(/^\s*#.*$/gm, '').matchAll(/\$\{?!?([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]));   // ogsaa smaa bogstaver og ${!navn} (review B2)
   const ukendt = [...laest].filter((v) => !tilladt.has(v));
   assert.deepEqual(ukendt, [], 'trin 3b laeser variabler uden for listen (fx GENOPTAG eller UDGIVELSE_ISOLERET kunne slaa kontrollen fra): ' + ukendt.join(', '));
@@ -267,6 +270,7 @@ test('butikken foerst: arbejdsgangen koerer hverken det kolde tjek eller registr
   assert.match(wf, /outputs:\n\s+venter_paa_butik: \$\{\{ steps\.skript\.outputs\.venter_paa_butik \}\}/);
   assert.match(wf, /- name: udgivelses-scriptet\n\s+id: skript\n/);
   const job = (navn) => { const m = wf.match(new RegExp('\\n  ' + navn + ':\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)')); assert.ok(m, 'jobbet ' + navn); return m[1]; };
-  assert.match(job('efter'), /if: \$\{\{ inputs\.ship && needs\.udgiv\.outputs\.venter_paa_butik != 'ja' \}\}/);
+  // 3/12: med !cancelled() og udgivs eget resultat, saa et oversprunget «spaerre-butik» (1.35-undtagelsen) ikke tager det kolde tjek med sig
+  assert.match(job('efter'), /if: \$\{\{ !cancelled\(\) && needs\.udgiv\.result == 'success' && inputs\.ship && needs\.udgiv\.outputs\.venter_paa_butik != 'ja' \}\}/);
   assert.match(job('registry'), /if: \$\{\{[^\n]*needs\.udgiv\.outputs\.venter_paa_butik != 'ja'[^\n]*\}\}/);
 });
