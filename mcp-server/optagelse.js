@@ -105,12 +105,16 @@ export function tjekStykke(buf, foerste, naesteSeq) {
   return { hoved, fragmenter: seq - naesteSeq, varighed };
 }
 
+// 3/12-2026: Chromes fane-id er et 32-bit heltal og kan vaere over 1e9 (maalt i e2e: 1.045.107.908-2.065.927.641). Med det faelles
+// loft paa 1e9 forsvandt tab_id af status, saa svaret ikke sagde, hvilken fane der blev optaget. Kun fane-id'et faar 32-bit-loftet.
+const STATS_LOFT = { tab_id: 2 ** 31 };
+
 function rensStats(s, gammel) {
   const ud = { ...gammel };
   if (!s || typeof s !== 'object') return ud;
   for (const k of STATS_TAL) {
     const v = Number(s[k]);
-    if (s[k] !== undefined && s[k] !== null && Number.isFinite(v) && v >= 0 && v < 1e9) ud[k] = Math.round(v * 10) / 10;
+    if (s[k] !== undefined && s[k] !== null && Number.isFinite(v) && v >= 0 && v < (STATS_LOFT[k] ?? 1e9)) ud[k] = Math.round(v * 10) / 10;
   }
   if (s.waiting === null || STATS_VENTER.has(s.waiting)) ud.waiting = s.waiting;
   return ud;

@@ -69,6 +69,23 @@ test('en hel optagelse: tre stykker skrevet i raekkefoelge, laengden skrevet ind
   assert.equal(s.frames, 6);
 });
 
+test('3/12: status beholder Chromes fane-id, ogsaa over 1e9 (et 32-bit heltal) - ved start og fra hvert stykke', async () => {
+  // MAALT 3/12 (e2e): en fane med id 2.065.927.641 forsvandt af status, fordi alle tal havde loftet 1e9. Rod foer rettelsen.
+  const m = mappe();
+  const { o } = lav();
+  const reg = o.aabn({ sti: join(m, 'f.mp4'), rodReel: m });
+  o.bind(reg.id, conn);
+  o.noter(reg.id, { tab_id: 2065927641, width: 970, height: 226 });
+  assert.equal(o.svar(reg).tab_id, 2065927641, 'fane-id over 1e9 fra start mangler i status');
+  assert.equal(o.modtag(conn, { id: reg.id, seq: 1, data: b64(stykke(1)), stats: { frames: 2, tab_id: 1508350124 } }), true);
+  assert.equal(o.svar(reg).tab_id, 1508350124, 'fane-id over 1e9 fra et stykke mangler i status');
+  o.noter(reg.id, { tab_id: 2 ** 31, width: 2e9 });
+  assert.equal(o.svar(reg).tab_id, 1508350124, 'et tal over et 32-bit fane-id maa ikke erstatte det');
+  assert.equal(o.svar(reg).width, 970, 'de andre tal har stadig loftet 1e9');
+  o.modtag(conn, { id: reg.id, seq: 2, end: 'stop' });
+  await reg.afsluttet;
+});
+
 test('T17: data fra en anden forbindelse, for et ukendt id, med et sprunget seq, efter slut og over loftet aendrer ikke filen', async () => {
   const m = mappe();
   const { o, log } = lav({ valg: { maksBytes: 9000 } });
