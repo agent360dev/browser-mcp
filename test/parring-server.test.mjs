@@ -207,6 +207,8 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     // koden bedt om, og svaret er pair_proof, ikke pair_refused. Begge svar er rigtige for deres tilstand, og proeven siger hvilken, den fik: et afslag skal vaere
     // no-code; et bevis kraever, at agentens kald faktisk har bedt om en kode (ellers har serveren et bevis under en kode, ingen har bedt om). Det, afsnittet
     // vaerner (ingen noegle, ingen pair_ok uden koden), tjekkes bagefter i begge tilfaelde.
+    // Bekraeftelsen tjekkes efter grenen: pair_refused lader forbindelsen staa aaben; efter pair_proof er den et forkert bevis,
+    // som kun maa lukke denne forbindelse (N4).
     const { a: a1 } = await angreb();
     await vent(60);
     a1.send({ type: 'pair_ready' });
@@ -214,8 +216,13 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     if (foerste.type === 'pair_refused') assert.equal(foerste.reason, 'no-code');
     else assert.equal((await s.foerste).json?.error, 'pairing-needed', 'et pair_proof uden, at nogen har bedt om en kode');
     a1.send({ type: 'pair_confirm', mac_e: P.tilB64u(P.tilfaeldige(32)) });
-    await vent(150);
-    assert.equal(a1.aaben, true, 'en bekraeftelse uden et bevis foer den ignoreres');
+    if (foerste.type === 'pair_refused') {
+      await vent(150);
+      assert.equal(a1.aaben, true, 'en bekraeftelse uden et bevis foer den ignoreres');
+    } else {
+      await venteTil(() => a1.lukketMed, 30000);
+      assert.equal(a1.aaben, false, 'et forkert bevis efter pair_proof lukker kun denne forbindelse (N4)');
+    }
     assert.equal(existsSync(noeglefil(s.hjem, INSTANS_B)), false);
     // 2) Nu findes der en kode (agentens kald). Angriberen ser alt paa ledningen undtagen koden, og gaetter en anden.
     const krav = await s.foerste;
