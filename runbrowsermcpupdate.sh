@@ -37,6 +37,10 @@
 #   --skip-local      Don't refresh ~/.browser-mcp/extension/
 #   --cws-draft       Upload to CWS but leave as draft (no auto-submit for review)
 #   --allow-dirty     Proceed even if the working tree has unrelated changes
+#   --npm-foerst=1.35.0 --butik-har=1.34.x
+#                     1.35.0 ONLY, removed in 1.36: npm BEFORE the store, this once (row 44). Needs --ship and --skip-cws.
+#                     Step 3b goes on without the store only while the store serves that 1.34.x byte for byte AND the
+#                     workflow's second flow gate ran the new server green against it at this commit (udgivelse.yml)
 #
 # One-time setup for the publish channels: noter/CWS_PUBLISH_SETUP.md  +  `npm login`
 # ─────────────────────────────────────────────────────────────────────────────
@@ -80,6 +84,7 @@ SKIP_NPM=0; SKIP_CWS=0; SKIP_GITHUB=0; SKIP_LOCAL=0; SKIP_REGISTRY=0; SKIP_FLOW=
 SKIP_TESTS=0; SKIP_PACK=0; SKIP_COLD=0; REGISTRY_EGET_JOB=0
 PREPARE=0; GENOPTAG=0
 CWS_DRAFT=0; ALLOW_DIRTY=0
+NPM_FOERST=""; BUTIK_HAR=""   # 1.35-undtagelsen (raekke 44) - fjernes i 1.36
 for arg in "$@"; do
   case "$arg" in
     --ship)        SHIP=1 ;;
@@ -98,6 +103,9 @@ for arg in "$@"; do
     --registry-eget-job) REGISTRY_EGET_JOB=1 ;;
     --cws-draft)   CWS_DRAFT=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
+    # Med «=»: et loest tal efter flaget ville blive laest som versionen. Uden vaerdi rammer flaget «Unknown flag».
+    --npm-foerst=*) NPM_FOERST="${arg#--npm-foerst=}" ;;
+    --butik-har=*)  BUTIK_HAR="${arg#--butik-har=}" ;;
     -h|--help)     grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)            die "Unknown flag: $arg" ;;
     *)
@@ -119,6 +127,24 @@ if [[ "$SHIP" == 1 && ( "$SKIP_TESTS" == 1 || "$SKIP_PACK" == 1 || "$SKIP_COLD" 
 fi
 if [[ "$SKIP_TESTS" == 1 ]]; then export CWS_SKIP_TESTS=1; fi   # butiksscriptet koerer ellers testene en gang til
 # ISOLERET-VAGT>>
+
+# <<NPM-FOERST-VAGT
+# 3/12-2026, raekke 44 (Gustavs valg, DESIGN-PARRING-188 §6): 1.35-serveren gaar paa npm FOER butikken, denne ene gang. Den virker
+# med butikkens 1.34-udvidelse; en 1.35-udvidelse kan intet med en aeldre server. Undtagelsen er laast til den bogstavelige version
+# 1.35.0 og til en rigtig udgivelse, der IKKE indsender til butikken (indsendelsen er et menneskes tryk i konsollen). Om den maa
+# bruges, afgoer trin 3b (# <<NPM-FOERST-135).
+# ⛔ FJERNES I 1.36: flagene, denne vagt, grenen i trin 3b, slutlinjen, inputtene og jobbene «npm-foerst»/«spaerre-butik» i
+# udgivelse.yml, udvidelse_fra_butik/maalt_butiksudvidelse i spaerre.yml's workflow_call og test/npm-foerst-135.test.mjs.
+# Snubletraaden test/npm-foerst-135-fjernes.test.mjs er roed fra version 1.36.0, til det er sket.
+if [[ -n "$NPM_FOERST" || -n "$BUTIK_HAR" ]]; then
+  [[ "$NPM_FOERST" == "1.35.0" && "$NEW_VERSION" == "1.35.0" ]] \
+    || die "--npm-foerst er en undtagelse for 1.35.0 alene (raekke 44), fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION}. Udgiv med butikken foerst."
+  [[ "$BUTIK_HAR" =~ ^1\.34\.[0-9]+$ ]] \
+    || die "--npm-foerst kraever --butik-har=<1.34.x>, den version butikken udleverer i dag; fik «${BUTIK_HAR}»"
+  [[ "$SHIP" == 1 ]] || die "--npm-foerst bruges kun med --ship: en proevekoersel kan ikke vise undtagelsen, og --prepare udgiver intet"
+  [[ "$SKIP_CWS" == 1 ]] || die "--npm-foerst indsender aldrig til butikken: koer med --skip-cws, og indsend 1.35.0 i Chrome Web Store-konsollen"
+fi
+# NPM-FOERST-VAGT>>
 
 # Load secrets ONCE, early + exported, so both the npm pre-flight and `npm publish`
 # see NPM_TOKEN (.npmrc references ${NPM_TOKEN}) and the CWS step sees CWS_*. Both
@@ -904,6 +930,33 @@ else
       fi
       warn "GitHub-udgivelsen, npm, registret og den lokale udvidelse er IKKE koert. Naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag$([[ "$MAERKE_SKUBBET" == 1 ]] || echo " - maerket blev ikke skubbet (--skip-github), saa koer foerst med --skip-cws uden --skip-github")."
       if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::warning::v${NEW_VERSION} venter paa Chrome Web Store: GitHub-udgivelse, npm og registret er ikke koert. Genoptag, naar butikken udleverer versionen."; fi
+    elif [[ -n "${NPM_FOERST:-}" ]]; then
+      # <<NPM-FOERST-135 - 1.35-undtagelsen (raekke 44). ⛔ FJERNES I 1.36 (se # <<NPM-FOERST-VAGT).
+      # Koerslen fortsaetter uden butikken KUN naar alt dette holder lige nu, ellers standser den som foer:
+      #  (a) butikken udleverer maalbart 1.34.x (--butik-har): hent-udgivet.py, byte for byte mod maerket v1.34.x;
+      #  (b) workflowets anden flow-spaerre (udgivelse.yml, jobbet «spaerre-butik») koerte DEN NYE server groent mod netop den
+      #      butiksudvidelse paa netop denne commit. Kun workflowet saetter SPAERRE_BUTIK_*; en lokal koersel standser.
+      NPM_FOERST_GRUND=""
+      NPM_FOERST_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+      if [[ "$NPM_FOERST" != "1.35.0" || "$NEW_VERSION" != "1.35.0" ]]; then
+        NPM_FOERST_GRUND="undtagelsen gaelder kun 1.35.0 (fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION})"
+      elif ! [[ "$BUTIK_HAR" =~ ^1\.34\.[0-9]+$ ]]; then
+        NPM_FOERST_GRUND="--butik-har=${BUTIK_HAR} er ikke en 1.34.x"
+      elif [[ "${SPAERRE_BUTIK_RESULTAT:-}" != "success" ]]; then
+        NPM_FOERST_GRUND="ingen groen flow-spaerre med den nye server mod butikkens ${BUTIK_HAR} (spaerre-butik: ${SPAERRE_BUTIK_RESULTAT:-ikke koert})"
+      elif [[ "${SPAERRE_BUTIK_UDVIDELSE:-}" != "$BUTIK_HAR" ]]; then
+        NPM_FOERST_GRUND="flow-spaerren beviste butiksudvidelsen «${SPAERRE_BUTIK_UDVIDELSE:-ingen}», ikke ${BUTIK_HAR}"
+      elif [[ -z "$NPM_FOERST_HEAD" || "${SPAERRE_BUTIK_SHA:-}" != "$NPM_FOERST_HEAD" ]]; then
+        NPM_FOERST_GRUND="flow-spaerren mod butikken koerte paa «${SPAERRE_BUTIK_SHA:-ingen commit}», ikke paa den commit der udgives (${NPM_FOERST_HEAD:-ukendt})"
+      elif ! NPM_FOERST_SVAR="$(python3 "$REPO_ROOT/scripts/hent-udgivet.py" --udvidelse "$BUTIK_HAR" --ud "$BUTIK_UD" 2>&1)"; then
+        NPM_FOERST_GRUND="butikken udleverer ikke maalbart ${BUTIK_HAR} lige nu: $(tail -3 <<<"$NPM_FOERST_SVAR" | paste -sd ' ' -)"
+      fi
+      [[ -z "$NPM_FOERST_GRUND" ]] \
+        || die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu (${BUTIK_GRUND}), og npm-foerst-undtagelsen holder ikke: ${NPM_FOERST_GRUND}. GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
+      NPM_FOERST_OK=1
+      warn "NPM FOERST (1.35-undtagelsen, raekke 44): butikken udleverer ${BUTIK_HAR} byte for byte, og den nye server bestod flow-spaerren mod den paa ${NPM_FOERST_HEAD:0:12}. GitHub-udgivelsen, npm og registret koerer FOER butikken har v${NEW_VERSION}. v${NEW_VERSION} er IKKE indsendt: indsend den i Chrome Web Store-konsollen."
+      if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::warning::NPM FOERST: v${NEW_VERSION} gaar paa GitHub og npm, mens butikken udleverer ${BUTIK_HAR}. Indsend v${NEW_VERSION} i Chrome Web Store-konsollen."; fi
+      # NPM-FOERST-135>>
     else
       die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu (${BUTIK_GRUND}) - GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
     fi
@@ -1183,6 +1236,8 @@ elif [[ "$SHIP" == 1 ]]; then
   fi
   echo "   • npm: live next \`npx ...@latest\` run"
   if [[ "${BUTIK_OK:-0}" == 1 ]]; then echo "   • CWS: udleverer v${NEW_VERSION} offentligt (maalt i trin 3b)"
+  # 1.35-undtagelsen (raekke 44) - fjernes i 1.36: butikken er IKKE sprunget over, den mangler et menneskes indsendelse.
+  elif [[ "${NPM_FOERST_OK:-0}" == 1 ]]; then echo "   • CWS: udleverer stadig ${BUTIK_HAR}; v${NEW_VERSION} er IKKE indsendt (npm foerst) - indsend den i Chrome Web Store-konsollen"
   elif [[ "$SKIP_CWS" == 1 ]]; then echo "   • CWS: sprunget over"
   elif [[ "$CWS_DRAFT" == 1 ]]; then echo "   • CWS: lagt som kladde (--cws-draft), ikke sendt til gennemgang"
   else echo "   • CWS: indsendt (1-3 dage hos Google)"; fi

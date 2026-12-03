@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lavBro, parretBro, venteTil } from './hjaelp/bro-i-vm.mjs';
+import { kodefiler } from './flow/svar.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (p) => readFileSync(join(rod, p), 'utf8');
@@ -75,7 +76,12 @@ test('serveren gemmer aftrykket fra haandtrykket og viser det i selv-diagnosen',
 test('flowtesten sammenligner udvidelsens aftryk med repoets egen background.js', () => {
   const flow = laes('test/flow/run.mjs');
   assert.match(flow, /createHash\('sha256'\)/, 'flowtesten beregner ikke aftrykket');
-  assert.match(flow, /'background\.js', 'offscreen\.js'/, 'flowtesten laeser ikke repoets egne kodefiler');
+  // 3/12-2026 (raekke 44): flowet tager aftrykket af de filer, den maalte udvidelse SELV tager det af (KODEFILER i dens offscreen.js),
+  // saa butikkens 1.34 (to filer) og kandidaten (tre) begge maales rigtigt. For kandidaten er det repoets egne kodefiler.
+  assert.match(flow, /for \(const fil of kodefiler\(readFileSync\(join\(udvidelsesMappe, 'offscreen\.js'\), 'utf8'\)\)\) repoHash\.update\(readFileSync\(join\(udvidelsesMappe, fil\)\)\)/,
+    'flowtesten tager ikke aftrykket af udvidelsens egne kodefiler');
+  const egne = kodefiler(laes('extension/offscreen.js'));
+  for (const fil of ['background.js', 'offscreen.js']) assert.ok(egne.includes(fil), `udvidelsens aftryk daekker ikke ${fil}: ${egne}`);
   assert.match(flow, /\.slice\(0, 12\)/, 'flowtesten bruger ikke samme laengde som udvidelsen');
   assert.match(flow, /aktiv\[0\]\?\.code|\.code\b/, 'flowtesten sammenligner ikke med det udvidelsen oplyste');
 });

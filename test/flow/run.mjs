@@ -15,7 +15,8 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
-import { spawn } from 'node:child_process';
+import { laesSvar, udledUndtagelse, godtagNej, kodefiler } from './svar.mjs';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -128,6 +129,9 @@ const rpc = (method, params, ms = 60000) => new Promise((res, rej) => {
   setTimeout(() => { if (venter.delete(id)) rej(new Error('timeout')); }, ms);
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
 });
+let gammelAdvaret = 0;   // svar, der bar advarslen om en udvidelse uden parring
+// Vaerktoejer, en maalt UDGIVET udvidelse er for gammel til (test/flow/svar.mjs): afledes ved start, tom for kandidatens egen udvidelse.
+let NYE = new Set();
 const kald = async (navn, args = {}, ms) => {
   // Fokus hentes kun her, og kun for de vaerktoejer Chrome naegter at levere til en
   // baggrundsfane. De oevrige ~38 proever roerer aldrig Gustavs skaerm.
@@ -142,9 +146,9 @@ const kald = async (navn, args = {}, ms) => {
     await forrest();
   }
   const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
-  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
+  const { tekst, data, advaret } = laesSvar(r);   // advarslen om en udvidelse uden parring er et ekstra felt (test/flow/svar.mjs)
+  if (advaret) gammelAdvaret++;
   if (r.result?.isError) throw new Error(tekst.slice(0, 300));
-  let data = null; try { data = JSON.parse(tekst); } catch {}
   // Et vaerktoej der selv siger ok:false skal fejle her. Ellers ser man kun DOM-forskellen
   // bagefter og leder det forkerte sted - det var praecis det der skete med drop_file.
   if (data && data.ok === false) throw new Error(`vaerktoejet svarede ok:false - ${data.error || tekst.slice(0, 200)}`);
@@ -171,8 +175,8 @@ let fokusFane = null;
 // Et vaerktoejskald UDEN at kaste paa ok:false: parringsproeverne skal selv laese et pairing-needed-svar og dets kode.
 const raaKald = async (navn, args = {}, ms) => {
   const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
-  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
-  let data = null; try { data = JSON.parse(tekst); } catch {}
+  const { tekst, data, advaret } = laesSvar(r);
+  if (advaret) gammelAdvaret++;
   return { data, tekst, isError: Boolean(r.result?.isError) };
 };
 // FUNDET 13/9 af Astra: begge fane-skift slugte deres fejl. `kald()` kaster paa ethvert
@@ -263,6 +267,13 @@ async function proev(vaerktoej, beskrivelse, fn) {
       spring(vaerktoej, e.message);
       return;
     }
+    if (godtagNej({ navn: vaerktoej, besked: e?.message, nye: NYE })) {
+      // Raekke 44: udvidelsen er en aeldre udgivelse, og vaerktoejet er nyere end den. Serverens aerlige nej ER det, brugeren skal
+      // have; det taeller som OK og staar i sin egen linje. Alt andet - ogsaa «Unknown method» - forbliver FEJL.
+      resultat.set(vaerktoej, { status: 'OK', beskrivelse, ms: Date.now() - t0, aerligtNej: true });
+      console.log(`  ✓ ${vaerktoej.padEnd(30)} AERLIGT NEJ: udvidelsen er aeldre end vaerktoejet - ${e.message.split('\n')[0].slice(0, 120)}`);
+      return;
+    }
     resultat.set(vaerktoej, { status: 'FEJL', beskrivelse, fejl: e.message, ms: Date.now() - t0 });
     // 3/12: et vaerktoejs JSON-svar begynder med «{» paa sin egen linje, og kun den stod i loggen - hele svaret vises nu paa én linje.
     console.log(`  ✗ ${vaerktoej.padEnd(30)} ${beskrivelse}\n      → ${e.message.replace(/\s+/g, ' ').slice(0, 400)}`);
@@ -290,10 +301,26 @@ const PAAKRAEVEDE = ['#parring-foerste-kald', '#parring-popup', '#parring-nyt-ka
 let kode = 0;
 class DelKoersel extends Error { constructor() { super('delkoersel'); } }
 try {
-  await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'flow', version: '0' } });
+  const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'flow', version: '0' } });
+  const SERVER_VERSION = init?.result?.serverInfo?.version || null;
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const liste = await rpc('tools/list', {});
   const alle = liste.result.tools.map(t => t.name);
+  // Raekke 44: maales en UDGIVET udvidelse (BMCP_UDVIDELSE_KILDE), der er aeldre end serveren, afledes listen over de vaerktoejer, den
+  // er for gammel til, af git: serverens vaerktoejer minus dem i tools.js paa udvidelsens egen udgivelse (tag v<version>, eller
+  // BMCP_UDVIDELSE_REF). Kan den ikke afledes, er der ingen undtagelse, og hvert vaerktoej skal vaere groent.
+  if (process.env.BMCP_UDVIDELSE_KILDE) {
+    const u = udledUndtagelse({
+      laesManifest: () => readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8'),
+      gitShow: (spec) => execFileSync('git', ['-C', rod, 'show', spec], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+      ref: process.env.BMCP_UDVIDELSE_REF, serverVersion: SERVER_VERSION, serverVaerktoejer: new Set(alle) });
+    if (u.ugyldig.length) {
+      console.log(`UGYLDIG MAALING: listen over vaerktoejer, udvidelsen er for gammel til, holder ikke: ${u.ugyldig.join(' · ')}`);
+      throw new Error('ugyldig undtagelsesliste');   // selen kastede: exit 3 og ingen DAEKNING-linje, saa spaerren er roed
+    }
+    NYE = u.nye;
+    console.log(u.linje);
+  }
   console.log(`\nServeren udstiller ${alle.length} vaerktoejer. Fixture: ${BASE}\n`);
 
   // ── Bed om browseren FOER der ventes paa den (MAALT 7/9) ──────────────────
@@ -830,7 +857,8 @@ try {
     // scripts/flow-isoleret.mjs). Saa skal aftrykket tages af DEN kopi - ellers afviser gaten sin
     // egen kandidat, og det var praecis hvad den gjorde 24/9. Uden variablen er intet aendret.
     const udvidelsesMappe = process.env.BMCP_UDVIDELSE_MAPPE || join(rod, 'extension');
-    for (const fil of ['background.js', 'offscreen.js', 'parring-protokol.js']) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
+    // 3/12: af de filer, den maalte udvidelse SELV tager aftrykket af (KODEFILER i dens offscreen.js: 1.34 to, 1.35 tre).
+    for (const fil of kodefiler(readFileSync(join(udvidelsesMappe, 'offscreen.js'), 'utf8'))) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
     const repoAftryk = repoHash.digest('hex').slice(0, 12);
     // Aftrykket eftersendes af udvidelsen, saa "ukendt" kan betyde "endnu ikke ankommet". MAALT 12/9 af Astra: en langsom
     // hentning gjorde aftrykket til null, og gaten afviste sin egen kandidat. Et UKENDT aftryk proeves derfor igen; et
@@ -983,8 +1011,7 @@ try {
     // maybe_landed:true} (background.js:3298-3303), og `landed` ER med. Kontrakten var
     // opfyldt; det var selen der ikke kunne laese den. Nu laeses det raa svar.
     const raa = await rpc('tools/call', { name: 'browser_click', arguments: { selector: '#tekst' } });
-    const t = raa.result?.content?.map((c) => c.text ?? '').join('\n') ?? '';
-    let d = null; try { d = JSON.parse(t); } catch {}
+    const { tekst: t, data: d } = laesSvar(raa);   // 3/12: advarslen om en udvidelse uden parring er et ekstra felt (test/flow/svar.mjs)
     skalVaere(d && 'landed' in d, `svaret oplyser ikke om klikket blev taget imod: ${t.slice(0, 160)}`);
   });
 
@@ -1054,6 +1081,10 @@ try {
 
   console.log('\n' + '='.repeat(72));
   console.log(`DAEKNING: ${vaerktoejer.length}/${alle.length} vaerktoejer beroert · ${ok} OK · ${fejl.length} FEJL · ${sprunget} SPRUNGET`);
+  console.log(`GAMMEL-UDVIDELSE-ADVARSEL: ${gammelAdvaret} svar bar advarslen om en udvidelse uden parring`);
+  // Review N3: hvor mange OK, der var serverens aerlige nej (raekke 44), saa spaerrens log viser det uden at taelle ✓-linjer.
+  const nejListe = [...resultat.entries()].filter(([, r]) => r.aerligtNej).map(([n]) => n);
+  console.log(`AERLIGT-NEJ: ${nejListe.length} vaerktoejer svarede med serverens aerlige nej (aeldre udvidelse)${nejListe.length ? ': ' + nejListe.join(', ') : ''}`);
   if (KUN_BAGGRUND) {
     // ⛔ Siges hoejt, ikke gemt i en sum. En koersel der daekker mindre end den plejer,
     // maa aldrig kunne forveksles med en fuld koersel - det er hele forskellen paa
