@@ -2846,6 +2846,8 @@ async function handlePartition(args) {
 const OPTAGELSE_FPS_LOFT = 2;
 const OPTAGELSE_BREDDE_LOFT = 1280;
 const OPTAGELSE_VARIGHED_LOFT = 3600;
+// Review F10: blev stop afvist, ventes saa laenge paa udvidelsens sidste stykker og dens grund (offscreen toemmer koderen i hoejst 3 s).
+const OPTAGELSE_HALE_MS = 3500;
 const jsonSvar = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o, null, 2) }] });
 
 function optagelsesTal(args) {
@@ -2879,10 +2881,19 @@ async function handleRecording(args, bane) {
     const reg = optagelser.aktiv() || optagelser.senest();
     if (!reg) return jsonFejl({ ok: false, error: 'not-recording', note: 'No recording has been started by this server, so there is nothing to stop.' });
     if (!reg.grund) {
+      let stoppet = false;
       try {
-        await sendTilBane(reg.bane || bane, 'recording', { action: 'stop', id: reg.id }, KALD_FRIST_MS, 0);
+        const res = await sendTilBane(reg.bane || bane, 'recording', { action: 'stop', id: reg.id }, KALD_FRIST_MS, 0);
+        stoppet = !(res && res.ok === false);
       } catch (e) {
         process.stderr.write(`[MCP] recording ${reg.id}: stop reached no answer (${e?.message || e}); closing the file with what was written\n`);
+      }
+      // Review F10: blev stop afvist (under «Stop all agents» har udvidelsen allerede afsluttet, og offscreen skubber resten bagefter),
+      // ventes paa de sidste stykker og udvidelsens grund, foer serveren selv lukker filen.
+      if (!stoppet && !reg.grund) {
+        let ur;
+        await Promise.race([reg.afsluttet, new Promise((ok) => { ur = setTimeout(ok, OPTAGELSE_HALE_MS); })]);
+        clearTimeout(ur);
       }
       // Udvidelsen har skubbet resten og sin slutgrund foer sit svar. Kom grunden ikke, slutter serveren selv: stop.
       optagelser.slut(reg, 'stop', 'stop');

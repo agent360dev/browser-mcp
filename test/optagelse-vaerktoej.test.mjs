@@ -294,6 +294,31 @@ test('B2/T4: efter «Stop all agents» har udvidelsen afsluttet og skubbet reste
   } finally { await s.stop(); }
 });
 
+test('F10: stop under «Stop all agents», foer offscreen har skubbet resten - stop venter paa resten og svarer stopped-by-user', { timeout: 90000 }, async () => {
+  // Udvidelsen har allerede afsluttet (stopped-by-user), og offscreen toemmer koderen i op til 3 s. Stop afvises af pausen; foer lukkede
+  // serveren saa filen med det samme, uden de sidste stykker, og grunden blev stop.
+  const svar = (m, p, u) => {
+    if (m !== 'recording') return {};
+    if (p.action === 'start') { u.id = p.id; return { ok: true, tab_id: 3, width: 640, height: 360 }; }
+    setTimeout(() => {
+      u.skub({ id: u.id, seq: ++u.seq, data: stykke(u.seq) });
+      u.skub({ id: u.id, seq: ++u.seq, end: 'stopped-by-user' });
+    }, 300);
+    return { ok: false, error: 'paused-by-user', sent: false, note: 'The user stopped all agents in the Browser MCP popup.' };
+  };
+  const { s, u, arbejd } = await opsaet({ svar });
+  try {
+    await s.kald('browser_recording', { action: 'start', path: 'hale.mp4' });
+    u.skub({ id: u.id, seq: ++u.seq, data: stykke(u.seq) });
+    await vent(200);
+    const stop = await s.kald('browser_recording', { action: 'stop' });
+    assert.equal(stop.isError, false, stop.tekst);
+    assert.equal(stop.json.reason, 'stopped-by-user');
+    assert.equal(stop.json.fragments, 2, 'de sidste stykker naaede ikke filen');
+    assert.equal(tjekMp4(readFileSync(join(arbejd, 'hale.mp4'))).fragmenter, 2);
+  } finally { await s.stop(); }
+});
+
 test('optagelsen er ikke et trin i browser_batch (UDELUKKEDE)', () => {
   assert.match(UDELUKKEDE.browser_recording, /outlives the batch/);
 });
