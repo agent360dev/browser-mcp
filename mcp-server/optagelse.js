@@ -193,6 +193,8 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
       stats: {}, grund: null, slutFra: null, startTid: nu(), slutTid: null, lukket: false, gemt: null, tjekSti };
     // Loeftet om, at filen er lukket (skrevet faerdig, laengden sat, eller fjernet, hvis den er tom). Det samme for hver slutvej.
     reg.afsluttet = new Promise((ok) => { reg.naarLukket = ok; });
+    // Review F6: kun den seneste afsluttede optagelse gemmes (status og stop laeser den); de lukkede, aeldre slippes her.
+    for (const [gammelId, gammel] of alle) if (gammel.lukket) alle.delete(gammelId);
     alle.set(id, reg);
     senest = reg;
     reg.timer = setInterval(() => tjekDisk(reg), diskTjekMs);
@@ -316,7 +318,10 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
   function luk(reg) {
     if (reg.lukket) return;
     reg.lukket = true;
-    try { lukFil(reg); } finally { reg.naarLukket(); }
+    try { lukFil(reg); } finally {
+      if (senest !== reg) alle.delete(reg.id);   // review F6: en aeldre optagelse, der lukker efter en ny er startet
+      reg.naarLukket();
+    }
   }
 
   function lukFil(reg) {

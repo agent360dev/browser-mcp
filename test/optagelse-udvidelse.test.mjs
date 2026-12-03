@@ -501,6 +501,18 @@ test('F5: én fejlet besked afslutter ikke - et svar imellem nulstiller taelling
   } finally { await s.ryd(); }
 });
 
+test('F6 a: en sovetur, der sover faerdig, fjerner sin vaekker - 100 ture efterlader ingen', async () => {
+  // Ved 2 billeder i sekundet og pausernes korte ture blev en time til titusinder af vaekkere, der aldrig blev fjernet.
+  const s = sele();
+  await s.live('globalThis.__r = { vaekkere: new Set() }; Promise.all(Array.from({ length: 100 }, () => optSov(globalThis.__r, 1)))');
+  assert.equal(s.live('globalThis.__r.vaekkere.size'), 0);
+  // En vaekker, der vaekkes (slut), fjerner ogsaa sig selv.
+  const sover = s.live('globalThis.__p = optSov(globalThis.__r, 60000); globalThis.__r.vaekkere.size');
+  assert.equal(sover, 1);
+  await s.live('for (const v of [...globalThis.__r.vaekkere]) v(); globalThis.__p');
+  assert.equal(s.live('globalThis.__r.vaekkere.size'), 0);
+});
+
 test('max_duration_s: optagelsen slutter med max-duration', async () => {
   const s = sele();
   try {

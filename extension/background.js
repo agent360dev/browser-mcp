@@ -1696,9 +1696,13 @@ function optTaelOversprungne(r, start) {
   r.oversprunget += Math.max(0, Math.floor((r.naeste - start) / plads + 1e-6) - 1);
 }
 
-// Sover, men vaagner, naar optagelsen slutter.
+// Sover, men vaagner, naar optagelsen slutter. Vaekkeren fjernes igen, naar turen er sovet (review F6: ellers voksede saettet hver tur).
 function optSov(r, ms) {
-  return new Promise((ok) => { const ur = setTimeout(ok, Math.max(0, ms)); r.vaekkere.add(() => { clearTimeout(ur); ok(); }); });
+  return new Promise((ok) => {
+    const vaek = () => { clearTimeout(ur); r.vaekkere.delete(vaek); ok(); };
+    const ur = setTimeout(() => { r.vaekkere.delete(vaek); ok(); }, Math.max(0, ms));
+    r.vaekkere.add(vaek);
+  });
 }
 
 async function optLoekke(r) {

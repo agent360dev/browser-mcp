@@ -272,6 +272,23 @@ test('forbindelsen lukker: optagelsen slutter med connection-closed, og filen er
   assert.equal(tjekMp4(fs.readFileSync(join(m, 'o.mp4'))).fragmenter, 1);
 });
 
+test('F6 b: serveren gemmer kun den seneste afsluttede optagelse - en lukket, aeldre optagelse slippes, naar en ny starter', async () => {
+  const m = mappe();
+  const { o } = lav();
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const reg = o.aabn({ sti: join(m, `c${i}.mp4`), rodReel: m });
+    o.bind(reg.id, conn);
+    await optag(o, reg, 1);
+    assert.equal(o.svar(o.senest()).reason, 'stop');
+    ids.push(reg.id);
+  }
+  assert.equal(o.hent(ids[0]), null, 'den foerste optagelse ligger stadig i serverens kort');
+  assert.equal(o.hent(ids[1]), null, 'den anden optagelse ligger stadig i serverens kort');
+  assert.equal(o.hent(ids[2])?.id, ids[2], 'den seneste skal kunne laeses (status og stop)');
+  assert.equal(o.senest().id, ids[2]);
+});
+
 test('én optagelse ad gangen i serveren', () => {
   const m = mappe();
   const { o } = lav();
