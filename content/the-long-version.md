@@ -33,7 +33,7 @@ It copies the extension to `~/.browser-mcp/extension/` and **prints that path in
    - On Linux: Type `~/.browser-mcp/extension/` in the path field
 5. **Restart Claude Code** so it picks up the new MCP server
 
-That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code.
+That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code. The first time your agent uses the browser, it gives you a one-time code: click the icon, paste the code within 2 minutes, press **Pair**, then ask again.
 
 ### Alternative: Manual zip download (no npm)
 

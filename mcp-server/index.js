@@ -270,7 +270,7 @@ function forbindelsesAdvarsel(bane = standardBane) {
     'this server cannot tell which profile that is. To drive a chosen profile, keep the extension enabled in that profile only.';
 }
 
-const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates it from the Chrome Web Store.';
+const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates a store install by itself, and an unpacked copy needs the new files and a reload at chrome://extensions.';
 // Det agenten ser: stderr naar ingen agent. Advarslen lægges i det naeste vaerktoejssvar, én gang pr. aendring.
 function medForbindelsesNote(svar, bane = standardBane) {
   // 1.31 (S3): her stod en note om at kommandoerne «nu gaar til en anden» forbindelse - sagt EFTER at kommandoen var koert
@@ -1732,7 +1732,7 @@ browser_solve_captcha runs one action per call; it does not solve a CAPTCHA on i
 For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 3x3 grid has cells 0-8. A 4x4 grid has cells 0-15. Pass grid=3 or grid=4 to say which you see; without it, click_grid reads the grid as 4x4 only when an index is 9 or higher.
 
 ## OAuth popups
-- A popup or new tab that one of your session's tabs opens (an OAuth login, a target=_blank link) belongs to your session: browser_get_new_tab finds it (the tab opened since your last click, key press, script or list choice; it waits up to wait_ms and answers no-new-tab-yet if none came), and browser_switch_tab makes it your active tab
+- A popup or new tab that one of your session's tabs opens (an OAuth login, a target=_blank link) belongs to your session: browser_get_new_tab finds it (the tab opened since your last click, key press, script or list choice; with extension 1.35 or newer it waits up to wait_ms and answers no-new-tab-yet if none came), and browser_switch_tab makes it your active tab
 - When it closes itself after the login, your session has no active tab: call browser_switch_tab back to the tab you came from
 
 ## Shadow DOM (Shopify, Salesforce, etc.)
@@ -1748,7 +1748,7 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 
 ## When things fail
 - Element not found → try text-based selector instead of CSS
-- Screenshot fails → debugger fallback is automatic
+- Screenshot fails → run browser_reattach_debugger and try again
 - Click doesn't work on SPA → debugger mouse events are used automatically
 - A click, hover or key press answers "CDP did not respond within … ms" → the tab is in the background, and Chrome does not deliver mouse or key input to a tab that is not active. Call browser_switch_tab to that tab, then try again (browser_click on a CSS selector already falls back to a script click). If it still does not land, Chrome itself is probably not in front: browser_switch_tab no longer brings it forward, so ask the user (browser_ask_user) and only then call browser_switch_tab with bring_to_front: true
 - An answer with maybe_landed: true means the action was sent but its effect could not be confirmed. Check the page first (browser_get_page_content or browser_screenshot) and do not repeat it blindly: a second click can submit twice. landed: false means the page showed no visible reaction to the click. landed: null with unknown: true means something on the page changed when the mouse went down, but not from the click itself - it may be a ripple effect, and it may be a menu that opens on mousedown. Read the page before clicking again: a second click closes a menu that is already open. landed: null with unverified: true means the mouse button was sent but the page could not be read afterwards - same rule: read the page before repeating. browser_scroll uses unknown with its own meaning - there it means the scroll was sent but the movement could not be seen, and the answer carries ok:true, a note and the measured position

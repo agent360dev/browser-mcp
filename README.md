@@ -47,7 +47,7 @@ The killer move: it hits a login wall, opens your Gmail, reads the verification 
 >
 > If you cannot open URLs: `npx @agent360/browser-mcp install`
 
-It reads the same guide the four steps below spell out by hand. Two steps stay yours either way: Chrome will not let an extension install itself, so you load it once, and from 1.35 you paste a one-time code from your agent into it once (step 4).
+It reads the same guide the four steps below spell out by hand. Two steps stay yours either way: Chrome will not let an extension install itself, so you load it once, and with extension 1.35 or newer you paste a one-time code from your agent into it once (step 4).
 
 **1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Updates follow [store approval, Chrome download and idle activation](#keeping-it-updated). No store? See the [unpacked install](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md#step-2-load-the-extension-in-chrome).
 
@@ -63,7 +63,7 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 > Open example.com and take a screenshot.
 
-The first time (from 1.35), your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#youre-in-now-what)
 
@@ -79,7 +79,7 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 
 | Say this | What it shows |
 |---|---|
-| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. The first time (from 1.35) you get a one-time code to paste in the extension instead; then say it again. |
+| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. The first time with extension 1.35 or newer you get a one-time code to paste in the extension instead; then say it again. |
 | *"Open Gmail and tell me who sent my last 3 emails."* | The one that shows the difference - it works because it is *your* browser, already signed in. A fresh headless browser would hit a login wall here. |
 | *"Go to my analytics dashboard, pull this month's numbers, and put them in a table."* | A dashboard you are signed into in this Chrome. No API key, no export, no integration to build first. |
 | *"Fill in the signup form at example.com/signup with my details. Stop and ask me before anything sensitive."* | You stay in the loop - the agent can pause and ask you before passwords, payment details, or anything it should not decide alone. |
@@ -217,8 +217,8 @@ All six are optional. None is needed for normal use.
 | `browser_list_tabs` | List session's tabs only |
 | `browser_switch_tab` | Switch to tab by ID; Chrome stays where it is unless `bring_to_front: true` |
 | `browser_close_tab` | Close tab (session-owned only). The last tab in Chrome's last window leaves an empty tab, so Chrome stays open; a tab Chrome does not close within 4 s (a "Leave site?" prompt) answers `tab-not-closed` |
-| `browser_get_new_tab` | Get the tab one of your tabs opened since your last click, key press, script or list choice (OAuth popups, target=_blank) - waits briefly; a new tab the user opens with Ctrl/Cmd+T is never returned |
-| `browser_set_group_label` | Name your session's tab group (and its colour), kept when Chrome restarts the extension |
+| `browser_get_new_tab` | Get the tab one of your tabs opened since your last click, key press, script or list choice (OAuth popups, target=_blank) - with extension 1.35 or newer it waits briefly; a new tab the user opens with Ctrl/Cmd+T is never returned |
+| `browser_set_group_label` | From 1.35: name your session's tab group (and its colour), kept when Chrome restarts the extension. Needs the 1.35 extension |
 | `browser_list_frames` | List iframes on page |
 | `browser_select_frame` | Run JavaScript in a specific iframe, also one from another site, through the Chrome debugger |
 
@@ -229,7 +229,7 @@ All six are optional. None is needed for normal use.
 | `browser_wait_for_network` | Wait for specific API call to complete |
 | `browser_network` | From 1.35: capture a tab's requests (`start`), list them with status, type and time and read chosen response bodies (`read`), end it (`stop`). Request bodies are not captured, and secrets are redacted by name and shape before anything leaves the extension |
 | `browser_pdf` | From 1.35: save the current tab as a PDF file (Chrome's Print → Save as PDF, without the dialog, headers or footers). `path` is required, must end in `.pdf` and stay inside the working directory; an existing file is only replaced with `overwrite: true`. Paper size, orientation, scale, page ranges, backgrounds and the page's own `@page` size can be set |
-| `browser_recording` | From 1.35: record the session's tab as a video file (MP4, H.264, no sound) without bringing Chrome forward: `start` with a `path` (must end in `.mp4` and stay inside the working directory; an existing file is only replaced with `overwrite: true`), `status` while it runs, `stop` to finish the file. Only the session's own tab is recorded, never yours; the file stays playable if the recording ends early, and the answer holds only numbers and the path, never pictures |
+| `browser_recording` | From 1.35: record the session's tab as a video file (MP4, H.264, no sound) without bringing Chrome forward: `start` with a `path` (must end in `.mp4` and stay inside the working directory; an existing file is only replaced with `overwrite: true`), `status` while it runs, `stop` to finish the file. While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification. Only the session's own tab is recorded, never yours; the file stays playable if the recording ends early, and the answer holds only numbers and the path, never pictures |
 | `browser_emulate` | From 1.35: show the tab the way another device sees it (Chrome's DevTools emulation): `preset` `phone`, `tablet` or `desktop`, or your own `width` and `height`, plus pixel density, mobile mode, touch, user agent and light/dark colour scheme. One call replaces the tab's whole emulation, `reset: true` clears it, and it ends with the tab, with the chat's connection, or when the user stops all agents |
 | `browser_extract_token` | Open a known provider's API page and get instructions for finding or creating the token there (9 providers, below); it reads nothing itself |
 

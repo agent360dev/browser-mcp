@@ -44,7 +44,7 @@ Claude:  [browser_navigate, then browser_screenshot]
 ```
 
 If you get an image back, the migration is done. If you get *"I don't have
-browser access"*, the client is still holding the old server - restart it. The first time (from 1.35), a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again.
+browser access"*, the client is still holding the old server - restart it. The first time with extension 1.35 or newer, a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again.
 
 ## Their `0.1.3` tool names: seven are identical
 
@@ -68,7 +68,7 @@ We do not have them. If your flow depends on browser history navigation or dragg
 
 ## What you get that is not in their thirteen
 
-The useful half of the difference is not the tools with matching names. It is the thirty that have no counterpart: `browser_ask_user` (it stops and asks you for a 2FA code, then carries on in the same tab), `browser_solve_captcha`, `browser_upload_file`, `browser_extract_token`, `browser_set_cookies`, `browser_wait_for_network`, `browser_list_frames` and `browser_select_frame` for cross-origin iframes, and twenty concurrent sessions each in its own colour-coded tab group.
+The useful half of the difference is not the tools with matching names. It is the 37 that have no counterpart: `browser_ask_user` (it stops and asks you for a 2FA code, then carries on in the same tab), `browser_solve_captcha`, `browser_upload_file`, `browser_extract_token`, `browser_set_cookies`, `browser_wait_for_network`, `browser_list_frames` and `browser_select_frame` for cross-origin iframes, and twenty concurrent sessions each in its own colour-coded tab group.
 
 And one difference that does not show up in a tool list: since 1.29.2 these tools measure whether the page actually received the action, rather than trusting that Chrome accepted the command. Nine of them used to answer yes when nothing had happened. [The whole story is written up here](/learn/tools-that-lie/), including the parts that went badly.
 

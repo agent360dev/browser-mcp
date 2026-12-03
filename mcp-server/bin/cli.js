@@ -259,7 +259,8 @@ function install({ skipExtension = false } = {}) {
   1. Make sure the Agent360 Browser MCP extension is enabled at chrome://extensions
   2. Restart your AI client so it picks up the server
   3. Ask your agent to use the browser once - a green badge appears on the extension icon the first
-     time it is actually used, not on restart. Grey before that is normal.`);
+     time it is actually used, not on restart. Grey before that is normal. With extension 1.35 or
+     newer it shows PAIR first: paste the code your agent gives you and press Pair.`);
   } else {
     console.log(`
 📋 Load the extension in Chrome (one time only):
@@ -271,6 +272,8 @@ function install({ skipExtension = false } = {}) {
      ${extensionDir}
   6. The extension "Agent360 Browser MCP" appears with a puzzle icon
   7. Restart your AI client - the browser tools are now available
+  8. The first time your agent uses the browser, it gives you a one-time code: click the
+     extension's icon, paste the code within 2 minutes, press Pair, then ask again
 
   Prefer a one-click, auto-updating extension instead of loading unpacked?
   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl

@@ -29,7 +29,7 @@ release of a session count only proved connections, and the code fingerprint now
 agent from opening or running code on Browser MCP's own pages. Two more things from the same report: the extension runs a command
 only when it comes from its own bridge page (`offscreen.html`), never from a tab or another extension page, and that page takes
 pings, disconnects and profile changes only from the extension itself. And `browser_upload_file`, `browser_drop_file`,
-`browser_screenshot` and `browser_pdf` never read or write anything under `~/.browser-mcp`, where Browser MCP keeps its own files,
+`browser_screenshot`, `browser_pdf` and `browser_recording` never read or write anything under `~/.browser-mcp`, where Browser MCP keeps its own files,
 even when the working directory is your home folder.
 
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
@@ -49,7 +49,8 @@ free text (`note`, `hint`, `message`) when it stands as a whole word. Error code
 kept for the next answer leaves out the page text of the oldest reading steps first when it is over 80000 characters; the step
 lines, the closing lines and the stopping step's answer stay.
 `browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
-`browser_provide_feedback` and `browser_batch` itself cannot be steps. It needs the 1.35 extension, which says so when it
+`browser_provide_feedback`, `browser_recording` and `browser_batch` itself cannot be steps, nor can `browser_handle_dialog` with
+`wait: true`. It needs the 1.35 extension, which says so when it
 connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_recording`, `browser_emulate`,
 `browser_pdf` and `browser_network` below, that makes 47 tools.
 
@@ -63,7 +64,7 @@ pieces while the recording runs, so it stays playable if the recording ends earl
 never pictures. While `browser_ask_user` waits for the user in the recorded tab, no frames are taken. The recording ends on stop,
 at `max_duration_s`, at 500 MB, when the tab closes, when the debugger is detached, when the connection to the extension ends,
 when the user clicks Stop all agents, when the extension updates, or when the disk is full; stop and status give the reason. One
-recording runs at a time. It needs the 1.35 extension; with an older one the answer is `extension-too-old-for-recording`.
+recording runs at a time. While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification. It needs the 1.35 extension; with an older one the answer is `extension-too-old-for-recording`.
 
 **`browser_emulate`: see the page the way a phone sees it (#132).** Wished for by
 [@arasmileska](https://github.com/arasmileska). There was no way to look at a page at phone width: the extension cannot make
@@ -110,7 +111,7 @@ is not caught - read a body before you paste it anywhere public. It is a net aga
 accident, not a wall: `browser_get_cookies`, `browser_get_local_storage` and `browser_execute_script` return what they are
 asked for. **Changed:** `browser_wait_for_network` now redacts the URL and the body it returns by the same rules, and no longer
 returns a binary body or one over 400,000 characters; before, a token in the response it waited for came back as it was. A
-capture belongs to the chat that started it; a chat can hold two at a time, and a capture ends with the chat's connection or
+capture belongs to the chat that started it; a chat can hold two at a time and each of its partitions two more, and a capture ends with the chat's connection or
 when it has not been read for 10 minutes.
 
 **`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
@@ -185,7 +186,7 @@ answer is "Element not found". The `<title>` inside an SVG still counts, as in `
 which it named `Claude N` again. The new tool sets the group's title, up to 30 characters (format and control characters
 removed), and optionally its colour; the name is saved and kept on restore once the session has a tab, a name like another
 session's `Claude N` is refused, and an empty name gives `Claude N` and its colour back. The popup now escapes session names
-and tab addresses. Default names are still rebuilt from the session number, as since 22/8. That makes 42 tools.
+and tab addresses. Default names are still rebuilt from the session number, as since 22/8.
 
 **`browser_get_new_tab` returns the tab your click opened (#89).** It looked up the most recent tab anywhere in Chrome, with
 no link to the agent's input. When a page opened its tab a moment after the click, the agent got an older tab with fields that
@@ -227,7 +228,7 @@ created. In a partition without `profile`, the note after `profile-disconnected`
 choice.
 
 **For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
-server works with the 1.34 extension the store serves today, while a 1.35 extension can do nothing with an older server, so
+server works with the 1.34 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
 this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably
 serves 1.34 byte for byte, and only after the full browser test passed with the new server against that store extension on
 the same commit. The store submission is still a person's press in the console.

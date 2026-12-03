@@ -22,8 +22,9 @@ Claude:  [browser_navigate, then browser_screenshot]
 **An image back** - you are running; whatever you are chasing is a specific
 problem below, not a broken install.
 
-**A one-time code** (from 1.35, the first time) - paste it in the extension, press **Pair**, then say it
-again. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
+**A one-time code** (the first time with extension 1.35 or newer) - paste it in the extension, press **Pair**, then say it
+again. With an older extension from the store there is no code yet: the call works, with a warning, until Chrome has
+updated the extension to 1.35. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
 
 **"I don't have browser access"** - the client never loaded the server. Restart the
 client, then check the config file for your client on its install page.
