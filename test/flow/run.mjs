@@ -15,7 +15,7 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
-import { laesSvar, nyeVaerktoejer, vaerktoejsnavne, tjekNye, godtagNej, kodefiler } from './svar.mjs';
+import { laesSvar, udledUndtagelse, godtagNej, kodefiler } from './svar.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
@@ -309,21 +309,16 @@ try {
   // er for gammel til, af git: serverens vaerktoejer minus dem i tools.js paa udvidelsens egen udgivelse (tag v<version>, eller
   // BMCP_UDVIDELSE_REF). Kan den ikke afledes, er der ingen undtagelse, og hvert vaerktoej skal vaere groent.
   if (process.env.BMCP_UDVIDELSE_KILDE) {
-    let udv = null;
-    try { udv = JSON.parse(readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8')).version; } catch {}
-    const ref = process.env.BMCP_UDVIDELSE_REF || (udv ? `v${udv}` : '');
-    let gamle = null;
-    try { gamle = vaerktoejsnavne(execFileSync('git', ['-C', rod, 'show', `${ref}:mcp-server/tools.js`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } catch {}
-    if (gamle && gamle.size > 0) {
-      NYE = nyeVaerktoejer({ serverVaerktoejer: new Set(alle), gamleVaerktoejer: gamle, udvidelse: udv, server: SERVER_VERSION });
-      const brud = tjekNye(NYE, gamle, new Set(alle));
-      if (brud.length) {
-        console.log(`UGYLDIG MAALING: listen over vaerktoejer, udvidelsen er for gammel til, holder ikke: ${brud.join(' · ')}`);
-        throw new Error('ugyldig undtagelsesliste');   // selen kastede: exit 3 og ingen DAEKNING-linje, saa spaerren er roed
-      }
+    const u = udledUndtagelse({
+      laesManifest: () => readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8'),
+      gitShow: (spec) => execFileSync('git', ['-C', rod, 'show', spec], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+      ref: process.env.BMCP_UDVIDELSE_REF, serverVersion: SERVER_VERSION, serverVaerktoejer: new Set(alle) });
+    if (u.ugyldig.length) {
+      console.log(`UGYLDIG MAALING: listen over vaerktoejer, udvidelsen er for gammel til, holder ikke: ${u.ugyldig.join(' · ')}`);
+      throw new Error('ugyldig undtagelsesliste');   // selen kastede: exit 3 og ingen DAEKNING-linje, saa spaerren er roed
     }
-    console.log(`UNDTAGELSE-AELDRE-UDVIDELSE: udvidelse ${udv ?? '?'} · server ${SERVER_VERSION ?? '?'} · ref ${ref || '-'} ` +
-      `(${gamle ? gamle.size + ' vaerktoejer' : 'findes ikke i git'}) · aerligt nej godtages for ${NYE.size ? [...NYE].join(', ') : 'ingen'}`);
+    NYE = u.nye;
+    console.log(u.linje);
   }
   console.log(`\nServeren udstiller ${alle.length} vaerktoejer. Fixture: ${BASE}\n`);
 
@@ -1060,6 +1055,9 @@ try {
   console.log('\n' + '='.repeat(72));
   console.log(`DAEKNING: ${vaerktoejer.length}/${alle.length} vaerktoejer beroert · ${ok} OK · ${fejl.length} FEJL · ${sprunget} SPRUNGET`);
   console.log(`GAMMEL-UDVIDELSE-ADVARSEL: ${gammelAdvaret} svar bar advarslen om en udvidelse uden parring`);
+  // Review N3: hvor mange OK, der var serverens aerlige nej (raekke 44), saa spaerrens log viser det uden at taelle ✓-linjer.
+  const nejListe = [...resultat.entries()].filter(([, r]) => r.aerligtNej).map(([n]) => n);
+  console.log(`AERLIGT-NEJ: ${nejListe.length} vaerktoejer svarede med serverens aerlige nej (aeldre udvidelse)${nejListe.length ? ': ' + nejListe.join(', ') : ''}`);
   if (KUN_BAGGRUND) {
     // ⛔ Siges hoejt, ikke gemt i en sum. En koersel der daekker mindre end den plejer,
     // maa aldrig kunne forveksles med en fuld koersel - det er hele forskellen paa

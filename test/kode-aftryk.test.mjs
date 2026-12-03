@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 import { lavBro, parretBro, venteTil } from './hjaelp/bro-i-vm.mjs';
 import { kodefiler } from './flow/svar.mjs';
 
-
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (p) => readFileSync(join(rod, p), 'utf8');
 

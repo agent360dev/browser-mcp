@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
-import { laesSvar, erGammelAdvarsel, GAMMEL_ADVARSEL, sammenlign, vaerktoejsnavne, nyeVaerktoejer, tjekNye, aerligtNej, godtagNej, kodefiler } from './flow/svar.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { laesSvar, erGammelAdvarsel, GAMMEL_ADVARSEL, sammenlign, vaerktoejsnavne, nyeVaerktoejer, tjekNye, aerligtNej, godtagNej, kodefiler, udledUndtagelse } from './flow/svar.mjs';
 
 const ROD = dirname(dirname(fileURLToPath(import.meta.url)));
 const kilde = readFileSync(join(ROD, 'mcp-server', 'index.js'), 'utf8');
@@ -141,11 +141,77 @@ test('aftrykket tages af de filer, den maalte udvidelse selv bruger (1.34 to, 1.
 test('flowet bruger reglerne: undtagelsen i proev, svarlaeseren i #klik-aerlighed og aftrykslisten i provide_feedback', () => {
   const run = readFileSync(join(ROD, 'test', 'flow', 'run.mjs'), 'utf8');
   const proev = run.slice(run.indexOf('async function proev('), run.indexOf('\n}\n', run.indexOf('async function proev(')));
-  assert.match(proev, /godtagNej\(\{ navn: vaerktoej, besked: e\?\.message, nye: NYE \}\)/);
+  // Eksakt (review S1, mutant A): «|| NYE.has(vaerktoej)» i betingelsen ville goere enhver fejl i et nyt vaerktoej groen.
+  assert.match(proev, /\n    if \(godtagNej\(\{ navn: vaerktoej, besked: e\?\.message, nye: NYE \}\)\) \{\n/);
   const klik = run.slice(run.indexOf("proev('#klik-aerlighed'"), run.indexOf('\n  });', run.indexOf("proev('#klik-aerlighed'")));
   assert.match(klik, /laesSvar\(raa\)/);
   assert.doesNotMatch(klik, /JSON\.parse/);
   assert.match(run, /for \(const fil of kodefiler\(readFileSync\(join\(udvidelsesMappe, 'offscreen\.js'\)/);
-  assert.match(run, /if \(process\.env\.BMCP_UDVIDELSE_KILDE\) \{[\s\S]{0,900}nyeVaerktoejer\(/, 'listen afledes kun for en udgivet udvidelse');
-  assert.match(run, /tjekNye\(NYE, gamle, new Set\(alle\)\)[\s\S]{0,300}UGYLDIG MAALING/, 'en liste, der bryder reglerne, gor maalingen ugyldig');
+  // Koblingen til udledUndtagelse, ordret (review S1, mutanterne B-D): den maalte udvidelses eget manifest, repoets git, ref'en fra
+  // miljoeet og serverens egen version og vaerktoejer - og en liste, der bryder reglerne, goer maalingen ugyldig.
+  const blok = run.slice(run.indexOf('  if (process.env.BMCP_UDVIDELSE_KILDE) {'), run.indexOf('Serveren udstiller ${alle.length}'));
+  assert.ok(blok.length > 100 && blok.length < 1400, 'blokken for en udgivet udvidelse findes ikke, hvor den skal');
+  assert.ok(blok.includes("laesManifest: () => readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8'),"));
+  assert.ok(blok.includes("gitShow: (spec) => execFileSync('git', ['-C', rod, 'show', spec], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),"));
+  assert.ok(blok.includes('ref: process.env.BMCP_UDVIDELSE_REF, serverVersion: SERVER_VERSION, serverVaerktoejer: new Set(alle) });'));
+  assert.match(blok, /\n    if \(u\.ugyldig\.length\) \{\n      console\.log\(`UGYLDIG MAALING: [^\n]*\n      throw new Error\('ugyldig undtagelsesliste'\);/);
+  assert.deepEqual(run.match(/^\s*(?:let )?NYE = [^\n]*$/gm).map((x) => x.trim()), ['let NYE = new Set();', 'NYE = u.nye;'], 'listen saettes kun fra udledUndtagelse');
+  assert.match(run, /console\.log\(`AERLIGT-NEJ: \$\{nejListe\.length\}/, 'spaerrens log skal vise, hvor mange OK der var et aerligt nej');
+});
+
+// ── Review 3/12 (delta 7836ee0e..aed9aa33): S1 hele afledningen med laeserne givet ind, S2 koderne pr. vaerktoej, S3 ref'en ─────────
+const falskGit = (filer, kald = []) => (spec) => { kald.push(spec); if (spec in filer) return filer[spec]; throw new Error(`fatal: ${spec}`); };
+const GIT = {
+  'v1.0.0:mcp-server/tools.js': "name: 'browser_click'", 'v1.0.0:extension/manifest.json': '{"version":"1.0.0"}',
+  'v2.1.0:mcp-server/tools.js': "name: 'browser_click'", 'gammel:extension/manifest.json': '{"version":"0.9.0"}',
+  'gammel:mcp-server/tools.js': "name: 'browser_x'", 'v0.5.0:mcp-server/tools.js': '// ingen vaerktoejer',
+};
+const SERVER = new Set(['browser_click', 'browser_pdf', 'browser_network']);
+const udled = (o = {}) => udledUndtagelse({ laesManifest: () => '{"version":"1.0.0"}', gitShow: falskGit(GIT), serverVersion: '2.0.0',
+  serverVaerktoejer: SERVER, ...o });
+
+test('udledUndtagelse mod git: butikkens 1.34.0 (ref 7a1d19b7 eller v1.34.0) mod 1.35-serveren giver netop de nye vaerktoejer', () => {
+  assert.ok(REF_134);
+  const u = udledUndtagelse({ laesManifest: () => '{"version":"1.34.0"}', gitShow: (spec) => execFileSync('git', ['-C', ROD, 'show', spec], { encoding: 'utf8' }),
+    ref: REF_134, serverVersion: '1.35.0', serverVaerktoejer: nu });
+  const gamle = vaerktoejsnavne(toolsPaa(REF_134));
+  assert.deepEqual([...u.nye].sort(), [...nu].filter((n) => !gamle.has(n)).sort());
+  assert.deepEqual(u.ugyldig, []);
+  assert.match(u.linje, /^UNDTAGELSE-AELDRE-UDVIDELSE: udvidelse 1\.34\.0 · server 1\.35\.0 · ref \S+ \(41 vaerktoejer\) · aerligt nej godtages for browser_/);
+});
+
+test('udledUndtagelse: hver usikker vej giver en TOM liste, aldrig en bredere (review S1, N1, S3)', () => {
+  assert.deepEqual([...udled().nye].sort(), ['browser_network', 'browser_pdf'], 'grundtilfaeldet');
+  const kald = [];
+  const u1 = udled({ laesManifest: () => { throw new Error('ENOENT'); }, gitShow: falskGit(GIT, kald) });
+  assert.equal(u1.nye.size, 0, 'intet manifest'); assert.deepEqual(kald, [], 'uden ref spoerges git ikke (N1: indekset)');
+  assert.match(u1.linje, /ingen ref/);
+  assert.equal(udled({ gitShow: () => { throw new Error('fatal'); } }).nye.size, 0, 'git kender ikke ref\'en');
+  assert.match(udled({ gitShow: () => { throw new Error('fatal'); } }).linje, /findes ikke i git/);
+  assert.equal(udled({ serverVersion: '1.0.0' }).nye.size, 0, 'samme version');
+  assert.equal(udled({ laesManifest: () => '{"version":"2.1.0"}' }).nye.size, 0, 'nyere udvidelse');
+  assert.equal(udled({ serverVersion: null }).nye.size, 0, 'serveren meldte ingen version');
+  assert.deepEqual([...udled({ ref: 'v1.0.0' }).nye].sort(), ['browser_network', 'browser_pdf'], 'en ref givet i haanden med den maalte version');
+  const u2 = udled({ ref: 'gammel' });
+  assert.equal(u2.nye.size, 0, 'S3: en ref, hvis udvidelse ikke er den maalte, giver ingen undtagelse');
+  assert.match(u2.linje, /ref gammel har udvidelsen 0\.9\.0, ikke den maalte 1\.0\.0/);
+  assert.equal(udled({ ref: 'v1.0.0', laesManifest: () => { throw new Error('x'); } }).nye.size, 0, 'S3: ref uden laesbart manifest');
+  assert.equal(udled({ laesManifest: () => '{"version":"0.5.0"}' }).nye.size, 0, 'tools.js uden vaerktoejer');
+});
+
+test('review S2: hver fejlkode er kun et aerligt nej for sit eget vaerktoej, og andre koder er det aldrig', () => {
+  const svar = (kode) => `{"ok":false,"error":"${kode}","sent":false}`;
+  assert.equal(aerligtNej('browser_batch', svar('batch-not-supported')), true);
+  assert.equal(aerligtNej('browser_recording', svar('extension-too-old-for-recording')), true);
+  assert.equal(aerligtNej('browser_network', svar('batch-not-supported')), false, 'batch-koden for et andet vaerktoej');
+  assert.equal(aerligtNej('browser_recording', svar('batch-not-supported')), false);
+  assert.equal(aerligtNej('browser_batch', svar('extension-too-old-for-recording')), false);
+  for (const kode of ['extension-not-connected', 'profile-disconnected', 'pairing-needed', 'recording-failed', 'unknown-method']) {
+    for (const navn of ['browser_batch', 'browser_recording', 'browser_network']) assert.equal(aerligtNej(navn, svar(kode)), false, `${navn}: ${kode}`);
+  }
+});
+
+test('review S3: flow_nulstil_arv fjerner ogsaa ref\'en til undtagelsen', () => {
+  const r = spawnSync('bash', ['-c', `. '${join(ROD, 'scripts/flow-daekning.sh')}'; BMCP_UDVIDELSE_REF=v1.0.0; flow_nulstil_arv; echo "[\${BMCP_UDVIDELSE_REF:-tom}]"`], { encoding: 'utf8' });
+  assert.equal(r.stdout.trim(), '[tom]', 'en arvet BMCP_UDVIDELSE_REF overlevede nulstillingen');
 });

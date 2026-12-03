@@ -2266,7 +2266,8 @@ async function handleBatch(args, kald) {
 // (click_xy, double_click, right_click, extract_list, reattach_debugger og de tre
 // udklipsholder-vaerktoejer, alle fra v1.26.0).
 //
-// Serveren VED at udvidelsen er gammel: den sendte intet haandtryk. Saa i stedet for
+// Serveren VED at udvidelsen er gammel: den sendte intet haandtryk, eller den melder en version, der er aeldre end serverens
+// (3/12, raekke 44 - se forklarSkaevhed). Saa i stedet for
 // en gaadefuld fejl faar brugeren at vide hvorfor - og hvad de kan goere imens.
 const ERSTATNINGER = {
   double_click: 'call `browser_click` twice',
