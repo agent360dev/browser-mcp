@@ -2146,7 +2146,8 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
     if (err && err.svar) return { content: [{ type: 'text', text: JSON.stringify(err.svar, null, 2) }], isError: true };
     // R62 (Astra): advarslen kom ikke med, naar det naeste kald fejlede - nu faar ogsaa fejlsvaret den via indpakningen.
     return {
-      content: [{ type: 'text', text: forklarSkaevhed(err.message) }],
+      // 3/12 (review N5): kaldets egen bane (partition eller batch), saa forklaringen laeser den udvidelse, kaldet faktisk koerte paa.
+      content: [{ type: 'text', text: forklarSkaevhed(err.message, kald.bane) }],
       isError: true,
     };
   } finally {
@@ -2277,7 +2278,7 @@ const ERSTATNINGER = {
   reattach_debugger: 'reload the extension on chrome://extensions',
 };
 
-function forklarSkaevhed(besked) {
+function forklarSkaevhed(besked, bane) {
   // MAALT 4/11 i Gustavs eget Chrome: paa Chrome Web Store og paa udviklerkonsollen svarer Chrome
   // (Trin 2 rettet 22/11: «usynlig bag et andet vindue» var en fejldiagnose. Maalt 5/11: Chrome viser
   // siden, naar dens skaermlaeser-kontakt AXEnhancedUserInterface er taendt - ogsaa bagved og paa en
@@ -2330,7 +2331,7 @@ function forklarSkaevhed(besked) {
   if (/Debugger attach failed|not attached|ghost/i.test(besked || '')) {
     const alle = distinctExtensions();
     if (alle.length > 1) {
-      const aktiv = activeConnection();
+      const aktiv = activeConnection(bane);
       return `Error: ${besked}\n\n` +
         `FIRST: ${alle.length} Browser MCP extensions are connected at the same time ` +
         `(${alle.map((c) => c.extensionId || 'unknown id').join(', ')}). Chrome allows only ONE ` +
@@ -2345,7 +2346,7 @@ function forklarSkaevhed(besked) {
   }
   const m = /Unknown method: ([a-z_]+)/.exec(besked || '');
   if (!m) return `Error: ${besked}`;
-  const aktiv = activeConnection();
+  const aktiv = activeConnection(bane);
   // Kun hvis udvidelsen faktisk er for gammel. Er den ny og metoden alligevel ukendt,
   // er det en aegte fejl og skal ikke bortforklares.
   // 3/12-2026 (1.35, raekke 44 - npm foer butikken): «for gammel» er ogsaa en udvidelse, der melder en version AELDRE end

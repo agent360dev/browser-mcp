@@ -643,3 +643,29 @@ test('raadet naevner konsollen, ikke kun butikken', () => {
   assert.match(bygForklaring(null)('The extensions gallery cannot be scripted.'),
     /chrome\.google\.com\/webstore\/devconsole/, 'konsollen naevnes ikke, saa den fejl skal findes forfra');
 });
+
+// 3/12 (review N5): forklaringen skal laese versionen paa den bane, kaldet koerte paa (partition eller batch), ikke paa
+// standardbanen. En aeldre udvidelse paa en partition fik den raa fejl, naar standardbanens udvidelse var lige saa ny som serveren.
+function bygForklaringPaaBaner(versioner, server = '1.35.0') {
+  const a = kilde.indexOf('const ERSTATNINGER');
+  const i = kilde.indexOf('function forklarSkaevhed');
+  let d = 0, j = kilde.indexOf('{', i);
+  for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
+  return new Function('activeConnection', 'PKG_VERSION', funktionsKilde('cmpVersion') + '\n' + kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
+    (bane) => ({ version: versioner[bane ?? 'standard'] }), server,
+  );
+}
+
+test('N5: en aeldre udvidelse paa kaldets egen bane faar forklaringen, ogsaa naar standardbanens er ny', () => {
+  const f = bygForklaringPaaBaner({ standard: '1.35.0', p1: '1.34.0' });
+  assert.match(f('Unknown method: network', 'p1'), /exists in this server, but not in your Chrome extension/,
+    'kaldet koerte paa en bane med 1.34.0, men forklaringen laeste standardbanens 1.35.0 og gav den raa fejl');
+  assert.equal(f('Unknown method: network', 'standard'), 'Error: Unknown method: network',
+    'standardbanens udvidelse er lige saa ny som serveren: en ukendt metode er en aegte fejl');
+  assert.equal(f('Unknown method: network'), 'Error: Unknown method: network', 'uden bane gaelder standardbanen');
+});
+
+test('N5: kaldets bane sendes med til forklaringen', () => {
+  assert.ok(kilde.includes('forklarSkaevhed(err.message, kald.bane)'),
+    'fejlsvaret i kaldVaerktoej giver ikke kaldets bane videre til forklarSkaevhed');
+});
