@@ -319,6 +319,19 @@ test('F10: stop under «Stop all agents», foer offscreen har skubbet resten - s
   } finally { await s.stop(); }
 });
 
+test('F8: beskrivelsen siger det maalte - minimeret giver billeder, 6-8 animationskald i sekundet, op til en fjerdedel paa en tung side', async () => {
+  // M5 5/5 og M6 41/41 billeder med vinduet minimeret; 6,4 kald i sekundet med den skalerede fangst; k=3 paa den tunge side 25,9 %
+  // mod 6,4 % uden optagelse (m3-tempo-202612021931). De gamle tal (8 i sekundet, 1,5-23 %) var fra en opsaetning, der ikke udgives.
+  const { TOOLS } = await import('../mcp-server/tools.js');
+  const d = TOOLS.find((t) => t.name === 'browser_recording').description;
+  assert.doesNotMatch(d, /minimi[sz]ed/i, 'beskrivelsen siger stadig, at et minimeret vindue ikke giver billeder');
+  assert.match(d, /about 6-8 times a second/);
+  assert.doesNotMatch(d, /23 %/);
+  assert.match(d, /up to about a quarter of its time on a heavy page/);
+  assert.match(d, /cannot draw the tab \(for example under heavy load\)/);
+  assert.match(d, /when the debugger is detached/, 'F3 goer den sand: reattach_debugger afslutter optagelsen');
+});
+
 test('optagelsen er ikke et trin i browser_batch (UDELUKKEDE)', () => {
   assert.match(UDELUKKEDE.browser_recording, /outlives the batch/);
 });
