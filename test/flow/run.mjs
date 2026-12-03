@@ -15,6 +15,7 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
+import { laesSvar } from './svar.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
@@ -128,6 +129,7 @@ const rpc = (method, params, ms = 60000) => new Promise((res, rej) => {
   setTimeout(() => { if (venter.delete(id)) rej(new Error('timeout')); }, ms);
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
 });
+let gammelAdvaret = 0;   // svar, der bar advarslen om en udvidelse uden parring
 const kald = async (navn, args = {}, ms) => {
   // Fokus hentes kun her, og kun for de vaerktoejer Chrome naegter at levere til en
   // baggrundsfane. De oevrige ~38 proever roerer aldrig Gustavs skaerm.
@@ -142,9 +144,9 @@ const kald = async (navn, args = {}, ms) => {
     await forrest();
   }
   const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
-  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
+  const { tekst, data, advaret } = laesSvar(r);   // advarslen om en udvidelse uden parring er et ekstra felt (test/flow/svar.mjs)
+  if (advaret) gammelAdvaret++;
   if (r.result?.isError) throw new Error(tekst.slice(0, 300));
-  let data = null; try { data = JSON.parse(tekst); } catch {}
   // Et vaerktoej der selv siger ok:false skal fejle her. Ellers ser man kun DOM-forskellen
   // bagefter og leder det forkerte sted - det var praecis det der skete med drop_file.
   if (data && data.ok === false) throw new Error(`vaerktoejet svarede ok:false - ${data.error || tekst.slice(0, 200)}`);
@@ -171,8 +173,8 @@ let fokusFane = null;
 // Et vaerktoejskald UDEN at kaste paa ok:false: parringsproeverne skal selv laese et pairing-needed-svar og dets kode.
 const raaKald = async (navn, args = {}, ms) => {
   const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
-  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
-  let data = null; try { data = JSON.parse(tekst); } catch {}
+  const { tekst, data, advaret } = laesSvar(r);
+  if (advaret) gammelAdvaret++;
   return { data, tekst, isError: Boolean(r.result?.isError) };
 };
 // FUNDET 13/9 af Astra: begge fane-skift slugte deres fejl. `kald()` kaster paa ethvert
@@ -1027,6 +1029,7 @@ try {
 
   console.log('\n' + '='.repeat(72));
   console.log(`DAEKNING: ${vaerktoejer.length}/${alle.length} vaerktoejer beroert · ${ok} OK · ${fejl.length} FEJL · ${sprunget} SPRUNGET`);
+  console.log(`GAMMEL-UDVIDELSE-ADVARSEL: ${gammelAdvaret} svar bar advarslen om en udvidelse uden parring`);
   if (KUN_BAGGRUND) {
     // ⛔ Siges hoejt, ikke gemt i en sum. En koersel der daekker mindre end den plejer,
     // maa aldrig kunne forveksles med en fuld koersel - det er hele forskellen paa
