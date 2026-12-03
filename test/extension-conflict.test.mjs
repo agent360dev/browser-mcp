@@ -362,14 +362,22 @@ test('pin-gaten ligger FOER forbindelsen registreres', () => {
 // Store kraever godkendelse, Chrome-download og aktivering. Serveren VED at udvidelsen er gammel - den sendte intet
 // haandtryk - saa den kan forklare i stedet for at forvirre.
 
-function bygForklaring(version) {
+function funktionsKilde(navn) {
+  const i = kilde.indexOf(`function ${navn}(`);
+  assert.ok(i >= 0, `${navn} findes ikke i serveren`);
+  let d = 0, j = kilde.indexOf('{', i);
+  for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
+  return kilde.slice(i, j + 1);
+}
+
+function bygForklaring(version, server = '9.9.9') {
   const a = kilde.indexOf('const ERSTATNINGER');
   const i = kilde.indexOf('function forklarSkaevhed');
   let d = 0, j = kilde.indexOf('{', i);
   for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
-  // 1.33 (4.1): raadet naevner serverens egen version (PKG_VERSION).
-  return new Function('activeConnection', 'PKG_VERSION', kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
-    () => (version === undefined ? null : { version }), '9.9.9',
+  // 1.33 (4.1): raadet naevner serverens egen version (PKG_VERSION). 3/12 (1.35): serverens egen cmpVersion afgoer «aeldre end serveren».
+  return new Function('activeConnection', 'PKG_VERSION', funktionsKilde('cmpVersion') + '\n' + kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
+    () => (version === undefined ? null : { version }), server,
   );
 }
 
@@ -426,8 +434,22 @@ test('alle otte metoder fra v1.26.0 har en erstatning', () => {
 });
 
 test('ny udvidelse: en ukendt metode er en AEGTE fejl og bortforklares ikke', () => {
-  const f = bygForklaring('1.28.0');
-  assert.equal(f('Unknown method: hokuspokus'), 'Error: Unknown method: hokuspokus');
+  // Samme version som serveren, eller nyere: metoden burde findes, saa fejlen staar raat.
+  assert.equal(bygForklaring('1.28.0', '1.28.0')('Unknown method: hokuspokus'), 'Error: Unknown method: hokuspokus');
+  assert.equal(bygForklaring('1.35.0', '1.35.0')('Unknown method: network'), 'Error: Unknown method: network');
+  assert.equal(bygForklaring('1.36.0', '1.35.0')('Unknown method: network'), 'Error: Unknown method: network');
+});
+
+// 3/12-2026 (1.35, raekke 44 - npm foer butikken): MAALT med 1.35-serveren mod butikkens 1.34.0. Udvidelsen melder sin version, saa
+// forklaringen udeblev, og agenten fik «Error: Unknown method: network» for browser_network, browser_pdf, browser_emulate og
+// browser_set_group_label. En udvidelse, der er AELDRE end serveren, er for gammel, ogsaa naar den melder sin version.
+test('en udvidelse, der melder en version aeldre end serverens: ukendt metode forklares (npm foer butikken)', () => {
+  for (const m of ['network', 'pdf', 'emulate', 'set_group_label']) {
+    const svar = bygForklaring('1.34.0', '1.35.0')(`Unknown method: ${m}`);
+    assert.ok(svar.startsWith(`Error: browser_${m} exists in this server, but not in your Chrome extension.`), `${m}: ${svar.slice(0, 120)}`);
+    assert.match(svar, /npx @agent360\/browser-mcp@1\.35\.0 install/, 'raadet skal bruge serverens egen version');
+    assert.doesNotMatch(svar, /^Error: Unknown method/);
+  }
 });
 
 test('almindelige fejl roeres ikke', () => {
