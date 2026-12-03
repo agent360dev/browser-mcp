@@ -513,6 +513,20 @@ test('F6 a: en sovetur, der sover faerdig, fjerner sin vaekker - 100 ture efterl
   assert.equal(s.live('globalThis.__r.vaekkere.size'), 0);
 });
 
+test('F9: et billede, offscreen smider (dropped), taelles ikke som optaget, og uret for «uden billeder» nulstilles ikke', async () => {
+  // offscreen taeller det selv som dropped_frames. Taltes det ogsaa her, var frames for hoejt og «seconds_without_frames» for lavt.
+  const s = sele({ offscreen: (m, std) => (m.type === 'bmcp_rec_frame' ? { ok: true, dropped: true } : std(m)) });
+  try {
+    await s.start();
+    await venteTil(() => s.af('bmcp_rec_frame').length >= 3, 4000, 'tre billeder sendt og smidt');
+    const stats = s.live('optStats(optagelse)');
+    assert.equal(stats.frames, 0, `frames ${stats.frames}`);
+    assert.equal(stats.fps_reached, 0);
+    assert.equal(stats.first_frame_after_s, undefined);
+    assert.ok(stats.seconds_without_frames >= 0.9, `seconds_without_frames ${stats.seconds_without_frames}`);
+  } finally { await s.ryd(); }
+});
+
 test('max_duration_s: optagelsen slutter med max-duration', async () => {
   const s = sele();
   try {

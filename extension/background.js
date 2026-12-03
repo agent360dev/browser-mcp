@@ -1746,7 +1746,8 @@ async function optLoekke(r) {
     try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
     if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
     if (!optOffscreenSvarede(r, svar)) continue;
-    if (svar && svar.ok) {
+    // Review F9: et billede, offscreen smider (koeen er fuld, billedet kan ikke laeses), taeller offscreen som dropped_frames - ikke her.
+    if (svar && svar.ok && !svar.dropped) {
       r.billeder++;
       r.sidsteBillede = Date.now();
       if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
