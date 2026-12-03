@@ -1,6 +1,6 @@
 {
   "name": "@agent360/browser-mcp",
-  "version": "1.34.0",
+  "version": "1.35.0",
   "description": "Browser MCP - the browser tool that can stop and ask you. A 2FA code, a CAPTCHA, a choice only you can make: it asks on your own screen, then carries on in the Chrome you're signed into. 47 tools, MCP clients that run local servers, MIT.",
   "mcpName": "io.github.agent360dev/browser-mcp",
   "type": "module",
