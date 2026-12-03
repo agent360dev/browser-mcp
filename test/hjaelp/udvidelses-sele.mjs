@@ -150,7 +150,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       onAlarm: haendelse('alarms.onAlarm'),
     },
     webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted') },
-    notifications: { create: kald('notifications.create'), clear: kald('notifications.clear') },
+    notifications: { create: kald('notifications.create'), clear: kald('notifications.clear'), getAll: kald('notifications.getAll') },
     cookies: { getAll: kald('cookies.getAll'), set: kald('cookies.set'), getAllCookieStores: kald('cookies.getAllCookieStores') },
     permissions: { contains: kald('permissions.contains'), request: kald('permissions.request') },
   };

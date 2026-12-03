@@ -564,6 +564,19 @@ test('F9: et billede, offscreen smider (dropped), taelles ikke som optaget, og u
   } finally { await s.ryd(); }
 });
 
+test('F12: en genstartet service worker fjerner «● REC» fra gruppernes navne og optagelsens notifikation - intet andet', async () => {
+  // Den genstartede service worker har ingen optagelse i hukommelsen; offscreen slutter selv efter 10 s uden tik. Maerket og
+  // notifikationen sagde ellers «optager», til sessionen sluttede.
+  const u = indlaesUdvidelse({ svar: {
+    'tabGroups.query': [{ id: 11, title: 'Claude 1 ● REC' }, { id: 12, title: 'Mine faner' }, { id: 13, title: 'Claude 2' }],
+    'notifications.getAll': { 'bmcp-rec-rec-0123456789ab': true, 'mcp-ask-17': true },
+  } });
+  // Hver loekke kalder update/clear for alle sine elementer i samme mikroopgave: er det foerste kald kommet, er loekken faerdig.
+  await venteTil(() => u.optager.antal('tabGroups.update') >= 1 && u.optager.antal('notifications.clear') >= 1, 2000, 'oprydningen');
+  assert.deepEqual(ren(u.optager.til('tabGroups.update').map((k) => k.args)), [[11, { title: 'Claude 1' }]]);
+  assert.deepEqual(ren(u.optager.til('notifications.clear').map((k) => k.args[0])), ['bmcp-rec-rec-0123456789ab']);
+});
+
 test('max_duration_s: optagelsen slutter med max-duration', async () => {
   const s = sele();
   try {

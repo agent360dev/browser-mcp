@@ -1892,6 +1892,17 @@ function optSidenFaldt(kilde, metode) {
 }
 // En genstartet service worker har ingen optagelse i hukommelsen: popuppens raekke ryddes (offscreen afslutter selv efter 10 s uden tik).
 Promise.resolve().then(() => chrome.storage.session.set({ bmcpOptagelse: null })).catch(() => {});
+// Review F12: ogsaa «● REC» i gruppernes navne og optagelsens notifikation - ellers sagde de «optager», til sessionen sluttede.
+Promise.resolve().then(() => chrome.tabGroups.query({})).then((grupper) => {
+  for (const g of Array.isArray(grupper) ? grupper : []) {
+    if (typeof g?.title === 'string' && g.title.endsWith(` ${OPT_MAERKE}`)) {
+      Promise.resolve(chrome.tabGroups.update(g.id, { title: g.title.slice(0, -(OPT_MAERKE.length + 1)) })).catch(() => {});
+    }
+  }
+}).catch(() => {});
+Promise.resolve().then(() => chrome.notifications.getAll()).then((alle) => {
+  for (const id of Object.keys(alle || {})) if (id.startsWith('bmcp-rec-')) Promise.resolve(chrome.notifications.clear(id)).catch(() => {});
+}).catch(() => {});
 
 const OPT_IKKE_OPTAGBAR = /^(about|chrome|chrome-extension|chrome-search|chrome-untrusted|devtools|edge|view-source):/i;
 
