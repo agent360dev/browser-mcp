@@ -289,6 +289,40 @@ test('F6 b: serveren gemmer kun den seneste afsluttede optagelse - en lukket, ae
   assert.equal(o.senest().id, ids[2]);
 });
 
+test('F7: serveren lukker midt i en skrivning - filen skaeres og lukkes foerst, naar skrivningen er faerdig, og ender ved et helt fragment', async () => {
+  // Foer skar lukAlleNu og lukkede med det samme: en skrivning, der kom bagefter, fejlede (EBADF) eller kunne ramme en anden fil.
+  const m = mappe();
+  const haendelser = [];
+  const write = (fd, buf, off, len, pos, cb) => setTimeout(() => fs.write(fd, buf, off, len, pos, (e, n) => {
+    haendelser.push(e ? `write-fejl ${e.code}` : 'write');
+    cb(e, n);
+  }), 50);
+  const closeSync = (fd) => { haendelser.push('close'); return fs.closeSync(fd); };
+  const ftruncateSync = (fd, n) => { haendelser.push('truncate'); return fs.ftruncateSync(fd, n); };
+  const { o } = lav({ fs: { write, closeSync, ftruncateSync } });
+  const reg = o.aabn({ sti: join(m, 'luk.mp4'), rodReel: m });
+  o.bind(reg.id, conn);
+  for (let i = 1; i <= 3; i++) assert.equal(o.modtag(conn, { id: reg.id, seq: i, data: b64(stykke(i)) }), true);
+  await vent(10);   // foerste stykke er under skrivning (50 ms)
+  o.lukAlleNu();
+  await reg.afsluttet;
+  await vent(150);   // intet maa komme bagefter
+  assert.deepEqual(haendelser, ['write', 'truncate', 'close'], 'skaeret eller lukket under en skrivning, eller skrevet efter lukningen');
+  const info = tjekMp4(fs.readFileSync(join(m, 'luk.mp4')));
+  assert.equal(info.fragmenter, 1, 'filen slutter ikke ved et helt fragment');
+  assert.equal(o.svar(reg).reason, 'server-shutdown');
+  assert.equal(o.svar(reg).saved, join(m, 'luk.mp4'));
+});
+
+test('F7: uden en skrivning i gang lukkes filen med det samme (processen gaar 300 ms efter)', () => {
+  const m = mappe();
+  const { o } = lav();
+  const reg = o.aabn({ sti: join(m, 'tom.mp4'), rodReel: m });
+  o.lukAlleNu();
+  assert.equal(reg.lukket, true);
+  assert.equal(fs.existsSync(join(m, 'tom.mp4')), false, 'en tom optagelse efterlod en fil');
+});
+
 test('én optagelse ad gangen i serveren', () => {
   const m = mappe();
   const { o } = lav();

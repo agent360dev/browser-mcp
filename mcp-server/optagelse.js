@@ -248,7 +248,8 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     reg.koe += data.length;
     if (del.hoved) reg.hoved = { mvhdVarighed: pos + del.hoved.mvhdVarighed, free: pos + del.hoved.free };
     reg.kaede = reg.kaede.then(async () => {
-      if (reg.skrivefejl || reg.lukket) return;
+      if (reg.skrivefejl || reg.lukket || reg.stopSkriv) return;
+      reg.iFlugt = true;   // review F7: lukAlleNu skaerer og lukker ikke, mens en skrivning er i gang
       try {
         await skrivVed(reg.fd, data, pos);
         reg.skrevet = pos + data.length;
@@ -269,6 +270,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
         log(`recording ${reg.id}: write failed (${e?.code || e?.message || e})`);
         slut(reg, fuld ? 'disk-full' : 'write-error');
       } finally {
+        reg.iFlugt = false;
         reg.koe -= data.length;
       }
     });
@@ -368,14 +370,23 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     for (const reg of alle.values()) if (reg.conn === conn && !reg.grund) slut(reg, 'connection-closed', 'forbindelsen');
   }
 
-  /** Serveren lukker: hver optagelse skaeres tilbage til sidste hele fragment og lukkes, uden at vente. */
+  /**
+   * Serveren lukker: hver optagelse skaeres tilbage til sidste hele fragment og lukkes. Der tages ikke flere stykker. Er en skrivning
+   * i gang, skaeres og lukkes der foerst, naar den er faerdig (review F7: en skrivning efter lukningen fejlede med EBADF eller kunne
+   * ramme en anden fil, der havde faaet samme nummer). Naar processen gaar foerst, lukker styresystemet filen.
+   */
   function lukAlleNu() {
-    for (const reg of alle.values()) {
+    for (const reg of [...alle.values()]) {
       if (reg.lukket) continue;
       reg.grund = reg.grund || 'server-shutdown';
+      reg.stopSkriv = true;
       clearInterval(reg.timer);
-      try { fs.ftruncateSync(reg.fd, reg.skrevet); } catch { /* lukket */ }
-      luk(reg);
+      const skaerOgLuk = () => {
+        if (reg.lukket) return;
+        try { fs.ftruncateSync(reg.fd, reg.skrevet); } catch { /* lukket */ }
+        luk(reg);
+      };
+      if (reg.iFlugt) reg.kaede.then(skaerOgLuk); else skaerOgLuk();
     }
   }
 
