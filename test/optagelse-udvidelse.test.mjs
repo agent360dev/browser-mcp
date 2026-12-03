@@ -163,6 +163,43 @@ test('F4: en fangst, Chrome aldrig svarer paa, holder pladsen - en ny start vent
   } finally { await s.ryd(); }
 });
 
+test('F11 (S6/T16): skaermbillede og emulering paa den optagne fane venter paa optagerens fangst; optageren henter maalene igen efter emuleringen', async () => {
+  // Foer gik produktets eget skaermbillede og emulering uden om optagerens plads: to fangster kunne vaere i luften (B1's GPU-tid), og
+  // en fangst efter en emulering brugte maalene fra foer den.
+  let slip = null;
+  let sluppet = 0;
+  const s = sele({ frister: { maal: 60000 }, fangst: (n, f) => {
+    if (f.p?.format !== 'jpeg') return { data: 'UE5H' };   // produktets eget skaermbillede
+    return n === 2 ? new Promise((ok) => { slip = () => { sluppet = Date.now(); ok({ data: 'QUJD' }); }; }) : { data: 'QUJD' };
+  } });
+  const kald = (metode) => s.u.optager.til('debugger.sendCommand').filter((k) => k.args[1] === metode).length;
+  try {
+    await s.start();
+    await venteTil(() => slip, 4000, 'optagerens fangst i luften');
+    const billede = s.u.hent('cdpSend')(5, 'Page.captureScreenshot', { format: 'png' });
+    const emu = s.u.hent('emuSend')(5, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, 5000);
+    await vent(300);
+    assert.equal(s.fangster.filter((f) => f.p?.format === 'png').length, 0, 'skaermbilledet blev sendt, mens optagerens fangst var i luften');
+    assert.equal(kald('Emulation.setEmulatedMedia'), 0, 'emuleringen blev sendt, mens optagerens fangst var i luften');
+    const maalFoer = kald('Page.getLayoutMetrics');
+    slip();
+    assert.equal((await billede).data, 'UE5H');
+    await emu;
+    assert.ok(s.fangster.find((f) => f.p?.format === 'png').t >= sluppet);
+    await venteTil(() => kald('Page.getLayoutMetrics') > maalFoer, 4000, 'maalene hentet igen efter emuleringen');
+    assert.equal(s.optager(), true, 'optagelsen stoppede');
+    assert.equal(s.live('optIFlugtMaks'), 1, 'mere end én af optagerens kommandoer i luften');
+  } finally { await s.ryd(); }
+});
+
+test('F11: uden en optagelse paa fanen gaar skaermbillede og emulering direkte (ingen ventetid)', async () => {
+  const s = sele();
+  const t0 = Date.now();
+  await s.u.hent('cdpSend')(6, 'Page.captureScreenshot', { format: 'png' });
+  await s.u.hent('emuSend')(6, 'Emulation.setEmulatedMedia', { features: [] }, 5000);
+  assert.ok(Date.now() - t0 < 500);
+});
+
 test('S5: en hoej side passes ind i kassen i hoejden, og formen bevares', async () => {
   // 400 x 1000 CSS-pixel med taethed 2 = 800 x 2000 enhedspixel: kassen er 512 x 1280, og fangstens scale 0,64 (x taetheden 2 = kassen).
   const s = sele({ metrik: { cssVisualViewport: { clientWidth: 400, clientHeight: 1000, pageX: 0, pageY: 0 }, visualViewport: { clientWidth: 800 } } });

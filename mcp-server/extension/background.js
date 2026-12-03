@@ -986,7 +986,7 @@ function emuSend(tabId, method, params, ms = EMU_LOFT.sendMs) {
   if (ms <= 0) return Promise.reject(new Error(`no time left for ${method}`));
   let ur;
   return Promise.race([
-    chrome.debugger.sendCommand({ tabId }, method, params),
+    medOptPlads(tabId, method, () => chrome.debugger.sendCommand({ tabId }, method, params), ms),   // #133 (review F11)
     new Promise((_ok, fejl) => { ur = setTimeout(() => fejl(new Error(`Chrome did not answer ${method} within ${ms / 1000} s`)), ms); }),
   ]).finally(() => clearTimeout(ur));
 }
@@ -1633,6 +1633,33 @@ function optAskLukket(tabId, fjernet) {
     optAskSkiftede(tabId);
   });
 }
+// #133 (review F11, S6/T16): produktets eget skaermbillede, PDF og emulering paa den optagne fane deler optagerens ene plads, saa de
+// aldrig er i luften samtidig med en fangst (B1: GPU-tiden), og optageren henter sidens maal igen efter en emulering. Pladsen holdes,
+// til Chrome har svaret, som optagerens egne kald. Ventetiden har kaldets egen frist. Uden en optagelse paa fanen gaar kaldet direkte.
+const OPT_DELT_PLADS = new Set(['Page.captureScreenshot', 'Page.printToPDF']);
+async function medOptPlads(tabId, metode, fn, fristMs = OPT_FRISTER.fangst) {
+  const r = optagelse;
+  if (!r || r.slutter || r.tabId !== tabId) return fn();
+  const fristVed = Date.now() + Math.max(1, fristMs);
+  while (optSlot) {
+    const rest = fristVed - Date.now();
+    if (rest <= 0) throw new Error(`${metode} was not sent: the recording's capture of this tab had not answered within ${Math.round(fristMs / 100) / 10} s`);
+    let ventUr;
+    await Promise.race([optSlot, new Promise((ok) => { ventUr = setTimeout(ok, rest); })]);
+    clearTimeout(ventUr);
+  }
+  let frigiv;
+  const afgjort = new Promise((ok) => { frigiv = ok; });
+  optSlot = afgjort;
+  try {
+    return await fn();
+  } finally {
+    if (optSlot === afgjort) optSlot = null;
+    frigiv();
+    if (String(metode).startsWith('Emulation.') && optagelse === r) r.maal = null;
+  }
+}
+
 const optAskPaaFanen = (r) => [...pendingAsks.values()].some((a) => a && a.tabId === r.tabId) || optAskLukker.has(r.tabId);
 const optDialogPaaFanen = (r) => Boolean(dialogFaner.get(r.tabId)?.boks);
 const optLige = (n) => Math.max(16, Math.round(n / 2) * 2);
@@ -2227,8 +2254,9 @@ function erCdpFrist(e) {
 function cdpMedFrist(tabId, method, params, sessionId = null, fristMs = null) {
   let ur;
   const frist = fristMs != null ? fristMs : cdpFrist(method, params);
+  const send = () => chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params);
   return Promise.race([
-    chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params),
+    OPT_DELT_PLADS.has(method) && !sessionId ? medOptPlads(tabId, method, send, frist) : send(),   // #133 (review F11)
     new Promise((_, afvis) => {
       // MAALT 11/9 (raa CDP-proeve i Chrome for Testing): Chrome leverer ikke Input.* til en fane i baggrunden.
       // Kaldet haenger, og efter aktivering svarer det paa millisekunder. Fejlen siger det, saa agenten ved hvad den goer.
