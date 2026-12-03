@@ -99,4 +99,4 @@ Not for testing your own app in a clean environment - that's still Playwright's 
 MCP clients that run local servers: Claude Code, Cursor, VS Code in agent mode, and others that implement the [Model Context Protocol](https://modelcontextprotocol.io) client side.
 
 **How many tools does it expose?**
-46, spanning navigation, page content, interaction (click/fill/select/date-pickers), tabs and iframes, cookies and storage, network waiting, CAPTCHA assistance, and human-in-the-loop handoff. Full reference: [/docs/tools](/docs/tools).
+47 tools, spanning navigation, page content, interaction (click/fill/select/date-pickers), tabs and iframes, cookies and storage, network waiting, CAPTCHA assistance, and human-in-the-loop handoff. Full reference: [/docs/tools](/docs/tools).
