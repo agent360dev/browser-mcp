@@ -1605,5 +1605,7 @@ test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foers
 
 test('npm-pakken: batch.js er med i files, og MCPB-bygget kopierer den', () => {
   assert.ok(JSON.parse(readFileSync(join(rod, 'mcp-server/package.json'), 'utf8')).files.includes('batch.js'));
-  assert.match(readFileSync(join(rod, 'scripts/byg-mcpb.sh'), 'utf8'), /mcp-server\/batch\.js/);
+  // 3/12-2026: byg-mcpb.sh kopierer alle serverens moduler med en glob (mcp-server/*.js) i stedet for en fast liste.
+  // Kun en cp-linje taeller; test/byg-mcpb.test.mjs foelger desuden hele import-kaeden fra index.js.
+  assert.match(readFileSync(join(rod, 'scripts/byg-mcpb.sh'), 'utf8'), /^\s*cp\s.*mcp-server\/(?:batch|\*)\.js/m);
 });
