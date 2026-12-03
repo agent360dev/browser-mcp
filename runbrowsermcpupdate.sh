@@ -135,6 +135,7 @@ if [[ "$SKIP_TESTS" == 1 ]]; then export CWS_SKIP_TESTS=1; fi   # butiksscriptet
 # bruges, afgoer trin 3b (# <<NPM-FOERST-135).
 # ⛔ FJERNES I 1.36: flagene, denne vagt, grenen i trin 3b, slutlinjen, inputtene og jobbene «npm-foerst»/«spaerre-butik» i
 # udgivelse.yml, udvidelse_fra_butik/maalt_butiksudvidelse i spaerre.yml's workflow_call og test/npm-foerst-135.test.mjs.
+# Snubletraaden test/npm-foerst-135-fjernes.test.mjs er roed fra version 1.36.0, til det er sket.
 if [[ -n "$NPM_FOERST" || -n "$BUTIK_HAR" ]]; then
   [[ "$NPM_FOERST" == "1.35.0" && "$NEW_VERSION" == "1.35.0" ]] \
     || die "--npm-foerst er en undtagelse for 1.35.0 alene (raekke 44), fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION}. Udgiv med butikken foerst."
