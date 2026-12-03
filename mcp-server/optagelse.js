@@ -147,6 +147,27 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     return false;
   }
 
+  // Review F14: de manglende mapper oprettes ét niveau ad gangen, og kun under en foraelder, hvis aegte sti lige er tjekket inde i
+  // arbejdsmappen. Et rekursivt mkdir fulgte et link, der var byttet ind efter tjekket, og lavede tomme mapper udenfor.
+  function lavMapper(mappe, rod) {
+    const mangler = [];
+    for (let m = mappe; ; m = dirname(m)) {
+      let findes = false;
+      try { fs.lstatSync(m); findes = true; } catch { /* mangler */ }
+      if (findes) break;
+      mangler.unshift(m);
+      if (dirname(m) === m) break;
+    }
+    for (const ny of mangler) {
+      let foraelder = null;
+      try { foraelder = fs.realpathSync.native(dirname(ny)); } catch { foraelder = null; }
+      if (rod && (!foraelder || !inde(foraelder, rod))) {
+        throw new OptagelsesFejl('path-changed', `The path changed while its folders were being made (a folder was swapped for a link), so nothing was recorded. Choose a plain folder inside the working directory.`);
+      }
+      try { fs.mkdirSync(ny); } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+    }
+  }
+
   function aktiv() {
     for (const r of alle.values()) if (!r.grund) return r;
     return null;
@@ -165,8 +186,8 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     if (ledig !== null && ledig < diskGulv) {
       throw new OptagelsesFejl('disk-full', `Only ${gb(ledig)} GB is free where the file would go, and a recording needs at least ${gb(diskGulv)} GB. Nothing was recorded.`);
     }
-    fs.mkdirSync(dirname(sti), { recursive: true });
-    tjekSti(sti);   // igen efter mkdir: en mappe kan vaere byttet ud med et link imens
+    lavMapper(dirname(sti), rodReel);
+    tjekSti(sti);   // igen efter mapperne: en mappe kan vaere byttet ud med et link imens
     const skrivSti = overwrite ? join(dirname(sti), `.bmcp-recording-${randomBytes(6).toString('hex')}.part`) : sti;
     let fd;
     try {

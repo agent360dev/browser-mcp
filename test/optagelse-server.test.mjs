@@ -323,6 +323,33 @@ test('F7: uden en skrivning i gang lukkes filen med det samme (processen gaar 30
   assert.equal(fs.existsSync(join(m, 'tom.mp4')), false, 'en tom optagelse efterlod en fil');
 });
 
+test('F14: byttes en mappe ud med et link ud af arbejdsmappen lige foer mapperne oprettes, oprettes intet udenfor, og start afvises', () => {
+  // Foer koerte mkdir (rekursivt, gennem links) foer det nye tjek, saa et bytte i mellemtiden kunne lave tomme mapper udenfor.
+  const m = mappe();
+  const ude = mappe();
+  fs.mkdirSync(join(m, 'video'));
+  let byttet = false;
+  const bytForst = (navn, fn) => (...a) => {
+    if (!byttet) { byttet = true; fs.rmSync(join(m, 'video'), { recursive: true }); fs.symlinkSync(ude, join(m, 'video')); }
+    return fn(...a);
+  };
+  // Byttet sker ved foerste mkdir (det rekursive) eller foerste realpath (tjekket foer hvert niveau) - det, der kommer foerst.
+  const { o } = lav({ fs: { mkdirSync: bytForst('mkdir', fs.mkdirSync), realpathSync: Object.assign(bytForst('realpath', fs.realpathSync), {
+    native: bytForst('realpath', fs.realpathSync.native) }) } });
+  assert.throws(() => o.aabn({ sti: join(m, 'video', 'a', 'b', 'x.mp4'), rodReel: m, tjekSti: () => {} }),
+    (e) => e.svar?.error === 'path-changed', 'start blev ikke afvist');
+  assert.deepEqual(fs.readdirSync(ude), [], 'der blev oprettet noget uden for arbejdsmappen');
+});
+
+test('F14: mangler flere mapper inde i arbejdsmappen, oprettes de én ad gangen, og optagelsen starter', async () => {
+  const m = mappe();
+  const { o } = lav();
+  const reg = o.aabn({ sti: join(m, 'a', 'b', 'c', 'x.mp4'), rodReel: m });
+  o.bind(reg.id, conn);
+  await optag(o, reg, 1);
+  assert.equal(o.svar(reg).saved, join(m, 'a', 'b', 'c', 'x.mp4'));
+});
+
 test('én optagelse ad gangen i serveren', () => {
   const m = mappe();
   const { o } = lav();
