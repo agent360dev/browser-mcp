@@ -34,7 +34,7 @@
 
 > Open example.com and take a screenshot.
 
-The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.**
 
@@ -71,7 +71,7 @@ If you copy a config from a Claude Code or Cursor guide, this is the line that b
 
 **No one-click link.** Trae and VS Code publish install-link formats; opencode does not, as of September 2026. The four lines above are the whole install.
 
-**There is no badge until you ask for something.** The server only takes a port the first time real work arrives. Ask for a screenshot and a green badge appears.
+**There is no badge until you ask for something.** The server only takes a port the first time real work arrives. Ask for a screenshot and a green badge appears (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR).
 
 ## Frequently asked questions
 

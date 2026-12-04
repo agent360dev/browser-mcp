@@ -137,7 +137,8 @@ is no server for it to talk to. The other half takes one paste.
    ----------------------------------------------------------------
 
 3. Restart your AI client when it tells you to. A green badge appears on the extension's icon
-   the first time the browser is actually used - no badge before that is normal.
+   the first time the browser is actually used (from 1.35, after the one-time pairing code;
+   until then it shows PAIR) - no badge before that is normal.
 
 Rather do it by hand? Pick your client:
 

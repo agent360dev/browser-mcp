@@ -14,13 +14,13 @@
 
 **2 - Add the MCP server in ZCode.** **Settings → MCP Servers → New MCP Server** - scope `User`, name `browser-mcp`, type `stdio`, command `npx`, argument `@agent360/browser-mcp@latest`. Required - the extension does nothing on its own.
 
-**3 - Restart ZCode.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then; nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Restart ZCode.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to your ZCode agent:
 
 > Open example.com and take a screenshot.
 
-The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile.
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#now-what-things-to-actually-say)
 
@@ -84,7 +84,7 @@ Don't want Developer mode on? Use the [Chrome Web Store install](#no-developer-m
 
 ### Step 4 - Confirm it's enabled and reload ZCode
 
-Check that `browser-mcp` shows as **Enabled** in ZCode's MCP Servers list. If your agent doesn't see the browser tools right away, restart ZCode - that forces it to pick up the new server. The extension shows a green badge with the number of connected agents once your agent first uses the browser.
+Check that `browser-mcp` shows as **Enabled** in ZCode's MCP Servers list. If your agent doesn't see the browser tools right away, restart ZCode - that forces it to pick up the new server. The extension shows a green badge with the number of connected agents once your agent first uses the browser (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR).
 
 ### Verify it's working
 
