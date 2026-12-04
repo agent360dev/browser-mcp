@@ -215,6 +215,9 @@ const GODKENDTE_IKON_SAETNINGER = new Set([
   // aftrykket daekker parring-protokol.js (extension/offscreen.js KODEFILER, test/kode-aftryk.test.mjs).
   "While a program waits for a code and no connection is proved, the toolbar icon shows PAIR (the Stop all agents mark comes first).",
   "The icon's number and the release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.",
+  // 1.35 (63c5ab2a), reviewet 4/12 mod koden: «● REC» i gruppens navn (background.js OPT_MAERKE, gruppeTitel), REC paa ikonet (malOptagelsesMaerke;
+  // «II»/«!» har forrang, og «Stop all agents» afslutter optagelsen) og notifikationen (optSynligStart, chrome.notifications.create).
+  "While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification.",
 ]);
 
 // R103 (Astra + Opus): README og fejlfindingssiden kaldte et fokuskrav «measured», mens tools.js siger at input til den aktive
