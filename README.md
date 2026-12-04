@@ -23,7 +23,7 @@ wall, marked *measured*, *by design*, *not yet*, or *won't*. Including the ones 
 
 [![Add to Cursor](https://img.shields.io/badge/Add%20to-Cursor-000?logo=cursor)](https://cursor.com/install-mcp?name=browser-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBhZ2VudDM2MC9icm93c2VyLW1jcEBsYXRlc3QiXX0%3D)
 [![Add to VS Code](https://img.shields.io/badge/Add%20to-VS%20Code-0098FF?logo=visualstudiocode)](https://vscode.dev/redirect/mcp/install?name=browser-mcp&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40agent360%2Fbrowser-mcp%40latest%22%5D%7D)
-[![Glama quality](https://glama.ai/mcp/servers/Agent360dk/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Agent360dk/browser-mcp)
+[![Glama quality](https://glama.ai/mcp/servers/agent360dev/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/agent360dev/browser-mcp)
 
 [![Four agents, each in its own tab group. One reaches a 2FA code, asks you, and carries on](https://raw.githubusercontent.com/agent360dev/browser-mcp/main/assets/demo.gif)](https://browsermcp.dev)
 
@@ -520,6 +520,10 @@ account and no server of ours between you and the page.
   uses.
 
 Full policy: https://browsermcp.dev/privacy
+
+## Also by Agent360
+
+- **[Computer MCP](https://computermcp.dev?ref=browsermcp-readme)** ([GitHub](https://github.com/agent360dev/computerMCP), [npm](https://www.npmjs.com/package/@agent360/computer-mcp)) - Your AI agent uses your Mac like you do. Free, open source, runs locally.
 
 ## License
 
