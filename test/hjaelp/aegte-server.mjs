@@ -4,6 +4,13 @@
  * Intet i serveren er proevet af: hverken miljoevariabel eller kontakt springer parringen over. HOME peger paa en tom mappe, saa
  * proeven hverken laeser eller skriver Gustavs egen ~/.browser-mcp/pairing, og noeglemappen er proevens egen.
  * Porten bindes foerst ved det foerste vaerktoejskald; `bind()` goer det og giver porten fra serverens egen log.
+ *
+ * Ingen ventetid her er uden graense, og en server, der er vaek, meldes straks (proevet i aegte-server-hjaelper.test.mjs). MAALT 3-4/12
+ * paa 0e8dec8d: parring-server.test.mjs (normalt 100-160 s) stod 42 minutter med ~0,5 s CPU under gentaget hukommelsestryk 4, til
+ * jobporten stoppede den. Her var ventetiderne uden graense: `await init` blev aldrig afvist, hvis barnet doede foer svaret paa
+ * initialize, saa proeven hang, saa laenge noget andet holdt loekken i live (fx tidligere proevers servere, der foerst lukkes i
+ * after()); ventende kald ventede hele deres ur (60-120 s); og stop() svarede aldrig for et barn, der allerede var draebt af et
+ * signal (exitCode null, signalCode sat, 'exit' allerede sendt).
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, realpathSync, mkdirSync } from 'node:fs';
@@ -14,6 +21,8 @@ import { after } from 'node:test';
 import { ledigtSpaend } from './ledigt-spaend.mjs';
 
 const SRV = fileURLToPath(new URL('../../mcp-server/index.js', import.meta.url));
+// Svaret paa initialize faar samme graense som det foerste vaerktoejskald i bind(). Foer var der ingen.
+const FOERSTE_FRIST = 120000;
 const boern = new Set();
 const mapper = [];
 after(() => {
@@ -41,7 +50,26 @@ export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bred
   boern.add(p);
   let log = '';
   p.stderr.on('data', (d) => { log += d.toString(); });
-  const ventende = new Map();
+  const ventende = new Map();   // id -> svaret
+  const afvis = new Map();      // id -> fejlen, for hvert kald, der venter paa svar
+  let initDoed = null;          // initialize's egen afvisning, til svaret er kommet
+  let doed = null;              // hvorfor barnet er vaek (med serverens log), naar det er
+  const doe = (grund) => {
+    if (doed) return;
+    doed = `serveren (pid ${p.pid ?? 'ingen'}) ${grund}; serverens log:\n${log || '(tom)'}`;
+    initDoed?.(doed);
+    for (const f of [...afvis.values()]) f(doed);
+  };
+  // Et barn, der ikke kunne startes (fx en arbejdsmappe, der ikke findes), sender 'error' og ingen 'exit'.
+  p.on('error', (e) => doe(`kunne ikke koere: ${e.message}`));
+  // Resten af stderr kan staa i roeret, naar 'exit' kommer; 'close' kommer, naar roerene er tomme. Hoejst 1 s: et barnebarn kan holde et roer.
+  p.on('exit', (kode, signal) => {
+    const grund = signal ? `doede af ${signal}` : `sluttede med kode ${kode}`;
+    const ur = setTimeout(() => doe(grund), 1000);
+    p.once('close', () => { clearTimeout(ur); doe(grund); });
+  });
+  // En skrivning til et doedt barn giver EPIPE her; doedsfaldet meldes af 'exit' ovenfor, med kode og log.
+  p.stdin.on('error', () => {});
   let buf = '', nr = 1;
   p.stdout.on('data', (d) => {
     buf += d;
@@ -54,15 +82,21 @@ export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bred
   });
   const send = (o) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
   const rpc = (method, params, frist = 60000) => new Promise((ok, fejl) => {
+    if (doed) return fejl(new Error(`intet svar paa ${method}: ${doed}`));
     const id = ++nr;
-    const ur = setTimeout(() => { ventende.delete(id); fejl(new Error(`intet svar paa ${method} efter ${frist} ms`)); }, frist);
+    const ur = setTimeout(() => { ventende.delete(id); afvis.delete(id); fejl(new Error(`intet svar paa ${method} efter ${frist} ms`)); }, frist);
     ur.unref?.();
-    ventende.set(id, (m) => { clearTimeout(ur); ok(m); });
+    ventende.set(id, (m) => { clearTimeout(ur); afvis.delete(id); ok(m); });
+    afvis.set(id, (grund) => { clearTimeout(ur); ventende.delete(id); afvis.delete(id); fejl(new Error(`intet svar paa ${method}: ${grund}`)); });
     send({ id, method, params });
   });
-  const init = new Promise((ok) => ventende.set(1, ok));
+  const init = new Promise((ok, fejl) => {
+    const ur = setTimeout(() => { ventende.delete(1); initDoed = null; fejl(new Error(`intet svar paa initialize efter ${FOERSTE_FRIST} ms; serverens log:\n${log || '(tom)'}`)); }, FOERSTE_FRIST);
+    ventende.set(1, (m) => { clearTimeout(ur); initDoed = null; ok(m); });
+    initDoed = (grund) => { clearTimeout(ur); ventende.delete(1); initDoed = null; fejl(new Error(`intet svar paa initialize: ${grund}`)); };
+  });
   send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
-  await init;
+  try { await init; } catch (e) { try { p.kill('SIGKILL'); } catch {} throw e; }   // en tavs server lever ikke videre efter graensen
   send({ method: 'notifications/initialized' });
 
   /** Et vaerktoejskald. Giver { isError, tekst, json (hvis teksten er JSON), dele (alle tekstdele) }. */
@@ -84,6 +118,7 @@ export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bred
     }
     throw new Error('serveren bandt aldrig en port: ' + log);
   }
-  const stop = () => new Promise((ok) => { if (p.exitCode !== null) return ok(); p.once('exit', ok); p.kill('SIGKILL'); });
+  // Et barn, der er draebt af et signal, har exitCode null og signalCode sat, og dets 'exit' er allerede sendt.
+  const stop = () => new Promise((ok) => { if (p.exitCode !== null || p.signalCode !== null) return ok(); p.once('exit', ok); p.kill('SIGKILL'); });
   return { proces: p, hjem, base, kald, bind, rpc, log: () => log, stop, env: { HOME: hjem } };
 }
