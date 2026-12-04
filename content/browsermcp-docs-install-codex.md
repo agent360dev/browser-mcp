@@ -1,4 +1,4 @@
-// KILDE: https://developers.openai.com/codex/mcp (canonical; redirects to https://learn.chatgpt.com/docs/extend/mcp?surface=cli - verified 15/7: `codex mcp add <name> -- <command>` syntax, `~/.codex/config.toml` default path, `[mcp_servers.<name>]` TOML table, `/mcp` verify command, and config shared across ChatGPT desktop app / Codex CLI / IDE extension)
+// KILDE: https://developers.openai.com/codex/mcp (canonical; redirects to https://learn.chatgpt.com/docs/extend/mcp?surface=cli - verified 15/7: `codex mcp add <name> -- <command>` syntax, `~/.codex/config.toml` default path, `[mcp_servers.<name>]` TOML table, `/mcp` verify command, and config shared across ChatGPT desktop app / Codex CLI / IDE extension; re-verified 4/12: «By default this is ~/.codex/config.toml», the desktop app's Settings → MCP servers → Add server (STDIO) and /mcp in the composer. CODEX_HOME: https://learn.chatgpt.com/docs/config-file/environment-variables «Sets the root for Codex state, including config … If you set it, the directory must already exist.»)
 
 # Install Browser MCP for OpenAI Codex
 *Suggested meta description: "Four steps. Codex drives the Chrome you are already signed in to, with your cookies and logged-in sessions intact."*
@@ -46,6 +46,8 @@ args = ["@agent360/browser-mcp@latest"]
 
 Default location: `~/.codex/config.toml` on Mac/Linux (`%USERPROFILE%\.codex\config.toml` on Windows). You can also scope it to one project with a `.codex/config.toml` in that repo, if it's a trusted project.
 
+**No `codex` command - only the ChatGPT desktop app?** Run `npx @agent360/browser-mcp install`. It uses `codex mcp add` when it finds it; without it, it writes the same `[mcp_servers.browser-mcp]` entry into `config.toml` itself. It only does that when the Codex folder already exists (`~/.codex`, or `CODEX_HOME` if you set it), only by adding to the end of the file, and never in a file that already has a `browser-mcp` entry or that it cannot read safely - then it prints the lines for you to add. Or add it in the app: **Settings → MCP servers → Add server**, choose STDIO, and give the command `npx @agent360/browser-mcp@latest`.
+
 ### Step 2: Load the Chrome extension (one-time)
 
 The MCP server needs a companion Chrome extension to actually drive the browser - this part is identical no matter which MCP client you use.
@@ -67,7 +69,7 @@ With the manual route, Chrome won't auto-update the extension - re-download the 
 
 ### Step 3: Restart Codex and verify
 
-Restart your Codex CLI session so it picks up the new server, then in the composer type:
+Restart your Codex CLI session (or the ChatGPT desktop app) so it picks up the new server, then in the composer type:
 
 ```
 /mcp
@@ -124,7 +126,7 @@ Runs up to 20 concurrent browser sessions with color-coded Chrome tab groups, so
 
 ## Works with any MCP client
 
-Browser MCP is a standard stdio MCP server - it doesn't know or care which client is talking to it. The same `~/.codex/config.toml` entry is shared by the **ChatGPT desktop app**, **Codex CLI**, and the **Codex IDE extension**, so one setup unlocks all three. Outside the Codex/ChatGPT family it works identically with Claude Code, Claude Desktop, Cursor, Cline, Continue, or anything else that speaks MCP - same package, same extension, same `npx @agent360/browser-mcp` command, just wired in with that client's own config format instead of `codex mcp add`.
+Browser MCP is a standard stdio MCP server - it doesn't know or care which client is talking to it. The same `~/.codex/config.toml` entry is shared by the **ChatGPT desktop app**, **Codex CLI**, and the **Codex IDE extension**, so one setup unlocks all three - and `npx @agent360/browser-mcp install` writes that entry itself when the `codex` command is not installed. Outside the Codex/ChatGPT family it works identically with Claude Code, Claude Desktop, Cursor, Cline, Continue, or anything else that speaks MCP - same package, same extension, same `npx @agent360/browser-mcp` command, just wired in with that client's own config format instead of `codex mcp add`.
 
 ## FAQ
 

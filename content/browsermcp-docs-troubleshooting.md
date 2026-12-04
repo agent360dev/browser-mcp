@@ -89,7 +89,7 @@ Cursor, Windsurf or most other clients - add this to that client's MCP config (V
 
 Then **restart your agent** so it launches the server, and click the extension icon again. Per-client walkthroughs: [Claude Code](/docs/install-claude-code) · [Cursor](/docs/install-cursor) · [VS Code](/docs/install-vscode) · [Codex](/docs/install-codex).
 
-**Note on `npx @agent360/browser-mcp install`:** that command copies the extension files to `~/.browser-mcp/extension/`, which is useful for an unpacked install, and registers the server with Claude Code, Codex, VS Code, Cursor and Claude Desktop if it finds them. Any other client: add the block above to its config.
+**Note on `npx @agent360/browser-mcp install`:** that command copies the extension files to `~/.browser-mcp/extension/`, which is useful for an unpacked install, and registers the server with Claude Code, Codex, the ChatGPT desktop app, VS Code, Cursor and Claude Desktop if it finds them. Any other client: add the block above to its config.
 
 **How to tell this apart from a real fault:** if you have never run an `npx @agent360/browser-mcp …` command on this machine, this is your problem - not the sections below. A quick check that a server is running at all:
 

@@ -12,6 +12,13 @@ or the same folder under `$XDG_CONFIG_HOME`) the way it already does with Cursor
 server stay, an entry that is already there is left alone, a file it cannot read is never overwritten, and when Claude Desktop is
 not installed nothing is created. Restart Claude Desktop afterwards; it reads the file when it starts.
 
+**`npx @agent360/browser-mcp install` registers with the ChatGPT desktop app without the Codex CLI.** The app reads the same
+`~/.codex/config.toml` as Codex (or `$CODEX_HOME/config.toml`). When `codex` is not on the PATH, the installer adds the
+`[mcp_servers.browser-mcp]` table `codex mcp add` would write: only when the Codex folder already exists (it creates no folder), only
+by appending (every byte already in the file stays, and a missing last newline is added first), atomically and with the file's own
+permissions. A file that already has a `browser-mcp` entry in any form is left alone, and a file it cannot read safely is never
+touched - the installer prints the lines to add instead. When `codex mcp add` works, nothing changes.
+
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
 deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,

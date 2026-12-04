@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync, statSync, lstatSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,9 @@ const cli = join(rod, 'mcp-server/bin/cli.js');
 const desktopMappe = (hjem) => process.platform === 'darwin' ? join(hjem, 'Library', 'Application Support', 'Claude')
   : process.platform === 'win32' ? join(hjem, 'AppData', 'Roaming', 'Claude') : join(hjem, '.config', 'Claude');
 
-function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursorIndhold, desktop = false, desktopIndhold } = {}) {
+// forbered(hjem) koerer foer installeren og undersoeg(hjem) efter, foer hjemmet slettes (ChatGPT-desktopappen og Codex' mappe);
+// env laegges oven i det minimale miljoe (CODEX_HOME).
+function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursorIndhold, desktop = false, desktopIndhold, forbered, undersoeg, env = {} } = {}) {
   const hjem = mkdtempSync(join(tmpdir(), 'cli-hjem-'));
   const bin = mkdtempSync(join(tmpdir(), 'cli-bin-'));
   const log = join(hjem, 'kald.log');
@@ -63,6 +65,8 @@ function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursor
     mkdirSync(desktopMappe(hjem), { recursive: true });
     if (desktopIndhold !== undefined) writeFileSync(join(desktopMappe(hjem), 'claude_desktop_config.json'), desktopIndhold);
   }
+  const foer = forbered ? forbered(hjem) : undefined;
+  const ekstra = typeof env === 'function' ? env(hjem) : env;
   const r = spawnSync(process.execPath, [cli, 'install', '--skip-extension'], {
     encoding: 'utf8', timeout: 30000,
     shell: process.platform === 'win32',
@@ -71,12 +75,13 @@ function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursor
       // er ude; kun attrap-mappen og Windows' egne mapper, som cmd.exe skal bruge.
       ? { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT, TEMP: process.env.TEMP, TMP: process.env.TMP,
           Path: `${bin};${process.env.SystemRoot}\\System32;${process.env.SystemRoot}`, HOME: hjem, USERPROFILE: hjem,
-          APPDATA: join(hjem, 'AppData', 'Roaming'), LOCALAPPDATA: join(hjem, 'AppData', 'Local') }
+          APPDATA: join(hjem, 'AppData', 'Roaming'), LOCALAPPDATA: join(hjem, 'AppData', 'Local'), ...ekstra }
       // 20/10: PATH bar hele nodes mappe, og dér ligger globalt installerede klienter (codex kom i nvm's mappe 20/10 17.29) -
       // installeren fandt saa den RIGTIGE codex og «registrerede» i en proeve, hvor ingen klienter maa findes. Kun node selv
       // laegges ind, som et link i attrap-mappen.
-      : { PATH: `${bin}:/usr/bin:/bin`, HOME: hjem, USERPROFILE: hjem },
+      : { PATH: `${bin}:/usr/bin:/bin`, HOME: hjem, USERPROFILE: hjem, ...ekstra },
   });
+  const fund = undersoeg ? undersoeg(hjem, foer) : undefined;
   // MAALT 19/9: paa Windows koeres klienterne gennem cmd.exe med citerede argumenter
   // (ellers kan .cmd-attrapper slet ikke findes), saa loggen faar 'codex "mcp" "add" ...'.
   // Citaterne er et artefakt af skallen, ikke af det cli.js beder om. Normaliser dem vaek,
@@ -99,7 +104,7 @@ function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursor
   const desktopMappeFindes = existsSync(desktopMappe(hjem));
   rmSync(bin, { recursive: true, force: true });
   rmSync(hjem, { recursive: true, force: true });
-  return { status: r.status, ud: r.stdout + r.stderr, kald, cursorEfter, desktopEfter, desktopMappeFindes };
+  return { status: r.status, ud: r.stdout + r.stderr, kald, cursorEfter, desktopEfter, desktopMappeFindes, fund };
 }
 
 test('install registrerer hos Codex med codex mcp add, naar codex findes', () => {
@@ -175,6 +180,172 @@ test('#124: en Claude Desktop-fil der ikke kan laeses, overskrives ikke, og der 
     assert.match(ud, /Claude Desktop found, but .* could not be read, so it was left untouched/);
     assert.doesNotMatch(ud, /Registered with Claude Desktop/);
   }
+});
+
+// ChatGPT-desktopappen laeser Codex' config.toml (~/.codex eller $CODEX_HOME). Uden `codex` paa PATH skriver installeren selv den
+// tabel, `codex mcp add` ville have skrevet - kun naar mappen findes, kun ved at tilfoeje, og aldrig i en fil den ikke kan laese.
+const CODEX_TABEL = '[mcp_servers.browser-mcp]\ncommand = "npx"\nargs = ["@agent360/browser-mcp@latest"]\n';
+const WIN = process.platform === 'win32';
+// mappe: Codex-mappen findes · indhold: config.toml (streng eller bytes) · mode: filens mode foer · link: config.toml er et link
+// til en anden fil · app: ~/Applications/ChatGPT.app findes · codexHome: CODEX_HOME peger paa <hjem>/andet-codex, og ~/.codex
+// findes ogsaa (tom), saa en installer der ignorerer variablen, skriver det forkerte sted.
+function chatgpt({ mappe = true, indhold, mode, link = false, app = false, klienter = [], codexHome = false } = {}) {
+  const codexMappe = (hjem) => codexHome ? join(hjem, 'andet-codex') : join(hjem, '.codex');
+  return installer({
+    klienter,
+    env: (hjem) => (codexHome ? { CODEX_HOME: codexMappe(hjem) } : {}),
+    forbered: (hjem) => {
+      if (app) mkdirSync(join(hjem, 'Applications', 'ChatGPT.app'), { recursive: true });
+      if (codexHome) mkdirSync(join(hjem, '.codex'));
+      if (!mappe) return null;
+      const m = codexMappe(hjem);
+      mkdirSync(m);
+      if (indhold === undefined) return null;
+      const fil = join(m, 'config.toml');
+      writeFileSync(link ? join(m, 'aegte.toml') : fil, indhold);
+      if (link) symlinkSync(join(m, 'aegte.toml'), fil);
+      if (mode !== undefined) chmodSync(fil, mode);
+      return statSync(fil).ino;
+    },
+    undersoeg: (hjem, inoFoer) => {
+      const m = codexMappe(hjem);
+      const fil = join(m, 'config.toml');
+      const findes = existsSync(fil);
+      return {
+        mappeFindes: existsSync(m),
+        standardMappeFindes: existsSync(join(hjem, '.codex')),
+        standardFilFindes: existsSync(join(hjem, '.codex', 'config.toml')),
+        efter: findes ? readFileSync(fil) : null,
+        mode: findes ? statSync(fil).mode & 0o777 : null,
+        nyInode: findes && inoFoer != null ? statSync(fil).ino !== inoFoer : null,
+        erLink: findes ? lstatSync(fil).isSymbolicLink() : null,
+        tmpFiler: existsSync(m) ? readdirSync(m).filter((f) => /\.tmp$/.test(f)) : [],
+      };
+    },
+  });
+}
+const registreret = /✅ (Already r|R)egistered with (the ChatGPT desktop app and )?Codex \(/;
+
+test('#chatgpt: findes Codex-mappen uden config.toml, oprettes filen med netop den tabel, codex mcp add skriver', () => {
+  const { status, ud, fund } = chatgpt({});
+  assert.equal(status, 0, ud);
+  assert.equal(String(fund.efter), CODEX_TABEL);
+  if (!WIN) assert.equal(fund.mode, 0o600, 'en ny config.toml skal kun kunne laeses af brugeren');
+  assert.match(ud, /^✅ Registered with the ChatGPT desktop app and Codex \(.*config\.toml\)$/m);
+  assert.deepEqual(fund.tmpFiler, [], 'en midlertidig fil blev liggende');
+});
+
+test('#chatgpt: i en fil med andre servere bevares hver byte, tabellen kommer til sidst, og filen udskiftes atomisk med sin mode', () => {
+  const foer = '# mine indstillinger\nmodel = "o3"\n\n[mcp_servers.context7]\ncommand = "npx"\nargs = ["-y", "@upstash/context7-mcp"]\n\n'
+    + '[mcp_servers.context7.env]\nTOKEN = "hemmelig"\n';
+  const { ud, fund } = chatgpt({ indhold: foer, mode: 0o640 });
+  assert.equal(String(fund.efter), foer + '\n' + CODEX_TABEL);
+  if (!WIN) {
+    assert.equal(fund.mode, 0o640, 'filens mode blev aendret');
+    assert.equal(fund.nyInode, true, 'filen blev skrevet om paa stedet i stedet for at blive udskiftet med en faerdig kopi');
+  }
+  assert.deepEqual(fund.tmpFiler, [], 'en midlertidig fil blev liggende');
+  assert.match(ud, /✅ Registered with the ChatGPT desktop app and Codex/);
+});
+
+test('#chatgpt: staar browser-mcp der allerede, i enhver form, roeres filen ikke, og det siges', () => {
+  for (const foer of [
+    '[mcp_servers.browser-mcp]\ncommand = "node"\nargs = ["/min/egen/sti.js"]\n',
+    '[mcp_servers."browser-mcp"]\ncommand = "node"\n',
+    "[ mcp_servers . 'browser-mcp' ]\ncommand = \"node\"\n",
+    '[mcp_servers]\nbrowser-mcp.command = "node"\n',
+    '[mcp_servers]\n"browser-mcp" = { command = "node" }\n',
+    'mcp_servers.browser-mcp.command = "node"\n',
+    '[mcp_servers.browser-mcp.env]\nA = "1"\n',
+  ]) {
+    const { ud, fund } = chatgpt({ indhold: foer });
+    assert.equal(String(fund.efter), foer, `brugerens egen browser-mcp-post blev skrevet om: ${foer}`);
+    assert.match(ud, /✅ Already registered with the ChatGPT desktop app and Codex \(.*\) - nothing to do/, foer);
+  }
+});
+
+test('#chatgpt: en overskrift i en streng eller en kommentar er ingen registrering', () => {
+  const foer = '# [mcp_servers.browser-mcp] fjernet\n[mcp_servers.other]\ncommand = "node"\nargs = [\n  "--x", # [mcp_servers.browser-mcp]\n'
+    + '  "[mcp_servers.browser-mcp]",\n]\nnote = """\n[mcp_servers.browser-mcp]\n"""\nlit = \'\'\'\n[mcp_servers.browser-mcp]\'\'\'\n';
+  const { ud, fund } = chatgpt({ indhold: foer });
+  assert.equal(String(fund.efter), foer + '\n' + CODEX_TABEL, ud);
+});
+
+test('#chatgpt: en fil der ikke kan laeses sikkert, roeres ikke, og linjerne skrives ud', () => {
+  for (const indhold of [
+    'model = "gpt\n',                                    // streng uden slutning
+    'note = """abc\n',                                   // flerlinjet streng uden slutning
+    'mcp_servers = { other = { command = "x" } }\n',     // lukket inline-tabel: en ny [mcp_servers.x] ville vaere ugyldig
+    '[[mcp_servers]]\nname = "x"\n',
+    '[mcp_servers.browser-mcp\n',
+    '[mcp_servers."browser\\u002dmcp"]\n',               // et citeret navn med escape laeses ikke
+    'det her er ikke toml\n',
+    'args = [1, 2\n',
+    'a = 1\rb = 2\n',
+    Buffer.from([0x61, 0x20, 0x3d, 0x20, 0x22, 0xff, 0xfe, 0x22, 0x0a]),   // ikke UTF-8
+  ]) {
+    const { ud, fund } = chatgpt({ indhold });
+    assert.ok(fund.efter && fund.efter.equals(Buffer.from(indhold)), `filen blev aendret: ${JSON.stringify(String(indhold))}`);
+    assert.match(ud, /left untouched/, String(indhold));
+    assert.match(ud, /^ {5}\[mcp_servers\.browser-mcp\]$/m, 'linjerne til at goere det selv blev ikke skrevet ud');
+    assert.doesNotMatch(ud, registreret, String(indhold));
+    assert.deepEqual(fund.tmpFiler, []);
+  }
+});
+
+test('#chatgpt: en config.toml der er et link, roeres ikke', { skip: WIN }, () => {
+  const { ud, fund } = chatgpt({ indhold: 'model = "o3"\n', link: true });
+  assert.equal(fund.erLink, true, 'linket blev erstattet af en almindelig fil');
+  assert.equal(String(fund.efter), 'model = "o3"\n');
+  assert.match(ud, /is not a plain file .*left untouched/);
+});
+
+test('#chatgpt: uden sidste linjeskift (ogsaa efter en kommentar) og med CRLF bliver tabellen sin egen linje', () => {
+  for (const [foer, nl] of [['model = "o3"', '\n'], ['model = "o3" # slut', '\n'], ['model = "o3"\r\n', '\r\n']]) {
+    const { fund } = chatgpt({ indhold: foer });
+    const forventet = foer + (foer.endsWith('\n') ? '' : nl) + nl + CODEX_TABEL.replace(/\n/g, nl);
+    assert.equal(String(fund.efter), forventet, JSON.stringify(foer));
+  }
+});
+
+test('#chatgpt: CODEX_HOME bruges, naar den er sat, og en CODEX_HOME der ikke findes, oprettes ikke', () => {
+  const { ud, fund } = chatgpt({ codexHome: true, indhold: 'model = "o3"\n' });
+  assert.equal(String(fund.efter), 'model = "o3"\n\n' + CODEX_TABEL);
+  assert.equal(fund.standardFilFindes, false, '~/.codex/config.toml blev skrevet, selv om CODEX_HOME peger et andet sted hen');
+  assert.match(ud, /✅ Registered with Codex \(.*andet-codex.*config\.toml\)/);
+  const mangler = chatgpt({ codexHome: true, mappe: false });
+  assert.equal(mangler.fund.mappeFindes, false, 'CODEX_HOME-mappen blev oprettet');
+  assert.equal(mangler.fund.standardFilFindes, false);
+  assert.match(mangler.ud, /CODEX_HOME points to .*, which is not a folder, so nothing was written/);
+});
+
+test('#chatgpt: lykkes codex mcp add, roerer installeren ikke selv config.toml', () => {
+  const foer = 'model = "o3"\n';
+  const { ud, kald, fund } = chatgpt({ klienter: ['codex'], indhold: foer });
+  assert.match(kald, /^codex mcp add browser-mcp -- npx @agent360\/browser-mcp@latest$/m);
+  assert.match(ud, /✅ Registered with Codex \(codex mcp add\)/);
+  assert.equal(String(fund.efter), foer, 'installeren skrev i config.toml, selv om codex mcp add lykkedes');
+  assert.doesNotMatch(ud, /ChatGPT desktop app and Codex/);
+});
+
+// (Maskinens egen /Applications/ChatGPT.app kan findes; saa skrives vejen i appen ud, men intet maa oprettes.)
+test('#chatgpt: uden Codex-mappe oprettes hverken mappe eller fil', () => {
+  const { status, ud, fund } = chatgpt({ mappe: false });
+  assert.equal(status, 0, ud);
+  assert.equal(fund.standardMappeFindes, false, '~/.codex blev oprettet uden at Codex eller appen findes');
+  assert.doesNotMatch(ud, registreret);
+});
+
+test('#chatgpt: findes appen men ikke Codex-mappen, oprettes intet, og vejen i appen skrives ud', { skip: process.platform !== 'darwin' }, () => {
+  const { ud, fund } = chatgpt({ mappe: false, app: true });
+  assert.equal(fund.standardMappeFindes, false, '~/.codex blev oprettet');
+  assert.match(ud, /ChatGPT desktop app found, but .* does not exist, so nothing was written/);
+  assert.match(ud, /Settings → MCP servers → Add server, STDIO/);
+});
+
+test('#chatgpt: vejledningen, naar claude ikke findes, naevner ChatGPT-desktopappen', () => {
+  const { ud } = installer({});
+  assert.match(ud, /ChatGPT desktop app - Settings → MCP servers → Add server, STDIO, command:\n {5}npx @agent360\/browser-mcp@latest/);
 });
 
 // SIKKERHED (20/10): paa Windows soeger cmd.exe og CreateProcess i arbejdsmappen foer PATH. En codex.bat i den mappe, brugeren
