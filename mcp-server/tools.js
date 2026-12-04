@@ -479,7 +479,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_get_new_tab',
-    description: 'Get the tab that one of your own tabs opened since your last click, key press, script or list choice - a link with target=_blank, an OAuth popup. If none has opened yet, it waits up to wait_ms and answers error no-new-tab-yet, with earlier_new_tabs: tabs your tabs opened before that, which you can take by passing one as tab_id. Only tabs opened from your tabs count: a new tab the user opens with Ctrl/Cmd+T, a tab opened from the user\'s own tabs, and another session\'s tab are never returned. A link the user opens in a new tab from one of your tabs, or an address the user types into your tab\'s address bar and opens with Alt+Enter, counts as yours. Waiting, earlier_new_tabs and tab_id need extension 1.35 or newer; an older extension answers at once.',
+    description: 'Get the tab that one of your own tabs opened since your last click, key press, script or list choice - a link with target=_blank, an OAuth popup. If none has opened yet, it waits up to wait_ms and answers error no-new-tab-yet, with earlier_new_tabs: tabs your tabs opened before that, which you can take by passing one as tab_id. Only tabs opened from your tabs count: a new tab the user opens with Ctrl/Cmd+T, a tab opened from the user\'s own tabs, and another session\'s tab are never returned. A link the user opens in a new tab from one of your tabs, or an address the user types into your tab\'s address bar and opens with Alt+Enter, counts as yours. Waiting, earlier_new_tabs, tab_id and the since-your-last-input rule need extension 1.35 or newer; an older extension answers at once with the most recent new tab, or not-ours.',
     inputSchema: {
       type: 'object',
       properties: {
