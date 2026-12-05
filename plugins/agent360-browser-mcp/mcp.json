@@ -6,7 +6,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@agent360/browser-mcp@1.31.0"
+        "@agent360/browser-mcp@1.35.0"
       ]
     }
   }
