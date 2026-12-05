@@ -236,6 +236,9 @@ function renderPairing(r) {
     document.getElementById('label').textContent = 'Cannot read the pairing keys';
     document.getElementById('setup').classList.toggle('show', false);
   }
+  // Nothing waits and the keys can be read: the status line goes back to what the bridge reports. Without this the line kept saying
+  // «Waiting for a pairing code» (red dot) under a green «Paired» until the popup was opened again (seen 5/12-2026 in the 1.35 popup).
+  if (!venter.length && r.lagerfejl !== true) refreshStatus();
 
   document.getElementById('pairedBox').hidden = servere.length === 0;
   document.getElementById('pairedList').innerHTML = servere.map((s) => (
@@ -283,10 +286,11 @@ document.getElementById('pairedList').addEventListener('click', async (e) => {
   pairNote(r && r.ok ? 'Removed. The next time a program asks to pair, you will get a new code from your agent.' : 'Could not remove that server.');
   pairingLoop();
 });
-// The bridge writes how many connections wait for a code (mcpVenter) and how many are proved (mcpCount) into chrome.storage.local.
+// The bridge writes how many connections wait for a code (mcpVenter), how many are proved (mcpCount) and whether one is up (mcpConnected)
+// into chrome.storage.local.
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes && ('mcpVenter' in changes || 'mcpCount' in changes)) pairingLoop();
+    if (area === 'local' && changes && ('mcpVenter' in changes || 'mcpCount' in changes || 'mcpConnected' in changes)) pairingLoop();
     if (area === 'session' && changes && 'bmcpOptagelse' in changes) renderRecording();   // #133
   });
 } catch (e) { /* no change events in this context */ }

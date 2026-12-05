@@ -18,7 +18,7 @@ const vent = (ms = 15) => new Promise((ok) => setTimeout(ok, ms));
 const TOM = { ok: true, venter: [], afviste: [], alarmer: [], parret: null, servere: [], nylig: false, vedvarende: true };
 
 /** popup.js i en VM. `status` er det, baggrunden svarer paa en status-forespoergsel (kan aendres undervejs); `svar` giver svar paa kode og fjern. */
-function popup({ status = TOM, svar = () => ({ ok: true }), identitet = { ok: true, instance: '0123456789abcdef', profile: null } } = {}) {
+function popup({ status = TOM, svar = () => ({ ok: true }), identitet = { ok: true, instance: '0123456789abcdef', profile: null }, lager = {} } = {}) {
   const el = new Map();
   const node = (id) => {
     if (!el.has(id)) {
@@ -40,7 +40,7 @@ function popup({ status = TOM, svar = () => ({ ok: true }), identitet = { ok: tr
         if (m.type === 'bmcp_parring') return m.op === 'status' ? (typeof ctx.status === 'function' ? ctx.status() : ctx.status) : svar(m);
         return m.type === 'bmcp_identitet' ? identitet : { ok: true };
       } },
-      storage: { local: { get: (d, cb) => cb && cb({ ...d, sessions: {}, actionLog: [], mcpConnected: false, mcpCount: 0 }), set: (_o, cb) => cb && cb() },
+      storage: { local: { get: (d, cb) => cb && cb({ ...d, sessions: {}, actionLog: [], mcpConnected: false, mcpCount: 0, ...ctx.lager }), set: (_o, cb) => cb && cb() },
         onChanged: { addListener: (f) => lyttereStorage.push(f) } },
       tabs: { get: async () => ({}) },
     },
@@ -49,6 +49,7 @@ function popup({ status = TOM, svar = () => ({ ok: true }), identitet = { ok: tr
     Promise, Date, JSON, Object, String, Array, Number, Boolean, Math,
   };
   ctx.status = status;
+  ctx.lager = lager;   // det, chrome.storage.local svarer ud over standardvaerdierne (kan aendres undervejs)
   vm.createContext(ctx);
   vm.runInContext(readFileSync(join(rod, 'extension/popup.js'), 'utf8'), ctx, { filename: 'popup.js' });
   const parring = () => sendt.filter((m) => m.type === 'bmcp_parring');
@@ -295,4 +296,41 @@ test('popup.html har kortet, feltet og listen, og kortet er skjult fra start', (
   assert.match(html, /<div id="pairForm" hidden>/);
   assert.match(html, /<div id="pairedBox" hidden>/);
   assert.equal(readFileSync(join(rod, 'mcp-server/extension/popup.html'), 'utf8'), html);
+});
+
+// 5/12-2026: i 1.35-popuppen stod statuslinjen paa «Waiting for a pairing code» med roed prik under et groent «Paired», til popuppen blev
+// aabnet igen. Linjen skal falde tilbage til broens status, saa snart intet venter - baade naar broen melder forbindelsen, og naar kun
+// popuppens egen forespoergsel ser, at intet venter laengere.
+const PARRET = { ...TOM, parret: { port: 9876 }, servere: [{ server: '4f2a91c0', port: 9876, senest: Date.now() }] };
+
+test('efter en parring viser statuslinjen forbindelsen, naar broen melder den (ikke «Waiting for a pairing code»)', async () => {
+  const p = popup({ status: { ...TOM, venter: [venter({ port: 9876 })] } });
+  await vent();
+  assert.equal(p.node('label').textContent, 'Waiting for a pairing code');
+  p.ctx.status = PARRET;
+  p.ctx.lager = { mcpConnected: true, mcpCount: 1 };
+  p.lyttereStorage[0]({ mcpConnected: { newValue: true } }, 'local');
+  await vent();
+  assert.match(p.node('pairNotices').innerHTML, /Paired\. Browser MCP on port 9876 is connected\./);
+  assert.equal(p.node('label').textContent, 'Connected - ready (1 agent listening)', 'statuslinjen blev staaende efter parringen');
+  assert.equal(p.node('dot').className, 'dot on', 'prikken blev roed efter parringen');
+});
+
+test('efter en parring retter statuslinjen sig ogsaa, naar kun popuppens egen forespoergsel ser, at intet venter', async () => {
+  const p = popup({ status: { ...TOM, venter: [venter({ port: 9876 })] } });
+  await vent();
+  assert.equal(p.node('label').textContent, 'Waiting for a pairing code');
+  p.ctx.status = PARRET;
+  p.ctx.lager = { mcpConnected: true, mcpCount: 1 };
+  const tik = p.timere.filter((t) => t.ms === 1500).pop();
+  assert.ok(tik, 'popuppen planlagde ingen ny forespoergsel, mens en parring ventede');
+  tik.fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Connected - ready (1 agent listening)');
+});
+
+test('kan noeglerne ikke laeses, bliver den linje staaende, selv om intet venter', async () => {
+  const p = popup({ status: { ...TOM, lagerfejl: true }, lager: { mcpConnected: true, mcpCount: 1 } });
+  await vent();
+  assert.equal(p.node('label').textContent, 'Cannot read the pairing keys');
 });
