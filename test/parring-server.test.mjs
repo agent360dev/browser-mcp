@@ -222,6 +222,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     } else {
       await venteTil(() => a1.lukketMed, 30000);
       assert.equal(a1.aaben, false, 'et forkert bevis efter pair_proof lukker kun denne forbindelse (N4)');
+      assert.equal(a1.lukketMed?.kode, 1008, 'et forkert bevis efter pair_proof lukkes med 1008, ikke en intern fejl (N4)');
     }
     assert.equal(existsSync(noeglefil(s.hjem, INSTANS_B)), false);
     // 2) Nu findes der en kode (agentens kald). Angriberen ser alt paa ledningen undtagen koden, og gaetter en anden.

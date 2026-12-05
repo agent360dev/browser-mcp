@@ -382,7 +382,7 @@ if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
-    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time, a browser call ' +
+    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time with extension 1.35 or newer, a browser call ' +
     'answers pairing-needed with a one-time code to paste in the Browser MCP extension. See the README.\n',
   );
 }
@@ -1687,7 +1687,7 @@ const INSTRUCTIONS = `You control the user's real Chrome browser via this MCP se
 - list_tabs only shows YOUR session's tabs - other Claude sessions have their own
 - switch_tab lets you jump between your tabs
 - close_tab cleans up when you're done
-- browser_set_group_label names your tab group after the task ("Invoices - March"), so the user can tell several agents' groups apart
+- browser_set_group_label names your tab group after the task ("Invoices - March"), so the user can tell several agents' groups apart (needs extension 1.35 or newer)
 
 ## Authentication flows
 1. Navigate to login page
@@ -1732,7 +1732,7 @@ browser_solve_captcha runs one action per call; it does not solve a CAPTCHA on i
 For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 3x3 grid has cells 0-8. A 4x4 grid has cells 0-15. Pass grid=3 or grid=4 to say which you see; without it, click_grid reads the grid as 4x4 only when an index is 9 or higher.
 
 ## OAuth popups
-- A popup or new tab that one of your session's tabs opens (an OAuth login, a target=_blank link) belongs to your session: browser_get_new_tab finds it (the tab opened since your last click, key press, script or list choice; with extension 1.35 or newer it waits up to wait_ms and answers no-new-tab-yet if none came), and browser_switch_tab makes it your active tab
+- A popup or new tab that one of your session's tabs opens (an OAuth login, a target=_blank link) belongs to your session: browser_get_new_tab finds it (with extension 1.35 or newer: the tab opened since your last click, key press, script or list choice, and it waits up to wait_ms and answers no-new-tab-yet if none came; an older extension answers at once with the most recent new tab, or not-ours), and browser_switch_tab makes it your active tab
 - When it closes itself after the login, your session has no active tab: call browser_switch_tab back to the tab you came from
 
 ## Shadow DOM (Shopify, Salesforce, etc.)
