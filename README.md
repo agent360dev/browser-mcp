@@ -128,6 +128,17 @@ If you don't want to use npm, download the extension directly:
 
 Skip step 2 and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
 
+### Alternative: Claude Code plugin
+
+**This replaces Step 1 only - you still need the extension from Step 2 or the Chrome Web Store.**
+
+```bash
+claude plugin marketplace add agent360dev/browser-mcp
+claude plugin install agent360-browser-mcp@agent360
+```
+
+Then restart Claude Code. Inside Claude Code, `/plugin marketplace add agent360dev/browser-mcp` does the same as the first line. The plugin starts the same server, pinned to one release instead of `@latest`. To move to a newer release: `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart.
+
 ## You're in. Now what?
 
 Nothing happens until you ask, and the hardest part of a new tool is knowing what to ask for. Paste one of these to your agent (where it says example.com, put your own site):
@@ -473,7 +484,8 @@ Browser MCP has two parts, and they update independently - how the **extension**
 
 | Part | Install method | How it updates |
 |------|----------------|----------------|
-| **MCP server** | any | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
+| **MCP server** | `claude mcp add` or any client config with `@latest` | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
+| **MCP server** | **Claude Code plugin** | **When you update the plugin.** It is pinned to one release: `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart. |
 | **Extension** | **Chrome Web Store** | **Automatic, but not immediate.** A new version first has to pass Google's review, which usually takes 1-3 days; Chrome then picks it up in the background within hours. Nothing to do, but a fix published today does not reach you today. |
 | **Extension** | **Unpacked** (`npx … install` or manual zip) | **Manual.** Chrome never auto-updates a load-unpacked extension. Re-run `npx @agent360/browser-mcp install`, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
 
