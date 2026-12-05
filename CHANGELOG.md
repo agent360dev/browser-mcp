@@ -22,8 +22,10 @@ not installed nothing is created. Restart Claude Desktop afterwards; it reads th
 `~/.codex/config.toml` as Codex (or `$CODEX_HOME/config.toml`). When `codex` is not on the PATH, the installer adds the
 `[mcp_servers.browser-mcp]` table `codex mcp add` would write: only when the Codex folder already exists (it creates no folder), only
 by appending (every byte already in the file stays, and a missing last newline is added first), atomically and with the file's own
-permissions. A file that already has a `browser-mcp` entry in any form is left alone, and a file it cannot read safely is never
-touched - the installer prints the lines to add instead. When `codex mcp add` works, nothing changes.
+permissions, and the data is on disk (fsync) before the new file takes the old one's place. A file that already has a `browser-mcp`
+entry in any form is left as it is. A file it cannot read safely, a read-only file and a file with other hard links are never
+touched - the installer prints the lines to add instead, with the app's own route (Settings → MCP servers → Add server, STDIO,
+Command to launch `npx`, Arguments `@agent360/browser-mcp@latest`). When `codex mcp add` works, nothing changes.
 
 **`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
 called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
