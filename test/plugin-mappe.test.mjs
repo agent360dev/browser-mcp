@@ -306,6 +306,11 @@ test('every npx launcher is pinned to an exact version - no @latest, no range', 
   for (const f of pluginFiles()) {
     assert.ok(!['.npmrc', 'bunfig.toml', 'uv.toml', '.yarnrc', '.yarnrc.yml'].includes(basename(f)), `${f}: package-manager config next to a launcher`);
   }
+  // The by-hand route in the README. The ChatGPT desktop app's form has two fields, «Command to launch» and «Arguments»
+  // (measured in Codex.app 5/12); the whole line in the first would start a program named «npx @agent360/…», and nothing runs.
+  const readme = read(inPlugin('README.md')).replace(/\s+/g, ' ');
+  assert.match(readme, /\*\*Command to launch\*\* to `npx` and \*\*Arguments\*\* to `@agent360\/browser-mcp@<version>`/,
+    'README: the by-hand route must set Command to launch to npx and Arguments to the pinned package');
 });
 
 test('the plugin versions and the pinned server follow mcp-server/package.json', () => {

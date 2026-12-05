@@ -27,6 +27,11 @@ claude plugin install agent360-browser-mcp@agent360
 
 Restart Claude Code, then ask it to open example.com and take a screenshot.
 
+## Add the server by hand
+
+In the ChatGPT desktop app: **Settings → MCP servers → Add server**, choose STDIO, set **Command to launch** to `npx` and
+**Arguments** to `@agent360/browser-mcp@<version>`, with the version pinned in `mcp.json`.
+
 ## Links
 
 - Website and docs: https://browsermcp.dev
