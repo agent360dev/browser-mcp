@@ -336,7 +336,10 @@ document.getElementById('reconnect').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'reconnect' });
   document.getElementById('label').textContent = 'Reconnecting…';
   setTimeout(() => {
-    refreshStatus();
+    // Through the pairing status, not straight to the stored count: «Cannot read the pairing keys» and «Waiting for a pairing code» are what
+    // the card asks the user to act on, and painting «nothing on ports» over them sent the user to the install help (review 5/12-2026).
+    // Only when the bridge does not answer is the stored status shown.
+    refreshPairing().then((r) => { if (!(r && r.ok)) refreshStatus(); else if (pairWaiting) setTimeout(pairingLoop, 1500); }, () => refreshStatus());
     renderSessions();
   }, 3000);
 });

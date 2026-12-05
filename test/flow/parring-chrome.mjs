@@ -479,6 +479,14 @@ export async function parringsProever(c) {
   await proev('#parring-popup', 'koden indsaettes i udvidelsens popup (uden fane), «Pair» trykkes, og parringen gennemfoeres', async () => {
     const r = await parViaPopup(sele, foerste.kode, { luk: false });
     c.popup = r.popup;   // holdes aaben til maalingerne
+    // 5/12-2026 (kandidat-6): statuslinjen oeverst skal vise forbindelsen efter parringen, ikke blive staaende paa «Waiting for a pairing code».
+    let linje = null;
+    for (const frist = Date.now() + 10000; Date.now() < frist;) {
+      linje = (await sele.popupSyn(c.popup).catch(() => null))?.label ?? null;
+      if (/^Connected/.test(String(linje))) break;
+      await vent(500);
+    }
+    skalVaere(/^Connected/.test(String(linje)), `statuslinjen oeverst viser ikke forbindelsen 10 s efter «Paired.»: ${JSON.stringify(linje)}`);
     log(`popuppen: «${r.syn.noter.slice(0, 80)}» · ${r.syn.liste.slice(0, 70)}`);
   });
 

@@ -334,3 +334,46 @@ test('kan noeglerne ikke laeses, bliver den linje staaende, selv om intet venter
   await vent();
   assert.equal(p.node('label').textContent, 'Cannot read the pairing keys');
 });
+
+// 5/12-2026 (review af kandidat-6): kortet siger «then press Reconnect below», naar noeglerne ikke kan laeses. Reconnect malede efter 3 s
+// broens gemte tal hen over linjen («Not connected - nothing on ports …» og installationshjaelpen). Den skal gaa gennem parringens status.
+test('Reconnect maler ikke «nothing on ports» hen over «Cannot read the pairing keys»', async () => {
+  const p = popup({ status: { ...TOM, lagerfejl: true } });
+  await vent();
+  assert.equal(p.node('label').textContent, 'Cannot read the pairing keys');
+  p.node('reconnect').lyt.click();
+  assert.equal(p.node('label').textContent, 'Reconnecting…');
+  const tre = p.timere.filter((t) => t.ms === 3000).pop();
+  assert.ok(tre, 'Reconnect planlagde ingen opdatering efter 3 s');
+  tre.fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Cannot read the pairing keys', 'Reconnect skrev hen over lagerfejlen');
+  assert.notEqual(p.node('setup').klasser.get('show'), true, 'installationshjaelpen blev vist under en lagerfejl');
+});
+
+test('Reconnect viser forbindelsen, naar intet venter, og «Waiting for a pairing code», naar noget venter', async () => {
+  const p = popup({ status: PARRET, lager: { mcpConnected: true, mcpCount: 1 } });
+  await vent();
+  p.node('reconnect').lyt.click();
+  p.timere.filter((t) => t.ms === 3000).pop().fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Connected - ready (1 agent listening)');
+  const v = popup({ status: { ...TOM, venter: [venter()] } });
+  await vent();
+  v.node('reconnect').lyt.click();
+  v.timere.filter((t) => t.ms === 3000).pop().fn();
+  await vent();
+  assert.equal(v.node('label').textContent, 'Waiting for a pairing code');
+});
+
+test('Reconnect viser broens gemte status, naar broen ikke svarer paa parringens status', async () => {
+  const p = popup({ status: { ...TOM, venter: [venter()] } });
+  await vent();
+  assert.equal(p.node('label').textContent, 'Waiting for a pairing code');
+  p.ctx.status = { ok: false, fejl: 'no-bridge' };
+  p.node('reconnect').lyt.click();
+  p.timere.filter((t) => t.ms === 3000).pop().fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Not connected - nothing on ports 9876-9895 yet', 'linjen blev staaende paa «Reconnecting…» eller den gamle status');
+});
+
