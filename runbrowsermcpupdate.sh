@@ -9,7 +9,8 @@
 #                      version into the manifest on disk while the LOADED extension still answers the old one.
 #                      Proves the code being shipped: the bump touches no file the fingerprint hashes.
 #   1. Version-bump  → extension/manifest.json, mcp-server/extension/manifest.json, mcp-server/package.json,
-#                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link
+#                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link,
+#                      plugins/agent360-browser-mcp (3 manifests + the pinned npx version in .mcp.json and mcp.json)
 #   2. Pack check    → npm pack → unpack → start the packed server and talk to it
 #   3. Chrome Web Store → scripts/publish-cws.sh (Google review queue, 1-3 days)
 #   3b. Store first    → STOPS here until the store's own update URL serves this version (rule 10, scripts/butik-foerst.sh);
@@ -313,6 +314,13 @@ MANAGED=(
   # MAALT 17/9: llms-install.md staar i TOOLCOUNT_FILES, saa trin 1 kan skrive i den - men den stod ikke her.
   # Aendrer vaerktoejstallet sig, bliver filen beskidt og naeste koersels stray-tjek doer paa den.
   llms-install.md
+  # The shared plugin folder (Claude Code, Cursor, Agent Plugins): trin 1c bumps the three manifests and the pinned
+  # npx version. Claude's directory blocks `@latest`, so the pin has to follow every release.
+  plugins/agent360-browser-mcp/.claude-plugin/plugin.json
+  plugins/agent360-browser-mcp/.cursor-plugin/plugin.json
+  plugins/agent360-browser-mcp/plugin.json
+  plugins/agent360-browser-mcp/.mcp.json
+  plugins/agent360-browser-mcp/mcp.json
 )
 is_managed() { # path → 0 if under a managed prefix
   local p="$1" m
@@ -643,17 +651,25 @@ open('mcp-server/server.json', 'a').write('\n')
 #     (Kommentaren sagde indtil 7/9 at registret ikke blev udgivet - det var sandt da den
 #     blev skrevet, og forkert fra 23/8. En foraeldet note om en kanal er hvordan kanalen
 #     bliver glemt.)
-JSON_FILES="server.json extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json mcp-server/package-lock.json mcp-server/server.json gemini-extension.json"
+#     The plugin folder's .mcp.json and mcp.json carry the version inside an npx argument
+#     (`@agent360/browser-mcp@X.Y.Z`); only an exact pin is rewritten, so gemini-extension.json's
+#     deliberate `@latest` stays as it is. test/plugin-mappe.test.mjs runs this block on a copy.
+JSON_FILES="server.json extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json mcp-server/package-lock.json mcp-server/server.json gemini-extension.json plugins/agent360-browser-mcp/.claude-plugin/plugin.json plugins/agent360-browser-mcp/.cursor-plugin/plugin.json plugins/agent360-browser-mcp/plugin.json plugins/agent360-browser-mcp/.mcp.json plugins/agent360-browser-mcp/mcp.json"
 say "bump .version → $NEW_VERSION in: $JSON_FILES"
 run node -e "
   const fs=require('fs');
   const V='$NEW_VERSION';
   const files='$JSON_FILES'.split(' ');
+  const PIN='@agent360/browser-mcp@';
+  const exactPin = (a) => typeof a === 'string' && a.startsWith(PIN) && (/^[0-9]+[.][0-9]+[.][0-9]+/.exec(a.slice(PIN.length)) || [])[0] === a.slice(PIN.length);
   const parsed = files.map(f => ({f, j: JSON.parse(fs.readFileSync(f,'utf8'))}));  // validate all first
   for (const {f,j} of parsed) {
     if ('version' in j) j.version = V;
     if (Array.isArray(j.packages)) j.packages.forEach(p => { if (p && p.version) p.version = V; });       // server.json
     if (j.packages && j.packages[''] && j.packages[''].version) j.packages[''].version = V;               // package-lock root
+    if (j.mcpServers) for (const s of Object.values(j.mcpServers)) {                                      // plugin .mcp.json / mcp.json
+      if (s && Array.isArray(s.args)) s.args = s.args.map(a => exactPin(a) ? PIN + V : a);
+    }
     fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n');
   }
 "

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent360-browser-mcp",
+  "version": "1.31.0",
+  "description": "Drive your logged-in Chrome from MCP clients that run local servers. Needs our Chrome extension.",
+  "author": {
+    "name": "Agent360",
+    "url": "https://agent360.dk"
+  },
+  "homepage": "https://browsermcp.dev",
+  "repository": "https://github.com/agent360dev/browser-mcp",
+  "license": "MIT",
+  "keywords": [
+    "browser",
+    "chrome",
+    "browser-automation",
+    "human-in-the-loop",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Agent360 Browser",
+        "shortDescription": "Work in your signed-in Chrome",
+        "longDescription": "Lets ChatGPT work in the Chrome browser you already use, on the sites you are already signed in to: open and read pages, click, fill in forms, take screenshots and switch between tabs. Each session gets its own colour-coded tab group in Chrome.\n\nRequirements: Google Chrome with the Agent360 Browser MCP extension from the Chrome Web Store, and Node.js 20 or newer. Desktop only: the server runs on your computer and talks to the extension over 127.0.0.1.\n\nThe agent can stop and ask you in the page before a step it should not take alone. Open source under the MIT license.",
+        "developerName": "Agent360",
+        "category": "Productivity",
+        "capabilities": [
+          "Open and read web pages",
+          "Click and fill in forms",
+          "Take screenshots",
+          "Manage tabs"
+        ],
+        "websiteURL": "https://browsermcp.dev",
+        "supportURL": "https://github.com/agent360dev/browser-mcp/issues",
+        "defaultPrompt": [
+          "Open example.com and take a screenshot.",
+          "Open Gmail and tell me who sent my last 3 emails.",
+          "Go to my analytics dashboard, pull this month's numbers, and put them in a table."
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md"
+    }
+  }
+}
