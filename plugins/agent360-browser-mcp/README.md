@@ -27,6 +27,10 @@ claude plugin install agent360-browser-mcp@agent360
 
 Restart Claude Code, then ask it to open example.com and take a screenshot.
 
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the extension icon shows
+**PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then ask again. You do this once per Chrome
+profile.
+
 ## Add the server by hand
 
 In the ChatGPT desktop app: **Settings → MCP servers → Add server**, choose STDIO, set **Command to launch** to `npx` and
