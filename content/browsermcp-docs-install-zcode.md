@@ -34,7 +34,7 @@ Everything below is the long version.
 npx @agent360/browser-mcp install
 ```
 
-This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, the ChatGPT desktop app, VS Code, Cursor and Claude Desktop if it finds them; ZCode is not one of them, so Step 2 is what wires it into ZCode.)
+This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, the ChatGPT desktop app (when `~/.codex` exists), VS Code, Cursor and Claude Desktop if it finds them; ZCode is not one of them, so Step 2 is what wires it into ZCode.)
 
 ### Step 2 - Add the MCP server in ZCode
 
