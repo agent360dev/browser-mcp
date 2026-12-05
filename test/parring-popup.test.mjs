@@ -377,3 +377,48 @@ test('Reconnect viser broens gemte status, naar broen ikke svarer paa parringens
   assert.equal(p.node('label').textContent, 'Not connected - nothing on ports 9876-9895 yet', 'linjen blev staaende paa «Reconnecting…» eller den gamle status');
 });
 
+
+// 5/12-2026 (review af 0b885c82): hvert Reconnect-tryk og hver aendring fra broen startede en ny 1,5 s-kaede ved siden af den, der allerede
+// koerte (tre tryk gav fire forespoergsler hvert 1,5 s). Der maa hoejst vaere én kaede: kun den nyeste planlagte opdatering goer noget.
+// En runde = alle 1,5 s-timere, der endnu ikke er koert, koeres; saa taelles parringens forespoergsler i den runde.
+async function runde(p) {
+  const foer = p.parring().length;
+  p.timere.filter((t) => t.ms === 1500 && !t.koert).forEach((t) => { t.koert = true; t.fn(); });
+  await vent();
+  return p.parring().length - foer;
+}
+
+test('Reconnect og aendringer fra broen starter ikke flere forespoergsels-kaeder ved siden af hinanden', async () => {
+  const p = popup({ status: { ...TOM, venter: [venter()] } });
+  await vent();
+  for (let i = 0; i < 3; i++) { p.node('reconnect').lyt.click(); p.timere.filter((t) => t.ms === 3000).pop().fn(); await vent(); }
+  p.lyttereStorage[0]({ mcpVenter: { newValue: 1 } }, 'local');
+  p.lyttereStorage[0]({ mcpCount: { newValue: 0 } }, 'local');
+  await vent();
+  for (let i = 1; i <= 4; i++) assert.equal(await runde(p), 1, `runde ${i}: ikke praecis én forespoergsel pr. 1,5 s - flere kaeder koerer, eller kaeden stoppede, mens noget ventede`);
+  p.ctx.status = TOM;
+  assert.equal(await runde(p), 1);
+  assert.equal(await runde(p), 0, 'popuppen blev ved med at sporge, efter at intet ventede');
+});
+
+test('Reconnect fanger en parring, der er begyndt at vente uden en aendring fra broen, og bliver ved med at sporge', async () => {
+  const p = popup({ status: TOM });
+  await vent();
+  assert.equal(await runde(p), 0, 'popuppen sporger, selv om intet venter');
+  p.ctx.status = { ...TOM, venter: [venter()] };
+  p.node('reconnect').lyt.click();
+  p.timere.filter((t) => t.ms === 3000).pop().fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Waiting for a pairing code');
+  assert.equal(await runde(p), 1, 'efter Reconnect sporger popuppen ikke videre, mens en parring venter');
+});
+
+test('Reconnect bliver ikke staaende paa «Reconnecting…», naar broens svar ikke kan vises', async () => {
+  const p = popup({ status: TOM, lager: { mcpConnected: true, mcpCount: 1 } });
+  await vent();
+  p.ctx.status = { ...TOM, alarmer: [null] };   // et svar, kortet ikke kan tegne: refreshPairing afvises
+  p.node('reconnect').lyt.click();
+  p.timere.filter((t) => t.ms === 3000).pop().fn();
+  await vent();
+  assert.equal(p.node('label').textContent, 'Connected - ready (1 agent listening)', 'linjen blev staaende paa «Reconnecting…»');
+});

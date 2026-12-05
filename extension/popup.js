@@ -258,15 +258,23 @@ function pairNote(tekst) {
 
 // The card is refreshed when the popup opens, when the bridge reports a change (chrome.storage), and every 1.5 s while a program waits for a
 // code or a code was just sent. When nothing waits, nothing polls: the popup does not keep a timer running for nobody.
+// At most one refresh is planned at a time: a newer plan turns every older timer into a no-op, so a change from the bridge, a sent code,
+// Remove or Reconnect never starts a second 1.5 s chain beside the running one (review 5/12-2026: three Reconnects gave four chains).
 let pairWaiting = false;
+let pairPlan = 0;
 async function refreshPairing() {
   const r = await pairingSend({ op: 'status' });
   if (r && r.ok) { pairWaiting = Array.isArray(r.venter) && r.venter.length > 0; renderPairing(r); }
   return r;
 }
 
+function planPairing() {
+  const denne = ++pairPlan;
+  setTimeout(() => { if (denne === pairPlan) pairingLoop(); }, 1500);
+}
+
 function pairingLoop() {
-  refreshPairing().then(() => { if (pairWaiting || Date.now() < pairNoteUntil) setTimeout(pairingLoop, 1500); }, () => {});
+  refreshPairing().then(() => { if (pairWaiting || Date.now() < pairNoteUntil) planPairing(); }, () => {});
 }
 
 async function submitPairingCode() {
@@ -339,7 +347,7 @@ document.getElementById('reconnect').addEventListener('click', () => {
     // Through the pairing status, not straight to the stored count: «Cannot read the pairing keys» and «Waiting for a pairing code» are what
     // the card asks the user to act on, and painting «nothing on ports» over them sent the user to the install help (review 5/12-2026).
     // Only when the bridge does not answer is the stored status shown.
-    refreshPairing().then((r) => { if (!(r && r.ok)) refreshStatus(); else if (pairWaiting) setTimeout(pairingLoop, 1500); }, () => refreshStatus());
+    refreshPairing().then((r) => { if (!(r && r.ok)) refreshStatus(); else if (pairWaiting) planPairing(); }, () => refreshStatus());
     renderSessions();
   }, 3000);
 });
