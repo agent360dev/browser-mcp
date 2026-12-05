@@ -22,7 +22,12 @@ import { spawnSync } from 'node:child_process';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const cli = join(rod, 'mcp-server/bin/cli.js');
 
-function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursorIndhold } = {}) {
+// #124: Claude Desktops mappe i et givet hjem, som cli.js finder den med proevens miljoe (Windows: APPDATA under hjemmet;
+// Linux: ingen XDG_CONFIG_HOME i det minimale miljoe, altsaa ~/.config).
+const desktopMappe = (hjem) => process.platform === 'darwin' ? join(hjem, 'Library', 'Application Support', 'Claude')
+  : process.platform === 'win32' ? join(hjem, 'AppData', 'Roaming', 'Claude') : join(hjem, '.config', 'Claude');
+
+function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursorIndhold, desktop = false, desktopIndhold } = {}) {
   const hjem = mkdtempSync(join(tmpdir(), 'cli-hjem-'));
   const bin = mkdtempSync(join(tmpdir(), 'cli-bin-'));
   const log = join(hjem, 'kald.log');
@@ -54,6 +59,10 @@ function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursor
     mkdirSync(join(hjem, '.cursor'));
     if (cursorIndhold !== undefined) writeFileSync(join(hjem, '.cursor', 'mcp.json'), cursorIndhold);
   }
+  if (desktop) {
+    mkdirSync(desktopMappe(hjem), { recursive: true });
+    if (desktopIndhold !== undefined) writeFileSync(join(desktopMappe(hjem), 'claude_desktop_config.json'), desktopIndhold);
+  }
   const r = spawnSync(process.execPath, [cli, 'install', '--skip-extension'], {
     encoding: 'utf8', timeout: 30000,
     shell: process.platform === 'win32',
@@ -84,9 +93,13 @@ function installer({ klienter = [], codeKanAddMcp = true, cursor = false, cursor
     : raa;
   const cursorFil = join(hjem, '.cursor', 'mcp.json');
   const cursorEfter = existsSync(cursorFil) ? readFileSync(cursorFil, 'utf8') : null;
+  const desktopFil = join(desktopMappe(hjem), 'claude_desktop_config.json');
+  const desktopEfter = existsSync(desktopFil) ? readFileSync(desktopFil, 'utf8') : null;
+  // ingen Claude Desktop-mappe maa opstaa, hvor der ingen var (klienten er ikke installeret)
+  const desktopMappeFindes = existsSync(desktopMappe(hjem));
   rmSync(bin, { recursive: true, force: true });
   rmSync(hjem, { recursive: true, force: true });
-  return { status: r.status, ud: r.stdout + r.stderr, kald, cursorEfter };
+  return { status: r.status, ud: r.stdout + r.stderr, kald, cursorEfter, desktopEfter, desktopMappeFindes };
 }
 
 test('install registrerer hos Codex med codex mcp add, naar codex findes', () => {
@@ -126,6 +139,42 @@ test('findes Cursor-mappen men ingen fil, oprettes filen', () => {
 test('en Cursor-fil der ikke kan laeses, overskrives ikke', () => {
   const { cursorEfter } = installer({ cursor: true, cursorIndhold: '{ ikke gyldig json' });
   assert.equal(cursorEfter, '{ ikke gyldig json', 'brugerens Cursor-konfiguration blev overskrevet');
+});
+
+// #124: Claude Desktop har ingen kommando; dens claude_desktop_config.json flettes som Cursors fil.
+const SERVEREN = { command: 'npx', args: ['@agent360/browser-mcp@latest'] };
+
+test('#124: install fletter serveren ind i Claude Desktops fil og bevarer appens egne indstillinger og de andre servere', () => {
+  const foer = { preferences: { sidebarMode: 'chat', menuBarEnabled: false }, mcpServers: { anden: { command: 'x', args: ['y'] } } };
+  const { status, ud, desktopEfter } = installer({ desktop: true, desktopIndhold: JSON.stringify(foer) });
+  assert.equal(status, 0, ud);
+  assert.ok(desktopEfter, 'Claude Desktop-filen blev ikke skrevet');
+  const d = JSON.parse(desktopEfter);
+  assert.deepEqual(d.preferences, foer.preferences, 'appens egne indstillinger blev aendret');
+  assert.deepEqual(d.mcpServers.anden, foer.mcpServers.anden, 'en eksisterende server blev fjernet');
+  assert.deepEqual(d.mcpServers['browser-mcp'], SERVEREN);
+  assert.match(ud, /^✅ Registered with Claude Desktop \(.*claude_desktop_config\.json\)$/m);
+});
+
+test('#124: er browser-mcp allerede i Claude Desktops fil, roeres filen ikke, og det siges', () => {
+  const foer = JSON.stringify({ mcpServers: { 'browser-mcp': { command: 'node', args: ['/min/egen/sti.js'] } } });
+  const { ud, desktopEfter } = installer({ desktop: true, desktopIndhold: foer });
+  assert.equal(desktopEfter, foer, 'brugerens egen browser-mcp-post blev skrevet om');
+  assert.match(ud, /Already registered with Claude Desktop - nothing to do/);
+});
+
+test('#124: findes Claude Desktops mappe men ingen fil, oprettes en gyldig fil med kun denne server', () => {
+  const { desktopEfter } = installer({ desktop: true });
+  assert.deepEqual(JSON.parse(desktopEfter || '{}'), { mcpServers: { 'browser-mcp': SERVEREN } });
+});
+
+test('#124: en Claude Desktop-fil der ikke kan laeses, overskrives ikke, og der siges ikke «Registered»', () => {
+  for (const indhold of ['{ ikke gyldig json', '[1, 2]', '{"mcpServers": []}']) {
+    const { ud, desktopEfter } = installer({ desktop: true, desktopIndhold: indhold });
+    assert.equal(desktopEfter, indhold, `brugerens Claude Desktop-konfiguration blev overskrevet: ${indhold}`);
+    assert.match(ud, /Claude Desktop found, but .* could not be read, so it was left untouched/);
+    assert.doesNotMatch(ud, /Registered with Claude Desktop/);
+  }
 });
 
 // SIKKERHED (20/10): paa Windows soeger cmd.exe og CreateProcess i arbejdsmappen foer PATH. En codex.bat i den mappe, brugeren
@@ -303,11 +352,14 @@ test('SIKKERHED (Windows): installeren koerer aldrig en klient fra arbejdsmappen
 });
 
 test('klienter der ikke findes, roeres ikke og kaldes ikke registreret', () => {
-  const { status, ud, kald, cursorEfter } = installer({});
+  const { status, ud, kald, cursorEfter, desktopEfter, desktopMappeFindes } = installer({});
   assert.equal(status, 0, ud);
   assert.equal(kald, '');
   assert.equal(cursorEfter, null, 'en Cursor-fil blev oprettet uden at Cursor findes');
-  assert.doesNotMatch(ud, /Registered with (Codex|Cursor|VS Code)/, 'installationen paastod en registrering der ikke skete');
+  // #124: uden Claude Desktops mappe oprettes hverken mappe eller fil
+  assert.equal(desktopEfter, null, 'en Claude Desktop-fil blev oprettet uden at Claude Desktop findes');
+  assert.equal(desktopMappeFindes, false, 'Claude Desktops mappe blev oprettet uden at Claude Desktop findes');
+  assert.doesNotMatch(ud, /Registered with (Codex|Cursor|VS Code|Claude Desktop)/, 'installationen paastod en registrering der ikke skete');
   // R163 (Opus): paa Windows gav en manglende codex et ikke-nul exit fra cmd.exe i stedet for ENOENT, og installeren skrev
   // «Codex is installed, but registration failed» til hver Windows-bruger uden Codex.
   assert.doesNotMatch(ud, /Codex is installed/, 'installationen paastod at Codex er installeret, selv om den ikke findes');

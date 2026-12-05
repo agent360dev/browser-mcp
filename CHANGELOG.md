@@ -4,6 +4,15 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/Agent360dk/browser-mcp/releases).
 
 
+## 1.36.0 (not released yet)
+
+**`npx @agent360/browser-mcp install` registers with Claude Desktop too (#124).** It merges `browser-mcp` into Claude Desktop's
+`claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`
+or the same folder under `$XDG_CONFIG_HOME`) the way it already does with Cursor's file: the app's own settings and every other
+server stay, an entry that is already there is left alone, a file it cannot read is never overwritten, and when Claude Desktop is
+not installed nothing is created. Restart Claude Desktop afterwards; it reads the file when it starts.
+
+
 ## 1.35.0 (2026-12-03)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

@@ -78,7 +78,7 @@ follow it:
 | Claude Code | https://browsermcp.dev/docs/install-claude-code/ |
 
 If you cannot open URLs at all, run `npx @agent360/browser-mcp install` instead: it registers with
-Claude Code, Codex, VS Code and Cursor through each client's own mechanism and leaves the rest alone.
+Claude Code, Codex, VS Code, Cursor and Claude Desktop through each client's own mechanism and leaves the rest alone.
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 

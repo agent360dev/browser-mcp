@@ -3,7 +3,7 @@
 #
 # MEASURED 2026-09-11 (Fable, e2e review): the old version told you to add the server to a config file under ~/.claude
 # that Claude Code does not read (see mcp-server/bin/cli.js), so the recipe looked right and did nothing. It now runs the
-# package's own install, which registers the server with the clients you actually have (Claude Code, Codex, VS Code, Cursor).
+# package's own install, which registers the server with the clients you actually have (Claude Code, Codex, VS Code, Cursor, Claude Desktop).
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
