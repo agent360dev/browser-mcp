@@ -43,7 +43,7 @@
 <p>Browser MCP's tools surface inside Copilot Chat, so you need the <b>GitHub Copilot Chat</b> extension installed (the free tier is enough) and the chat mode dropdown switched from <b>Ask</b> (or <b>Edit</b>) to <b>Agent</b> - MCP tools only run in Agent mode.</p>
 <h3 id="step-1-install-the-chrome-extension-files">Step 1 - Install the Chrome extension files</h3>
 <div class="code"><pre tabindex="0" translate="no">npx @agent360/browser-mcp install</pre><button class="copy">Copy</button></div>
-<p>This copies the extension to <code translate="no">~/.browser-mcp/extension/</code> and prints the path - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, VS Code, Cursor and Claude Desktop if it finds them, so Step 2 may already be done.)</p>
+<p>This copies the extension to <code translate="no">~/.browser-mcp/extension/</code> and prints the path - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, the ChatGPT desktop app (when <code translate="no">~/.codex</code> exists), VS Code, Cursor and Claude Desktop if it finds them, so Step 2 may already be done.)</p>
 <h3 id="step-2-register-the-mcp-server-with-vs-code">Step 2 - Register the MCP server with VS Code</h3>
 <p>Pick whichever of these three is easiest - they all end up in the same place.</p>
 <p><b>A. One-line CLI (fastest)</b></p>

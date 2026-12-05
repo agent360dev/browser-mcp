@@ -56,7 +56,7 @@ Browser MCP's tools surface inside Copilot Chat, so you need the **GitHub Copilo
 npx @agent360/browser-mcp install
 ```
 
-This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, VS Code, Cursor and Claude Desktop if it finds them, so Step 2 may already be done.)
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, the ChatGPT desktop app (when `~/.codex` exists), VS Code, Cursor and Claude Desktop if it finds them, so Step 2 may already be done.)
 
 ### Step 2 - Register the MCP server with VS Code
 

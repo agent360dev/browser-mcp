@@ -6,11 +6,26 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.36.0 (not released yet)
 
+**A plugin folder for Claude Code, Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same
+server with `npx -y @agent360/browser-mcp@<version>`, pinned to the release instead of `@latest`, next to the manifests each
+format reads. In Claude Code: `claude plugin marketplace add agent360dev/browser-mcp`, then
+`claude plugin install agent360-browser-mcp@agent360`. The release script bumps the plugin's versions and the pin with the
+rest, and a test fails when they drift from `mcp-server/package.json`.
+
 **`npx @agent360/browser-mcp install` registers with Claude Desktop too (#124).** It merges `browser-mcp` into Claude Desktop's
 `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`
 or the same folder under `$XDG_CONFIG_HOME`) the way it already does with Cursor's file: the app's own settings and every other
 server stay, an entry that is already there is left alone, a file it cannot read is never overwritten, and when Claude Desktop is
 not installed nothing is created. Restart Claude Desktop afterwards; it reads the file when it starts.
+
+**`npx @agent360/browser-mcp install` registers with the ChatGPT desktop app without the Codex CLI.** The app reads the same
+`~/.codex/config.toml` as Codex (or `$CODEX_HOME/config.toml`). When `codex` is not on the PATH, the installer adds the
+`[mcp_servers.browser-mcp]` table `codex mcp add` would write: only when the Codex folder already exists (it creates no folder), only
+by appending (every byte already in the file stays, and a missing last newline is added first), atomically and with the file's own
+permissions, and the data is on disk (fsync) before the new file takes the old one's place. A file that already has a `browser-mcp`
+entry in any form is left as it is. A file it cannot read safely, a read-only file and a file with other hard links are never
+touched - the installer prints the lines to add instead, with the app's own route (Settings → MCP servers → Add server, STDIO,
+Command to launch `npx`, Arguments `@agent360/browser-mcp@latest`). When `codex mcp add` works, nothing changes.
 
 
 ## 1.35.0 (2026-12-03)

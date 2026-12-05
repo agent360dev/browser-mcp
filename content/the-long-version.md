@@ -18,7 +18,7 @@ Want the extension files on disk for the unpacked install in Step 2? Also run:
 npx @agent360/browser-mcp install
 ```
 
-It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, VS Code, Cursor and Claude Desktop if it finds them.)
+It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, the ChatGPT desktop app (when `~/.codex` exists), VS Code, Cursor and Claude Desktop if it finds them.)
 
 ### Step 2: Load the extension in Chrome
 
@@ -67,3 +67,14 @@ If you don't want to use npm, download the extension directly:
 3. Restart Claude Code.
 
 Skip step 2 and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
+
+### Alternative: Claude Code plugin
+
+**This replaces Step 1 only - you still need the extension from Step 2 or the Chrome Web Store.**
+
+```bash
+claude plugin marketplace add agent360dev/browser-mcp
+claude plugin install agent360-browser-mcp@agent360
+```
+
+Then restart Claude Code. Inside Claude Code, `/plugin marketplace add agent360dev/browser-mcp` does the same as the first line. The plugin starts the same server, pinned to one release instead of `@latest`. To move to a newer release: `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart.

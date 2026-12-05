@@ -71,7 +71,7 @@ Using Cursor, VS Code, Codex or Windsurf? Same server, that client's own config 
 
 ## The long version - install, step by step
 
-The four steps above are the install. File-picker details, the zip, and the store path on its own are in [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md). Same text, including the two-halves warning: the extension alone sits on "Not connected" until the server is registered.
+The four steps above are the install. File-picker details, the zip, the store path on its own, and the Claude Code plugin are in [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md). Same text, including the two-halves warning: the extension alone sits on "Not connected" until the server is registered.
 
 ## You're in. Now what?
 
@@ -419,7 +419,8 @@ Browser MCP has two parts, and they update independently - how the **extension**
 
 | Part | Install method | How it updates |
 |------|----------------|----------------|
-| **MCP server** | any | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
+| **MCP server** | `claude mcp add` or any client config with `@latest` | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
+| **MCP server** | **Claude Code plugin** | **When you update the plugin.** It is pinned to one release: `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart. |
 | **Extension** | **Chrome Web Store** | **Automatic, with separate delivery and activation steps.** Google must approve each version, then Chrome decides when to download it. On Chrome's update notification, a running version 1.34 or newer reloads when no command is running and at least 30 seconds have passed since the last command completed in that background worker. An unfinished command or repeated activity can postpone this indefinitely. The pending version is saved in session storage; the heartbeat, scheduled once a minute, retries after suspension. A fresh worker has no command history and may reload immediately. There is no fixed time for approval, download or activation. Older installed versions must first reach 1.34; reloading the extension or restarting Chrome can activate an already downloaded update. |
 | **Extension** | **Unpacked** (`npx … install` or manual zip) | Chrome does not fetch store updates for unpacked extensions. On server startup, a newer npm package copies files into an existing `~/.browser-mcp/extension/` and requests a reload on a usable connection. This updates the loaded extension only if Chrome uses that folder. To update manually, run `npx @agent360/browser-mcp@latest install` for that folder, or extract a new zip into the folder Chrome actually loads, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
 

@@ -1,0 +1,14 @@
+{
+  "name": "agent360",
+  "description": "Plugins from Agent360.",
+  "owner": {
+    "name": "Agent360"
+  },
+  "plugins": [
+    {
+      "name": "agent360-browser-mcp",
+      "source": "./plugins/agent360-browser-mcp",
+      "description": "Drive your logged-in Chrome from MCP clients that run local servers. Needs our Chrome extension."
+    }
+  ]
+}

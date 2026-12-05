@@ -1,0 +1,19 @@
+{
+  "name": "agent360-browser-mcp",
+  "version": "1.31.0",
+  "description": "Drive your logged-in Chrome from MCP clients that run local servers. Needs our Chrome extension.",
+  "author": {
+    "name": "Agent360"
+  },
+  "homepage": "https://browsermcp.dev",
+  "repository": "https://github.com/agent360dev/browser-mcp",
+  "license": "MIT",
+  "keywords": [
+    "browser",
+    "chrome",
+    "browser-automation",
+    "human-in-the-loop",
+    "mcp"
+  ],
+  "logo": "assets/logo.svg"
+}
