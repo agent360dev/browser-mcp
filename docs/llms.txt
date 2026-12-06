@@ -17,6 +17,7 @@
 - Works with: Claude Code, Cursor, VS Code agent mode, and MCP clients that can run local stdio servers
 - Homepage: https://browsermcp.dev
 - Source: https://github.com/agent360dev/browser-mcp
+- Sibling project: Computer MCP, https://computermcp.dev, https://github.com/agent360dev/computerMCP
 
 ## What makes it different
 

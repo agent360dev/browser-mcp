@@ -169,7 +169,7 @@ down: see [#19](https://github.com/agent360dev/browser-mcp/issues/19).
 
 ### Environment variables
 
-All six are optional. None is needed for normal use.
+All seven are optional. None is needed for normal use.
 
 | Variable | Effect |
 |---|---|
@@ -179,6 +179,7 @@ All six are optional. None is needed for normal use.
 | `BROWSER_MCP_IDLE_TIMEOUT_HOURS=<hours>` | From 1.35: how many hours the server may go without a browser call before it exits on its own. Unset, it is 4. A longer limit (`24`) suits a chat you leave running overnight; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does (its stdin closes, or its parent process exits; on Windows only the nearest parent is watched). A value under 2, or one that is not a number, is refused with a line on stderr, and 4 is used. The port is released when the last tab closes either way. |
 | `BROWSER_MCP_KEEP_TABS=1` | From 1.35: keep a session's tabs open when the connection ends, instead of closing them. Off by default. Use it with a client that stops the MCP server between replies - LM Studio does - where every reply would otherwise end a session and close its tabs; with the switch on, the next reply starts the server again and it picks the same tabs back up. Accepts `1`, `true` or `yes` (and `0`, `false`, `no`); anything else is refused with a line on stderr and the tabs are closed as usual. If the client is closed or restarted, the tabs stay open and are not picked up again - closing them yourself ends the session. Chats inside the same client share the kept tabs, and on Windows through `npx` the client cannot be found, so the switch is off for that server (it says so on stderr). |
 | `BROWSER_MCP_TOKEN` | **Ignored** - the server says so when it starts. It belonged to the pairing of 1.30.0, which kept nobody out and was withdrawn in 1.30.1. From 1.35 pairing needs no variable: with extension 1.35 or newer, the first browser call gives a one-time code to paste in the extension (see [Privacy](#privacy)). |
+| `BROWSER_MCP_NO_HINTS=1` | Turns off the one-time star hint: one line on stderr the first time the server runs on this machine, with a link to star the repo. The line is also skipped when `CI` is set. The server writes a local marker file and makes no network call. |
 
 ## 47 Tools
 
@@ -541,6 +542,10 @@ account and no server of ours between you and the page.
   uses.
 
 Full policy: https://browsermcp.dev/privacy
+
+## Also by Agent360
+
+- **[Computer MCP](https://computermcp.dev?ref=browsermcp-readme)** ([GitHub](https://github.com/agent360dev/computerMCP), [npm](https://www.npmjs.com/package/@agent360/computer-mcp)) - Your AI agent uses your Mac like you do. Free, open source, runs locally.
 
 ## License
 
