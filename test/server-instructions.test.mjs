@@ -149,13 +149,13 @@ test('instruktionen henviser til et skrivebords-vaerktoej - og kun hvor det er s
   assert.match(linje, /background tab|React|CAPTCHA/,
     'linjen siger ikke hvad den IKKE gaelder - saa vil den blive brugt paa almindelige side-problemer');
   assert.match(linje, /If you have no such tools/, 'linjen siger ikke hvad agenten goer, naar skrivebords-vaerktoejet mangler');
-  // 10/11 (Gustav, «ja D»): npm udleverer kun computer-mcp 0.1.0, som GHSA-pc3h gaelder (< 0.4.1). Saa laenge maa
-  // instruktionen ikke give en installationskommando - agenten ville sende brugeren til den saarbare version. Den peger paa
-  // computermcp.dev som afsender, ikke som installationsvejledning. Kommandoen kommer foerst tilbage, naar 0.4.1 er paa npm.
-  // Review 10/11: et regex over npx alene lod `npm i -g`, bunx og pnpm dlx slippe igennem - derfor pakkenavnet selv.
+  // 10/11 (Gustav, «ja D»): instruktionen giver ingen installationskommando. Dengang fordi npm kun
+  // havde computer-mcp 0.1.0 (GHSA-pc3h, < 0.4.1). 4/12-2026 er 0.4.1 latest, og README maa naevne
+  // pakken. Kommandoen er ikke sat tilbage i instruktionen. Review 10/11: et regex over npx alene
+  // lod `npm i -g`, bunx og pnpm dlx slippe igennem - derfor pakkenavnet selv, i denne linje.
   assert.match(linje, /https:\/\/computermcp\.dev/, 'linjen peger ikke paa computermcp.dev');
   assert.doesNotMatch(linje, /@agent360\/computer-mcp|claude mcp add computer|how to install/i,
-    'linjen giver en installationsvej for computer-mcp - npm har kun den saarbare 0.1.0');
+    'linjen giver en installationsvej for computer-mcp');
   assert.match(linje, /do not give the user an install command for it/, 'linjen forbyder ikke agenten at give en installationskommando');
   // 29/10: linjen stod foerst med uescapede backticks og lukkede skabelonstrengen - serveren startede ikke, og denne
   // proeve (der laeser kilden som tekst) saa det ikke. Derfor ogsaa: instruktionen skal kunne indlaeses som kode.
@@ -263,15 +263,15 @@ test('CHANGELOG: klikbevisets bibliotekstilfaelde staar afgraenset til de maalte
   assert.match(t, /When the target itself is `input`, `select`, `textarea`, `button` or a custom element \(a tag name with a hyphen\), only a click that reaches that element counts as proof/);
 });
 
-// 10/11 (Gustav «ja D» + review): npm har kun computer-mcp 0.1.0 (GHSA-pc3h, < 0.4.1). Ingen fil, vi sender ud - README,
-// npm-README, CHANGELOG, siderne, llms-filerne, udvidelsen, serveren - maa naevne pakkenavnet, for saa kan en bruger eller
-// en agent installere den saarbare version. Proeven skanner ALLE sporede tekstfiler uden for test/, saa en tilbagerulning
-// af README eller CHANGELOG ogsaa fanges. Fjernes naar 0.4.1 er paa npm (og kommandoen maa komme tilbage).
-test('intet vi sender ud naevner npm-pakken @agent360/computer-mcp, saa laenge kun den saarbare 0.1.0 er udgivet', async () => {
+// 10/11 (Gustav «ja D» + review): npm havde kun computer-mcp 0.1.0 (GHSA-pc3h, < 0.4.1), saa ingen
+// udgivet fil maatte naevne pakkenavnet. 4/12-2026 er 0.4.1 latest (0.1.0 ligger stadig i registret).
+// Pakkenavnet maa derfor staa - `npm i` uden version tager latest - men ingen flade maa pege paa 0.1.0.
+// Proeven skanner ALLE sporede tekstfiler uden for test/, saa en tilbagerulning ogsaa fanges.
+test('ingen flade peger paa den saarbare @agent360/computer-mcp 0.1.0', async () => {
   const { execFileSync } = await import('node:child_process');
   const filer = execFileSync('git', ['ls-files'], { cwd: rod, encoding: 'utf8' }).split('\n')
     .filter((f) => f && !f.startsWith('test/') && /\.(md|txt|html|js|mjs|json|xml|py|sh|yml)$/.test(f));
   assert.ok(filer.length > 50, 'git ls-files fandt for faa filer - proeven maaler intet');
-  const traef = filer.filter((f) => readFileSync(join(rod, f), 'utf8').includes('@agent360/computer-mcp'));
-  assert.deepEqual(traef, [], 'pakkenavnet staar i: ' + traef.join(', '));
+  const traef = filer.filter((f) => /@agent360\/computer-mcp@0\.1\.0\b/.test(readFileSync(join(rod, f), 'utf8')));
+  assert.deepEqual(traef, [], 'den saarbare version staar i: ' + traef.join(', '));
 });

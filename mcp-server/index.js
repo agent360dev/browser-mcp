@@ -26,6 +26,38 @@ const PKG_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8')
 ).version;
 
+// Én linje paa stderr, én gang pr. maskine. stdout er JSON-RPC-kanalen og maa ikke roeres.
+// Ingen netvaerkskald og ingen telemetri: der skrives kun en lokal markoerfil. Naeste start
+// ser filen og tier. BROWSER_MCP_NO_HINTS=1 og et sat CI-miljoe slaar den fra foer der skrives.
+const STJERNE_LINJE = '⭐ Browser MCP is free & open source. If it helps you, a star means a lot: https://github.com/agent360dev/browser-mcp\n';
+
+function stjerneConfigDir() {
+  const home = homedir();
+  if (process.platform === 'win32') {
+    const appdata = typeof process.env.APPDATA === 'string' ? process.env.APPDATA.trim() : '';
+    return join(appdata || join(home, 'AppData', 'Roaming'), 'agent360', 'browser-mcp');
+  }
+  if (process.platform === 'darwin') {
+    return join(home, 'Library', 'Application Support', 'agent360', 'browser-mcp');
+  }
+  const xdg = process.env.XDG_CONFIG_HOME;
+  const base = typeof xdg === 'string' && xdg.trim() !== '' ? xdg.trim() : join(home, '.config');
+  return join(base, 'agent360', 'browser-mcp');
+}
+
+function visStjerneHint() {
+  try {
+    if (process.env.CI || process.env.BROWSER_MCP_NO_HINTS === '1') return;
+    const dir = stjerneConfigDir();
+    mkdirSync(dir, { recursive: true });
+    // wx: kun den foerste proces opretter filen. Findes den, kastes der, og linjen udebliver.
+    writeFileSync(join(dir, '.star-hint'), '', { flag: 'wx' });
+    process.stderr.write(STJERNE_LINJE);
+  } catch {
+    // Markoeren findes allerede, eller mappen kan ikke skrives. Serveren skal starte alligevel.
+  }
+}
+
 // ── Auto-update on startup ─────────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -2327,4 +2359,5 @@ process.stdin.on('end', () => gracefulShutdown('stdin closed'));
 
 const transport = new StdioServerTransport();
 await mcpServer.connect(transport);
+visStjerneHint();
 process.stderr.write(`[MCP] Agent360 Browser MCP server running (stdio)\n`);

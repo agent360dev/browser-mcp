@@ -60,9 +60,12 @@
     "type": "git",
     "url": "https://github.com/agent360dev/browser-mcp.git"
   },
+  "bugs": {
+    "url": "https://github.com/agent360dev/browser-mcp/issues"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "overrides": {
     "fast-uri": "^3.1.9",
