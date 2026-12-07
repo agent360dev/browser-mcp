@@ -157,9 +157,9 @@ test('A1: «Not now» holder 30 dage - ikke 29, og kortet kommer igen efter 30',
 });
 
 test('«Don\'t ask again» fjerner alle tre kort og lader oenske-linket staa - med en knap, brugeren kan trykke paa, og A2 har ingen at trykke paa', async () => {
-  // Tilstanden, der ellers viser hvert af de tre kort: 50 nyere poster, «No thanks» sagt, Mac. Kun A1 og A3 har «Don't ask again» (planen giver ikke A2 en):
+  // Tilstanden, der viser hvert af de tre kort: 50 nyere poster, Mac, og for A3 baade stjerne og «No thanks» (uden stjernen viser popuppen A1, og den gamle prøve trykkede paa A3-knappen paa det skjulte kort). Kun A1 og A3 har «Don't ask again» (planen giver ikke A2 en):
   // for A2 er der ingen vej, og prøven siger det i stedet for at trykke paa A1-kortets knap, som sidder paa det skjulte kort.
-  const tilfaelde = [['A1', {}, 'kortStjerne', 'stjerneAldrig'], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }, 'kortFolg', null], ['A3', { folg: { svar: 'nej', t: T0 - DAG } }, 'kortMac', 'macAldrig']];
+  const tilfaelde = [['A1', {}, 'kortStjerne', 'stjerneAldrig'], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }, 'kortFolg', null], ['A3', { stjerne: { svar: 'klik', t: T0 - 2 * DAG }, folg: { svar: 'nej', t: T0 - DAG } }, 'kortMac', 'macAldrig']];
   for (const [fra, tilstand, kort, knap] of tilfaelde) {
     const lager = { actionLog: logAf(50), bmcpStoetter: tilstand };
     const forste = aabn({ lager });
