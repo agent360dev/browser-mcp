@@ -118,6 +118,96 @@ function renderLog() {
 
 renderLog();
 
+// ── Stoetter-trappen (A1-A3) ────────────────────────────────────────────────
+// Tre kort, hoejst ét ad gangen, og kun naar brugeren selv aabner popuppen: ingen prik paa ikonet, ingen besked, ingen taeller.
+// Kortene laeser den handlingslog, udvidelsen allerede har (actionLog, de seneste 50 vaerktoejskald; logAction i background.js).
+// Det eneste, der gemmes, er brugerens eget svar (bmcpStoetter: hvilket svar og hvornaar), lokalt i chrome.storage.local. Intet sendes.
+//   A1 stjernekortet: loggen har mindst 25 linjer.   A2 tilmeldingen: efter klikket paa stjernen.
+//   A3 Computer MCP: kun macOS, kun efter «No thanks» paa A2, og naar ALLE 50 linjer i loggen er nyere end det svar.
+// «Not now» holder 30 dage; «Don't ask again» fjerner alle tre kort (oenske-linket i bunden bliver).
+const STOETTER_KEY = 'bmcpStoetter';
+const STOETTER_DAGE = 30 * 86400000;
+const STOETTER_STJERNE_FRA = 25;
+const STOETTER_LOG_FULD = 50;
+
+// Ren funktion: hvilket kort (stjerne | folg | mac) skal vises nu, ud fra loggen, brugerens svar, klokken og styresystemet? null = intet.
+function vaelgStoetterKort(log, tilstand, nu, erMac) {
+  const t = tilstand && typeof tilstand === 'object' ? tilstand : {};
+  if (t.aldrig === true) return null;
+  const poster = Array.isArray(log) ? log.filter(Boolean) : [];
+  const hviler = (x) => Boolean(x) && x.svar === 'ikke-nu' && Number.isFinite(x.t) && nu - x.t < STOETTER_DAGE;
+  const svar = (x) => (x && typeof x === 'object' ? x.svar : null);
+  if (svar(t.stjerne) === 'klik' && !svar(t.folg)) return 'folg';
+  if (svar(t.stjerne) !== 'klik' && !hviler(t.stjerne) && poster.length >= STOETTER_STJERNE_FRA) return 'stjerne';
+  if (erMac === true && svar(t.folg) === 'nej' && Number.isFinite(t.folg.t) && svar(t.mac) !== 'set' && !hviler(t.mac)
+    && poster.length >= STOETTER_LOG_FULD && poster.every((p) => Number(p.time) > t.folg.t)) return 'mac';
+  return null;
+}
+
+const STOETTER_KORT = { stjerne: 'kortStjerne', folg: 'kortFolg', mac: 'kortMac' };
+
+function stoetterErMac() {
+  try { return typeof navigator !== 'undefined' && /Macintosh/.test(String(navigator.userAgent || '')); } catch { return false; }
+}
+
+function renderStoetter() {
+  try {
+    chrome.storage.local.get({ actionLog: [], [STOETTER_KEY]: {} }, (r) => {
+      try {
+        const valgt = vaelgStoetterKort(r && r.actionLog, r && r[STOETTER_KEY], Date.now(), stoetterErMac());
+        for (const [navn, id] of Object.entries(STOETTER_KORT)) {
+          const kort = document.getElementById(id);
+          if (kort) kort.hidden = navn !== valgt;
+        }
+      } catch (e) { /* kortene er en ekstra: de maa aldrig vaelte resten af popuppen */ }
+    });
+  } catch (e) { /* ingen lager i denne kontekst */ }
+}
+
+// Gem brugerens svar og kald derefter videre. Aabner svaret en fane, sker det FOERST naar svaret er gemt: popuppen lukker, saa snart fanen faar fokus.
+function gemStoetterSvar(aendr, saa) {
+  const faerdig = () => { try { if (saa) saa(); } catch (e) { /* ignorer */ } };
+  try {
+    chrome.storage.local.get({ [STOETTER_KEY]: {} }, (r) => {
+      try {
+        const nu = r && r[STOETTER_KEY] && typeof r[STOETTER_KEY] === 'object' ? r[STOETTER_KEY] : {};
+        chrome.storage.local.set({ [STOETTER_KEY]: aendr({ ...nu }) }, () => { renderStoetter(); faerdig(); });
+      } catch (e) { faerdig(); }
+    });
+  } catch (e) { faerdig(); }
+}
+
+function aabnStoetterFane(url) {
+  try {
+    if (chrome.tabs && chrome.tabs.create) { chrome.tabs.create({ url }); return; }
+  } catch (e) { /* faldt tilbage til window.open */ }
+  try { window.open(url, '_blank', 'noopener'); } catch (e) { /* ingen vinduer i denne kontekst */ }
+}
+
+function stoetterLyt(id, fn) {
+  try {
+    const n = document.getElementById(id);
+    if (n && n.addEventListener) n.addEventListener('click', fn);
+  } catch (e) { /* ignorer */ }
+}
+
+// «Star on GitHub», «Follow along» og «See it work» er rigtige links (de virker ogsaa uden dette script); her gemmes svaret foer fanen aabnes.
+function stoetterLink(id, url, aendr) {
+  stoetterLyt(id, (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    gemStoetterSvar(aendr, () => aabnStoetterFane(url));
+  });
+}
+stoetterLink('stjerneGo', 'https://github.com/agent360dev/browser-mcp', (t) => ({ ...t, stjerne: { svar: 'klik', t: Date.now() } }));
+stoetterLink('folgGo', 'https://browsermcp.dev/follow/#from-popup', (t) => ({ ...t, folg: { svar: 'folg', t: Date.now() } }));
+stoetterLink('macGo', 'https://computermcp.dev/#recording', (t) => ({ ...t, mac: { svar: 'set', t: Date.now() } }));
+stoetterLyt('stjerneNu', () => gemStoetterSvar((t) => ({ ...t, stjerne: { svar: 'ikke-nu', t: Date.now() } })));
+stoetterLyt('macNu', () => gemStoetterSvar((t) => ({ ...t, mac: { svar: 'ikke-nu', t: Date.now() } })));
+stoetterLyt('folgNej', () => gemStoetterSvar((t) => ({ ...t, folg: { svar: 'nej', t: Date.now() } })));
+stoetterLyt('stjerneAldrig', () => gemStoetterSvar((t) => ({ ...t, aldrig: true })));
+stoetterLyt('macAldrig', () => gemStoetterSvar((t) => ({ ...t, aldrig: true })));
+renderStoetter();
+
 // ── This Chrome profile (1.31, #58) ────────────────────────────────────────
 // The name lets a server pick this profile (BROWSER_MCP_PROFILE). The background keeps it in chrome.storage.local and sends
 // it to the bridge, which greets every connected server again with the new name - no connection is dropped.
@@ -359,6 +449,7 @@ document.getElementById('copyCmd').addEventListener('click', (e) => {
 });
 
 document.getElementById('clearLog').addEventListener('click', () => {
-  chrome.storage.local.set({ actionLog: [] }, renderLog);
+  // Tomt log: taellingen til kortene begynder forfra, saa de ogsaa genvurderes her.
+  chrome.storage.local.set({ actionLog: [] }, () => { renderLog(); renderStoetter(); });
 });
 
