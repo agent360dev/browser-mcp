@@ -42,22 +42,27 @@ test('vaerktoejsfigurens tal = antallet af vaerktoejer i tools.js', () => {
   assert.equal(sum, n, 'grupperne summer ikke til vaerktoejstallet');
 });
 
+// 1.36: standardnavnene er «<program> N» med programmerne fra udvidelsens egen ordliste.
+const NAVNE = JSON.parse(bg.match(/const KLIENT_NAVNE = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
+const STANDARDNAVN = new RegExp(`^(?:${NAVNE.join('|')}) \\d+$`);
+
 test('spoergeboksen bruger udvidelsens egen titel og et sessionsnavn som i koden', () => {
   const titel = bg.match(/textContent = title \|\| '([^']+)'/)[1];
   const med = sider.filter(([, h]) => h.includes('class="askcard"'));
   assert.ok(med.length >= 1, 'ingen side har spoergeboksen - proeven ville bestaa tomt (R25)');
   for (const [s, h] of med) {
     assert.equal(h.match(/<div class="askcard"><div class="ti">([^<]+)</)[1], titel, s);
-    assert.match(h.match(/<div class="bd">([^<]+)</)[1], /^Claude \d+$/, s);
+    assert.match(h.match(/<div class="bd">([^<]+)</)[1], STANDARDNAVN, s);
   }
 });
 
 test('fanegruppernes farver foelger sessionsnummeret som i udvidelsen', () => {
   const farver = JSON.parse(bg.match(/const SESSION_COLORS = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
-  assert.ok(sider.some(([, h]) => /--c:var\(--g-\w+\)[^>]*>Claude \d+</.test(h)), 'ingen side har gruppechips - proeven ville bestaa tomt (R25)');
+  const chip = new RegExp(`--c:var\\(--g-(\\w+)\\)[^>]*>(?:${NAVNE.join('|')}) (\\d+)<`, 'g');
+  assert.ok(sider.some(([, h]) => new RegExp(chip.source).test(h)), 'ingen side har gruppechips - proeven ville bestaa tomt (R25)');
   for (const [s, h] of sider) {
-    for (const m of h.matchAll(/--c:var\(--g-(\w+)\)[^>]*>Claude (\d+)</g)) {
-      assert.equal(m[1], farver[(Number(m[2]) - 1) % farver.length], `${s}: Claude ${m[2]} er ${m[1]}`);
+    for (const m of h.matchAll(chip)) {
+      assert.equal(m[1], farver[(Number(m[2]) - 1) % farver.length], `${s}: gruppe ${m[2]} er ${m[1]}`);
     }
   }
 });
