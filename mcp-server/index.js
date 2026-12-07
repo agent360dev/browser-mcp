@@ -405,6 +405,21 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
 // #95 review (30/11): klientens pid, ikke npx' mellemled - se klientPid i vagt.js. Beregnes én gang ved start.
 const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p));
+// 1.36 (Gustav 7/12: fanenavne efter claude / codex / kimi / agent): programmet, der styrer denne server, siger sit navn i
+// MCP-haandtrykket (clientInfo.name). Det bliver til ét ord, som udvidelsen saetter foran sessionens nummer («Codex 2»).
+// LAEST 7/12: Codex' program bærer «codex-mcp-client». De andre er genkendt paa en del af navnet; et ukendt giver «Agent».
+function klientEtiket(navn) {
+  const n = String(navn || '').toLowerCase();
+  if (n.includes('claude')) return 'Claude';
+  if (n.includes('codex')) return 'Codex';
+  if (n.includes('kimi')) return 'Kimi';
+  if (n.includes('cursor')) return 'Cursor';
+  if (n.includes('gemini')) return 'Gemini';
+  return 'Agent';
+}
+// Foer haandtrykket kendes programmet ikke. Saa sendes intet ord, og udvidelsen beholder sit navn i stedet for at kalde
+// gruppen «Agent» et oejeblik (review 7/12).
+function klientOrd() { const v = mcpServer.getClientVersion(); return v ? klientEtiket(v.name) : undefined; }
 // Delta-review 30/11: kan processerne ikke laeses (Windows, ingen ps) og er serveren startet gennem npx, slaas kontakten fra
 // for denne server - ellers efterlod hvert svar en fanegruppe, ingen kan tage op. Se beholdVirker i vagt.js.
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
@@ -1489,7 +1504,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
-      keepTabs: bane.medPid ? BEHOLD.virker : false }));
+      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientOrd() }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,
@@ -2420,15 +2435,25 @@ function forklarSkaevhed(besked, bane) {
       '2. Chrome builds a page\'s accessibility tree only after a tool switches it on, and the first ' +
       'read can come back without page content while it builds (measured 5/11: 3-15 seconds). Read ' +
       'again. Do not bring the window to the front for this: the page was read with its window ' +
-      'behind others, and even on a display that was off.\n' +
+      'behind others, and even on a display that was off. Search narrowly in the desktop tool (this ' +
+      'window\'s title and a role): a search across every Chrome window can run out of time before it ' +
+      'reaches this one (measured 7/12).\n' +
       '3. If the tree still has no page content after that, take ONE screenshot of that window, ' +
       'describe what you see, and hand the step to the person - do not guess coordinates.\n\n' +
       'Uploading a file on these pages (a new package, a store image) is the same case: ' +
       'browser_upload_file and browser_drop_file cannot attach a file here either. The desktop tool ' +
       'presses the upload button, and the file is chosen in the operating system\'s file dialog. That ' +
       'dialog may only be driven with the screen borrowed (measured 7/12: its file list is not readable ' +
-      'from behind); if the desktop tool refuses a step there, give the person the exact path of the ' +
-      'file to pick.\n\n' +
+      'from behind). On macOS that dialog runs in its own process, ' +
+      'com.apple.appkit.xpc.openAndSavePanelService: send its keys to that process, because keys sent ' +
+      'to Chrome land in Chrome itself. If the window has to be in front for this step, ' +
+      'browser_switch_tab with bring_to_front true (with the person\'s consent, as always) brings ' +
+      'exactly this tab\'s window forward. If the desktop tool refuses a step there, give the person ' +
+      'the exact path of the file to pick.\n\n' +
+      'If the store still shows that it is processing the file two minutes after it was chosen, stop. ' +
+      'Uploading the same file again did not help (measured 7/12: four tries stayed in the processing ' +
+      'state, and so did the person\'s own try by hand). Tell the person what you saw, and leave the ' +
+      'next step to them.\n\n' +
       'Do not build a second Chrome profile with a debugging port to get around this. It does not ' +
       'help: the store blocks the extension, not the browser, and the user is already signed in here.';
   }

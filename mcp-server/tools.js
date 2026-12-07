@@ -513,11 +513,11 @@ export const TOOLS = [
   },
   {
     name: 'browser_set_group_label',
-    description: 'Name your session\'s Chrome tab group (and optionally pick its colour), so the user can see which group belongs to which task - "Claude 1" says nothing when several agents are working. Call it once your first tab is open: the name is kept when Chrome restarts the extension in the background, but a session without tabs is not kept. Up to 30 characters. An empty label gives the default "Claude N" and its colour back. Errors: bad-color, reserved-label (a name like "Claude 2"); nothing is changed on an error. Needs extension 1.35 or newer.',
+    description: 'Name your session\'s Chrome tab group (and optionally pick its colour), so the user can see which group belongs to which task - a default name like "Claude 1" or "Codex 2" says nothing when several agents are working. Call it once your first tab is open: the name is kept when Chrome restarts the extension in the background, but a session without tabs is not kept. Up to 30 characters. An empty label gives the default name and its colour back: "Claude N", or from 1.36 (extension and server) the name of the program driving this server ("Codex N", "Kimi N", "Agent N" for one it does not know). Errors: bad-color, reserved-label (a name like another session\'s "Claude 2" or "Codex 2"); nothing is changed on an error. Needs extension 1.35 or newer.',
     inputSchema: {
       type: 'object',
       properties: {
-        label: { type: 'string', description: 'The group\'s title, up to 30 characters. Empty resets it to "Claude N".' },
+        label: { type: 'string', description: 'The group\'s title, up to 30 characters. Empty resets it to the default name ("Claude N", "Codex N" and the like).' },
         color: { type: 'string', enum: ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'], description: 'Optional colour of the group.' },
       },
       required: ['label'],

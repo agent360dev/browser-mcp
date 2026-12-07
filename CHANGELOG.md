@@ -27,6 +27,20 @@ entry in any form is left as it is. A file it cannot read safely, a read-only fi
 touched - the installer prints the lines to add instead, with the app's own route (Settings → MCP servers → Add server, STDIO,
 Command to launch `npx`, Arguments `@agent360/browser-mcp@latest`). When `codex mcp add` works, nothing changes.
 
+**The Chrome Web Store hand-over covers the steps where an upload got stuck.** Measured on 7 December 2026 while uploading a
+package in the developer console. The answer now also says that on macOS the file dialog runs in its own process
+(`com.apple.appkit.xpc.openAndSavePanelService`), so its keys go to that process and not to Chrome; that `browser_switch_tab`
+with `bring_to_front` (with the person's consent) brings exactly that tab's window forward for the dialog; that the desktop tool
+should search narrowly, by the window's title, because a search across every Chrome window can run out of time; and that an upload
+the store is still processing two minutes later is not retried in a loop: the agent tells the person instead.
+
+**Tab groups are named after the program that drives them.** The server reads the program's name from the MCP handshake
+(`clientInfo.name`) and sends one word with every command, so a Codex session's group is called "Codex 2" and a Claude Code
+session's "Claude 1". The server recognises the name by a part of it (claude, codex, kimi, cursor, gemini); any other program is
+"Agent N". Only those six words travel from the handshake, so a program cannot put its own text on the group through its name, and a
+name the agent set with `browser_set_group_label` is kept. With a server or an extension older than 1.36 the groups are called
+"Claude N" as before. Every default name is reserved: a label like another session's
+"Codex 2" is refused.
 
 ## 1.35.0 (2026-12-03)
 

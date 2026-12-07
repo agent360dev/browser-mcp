@@ -163,3 +163,99 @@ test('et ensomt surrogat i selve navnet sendes ikke til Chrome', async () => {
   const r = await saet(sele(), { label: 'Faktura \ud83d' });
   assert.ok(r.label.isWellFormed(), JSON.stringify(r.label));
 });
+
+// ── 1.36: gruppen hedder efter programmet, der styrer sessionen ─────────────────
+// Gustav 7/12: «vi burde også opdaterer tab navnene afhægngi af om claude / codex / kimi / agent mv». Serveren laeser programmets
+// navn i MCP-haandtrykket og sender ét ord med hver kommando; udvidelsen saetter det foran nummeret. En server foer 1.36 sender
+// intet ord, og saa skal alt hedde som foer («Claude N») - butikken faar udvidelsen foer npm faar serveren (CLAUDE.md regel 10).
+test('1.36: en ny session hedder efter programmet; uden ord (server foer 1.36) hedder den «Claude N» som foer', () => {
+  const u = sele();
+  assert.equal(u.hent('getSession')(9877, 222, null, false, 'Codex').label, 'Codex 2');
+  assert.equal(u.hent('getSession')(9878, 333, null, false, undefined).label, 'Claude 3', 'en server foer 1.36 giver ikke laengere «Claude N»');
+  assert.equal(u.hent('getSession')(9879, 444, null, false, 'Kimi').label, 'Kimi 4');
+});
+
+test('1.36: kun ord fra listen bliver til et navn - en fremmed tekst giver «Agent N»', () => {
+  const u = sele();
+  assert.equal(u.hent('getSession')(9877, 222, null, false, 'Claude 1 <script>').label, 'Agent 2', 'programmet kunne skrive sin egen tekst paa gruppen');
+  assert.equal(u.hent('getSession')(9878, 333, null, false, 'codex').label, 'Agent 3', 'smaa bogstaver er ikke et af serverens ord');
+});
+
+test('1.36: en session uden programmets navn faar det med foerste kommando - et eget navn roeres ikke', async () => {
+  const u = sele();
+  u.hent('getSession')(9876, 111, null, false, 'Codex');
+  const s = u.hent('sessions').get(9876);
+  assert.equal(s.label, 'Codex 1');
+  await new Promise((r) => setTimeout(r, 0));
+  const k = u.optager.sidste('tabGroups.update');
+  assert.ok(k, 'gruppen i Chrome fik ikke det nye navn');
+  assert.equal(k.args[1].title, 'Codex 1');
+  const v = sele();
+  await saet(v, { label: 'Fakturaer' });
+  v.hent('getSession')(9876, 111, null, false, 'Codex');
+  assert.equal(v.hent('sessions').get(9876).label, 'Fakturaer', 'programmets ord skrev agentens eget navn over');
+});
+
+test('1.36: alle standardnavne er reserverede, og et tomt navn giver programmets standardnavn tilbage', async () => {
+  const u = sele();
+  u.hent('getSession')(9876, 111, null, false, 'Codex');
+  const fremmed = await saet(u, { label: 'Claude 1' });
+  assert.equal(fremmed.error, 'reserved-label', `«Claude 1» blev godtaget for en Codex-session: ${JSON.stringify(fremmed)}`);
+  assert.equal((await saet(u, { label: 'Agent 7' })).error, 'reserved-label', '«Agent N» er ikke reserveret');
+  assert.equal((await saet(u, { label: 'codex 1' })).ok, true, 'sessionens eget standardnavn blev afvist');
+  await saet(u, { label: 'Opgave' });
+  const tilbage = await saet(u, { label: '' });
+  assert.equal(tilbage.label, 'Codex 1', 'et tomt navn gav ikke programmets standardnavn tilbage');
+});
+
+test('1.36: programmets navn holder ved en genstart, og lager fra foer 1.36 giver «Claude N»', async () => {
+  const lager = {};
+  const u = indlaesUdvidelse({ svar: husk(lager) });
+  u.hent('getSession')(9876, 111, null, false, 'Codex').tabIds.add(1);
+  u.hent('persistSessions')();
+  await new Promise((r) => setTimeout(r, 20));
+  const v = indlaesUdvidelse({ svar: husk(lager) });
+  await v.hent('restoreSessions')();
+  assert.equal(v.hent('sessions').get(9876)?.label, 'Codex 1', 'programmets navn gik tabt ved genstarten');
+  delete lager.sessions['9876'].klient;
+  const w = indlaesUdvidelse({ svar: husk(lager) });
+  await w.hent('restoreSessions')();
+  assert.equal(w.hent('sessions').get(9876)?.label, 'Claude 1', 'lager fra foer 1.36 giver ikke «Claude N»');
+});
+
+test('1.36: serveren goer programmets navn til ét ord og sender det med hver kommando', async () => {
+  const { readFileSync } = await import('node:fs');
+  const kilde = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
+  const start = kilde.indexOf('function klientEtiket(');
+  assert.notEqual(start, -1, 'klientEtiket findes ikke i index.js');
+  let dybde = 0, i = kilde.indexOf('{', start);
+  for (; i < kilde.length; i++) { if (kilde[i] === '{') dybde++; else if (kilde[i] === '}' && --dybde === 0) break; }
+  const klientEtiket = new Function(`${kilde.slice(start, i + 1)}; return klientEtiket;`)();
+  // LAEST 7/12 i Codex' eget program: «codex-mcp-client».
+  for (const [navn, ord] of [['codex-mcp-client', 'Codex'], ['claude-code', 'Claude'], ['Claude Desktop', 'Claude'], ['kimi-cli', 'Kimi'],
+    ['cursor-vscode', 'Cursor'], ['gemini-cli', 'Gemini'], ['Visual Studio Code', 'Agent'], [undefined, 'Agent'], ['', 'Agent']]) {
+    assert.equal(klientEtiket(navn), ord, `${navn} -> ${klientEtiket(navn)}`);
+  }
+  assert.match(kilde, /keepTabs: bane\.medPid \? BEHOLD\.virker : false, klient: klientOrd\(\) \}/, 'sendelinjen sender ikke programmets ord');
+  // Review 7/12: foer haandtrykket sendes intet ord (ellers hed gruppen «Agent N» et oejeblik).
+  const ordStart = kilde.indexOf('function klientOrd(');
+  const klientOrd = new Function('klientEtiket', 'mcpServer', `${kilde.slice(ordStart, kilde.indexOf('\n', ordStart))}; return klientOrd;`);
+  assert.equal(klientOrd(klientEtiket, { getClientVersion: () => undefined })(), undefined, 'foer haandtrykket sendes et ord');
+  assert.equal(klientOrd(klientEtiket, { getClientVersion: () => ({ name: 'codex-mcp-client' }) })(), 'Codex');
+  // Udvidelsen kender netop de ord, serveren kan sende.
+  const ext = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+  const liste = JSON.parse(ext.match(/const KLIENT_NAVNE = (\[[^\]]*\]);/)[1].replace(/'/g, '"'));
+  const serverOrd = [...new Set([...kilde.slice(start, i + 1).matchAll(/return '([A-Za-z]+)'/g)].map((m) => m[1]))];
+  for (const o of serverOrd) assert.ok(liste.includes(o), `serveren kan sende «${o}», som udvidelsen ikke kender - gruppen ville hedde «Agent»`);
+});
+
+test('1.36 (review 7/12): den raa gendannelse (en fane lukkes, mens workeren sover) beholder programmets navn', async () => {
+  const lager = { sessions: { 9876: { tabIds: [1, 2], activeTabId: 1, groupId: 5, color: 'blue', label: 'Codex 1', klient: 'Codex', egetNavn: false, nummer: 1, pid: 111 } } };
+  const v = indlaesUdvidelse({ svar: husk(lager) });
+  await v.fyr('tabs.onRemoved', 2);              // hydrerSessionerRaat + persistSessions
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(lager.sessions['9876']?.klient, 'Codex', `lageret mistede programmet: ${JSON.stringify(lager.sessions['9876'])}`);
+  const w = indlaesUdvidelse({ svar: husk(lager) });
+  await w.hent('restoreSessions')();
+  assert.equal(w.hent('sessions').get(9876)?.label, 'Codex 1', 'en Codex-gruppe hed «Claude N» efter den raa gendannelse og en genstart');
+});
