@@ -11410,6 +11410,7 @@ chrome.runtime.onStartup.addListener(() => ensureOffscreen().catch(console.error
 // overlevende bro er per definition forældet — uanset hvor villigt den svarer paa ping.
 // MAALT 22/8: uden tvangen slog en genindlaesning aldrig igennem til broen, og
 // udvikling krævede en fuld genstart af Chrome hver gang.
+const VELKOMST_SIDE = 'https://browsermcp.dev/welcome/';
 chrome.runtime.onInstalled.addListener(async (detaljer) => {
   // Foerst: aeldre udgaver gemte parametre (adgangskoder, cookie-vaerdier) i historikken.
   await rensHandlingslog();
@@ -11418,6 +11419,10 @@ chrome.runtime.onInstalled.addListener(async (detaljer) => {
   // halvdoed for en ny bruger (maalt 24/9). Saa ved installation: vent paa den, og faerdig.
   if (detaljer?.reason === 'install') {
     await ensureOffscreen().catch(console.error);
+    // Stoetter-trappen: velkomstsiden aabnes EN gang, ved installation, og aldrig ellers (ikke ved opdatering, genindlaesning eller start, ikke mens en agent
+    // arbejder). Ellers kun naar brugeren selv klikker «See what's new» i popuppen. Det er en almindelig side paa browsermcp.dev, og udvidelsen sender den
+    // intet (ingen parametre i adressen). Lykkes det ikke, er det ligegyldigt for broen.
+    try { await chrome.tabs.create({ url: VELKOMST_SIDE }); } catch (e) { console.warn('[BG] velkomstsiden kunne ikke aabnes:', e?.message || e); }
     return;
   }
   // Ved opdatering og genindlaesning ER den gamle bro foraeldet. Luk og byg gaar gennem koeen,
