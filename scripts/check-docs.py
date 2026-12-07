@@ -413,6 +413,17 @@ for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
             fail('%s: under knappen står %r - der må kun stå linket «Privacy» til /privacy.html#sign-up' % (navn, efter_knap[:80]))
 if len(_actions) > 1:
     fail('formularens modtager er ikke den samme alle steder: %s' % sorted(_actions))
+# Review 7/12 (Opus): en pladsholder som action er relativ og sender emailen til browsermcp.dev/<side>/[MODTAGER] - en brudt
+# formular på alle sider. Siden må ikke gå live, før modtageren (Eget OS) og jura-ordlyden (J1) er på plads.
+for a in sorted(_actions):
+    if not a.startswith('https://') or '[' in a:
+        fail('formularens modtager er %r - den skal være en https-adresse uden pladsholder, før siden går live' % a)
+for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
+    txt = open(f, encoding='utf-8').read()
+    for ph in ('[J1]', '[J1-freelance]', '[MODTAGER]'):
+        if ph in txt:
+            fail('%s indeholder pladsholderen %s - den skal erstattes, før siden går live' % (os.path.relpath(f, ROOT), ph))
+            break
 
 # -----------------------------------------------------------------------------
 if fails:
