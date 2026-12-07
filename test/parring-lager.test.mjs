@@ -50,19 +50,19 @@ function iagttagetFs() {
 
 // ── Engangskoden ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('koden: samme kode ved hvert kald, mens den lever; ny foerst naar den er brugt eller udloebet; kun én gang; 2 minutter', () => {
+test('koden: samme kode ved hvert kald, mens den lever; ny foerst naar den er brugt eller udloebet; kun én gang; 10 minutter', () => {
   let nu = 1_000_000;
   const u = lavKodeudsteder({ nu: () => nu });
-  assert.equal(KODE_LEVETID_MS, 120000);
+  assert.equal(KODE_LEVETID_MS, 600000);
   assert.equal(u.aktuel(), null, 'ingen kode, foer nogen har bedt om den');
   const a = u.udsted();
   assert.match(a.kode, /^[0-9A-HJKMNP-TV-Z]{12}$/);
   for (let i = 0; i < 20; i++) { nu += 5000; assert.equal(u.udsted().kode, a.kode, 'et nyt kald giver samme kode'); }
   assert.equal(u.aktuel(), a.kode);
-  nu = 1_000_000 + 119_999;
-  assert.equal(u.aktuel(), a.kode, 'lever stadig 1 ms foer 2 minutter');
-  nu = 1_000_000 + 120_000;
-  assert.equal(u.aktuel(), null, 'udloebet efter 2 minutter');
+  nu = 1_000_000 + 599_999;
+  assert.equal(u.aktuel(), a.kode, 'lever stadig 1 ms foer 10 minutter');
+  nu = 1_000_000 + 600_000;
+  assert.equal(u.aktuel(), null, 'udloebet efter 10 minutter');
   const b = u.udsted();
   assert.notEqual(b.kode, a.kode, 'efter udloeb en ny kode');
   assert.equal(u.brug('AAAAAAAAAAAA'), false, 'en forkert kode bruger intet');

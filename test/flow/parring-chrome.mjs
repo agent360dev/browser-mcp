@@ -442,7 +442,7 @@ export async function parringsProever(c) {
     skalVaere(d?.error === 'pairing-needed', `forventede pairing-needed, fik: ${String(sidste?.tekst).replace(/\s+/g, ' ').slice(0, 200)}`);
     skalVaere(d.ok === false && d.sent === false, `et pairing-needed-svar skal sige at intet er sendt: ${JSON.stringify(d).slice(0, 160)}`);
     skalVaere(typeof d.code === 'string' && KODE_FORM.test(d.code), `koden har ikke formen XXXX-XXXX-XXXX: ${JSON.stringify(d.code)}`);
-    skalVaere(Number.isFinite(d.expires_in_seconds) && d.expires_in_seconds > 0 && d.expires_in_seconds <= 120, `koden gaelder ikke i hoejst 2 minutter: ${d.expires_in_seconds}`);
+    skalVaere(Number.isFinite(d.expires_in_seconds) && d.expires_in_seconds > 0 && d.expires_in_seconds <= 600, `koden gaelder ikke i hoejst 10 minutter: ${d.expires_in_seconds}`);
     // Samme kode ved hvert kald, saa laenge den lever: en agent, der proever igen, maa ikke skifte den kode, brugeren er ved at indsaette.
     const igen = await raaKald('browser_list_tabs', {}, 30000);
     skalVaere(igen.data?.error === 'pairing-needed' && igen.data.code === d.code, `et nyt kald gav en ANDEN kode (${igen.data?.code} mod ${d.code})`);

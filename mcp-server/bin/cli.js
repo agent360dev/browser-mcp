@@ -273,7 +273,7 @@ function install({ skipExtension = false } = {}) {
   6. The extension "Agent360 Browser MCP" appears with a puzzle icon
   7. Restart your AI client - the browser tools are now available
   8. The first time your agent uses the browser, it gives you a one-time code: click the
-     extension's icon, paste the code within 2 minutes, press Pair, then ask again
+     extension's icon, paste the code within 10 minutes, press Pair, then ask again
 
   Prefer a one-click, auto-updating extension instead of loading unpacked?
   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl

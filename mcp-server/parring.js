@@ -185,10 +185,10 @@ export function lavLager({ mappe = join(homedir(), '.browser-mcp'), fs = realFs,
 
 // ── Engangskoden ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const KODE_LEVETID_MS = 120000;
+export const KODE_LEVETID_MS = 600000;
 
 /**
- * Én kode ad gangen: den gaelder i 2 minutter og kun én gang, og hvert kald, mens den lever, faar den SAMME. Foerst naar den er
+ * Én kode ad gangen: den gaelder i 10 minutter og kun én gang, og hvert kald, mens den lever, faar den SAMME. Foerst naar den er
  * brugt eller udloebet, laves en ny ved naeste kald (N4: en agent, der proever igen, maa ikke skifte den kode, brugeren indsaetter).
  */
 export function lavKodeudsteder({ nu = Date.now, levetid = KODE_LEVETID_MS } = {}) {

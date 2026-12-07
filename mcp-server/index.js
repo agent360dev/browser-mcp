@@ -2710,7 +2710,7 @@ async function handleProvideFeedback(args) {
   if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
-    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 2 minutes.');
+    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
   } else if (afvisteGamle && !active) {
     findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
       (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());

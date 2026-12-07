@@ -8,7 +8,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
 server knows, and the server proves it back, before the server sends it a single command; a program that merely answers on a port in
-9876-9895 no longer gets one. The first time, the agent's answer is `pairing-needed` with a code (12 characters, good for 2 minutes
+9876-9895 no longer gets one. The first time, the agent's answer is `pairing-needed` with a code (12 characters, good for 10 minutes
 and once; asking again gives the same code) that the user pastes in the extension; after that every connection is a challenge and a
 reply with the port in the proof, and the keys live in `~/.browser-mcp/pairing` (one file per Chrome profile, `0600`, never uploaded
 or overwritten by the agent). An extension that cannot pair yet is still served, with a warning in every answer, until the machine has

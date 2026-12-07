@@ -225,7 +225,7 @@ test('hvert udfald af en parring har sin egen tekst, og en ukendt grund viser al
   };
   assert.match(await faa('forkert-kode'), /That code did not match\./);
   assert.match(await faa('no-code'), /That program has no code ready right now\./);
-  assert.match(await faa('code-expired'), /That code has expired \(codes last 2 minutes\)\./);
+  assert.match(await faa('code-expired'), /That code has expired \(codes last 10 minutes\)\./);
   assert.match(await faa('code-used'), /That code is used up\./);
   assert.match(await faa('store-failed'), /could not save the pairing on this computer, so nothing was paired/);
   assert.match(await faa('kvittering-forkert'), /did not hold, so nothing was paired/);
