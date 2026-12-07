@@ -83,7 +83,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.equal(krav.json.error, 'pairing-needed');
     assert.equal(krav.json.sent, false);
     assert.match(krav.json.code, KODEFORM);
-    assert.ok(krav.json.expires_in_seconds > 0 && krav.json.expires_in_seconds <= 600);
+    assert.ok(krav.json.expires_in_seconds > 120 && krav.json.expires_in_seconds <= 600, `levetiden er ${krav.json.expires_in_seconds} s, ikke 10 minutter`);
     assert.match(krav.json.note, new RegExp(`paste this code: ${krav.json.code}`));
     assert.equal(u.kommandoer.length, 0, 'ingen kommando til en forbindelse, der ikke har bevist noeglen');
     assert.equal(existsSync(noeglefil(s.hjem, INSTANS_A)), false);

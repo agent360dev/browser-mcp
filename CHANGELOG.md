@@ -228,6 +228,12 @@ one named installation connected, it answers `profile-not-chosen` with `partitio
 created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
 choice.
 
+**On a Chrome Web Store page the error hands the step over instead of only refusing.** Chrome lets no extension script the
+store or its developer console, and the agent used to get Chrome's five words "The extensions gallery cannot be scripted." raw.
+The answer now says what still works from here (`browser_navigate`, `browser_list_tabs`, `browser_switch_tab`), that a
+desktop-level tool such as Computer MCP is not an extension and can take the page over, how it finds the right window, and that
+uploading a file there (a new package, a store image) also goes through that tool and the operating system's file dialog.
+
 **For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
 server works with the 1.34 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
 this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably

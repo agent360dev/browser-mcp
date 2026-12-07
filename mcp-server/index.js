@@ -2423,6 +2423,12 @@ function forklarSkaevhed(besked, bane) {
       'behind others, and even on a display that was off.\n' +
       '3. If the tree still has no page content after that, take ONE screenshot of that window, ' +
       'describe what you see, and hand the step to the person - do not guess coordinates.\n\n' +
+      'Uploading a file on these pages (a new package, a store image) is the same case: ' +
+      'browser_upload_file and browser_drop_file cannot attach a file here either. The desktop tool ' +
+      'presses the upload button, and the file is chosen in the operating system\'s file dialog. That ' +
+      'dialog may only be driven with the screen borrowed (measured 7/12: its file list is not readable ' +
+      'from behind); if the desktop tool refuses a step there, give the person the exact path of the ' +
+      'file to pick.\n\n' +
       'Do not build a second Chrome profile with a debugging port to get around this. It does not ' +
       'help: the store blocks the extension, not the browser, and the user is already signed in here.';
   }

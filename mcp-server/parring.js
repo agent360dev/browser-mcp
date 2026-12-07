@@ -7,7 +7,7 @@
  *  - `lavLager`: ~/.browser-mcp/pairing/ (4.1). 0700 ogsaa naar mappen findes, én fil pr. instans oprettet med 'wx' og 0600 fra
  *    foerste byte og omdoebt paa plads, server-id i en midlertidig fil lagt paa plads med link(), lstat-tjek ved hver laesning,
  *    et versionsfelt, og flaget «maskinen har fuldfoert en parring» (N3), der kun saettes af en fuldfoert parring.
- *  - `lavKodeudsteder`: engangskoden (4.2.2): 12 tegn, 2 minutter, kun én gang, og den SAMME kode ved hvert kald, mens den lever.
+ *  - `lavKodeudsteder`: engangskoden (4.2.2): 12 tegn, 10 minutter, kun én gang, og den SAMME kode ved hvert kald, mens den lever.
  *  - `lavParring`: haandtrykket pr. forbindelse (4.2 og 4.4): serveren beviser foerst, udvidelsen svarer, og foerst derefter er
  *    forbindelsen bevist. Ukendt instans eller `no_key` giver et parringstilbud, og parringen kraever koden.
  *
@@ -482,7 +482,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
 
     uparredeKlare(aabne) { return aabne.filter(erUparretKlar); },
 
-    /** Koden til agentens svar (2 minutter, samme kode, indtil den er brugt). */
+    /** Koden til agentens svar (10 minutter, samme kode, indtil den er brugt). */
     kodeTilKald() {
       const { kode, udloebMs } = udsteder.udsted();
       return { kode, tekst: P.formaterKode(kode), sekunder: Math.max(1, Math.ceil((udloebMs - nu()) / 1000)) };
