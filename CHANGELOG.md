@@ -13,6 +13,13 @@ with `bring_to_front` (with the person's consent) brings exactly that tab's wind
 should search narrowly, by the window's title, because a search across every Chrome window can run out of time; and that an upload
 the store is still processing two minutes later is not retried in a loop: the agent tells the person instead.
 
+**Tab groups are named after the program that drives them.** The server reads the program's name from the MCP handshake
+(`clientInfo.name`) and sends one word with every command, so a Codex session's group is called "Codex 2" and a Claude Code
+session's "Claude 1"; Kimi, Cursor and Gemini get their own names, and any other program "Agent N". Only those words become a name,
+so a program cannot write its own text on the group, and a name the agent set with `browser_set_group_label` is kept. With a server
+older than 1.36 the groups are called "Claude N" as before. Every default name is reserved: a label like another session's
+"Codex 2" is refused.
+
 ## 1.35.0 (2026-12-03)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

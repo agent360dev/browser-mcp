@@ -463,7 +463,7 @@ def _gruppeliste(tekst):
     """«● blue    Claude 1  - Claude Code, reading …» -> [(farve, navn, rest)]"""
     r=[]
     for linje in tekst.split('\n'):
-        m=re.match(r'^\s*●\s+(\w+)\s+(Claude \d+)\s+-\s+(.*)$', linje)
+        m=re.match(r'^\s*●\s+(\w+)\s+((?:Claude|Codex|Kimi|Cursor|Gemini|Agent) \d+)\s+-\s+(.*)$', linje)
         if m and m.group(1) in GRUPPEFARVER: r.append(m.groups())
     return r if len(r)>=2 else None
 
@@ -503,7 +503,7 @@ def _figur(url, grp, body):
         b=_boks(p)
         if b:
             kode=re.search(r'^You:\s*(\d{6})\s*$', p, re.M)
-            h='<div class="askcard"><div class="ti">Agent360 - Action Required</div><div class="bd">Claude 1</div><div class="ms">%s</div>'%html.escape(b)
+            h='<div class="askcard"><div class="ti">Agent360 - Action Required</div><div class="bd">%s</div><div class="ms">%s</div>'%(('Codex 1' if 'codex' in url else 'Claude 1'), html.escape(b))
             h+='<div class="in">%s</div><div class="bt"><b class="go">Submit</b><b class="sk">✗ Skip</b></div></div>'%(kode.group(1) if kode else '&nbsp;')
             return 'The box that appears in the tab', h
     if url=='/docs/troubleshooting':

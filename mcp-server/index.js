@@ -405,6 +405,18 @@ const PINNET_UDVIDELSE = (process.env.BROWSER_MCP_EXTENSION_ID || '').trim() || 
 const BEHOLD_FANER = beholdFaner(process.env.BROWSER_MCP_KEEP_TABS, (m) => process.stderr.write(`[MCP] ${m}\n`));
 // #95 review (30/11): klientens pid, ikke npx' mellemled - se klientPid i vagt.js. Beregnes én gang ved start.
 const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p));
+// 1.36 (Gustav 7/12: fanenavne efter claude / codex / kimi / agent): programmet, der styrer denne server, siger sit navn i
+// MCP-haandtrykket (clientInfo.name). Det bliver til ét ord, som udvidelsen saetter foran sessionens nummer («Codex 2»).
+// LAEST 7/12: Codex' program bærer «codex-mcp-client». De andre er genkendt paa en del af navnet; et ukendt giver «Agent».
+function klientEtiket(navn) {
+  const n = String(navn || '').toLowerCase();
+  if (n.includes('claude')) return 'Claude';
+  if (n.includes('codex')) return 'Codex';
+  if (n.includes('kimi')) return 'Kimi';
+  if (n.includes('cursor')) return 'Cursor';
+  if (n.includes('gemini')) return 'Gemini';
+  return 'Agent';
+}
 // Delta-review 30/11: kan processerne ikke laeses (Windows, ingen ps) og er serveren startet gennem npx, slaas kontakten fra
 // for denne server - ellers efterlod hvert svar en fanegruppe, ingen kan tage op. Se beholdVirker i vagt.js.
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
@@ -1489,7 +1501,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
-      keepTabs: bane.medPid ? BEHOLD.virker : false }));
+      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientEtiket(mcpServer.getClientVersion()?.name) }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,

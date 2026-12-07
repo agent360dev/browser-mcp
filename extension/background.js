@@ -55,7 +55,8 @@ function restoreSessions() {
           // nummer og stadig begge hedde "Claude 1" i samme farve. Og navnet er
           // praecis dét brugeren ser paa fanegruppen.
           color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
-          label: `Claude ${nummer}`,
+          klient: klientNavn(data.klient),   // 1.36: lager fra foer 1.36 har intet program - saa «Claude» som foer
+          label: `${klientNavn(data.klient)} ${nummer}`,
           pid: typeof data.pid === 'number' ? data.pid : null,
           keepTabs: data.keepTabs === true,   // #95
           beholdt: data.beholdt === true,   // #95 review: en beholdt session maa ikke glemme, at den venter paa sin egen klient
@@ -82,13 +83,26 @@ function egetNavnFraLager(d) {
   return { label: d.label, egetNavn: true, ...(GRUPPE_FARVER.includes(d.color) ? { color: d.color } : {}) };
 }
 
+// 1.36 (Gustav 7/12: «opdaterer tab navnene afhægngi af om claude / codex / kimi / agent»): gruppen hedder efter det program,
+// der styrer sessionen. Serveren laeser programmets navn i MCP-haandtrykket (clientInfo.name) og sender et af ordene herunder
+// med hver kommando. Kun ord fra listen bliver til et navn, saa et program ikke kan skrive sin egen tekst paa gruppen. Uden
+// ordet (en server foer 1.36) hedder gruppen «Claude N» som foer; et ord, denne udvidelse ikke kender (en nyere server), «Agent N».
+const KLIENT_NAVNE = ['Claude', 'Codex', 'Kimi', 'Cursor', 'Gemini', 'Agent'];
+function klientNavn(k) {
+  if (k == null || k === '') return 'Claude';
+  return KLIENT_NAVNE.includes(k) ? k : 'Agent';
+}
+function standardNavn(s) { return `${s.klient || 'Claude'} ${s.nummer}`; }
+// R186 udvidet: alle standardnavne er reserverede, ikke kun «Claude N».
+const STANDARDFORM = new RegExp(`^(?:${KLIENT_NAVNE.join('|')})\\s*\\d+$`, 'i');
+
 function generationFraLager(d) {
   const faneGen = new Map();
   for (const [t, g] of Object.entries(d?.faneGen || {})) if (typeof g === 'string') faneGen.set(Number(t), g);
   return { gen: typeof d?.gen === 'string' ? d.gen : null, faneGen };
 }
 
-function getSession(port, pid, gen = null, keepTabs = undefined) {
+function getSession(port, pid, gen = null, keepTabs = undefined, klient = undefined) {
   if (!sessions.has(port)) {
     // ── Hvorfor det laveste LEDIGE nummer, og ikke sessions.size + 1 (MAALT 22/8) ──
     // Med `size + 1` genbruges et nummer der allerede er i brug, saa snart en chat
@@ -121,7 +135,8 @@ function getSession(port, pid, gen = null, keepTabs = undefined) {
       groupId: null,
       nummer,
       color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
-      label: `Claude ${nummer}`,
+      klient: klientNavn(klient),
+      label: `${klientNavn(klient)} ${nummer}`,
       pid: typeof pid === 'number' ? pid : null,
       gen: typeof gen === 'string' ? gen : null,
       keepTabs: keepTabs === true,   // #95: serverens kontakt, stemplet samme sted som pid'en
@@ -140,6 +155,12 @@ function getSession(port, pid, gen = null, keepTabs = undefined) {
   // frigivelse fra den gamle forbindelse stadig kan rydde netop dem - og kun dem.
   if (typeof gen === 'string' && s.gen !== gen) s.gen = gen;
   if (!s.faneGen) s.faneGen = new Map();
+  // 1.36: en session, der blev oprettet eller gendannet uden programmets navn, faar det med foerste kommando, der baerer det.
+  // Kun et standardnavn skiftes; et navn agenten selv har sat (#91), roeres ikke.
+  if (typeof klient === 'string' && klient && klientNavn(klient) !== (s.klient || 'Claude')) {
+    s.klient = klientNavn(klient);
+    if (!s.egetNavn) { s.label = standardNavn(s); optOpdaterGruppe(s); persistSessions(); }
+  }
   return s;
 }
 
@@ -455,6 +476,7 @@ function persistSessions() {
       groupId: session.groupId,
       color: session.color,
       label: session.label,
+      klient: session.klient ?? null,   // 1.36: uden denne hedder en Codex-session «Claude N» efter en genstart af service workeren
       egetNavn: session.egetNavn === true,   // #91: uden maerket skriver gendannelsen navnet om til Claude N
       nummer: session.nummer ?? null,   // uden denne mister en gendannet session sin plads og kan kollidere
       pid: session.pid ?? null,   // uden denne adopterer en genstartet service worker paa tvaers af chats igen
@@ -6117,7 +6139,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Stempl pid'en ÉT sted, foer dispatch. De fem nedstroems getSession(port)-kald
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
         // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
-        getSession(port, msg.pid, msg.gen, msg.keepTabs === true);
+        getSession(port, msg.pid, msg.gen, msg.keepTabs === true, msg.klient);
         return dispatch(port, msg.method, msg.params, modtaget, vagt);
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
@@ -10882,11 +10904,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R186: formattegn (retningsskift, nulbredde) fjernes, styretegn og blanktegn bliver ét mellemrum, og der klippes efter 30 TEGN -
       // ikke 30 UTF-16-enheder, saa en emoji aldrig deles midt over.
       const renset = Array.from(String(params.label ?? '').replace(/[\p{Cf}\p{Cs}]+/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, 30).join('').trim();
-      const standardform = /^claude\s*\d+$/i.test(renset);
+      const standardform = STANDARDFORM.test(renset);
       // R186: «Claude N» er standardnavnene, brugeren skelner sessionerne paa - et eget navn maa ikke ligne en anden sessions.
-      if (standardform && renset.replace(/\s+/g, '').toLowerCase() !== `claude${session.nummer}`) {
-        return { ok: false, error: 'reserved-label', note: '"Claude N" is how the user tells sessions apart. Name the group after the task, ' +
-          'or send an empty label to get your own default back. Nothing was changed.' };
+      // 1.36: det gaelder alle standardnavne («Codex N», «Agent N» …), og sessionens eget er det, dens program giver.
+      if (standardform && renset.replace(/\s+/g, '').toLowerCase() !== standardNavn(session).replace(/\s+/g, '').toLowerCase()) {
+        return { ok: false, error: 'reserved-label', note: '"Claude N", "Codex N" and the other default names are how the user tells ' +
+          'sessions apart. Name the group after the task, or send an empty label to get your own default back. Nothing was changed.' };
       }
       // R187: sessionens eget «Claude N» er standardnavnet, ikke et eget navn. Gemt som eget navn gendannes det ordret, ogsaa naar
       // gendannelsen giver sessionen et andet nummer - og saa hedder to grupper «Claude 1» i samme farve igen (22/8).
@@ -10896,7 +10919,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         session.egetNavn = true;
         if (farve) session.color = farve;
       } else {
-        session.label = `Claude ${session.nummer}`;
+        session.label = standardNavn(session);
         session.egetNavn = false;
         session.color = SESSION_COLORS[((session.nummer || 1) - 1) % SESSION_COLORS.length];
       }
