@@ -76,14 +76,33 @@ test('hver kopi: linket «Privacy» til /privacy.html#sign-up staar lige under k
   }
 });
 
-test('alle kopier sender til samme modtager (kontraktens adresse, eller pladsholderen [MODTAGER], til adressen er kendt), og pladsholderen staar kun i skabelonen', () => {
+test('alle kopier sender til samme modtager, og skabelonen har den samme: en absolut https-adresse - eller, til modtageren er valgt, kun pladsholderen [MODTAGER], som docs-vagten afviser', () => {
+  const PLADS = '[MODTAGER]';
   const actions = new Set();
   for (const s of SIDER) for (const f of formularer(laes(s))) actions.add(f.match(/action="([^"]*)"/)[1]);
   assert.equal(actions.size, 1, `forskellige modtagere: ${[...actions]}`);
   const [a] = [...actions];
-  assert.match(a, /^(\[MODTAGER\]|https:\/\/[^\s"]+)$/, 'modtageren er hverken en https-adresse eller pladsholderen');
   assert.ok(laes('content/follow-form.html').includes(`action="${a}"`), 'skabelonen og siderne er ikke ens');
   assert.ok(laes('scripts/generate-docs.py').includes("follow-form.html"), 'generatoren bruger ikke skabelonen');
+  // Hvad vagten siger om modtageren: den afviser alt andet end en https-adresse uden pladsholder (regel fra f8268f05), saa en modtager, der gaar igennem her, skal ogsaa gaa igennem dér.
+  const vagt = spawnSync('python3', [join(rod, 'scripts/check-docs.py')], { encoding: 'utf8', cwd: rod });
+  const afvistModtager = vagt.stdout.split('\n').filter((l) => /formularens modtager er ['"]/.test(l));
+  if (a === PLADS) {
+    // Mellemtilstanden: modtageren er ikke valgt. Pladsholderen er kun formularens action - ikke en tekst, et link eller et felt - og vagten holder siden fra at gaa live med den.
+    for (const s of SIDER) {
+      const h = laes(s);
+      assert.equal(h.split(PLADS).length - 1, formularer(h).length, `${s}: ${PLADS} staar et andet sted end som formularens action`);
+    }
+    assert.equal(afvistModtager.length, 1, `docs-vagten afviser ikke ${PLADS}: ${vagt.stdout}`);
+  } else {
+    // Den endelige modtager. Vaerten er ikke valgt endnu og laases ikke fast her; kravet er, at den er en rigtig, absolut https-adresse uden pladsholder.
+    assert.doesNotMatch(a, /[\[\]{}<>\s]/, `modtageren indeholder en pladsholder eller et ugyldigt tegn: ${a}`);
+    let url;
+    assert.doesNotThrow(() => { url = new URL(a); }, `modtageren er ikke en absolut adresse (en relativ action sender emailen til siden selv): ${a}`);
+    assert.equal(url.protocol, 'https:', `modtageren er ikke https: ${a}`);
+    assert.ok(url.hostname.includes('.') && url.username === '' && url.password === '', `modtagerens vaert er ikke et domaenenavn: ${a}`);
+    assert.deepEqual(afvistModtager, [], `docs-vagten afviser modtageren ${a}: ${vagt.stdout}`);
+  }
 });
 
 test('siderne har intet script, ingen cookie og intet kald til en tredjepart: formularen er ren HTML', () => {

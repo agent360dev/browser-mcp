@@ -79,6 +79,17 @@ const html = laes('extension/popup.html');
 const tekst = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&#9733;/g, '★').replace(/&middot;/g, '·').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const kortHtml = (id) => html.match(new RegExp(`<div class="stoetter-card[^"]*" id="${id}" hidden>([\\s\\S]*?)\\n    </div>`))[1];
 
+// DOM-attrappen i aabn() opretter ethvert id og klikker ogsaa knapper paa skjulte kort, saa den beviser ikke, at en bruger kan trykke paa knappen. Det tjekkes her:
+// knappen skal findes paa et kort i popup.html, og kortet skal vaere et af dem, popuppen faktisk viser (hidden === false). aldrigKnap() laeser «Don't ask again» ud af html'en.
+const kortMed = (id) => KORT.find((k) => new RegExp(`\\bid="${id}"`).test(kortHtml(k)));
+const aldrigKnap = (kort) => kortHtml(kort).match(/<button[^>]*\bid="(\w+)"[^>]*>\s*Don't ask again\s*<\/button>/)?.[1] ?? null;
+const klikSynlig = (p, id) => {
+  const kort = kortMed(id);
+  assert.ok(kort, `#${id} sidder ikke paa noget kort i popup.html`);
+  assert.equal(p.node(kort).hidden, false, `#${id} sidder paa ${kort}, som er skjult: brugeren kan ikke trykke paa den`);
+  p.klik(id);
+};
+
 test('popup.html: A1, A2 og A3 har planens ordlyd, de rigtige links, og alle tre kort starter skjulte', () => {
   assert.equal(tekst(kortHtml('kortStjerne')), "★ Is Browser MCP saving you time? A star on GitHub helps other developers find it. Star on GitHub Not now Don't ask again");
   assert.equal(tekst(kortHtml('kortFolg')), 'Want to hear what we build next? Follow along No thanks');
@@ -145,14 +156,23 @@ test('A1: «Not now» holder 30 dage - ikke 29, og kortet kommer igen efter 30',
   }
 });
 
-test('«Don\'t ask again» fjerner alle tre kort og lader oenske-linket staa', async () => {
-  // Tilstanden, der ellers viser hvert af de tre kort: 50 nyere poster, «No thanks» sagt, Mac.
-  for (const [fra, tilstand] of [['A1', {}], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }], ['A3', { folg: { svar: 'nej', t: T0 - DAG } }]]) {
+test('«Don\'t ask again» fjerner alle tre kort og lader oenske-linket staa - med en knap, brugeren kan trykke paa, og A2 har ingen at trykke paa', async () => {
+  // Tilstanden, der ellers viser hvert af de tre kort: 50 nyere poster, «No thanks» sagt, Mac. Kun A1 og A3 har «Don't ask again» (planen giver ikke A2 en):
+  // for A2 er der ingen vej, og prøven siger det i stedet for at trykke paa A1-kortets knap, som sidder paa det skjulte kort.
+  const tilfaelde = [['A1', {}, 'kortStjerne', 'stjerneAldrig'], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }, 'kortFolg', null], ['A3', { folg: { svar: 'nej', t: T0 - DAG } }, 'kortMac', 'macAldrig']];
+  for (const [fra, tilstand, kort, knap] of tilfaelde) {
     const lager = { actionLog: logAf(50), bmcpStoetter: tilstand };
     const forste = aabn({ lager });
     await vent();
-    assert.equal(forste.synlige().length, 1, `${fra}: der skulle vises et kort`);
-    forste.klik(fra === 'A3' ? 'macAldrig' : 'stjerneAldrig');
+    assert.deepEqual(forste.synlige(), [kort], `${fra}: der skulle vises praecis ét kort, ${kort}`);
+    assert.equal(aldrigKnap(kort), knap, `${fra}: ${kort} skal ${knap ? `have «Don't ask again» (#${knap})` : 'ikke have «Don\'t ask again»'} i popup.html`);
+    if (knap === null) {
+      assert.throws(() => klikSynlig(forste, 'stjerneAldrig'), /skjult/, `${fra}: A1-kortets knap skal vaere uden for rækkevidde, naar A1 er skjult`);
+      assert.equal(lager.bmcpStoetter.aldrig, undefined, `${fra}: der blev gemt «aldrig» uden en knap at trykke paa`);
+      assert.deepEqual(forste.synlige(), [kort], `${fra}: kortet skal staa`);
+      continue;
+    }
+    klikSynlig(forste, knap);
     assert.deepEqual(forste.synlige(), [], `${fra}: kortet blev staaende efter «Don't ask again»`);
     assert.equal(lager.bmcpStoetter.aldrig, true);
     for (const dage of [0, 31, 400]) {
