@@ -369,6 +369,51 @@ for doc in ['WISHLIST.md', 'README.md', 'CHANGELOG.md', 'llms-install.md',
                 continue
             break
 
+# ---- 8. tilmeldingen (Stoetter-trappen, A2) ---------------------------------
+# Formularen er en almindelig HTML-formular, der sender til vores egen modtager (Eget OS, kontrakten M09). Siderne har intet script og sætter ingen
+# cookie; hver kopi har de fire felter fra kontrakten (email, releases, freelance, source), et J1-kryds der SKAL sættes og ikke er sat på forhånd,
+# og under knappen kun linket «Privacy» til /privacy.html#sign-up. De fire sider, der hører til tilmeldingen, holdes ude af indekset og af sitemappet.
+FOLLOW_SIDER = ['follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html']
+FOLLOW_KILDER = {'browsermcp.dev', 'browser-mcp-popup'}
+for rel in FOLLOW_SIDER:
+    f = os.path.join(DOCS, rel)
+    if not os.path.isfile(f):
+        fail('tilmeldingens side mangler: docs/%s' % rel); continue
+    txt = open(f, encoding='utf-8').read()
+    if re.search(r'<script\b', txt, re.I):
+        fail('docs/%s har et script - tilmeldingens sider har intet' % rel)
+    if re.search(r'document\.cookie|set-cookie', txt, re.I):
+        fail('docs/%s sætter en cookie' % rel)
+    if '<link rel="canonical" href="https://browsermcp.dev/%s"' % rel.replace('index.html', '') not in txt:
+        fail('docs/%s har ikke den rigtige canonical' % rel)
+    if 'name="robots" content="noindex' not in txt:
+        fail('docs/%s er ikke noindex' % rel)
+    if 'https://browsermcp.dev/%s' % rel.replace('index.html', '') in locs:
+        fail('docs/%s står i sitemap.xml, men er noindex' % rel)
+_actions = set()
+for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
+    txt = open(f, encoding='utf-8').read()
+    for form in re.findall(r'<form class="follow"[^>]*>.*?</form>', txt, re.S):
+        navn = os.path.relpath(f, ROOT)
+        _actions.add(re.search(r'action="([^"]*)"', form).group(1))
+        felter = re.findall(r'<input\b[^>]*\bname="([^"]+)"[^>]*>', form)
+        if felter != ['email', 'releases', 'freelance', 'source']:
+            fail('%s: formularens felter er %s, ikke email, releases, freelance, source' % (navn, felter))
+        rel_ = re.search(r'<input\b[^>]*name="releases"[^>]*>', form)
+        if not rel_ or ' required' not in rel_.group(0) or 'checked' in rel_.group(0):
+            fail('%s: J1-krydset (releases) skal være påkrævet og må ikke være sat på forhånd' % navn)
+        fri = re.search(r'<input\b[^>]*name="freelance"[^>]*>', form)
+        if not fri or ' required' in fri.group(0) or 'checked' in fri.group(0):
+            fail('%s: freelance-krydset skal være valgfrit og ikke sat på forhånd' % navn)
+        kilde = re.search(r'name="source" value="([^"]*)"', form)
+        if not kilde or kilde.group(1) not in FOLLOW_KILDER:
+            fail('%s: source er %r, ikke en af %s' % (navn, kilde.group(1) if kilde else None, sorted(FOLLOW_KILDER)))
+        efter_knap = re.sub(r'\s+', ' ', form.split('</button>')[-1].replace('</form>', '')).strip()
+        if efter_knap != '<a class="priv" href="/privacy.html#sign-up">Privacy</a>':
+            fail('%s: under knappen står %r - der må kun stå linket «Privacy» til /privacy.html#sign-up' % (navn, efter_knap[:80]))
+if len(_actions) > 1:
+    fail('formularens modtager er ikke den samme alle steder: %s' % sorted(_actions))
+
 # -----------------------------------------------------------------------------
 if fails:
     print('DOCS GATE: %d failure(s)' % len(fails))
