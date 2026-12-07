@@ -82,6 +82,22 @@
     .stopbar p { margin: 6px 0; font-size: 12px; color: #fecaca; }
     #stopAll { border: 1px solid #f87171; }
     #resumeAll { background: #15803d; color: #fff; }
+    /* Stoetter-trappen (A1-A4): tre kort, hoejst ét ad gangen, set kun naar brugeren selv aabner popuppen. Samme stil som setup- og try-kortene.
+       Kortene laeser den eksisterende handlingslog (actionLog); svarene gemmes lokalt i bmcpStoetter. Intet sendes nogen steder. */
+    .stoetter-card { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #eab308; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .stoetter-card.folg { border-left-color: #22c55e; }
+    .stoetter-card.mac { border-left-color: #3b82f6; }
+    .stoetter-card p { font-size: 11px; line-height: 1.5; color: #94a3b8; margin-bottom: 8px; }
+    .stoetter-card p b { color: #e2e8f0; }
+    .stoetter-card .row { display: flex; gap: 6px; }
+    .stoetter-card .row a, .stoetter-card .row button { flex: 1; margin: 0; padding: 6px; border-radius: 6px; background: #334155; color: #e2e8f0; font-size: 11px; text-align: center; text-decoration: none; border: none; cursor: pointer; width: auto; }
+    .stoetter-card .row a.go { background: #3b82f6; color: #fff; }
+    .stoetter-card .row a:hover, .stoetter-card .row button:hover { background: #475569; }
+    .stoetter-card .row a.go:hover { background: #2563eb; }
+    .stoetter-card .aldrig { display: block; width: 100%; margin: 6px 0 0; padding: 2px; background: none; color: #64748b; font-size: 10px; }
+    .stoetter-card .aldrig:hover { background: none; color: #94a3b8; }
+    .fod { margin-top: 10px; font-size: 10px; color: #94a3b8; text-align: center; }
+    .fod a { color: #cbd5e1; }
     </style>
 </head>
 <body>
@@ -115,6 +131,33 @@
     <button id="resumeAll" hidden>Resume agents</button>
   </div>
   <div class="recording" id="recording" role="status" aria-live="polite" hidden></div>
+
+  <!-- Stoetter-trappen (A1-A3): hoejst ét kort ad gangen. popup.js viser dem ud fra den eksisterende handlingslog og de svar, brugeren selv har givet. -->
+  <div id="stoetter">
+    <div class="stoetter-card" id="kortStjerne" hidden>
+      <p><b>&#9733; Is Browser MCP saving you time?</b> A star on GitHub helps other developers find it.</p>
+      <div class="row">
+        <a class="go" id="stjerneGo" href="https://github.com/agent360dev/browser-mcp" target="_blank" rel="noopener">Star on GitHub</a>
+        <button id="stjerneNu">Not now</button>
+      </div>
+      <button class="aldrig" id="stjerneAldrig">Don't ask again</button>
+    </div>
+    <div class="stoetter-card folg" id="kortFolg" hidden>
+      <p><b>Want to hear what we build next?</b></p>
+      <div class="row">
+        <a class="go" id="folgGo" href="https://browsermcp.dev/follow/#from-popup" target="_blank" rel="noopener">Follow along</a>
+        <button id="folgNej">No thanks</button>
+      </div>
+    </div>
+    <div class="stoetter-card mac" id="kortMac" hidden>
+      <p><b>Control the rest of your Mac too.</b> Computer MCP lets the same agent use your other apps.</p>
+      <div class="row">
+        <a class="go" id="macGo" href="https://computermcp.dev/#recording" target="_blank" rel="noopener">See it work</a>
+        <button id="macNu">Not now</button>
+      </div>
+      <button class="aldrig" id="macAldrig">Don't ask again</button>
+    </div>
+  </div>
 
   <div class="setup" id="setup">
     <p><b>Already registered the server?</b> Then this is normal: the server only takes a port the first time your agent actually uses the browser. Ask it for a screenshot once, and this turns into "Connected".</p>
@@ -162,6 +205,7 @@
 
   <button id="reconnect">Reconnect</button>
   <button id="clearLog" style="margin-top:4px">Clear log</button>
+  <p class="fod" id="fod">Missing something? <a href="https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml" target="_blank" rel="noopener">Make a wish</a> &middot; <a href="https://browsermcp.dev/welcome/" target="_blank" rel="noopener">See what's new</a></p>
 
   <script src="popup.js"></script>
 </body>

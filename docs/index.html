@@ -185,6 +185,18 @@ footer h2{font-size:.9rem;font-weight:600;letter-spacing:0;color:var(--ink);marg
 footer ul{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
 @media (pointer:coarse){.brand,.more,footer a,.nav a{display:inline-flex;align-items:center;min-height:2.75rem}}
 footer a{display:inline-block;padding-block:.35rem;text-decoration:none}footer a:hover{text-decoration:underline;color:var(--ink)}
+/* follow-form */
+.follow{display:grid;gap:.8rem;max-width:26rem;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.2rem;color:var(--ink);font-size:1rem;line-height:1.45}
+.follow label{display:block}
+.follow .f-email span{display:block;font-weight:600;font-size:.95rem;margin-bottom:.3rem}
+.follow input[type=email]{width:100%;min-height:2.75rem;padding:.55rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit}
+.follow .f-ck{display:flex;gap:.6rem;align-items:flex-start;font-size:.9rem;color:var(--muted)}
+.follow .f-ck input{flex:none;width:1.1rem;height:1.1rem;margin-top:.12rem}
+.follow button{justify-self:start;min-height:2.75rem;padding:.6rem 1.3rem;border:0;border-radius:999px;background:var(--ink);color:var(--paper);font:600 1rem var(--sans);cursor:pointer;touch-action:manipulation}
+.follow .priv{justify-self:start;font-size:.85rem;color:var(--muted)}
+/* /follow-form */
+.follow-foot{margin-top:2.25rem}
+.follow-foot h2{margin-bottom:.7rem}
 footer .fb{margin-top:2.25rem;padding-top:1.25rem;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;justify-content:space-between}
 @media (prefers-contrast:more){:root{--line:#8A93A0;--muted:#3A424D}}
 @media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{--line:#7A838F;--muted:#C9CFD8}}
@@ -637,6 +649,18 @@ html:not(.js) #pauselbl{display:none}
       <div><h2>Use it</h2><ul><li><a href="/docs/install-claude-code/">Install</a></li><li><a href="/docs/tools/">Tools</a></li><li><a href="/use-cases/read-2fa-from-gmail/">Read a 2FA code</a></li><li><a href="/privacy.html">Privacy</a></li></ul></div>
       <div><h2>Learn</h2><ul><li><a href="/learn/what-is-an-mcp-server/">What is an MCP server</a></li><li><a href="/learn/model-context-protocol/">Model Context Protocol</a></li><li><a href="/compare/browser-automation-mcp-servers/">Compare servers</a></li><li><a href="/learn/browser-automation-react-forms/">Automating React forms</a></li><li><a href="/learn/check-if-ai-mentions-your-brand/">Check AI mentions</a></li></ul></div>
       <div><h2>Project</h2><ul><li><a href="https://github.com/agent360dev/browser-mcp">GitHub</a></li><li><a href="https://www.npmjs.com/package/@agent360/browser-mcp">npm</a></li><li><a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Chrome Web Store</a></li><li><a href="https://x.com/browsermcp">@browsermcp</a></li></ul></div>
+    </div>
+    <div class="follow-foot"><h2>Follow what we build</h2>
+<!--follow-form source="browsermcp.dev"-->
+<form class="follow" method="post" action="[MODTAGER]">
+<label class="f-email"><span>Email</span><input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
+<label class="f-ck"><input type="checkbox" name="releases" value="1" required><span>[J1]</span></label>
+<label class="f-ck"><input type="checkbox" name="freelance" value="1"><span>[J1-freelance]</span></label>
+<input type="hidden" name="source" value="browsermcp.dev">
+<button type="submit">Follow along</button>
+<a class="priv" href="/privacy.html#sign-up">Privacy</a>
+</form>
+<!--/follow-form-->
     </div>
     <div class="fb"><span>MIT License. Built by <a href="https://agent360.dk" rel="nofollow">Agent360</a>, who also build <a href="https://computermcp.dev" rel="nofollow">Computer MCP</a> for the rest of the Mac and <a href="https://jesperai.com" rel="nofollow">JesperAI</a>. Made by <a href="https://gustavlouv.com/" rel="author">Gustav Louv</a>.</span></div>
   </div>

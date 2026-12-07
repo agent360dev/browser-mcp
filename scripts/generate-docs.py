@@ -28,13 +28,27 @@ JS_V = _noegle('docs.js')
 _KANON = re.compile(r'(?<![\w-])((?:href|src)=")/assets/docs\.(css|js)(?:\?v=[0-9A-Za-z]*)?"')
 def _saet_noegle(t):
     return _KANON.sub(lambda m: '%s/assets/docs.%s?v=%s"' % (m.group(1), m.group(2), CSS_V if m.group(2) == 'css' else JS_V), t)
-for _haand in ('privacy.html', '404.html'):
+# Stoetter-trappen (A2): tilmeldingen. EN skabelon (content/follow-form.html) er kilden til hver kopi af formularen - paa /follow/, i forsidens fod, paa velkomstsiden,
+# i foden af hver genereret side og efter installationsguidens fire trin. Siden er HTML uden script og uden cookie. Kilden til en tilmelding baeres af kopien
+# (browsermcp.dev eller browser-mcp-popup), aldrig af noget, brugeren taster. De haandskrevne sider har en markoer, som generatoren fylder:
+#   <!--follow-form source="browsermcp.dev"--><!--/follow-form-->
+DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
+_FORM = pathlib.Path(DRAFTS, 'follow-form.html').read_text(encoding='utf-8').strip()
+FOLLOW_KILDER = ('browsermcp.dev', 'browser-mcp-popup')   # kontrakten (M09) tillader fire kilder; de to andre hoerer til computermcp.dev
+def follow_form(kilde='browsermcp.dev'):
+    if kilde not in FOLLOW_KILDER:
+        raise ValueError('ukendt kilde til tilmeldingen: %r' % kilde)
+    return _FORM.replace('{{SOURCE}}', kilde)
+_FOLLOW_MAERKE = re.compile(r'(<!--follow-form source="([^"]+)"-->)(.*?)(<!--/follow-form-->)', re.S)
+def _fyld_formularer(t):
+    return _FOLLOW_MAERKE.sub(lambda m: m.group(1) + '\n' + follow_form(m.group(2)) + '\n' + m.group(4), t)
+FOLLOW_SIDER = ('follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html')
+for _haand in ('privacy.html', '404.html') + FOLLOW_SIDER:
     _sti = REPO + _haand
     _t = open(_sti, encoding='utf-8').read()
-    _ny = _saet_noegle(_t)
+    _ny = _fyld_formularer(_saet_noegle(_t))
     if _ny != _t:
         open(_sti, 'w', encoding='utf-8').write(_ny)
-DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
 # 1.34: de offentlige Markdown-filer og forsidens opdateringsafsnit har ogsaa kilder i content/.
 # Kun installationsafsnittet erstattes paa forsiden; versionstal og maalte tal vedligeholdes separat.
 for _navn in ('the-long-version.md', 'llms-install.md'):
@@ -47,7 +61,7 @@ _ny, _antal = re.subn(r'(<h3>Add the Chrome extension</h3>)<p>.*?</p>',
                      lambda m: m.group(1) + _install, _forside.read_text(encoding='utf-8'))
 if _antal != 1:
     raise ValueError('Forsidens installationsafsnit blev ikke fundet entydigt')
-_forside.write_text(_ny, encoding='utf-8')
+_forside.write_text(_fyld_formularer(_ny), encoding='utf-8')
 OG='https://browsermcp.dev/og-image.jpg'
 PAGES=[
  ('browsermcp-docs-install-claude-code.md','Docs','Claude Code','/docs/install-claude-code'),
@@ -554,16 +568,30 @@ def subhero(url, grp, body):
     return ('<header class="subhero">%s<figure class="viz"><div class="bar"><i></i><i></i><i></i><span>%s</span></div><div class="vin">%s</div></figure></header>'
             %(tekst, html.escape(titel), indhold))+rest
 
+def follow_efter_trin(body):
+    # Installationsguidens trin staar under overskriften «... four steps ...» og slutter ved den naeste h2. Formularen staar lige efter det sidste trin
+    # (foer den streg, der skiller afsnittene), saa den, der netop er blevet faerdig, moeder den lige dér. En guide uden det afsnit faar den ikke.
+    m = re.search(r'<h2[^>]*>[^<]*four steps[^<]*</h2>', body, re.I)
+    if not m:
+        raise ValueError('installationsguiden har ikke et afsnit med «four steps» - formularen kan ikke placeres efter det sidste trin')
+    n = re.compile(r'(?:<hr>\s*)*<h2[ >]').search(body, m.end())
+    ind = n.start() if n else len(body)
+    kasse = '<div class="follow-inline"><h2>Follow what we build</h2>' + follow_form() + '</div>'
+    return body[:ind] + kasse + body[ind:]
+
 nfaq=0
 for fn,grp,label,url in LIVE:
     lines=clean_lines(SOURCES[url])
     title=title_of(lines); desc=meta_desc(lines, SOURCES[url]); faq=extract_faq(lines); nfaq+=1 if faq else 0
     body=md_to_html(lines)
     body=subhero(url,grp,body)
+    if url.startswith('/docs/install-'):
+        body=follow_efter_trin(body)
     page='<!doctype html><html lang="en"><head>\n'+head(title,desc,url)+'\n'+jsonld(title,desc,url,grp,faq,git_datoer(fn))+'\n</head><body>'
     # 2/10-2026: samme header som den nye forside (rigtigt logo, skip-link, <main id>, navigation med aria-label).
     page+='<a class="skip" href="#main">Skip to content</a><header class="top"><div class="top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span translate="no">Browser MCP</span></a><nav class="tn" aria-label="Main"><a href="/docs/install-claude-code/">Install</a><a class="opt" href="/compare/browser-automation-mcp-servers/">Compare</a><a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a><a class="star opt" href="https://github.com/agent360dev/browser-mcp">GitHub</a><a class="navcta" href="'+CWS_URL+'" target="_blank" rel="noopener">Add to Chrome</a></nav></div></header>'
     page+='<div class="shell"><main class="content" id="main">'+body+(installer() if url.startswith('/use-cases/') else '')+related(url)+'</main><nav class="side" aria-label="Documentation">'+sidebar(url)+'</nav></div>'
+    page+='<footer class="sitefoot"><div class="sitefoot-in"><h2>Follow what we build</h2>'+follow_form()+'</div></footer>'
     page+='<script src="/assets/docs.js?v=%s"></script></body></html>' % JS_V
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
