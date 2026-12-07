@@ -4,6 +4,15 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
+## 1.36.0 (not released yet)
+
+**The Chrome Web Store hand-over covers the steps where an upload got stuck.** Measured on 7 December 2026 while uploading a
+package in the developer console. The answer now also says that on macOS the file dialog runs in its own process
+(`com.apple.appkit.xpc.openAndSavePanelService`), so its keys go to that process and not to Chrome; that `browser_switch_tab`
+with `bring_to_front` (with the person's consent) brings exactly that tab's window forward for the dialog; that the desktop tool
+should search narrowly, by the window's title, because a search across every Chrome window can run out of time; and that an upload
+the store is still processing two minutes later is not retried in a loop: the agent tells the person instead.
+
 ## 1.35.0 (2026-12-03)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

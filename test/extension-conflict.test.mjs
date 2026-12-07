@@ -617,6 +617,16 @@ test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => 
   // fordi raadet kun naevnte laesning og tryk. Filvaelgeren paa butikkens sider hoerer ogsaa til skrivebords-vaerktoejet.
   assert.match(svar, /browser_upload_file and browser_drop_file cannot attach a file here either/, 'upload paa butikkens sider er ikke naevnt');
   assert.match(svar, /exact path of the file/, 'siger ikke at personen skal have den praecise sti, naar vaerktoejet afviser');
+  // 7/12 kl. 10.4x (Gustav: «gør så browsermcp / computermcp har evnerne … så ikke den går i stå igen»): fire uploads gik i staa
+  // paa ting, raadet ikke naevnte. Filvinduet er sin egen proces paa macOS; Chromes eget kald laegger vinduet forrest; en bred
+  // soegning paa tvaers af Chrome-vinduer loeb ud; og en upload, der bliver i «Behandler …», hjaelper det ikke at gentage.
+  assert.match(svar, /com\.apple\.appkit\.xpc\.openAndSavePanelService: send its keys to that process/,
+    'siger ikke, at filvinduets taster skal til panel-processen (taster til Chrome ramte Chrome selv, 7/12)');
+  assert.match(svar, /browser_switch_tab with bring_to_front true \(with the person's consent, as always\)/,
+    'naevner ikke den vej, der lagde netop fanens vindue forrest (menuvejen spurgte personen to gange, 7/12)');
+  assert.match(svar, /Search narrowly in the desktop tool/, 'advarer ikke mod en bred soegning, der loeber ud foer vinduet');
+  assert.match(svar, /two minutes after it was chosen, stop\. Uploading the same file again did not help/,
+    'siger ikke, at en upload, der bliver haengende, ikke skal gentages i en loekke');
   assert.match(svar, /Do not build a second Chrome profile/,
     'advarer ikke mod netop den omvej vi selv byggede i uger');
 });
