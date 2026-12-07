@@ -417,6 +417,9 @@ function klientEtiket(navn) {
   if (n.includes('gemini')) return 'Gemini';
   return 'Agent';
 }
+// Foer haandtrykket kendes programmet ikke. Saa sendes intet ord, og udvidelsen beholder sit navn i stedet for at kalde
+// gruppen «Agent» et oejeblik (review 7/12).
+function klientOrd() { const v = mcpServer.getClientVersion(); return v ? klientEtiket(v.name) : undefined; }
 // Delta-review 30/11: kan processerne ikke laeses (Windows, ingen ps) og er serveren startet gennem npx, slaas kontakten fra
 // for denne server - ellers efterlod hvert svar en fanegruppe, ingen kan tage op. Se beholdVirker i vagt.js.
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
@@ -1501,7 +1504,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
     conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
-      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientEtiket(mcpServer.getClientVersion()?.name) }));
+      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientOrd() }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,

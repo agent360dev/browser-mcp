@@ -15,9 +15,10 @@ the store is still processing two minutes later is not retried in a loop: the ag
 
 **Tab groups are named after the program that drives them.** The server reads the program's name from the MCP handshake
 (`clientInfo.name`) and sends one word with every command, so a Codex session's group is called "Codex 2" and a Claude Code
-session's "Claude 1"; Kimi, Cursor and Gemini get their own names, and any other program "Agent N". Only those words become a name,
-so a program cannot write its own text on the group, and a name the agent set with `browser_set_group_label` is kept. With a server
-older than 1.36 the groups are called "Claude N" as before. Every default name is reserved: a label like another session's
+session's "Claude 1". The server recognises the name by a part of it (claude, codex, kimi, cursor, gemini); any other program is
+"Agent N". Only those six words travel from the handshake, so a program cannot put its own text on the group through its name, and a
+name the agent set with `browser_set_group_label` is kept. With a server or an extension older than 1.36 the groups are called
+"Claude N" as before. Every default name is reserved: a label like another session's
 "Codex 2" is refused.
 
 ## 1.35.0 (2026-12-03)

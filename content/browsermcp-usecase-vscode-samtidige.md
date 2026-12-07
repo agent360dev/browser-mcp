@@ -20,7 +20,7 @@ Three agents, each with its own MCP server, running against one Chrome:
   ● yellow  Codex 3   - Codex, watching a deploy log
 ```
 
-Three groups in your tab strip, three colours, three numbered names. Each name says which program drives that session: Claude for Claude Code, Codex for Codex (also Kimi, Cursor and Gemini), and Agent for a program Browser MCP does not recognise by name. The number counts sessions. `browser_list_tabs` in the blue session returns blue's tabs. It cannot close green's.
+Three groups in your tab strip, three colours, three numbered names. Each name says which program drives that session: Claude for Claude Code, Codex for Codex, and Agent for a program whose name Browser MCP does not recognise (Kimi, Cursor and Gemini are recognised too). The number counts sessions. `browser_list_tabs` in the blue session returns blue's tabs. It cannot close green's.
 
 And this is the exchange when one session reaches for another's tab:
 

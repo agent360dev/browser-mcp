@@ -168,7 +168,7 @@ test('et ensomt surrogat i selve navnet sendes ikke til Chrome', async () => {
 // Gustav 7/12: «vi burde også opdaterer tab navnene afhægngi af om claude / codex / kimi / agent mv». Serveren laeser programmets
 // navn i MCP-haandtrykket og sender ét ord med hver kommando; udvidelsen saetter det foran nummeret. En server foer 1.36 sender
 // intet ord, og saa skal alt hedde som foer («Claude N») - butikken faar udvidelsen foer npm faar serveren (CLAUDE.md regel 10).
-test('1.36: en ny session hedder efter programmet, og uden programmets ord (server foer 1.36) som foer', () => {
+test('1.36: en ny session hedder efter programmet; uden ord (server foer 1.36) hedder den «Claude N» som foer', () => {
   const u = sele();
   assert.equal(u.hent('getSession')(9877, 222, null, false, 'Codex').label, 'Codex 2');
   assert.equal(u.hent('getSession')(9878, 333, null, false, undefined).label, 'Claude 3', 'en server foer 1.36 giver ikke laengere «Claude N»');
@@ -236,11 +236,26 @@ test('1.36: serveren goer programmets navn til ét ord og sender det med hver ko
     ['cursor-vscode', 'Cursor'], ['gemini-cli', 'Gemini'], ['Visual Studio Code', 'Agent'], [undefined, 'Agent'], ['', 'Agent']]) {
     assert.equal(klientEtiket(navn), ord, `${navn} -> ${klientEtiket(navn)}`);
   }
-  assert.match(kilde, /keepTabs: bane\.medPid \? BEHOLD\.virker : false, klient: klientEtiket\(mcpServer\.getClientVersion\(\)\?\.name\) \}/,
-    'sendelinjen sender ikke programmets ord');
+  assert.match(kilde, /keepTabs: bane\.medPid \? BEHOLD\.virker : false, klient: klientOrd\(\) \}/, 'sendelinjen sender ikke programmets ord');
+  // Review 7/12: foer haandtrykket sendes intet ord (ellers hed gruppen «Agent N» et oejeblik).
+  const ordStart = kilde.indexOf('function klientOrd(');
+  const klientOrd = new Function('klientEtiket', 'mcpServer', `${kilde.slice(ordStart, kilde.indexOf('\n', ordStart))}; return klientOrd;`);
+  assert.equal(klientOrd(klientEtiket, { getClientVersion: () => undefined })(), undefined, 'foer haandtrykket sendes et ord');
+  assert.equal(klientOrd(klientEtiket, { getClientVersion: () => ({ name: 'codex-mcp-client' }) })(), 'Codex');
   // Udvidelsen kender netop de ord, serveren kan sende.
   const ext = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
   const liste = JSON.parse(ext.match(/const KLIENT_NAVNE = (\[[^\]]*\]);/)[1].replace(/'/g, '"'));
   const serverOrd = [...new Set([...kilde.slice(start, i + 1).matchAll(/return '([A-Za-z]+)'/g)].map((m) => m[1]))];
   for (const o of serverOrd) assert.ok(liste.includes(o), `serveren kan sende «${o}», som udvidelsen ikke kender - gruppen ville hedde «Agent»`);
+});
+
+test('1.36 (review 7/12): den raa gendannelse (en fane lukkes, mens workeren sover) beholder programmets navn', async () => {
+  const lager = { sessions: { 9876: { tabIds: [1, 2], activeTabId: 1, groupId: 5, color: 'blue', label: 'Codex 1', klient: 'Codex', egetNavn: false, nummer: 1, pid: 111 } } };
+  const v = indlaesUdvidelse({ svar: husk(lager) });
+  await v.fyr('tabs.onRemoved', 2);              // hydrerSessionerRaat + persistSessions
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(lager.sessions['9876']?.klient, 'Codex', `lageret mistede programmet: ${JSON.stringify(lager.sessions['9876'])}`);
+  const w = indlaesUdvidelse({ svar: husk(lager) });
+  await w.hent('restoreSessions')();
+  assert.equal(w.hent('sessions').get(9876)?.label, 'Codex 1', 'en Codex-gruppe hed «Claude N» efter den raa gendannelse og en genstart');
 });

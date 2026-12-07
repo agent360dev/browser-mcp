@@ -2978,6 +2978,7 @@ async function hydrerSessionerRaat() {
       color: d.color,
       label: d.label,
       egetNavn: d.egetNavn === true,   // #91 (R186): uden den skriver naeste persistSessions maerket som false
+      klient: klientNavn(d.klient),   // 1.36 (review 7/12): samme faelde - uden den skriver naeste persistSessions programmet som null
       nummer: d.nummer ?? null,
       pid: d.pid ?? null,
       keepTabs: d.keepTabs === true,   // #95: samme faelde som egetNavn - uden den skriver naeste persistSessions kontakten som false
