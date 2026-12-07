@@ -99,6 +99,15 @@ test('A4: «Missing something? Make a wish» staar i bunden af popuppen og peger
   assert.match(html, /<a href="https:\/\/browsermcp\.dev\/welcome\/"[^>]*>See what's new<\/a>/, '«See what\'s new» peger ikke paa velkomstsiden');
 });
 
+test('hvert id, som popup.js lytter paa eller skifter, findes praecis én gang i popup.html (DOM-attrappen i proeverne kender ikke html\'en)', () => {
+  const js = laes('extension/popup.js');
+  const blok = js.slice(js.indexOf("const STOETTER_KEY"), js.indexOf('// ── This Chrome profile'));
+  const ider = new Set([...blok.matchAll(/stoetter(?:Lyt|Link)\('(\w+)'/g)].map((m) => m[1]));
+  for (const m of blok.match(/const STOETTER_KORT = \{([^}]*)\}/)[1].matchAll(/:\s*'(\w+)'/g)) ider.add(m[1]);
+  assert.equal(ider.size, 11, `ider i popup.js: ${[...ider]}`);   // 8 knapper/links + 3 kort
+  for (const id of ider) assert.equal((html.match(new RegExp(`\\bid="${id}"`, 'g')) || []).length, 1, `id="${id}" skal staa praecis én gang i popup.html`);
+});
+
 // ── A1: stjernekortet ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('A1: kortet staar ved 25 linjer i loggen og ikke foer (og aldrig mere end ét kort ad gangen)', async () => {
@@ -178,6 +187,21 @@ test('A2: «No thanks» fjerner kortet, og stjerne-kortet kommer ikke tilbage', 
   const igen = aabn({ lager, nu: T0 + 100 * DAG });
   await vent();
   assert.deepEqual(igen.synlige(), [], 'et kort kom tilbage uden at der var 50 nye handlinger (og uden Mac)');
+});
+
+test('A2 -> A3: «No thanks» gemmer sit tidspunkt, og Mac-kortet kommer saa efter 50 NYE linjer - hele vejen fra klikket, ikke fra en forberedt tilstand', async () => {
+  const lager = { actionLog: logAf(30), bmcpStoetter: { stjerne: { svar: 'klik', t: T0 - 60000 } } };
+  const p = aabn({ lager });
+  await vent();
+  p.klik('folgNej');
+  assert.equal(lager.bmcpStoetter.folg.t, T0, 'tidspunktet for «No thanks» blev ikke gemt');
+  const senere = T0 + 2 * DAG;
+  for (const [n, vises] of [[49, false], [50, true]]) {
+    lager.actionLog = logAf(n, senere);   // alle n linjer er nyere end «No thanks»
+    const q = aabn({ lager, nu: senere });
+    await vent();
+    assert.deepEqual(q.synlige(), vises ? ['kortMac'] : [], `${n} nye linjer efter «No thanks»`);
+  }
 });
 
 // ── A3: Computer MCP, kun macOS ──────────────────────────────────────────────────────────────────────────────────────────────────
