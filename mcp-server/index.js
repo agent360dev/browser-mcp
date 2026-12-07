@@ -29,6 +29,38 @@ const PKG_VERSION = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'package.json'), 'utf8')
 ).version;
 
+// Én linje paa stderr, én gang pr. maskine. stdout er JSON-RPC-kanalen og maa ikke roeres.
+// Ingen netvaerkskald og ingen telemetri: der skrives kun en lokal markoerfil. Naeste start
+// ser filen og tier. BROWSER_MCP_NO_HINTS=1 og et sat CI-miljoe slaar den fra foer der skrives.
+const STJERNE_LINJE = '⭐ Browser MCP is free & open source. If it helps you, a star means a lot: https://github.com/agent360dev/browser-mcp\n';
+
+function stjerneConfigDir() {
+  const home = homedir();
+  if (process.platform === 'win32') {
+    const appdata = typeof process.env.APPDATA === 'string' ? process.env.APPDATA.trim() : '';
+    return join(appdata || join(home, 'AppData', 'Roaming'), 'agent360', 'browser-mcp');
+  }
+  if (process.platform === 'darwin') {
+    return join(home, 'Library', 'Application Support', 'agent360', 'browser-mcp');
+  }
+  const xdg = process.env.XDG_CONFIG_HOME;
+  const base = typeof xdg === 'string' && xdg.trim() !== '' ? xdg.trim() : join(home, '.config');
+  return join(base, 'agent360', 'browser-mcp');
+}
+
+function visStjerneHint() {
+  try {
+    if (process.env.CI || process.env.BROWSER_MCP_NO_HINTS === '1') return;
+    const dir = stjerneConfigDir();
+    mkdirSync(dir, { recursive: true });
+    // wx: kun den foerste proces opretter filen. Findes den, kastes der, og linjen udebliver.
+    writeFileSync(join(dir, '.star-hint'), '', { flag: 'wx' });
+    process.stderr.write(STJERNE_LINJE);
+  } catch {
+    // Markoeren findes allerede, eller mappen kan ikke skrives. Serveren skal starte alligevel.
+  }
+}
+
 // ── Auto-update on startup ─────────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -2391,6 +2423,12 @@ function forklarSkaevhed(besked, bane) {
       'behind others, and even on a display that was off.\n' +
       '3. If the tree still has no page content after that, take ONE screenshot of that window, ' +
       'describe what you see, and hand the step to the person - do not guess coordinates.\n\n' +
+      'Uploading a file on these pages (a new package, a store image) is the same case: ' +
+      'browser_upload_file and browser_drop_file cannot attach a file here either. The desktop tool ' +
+      'presses the upload button, and the file is chosen in the operating system\'s file dialog. That ' +
+      'dialog may only be driven with the screen borrowed (measured 7/12: its file list is not readable ' +
+      'from behind); if the desktop tool refuses a step there, give the person the exact path of the ' +
+      'file to pick.\n\n' +
       'Do not build a second Chrome profile with a debugging port to get around this. It does not ' +
       'help: the store blocks the extension, not the browser, and the user is already signed in here.';
   }
@@ -2678,7 +2716,7 @@ async function handleProvideFeedback(args) {
   if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
-    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 2 minutes.');
+    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
   } else if (afvisteGamle && !active) {
     findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
       (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());
@@ -3129,4 +3167,5 @@ process.stdin.on('end', () => gracefulShutdown('stdin closed'));
 
 const transport = new StdioServerTransport();
 await mcpServer.connect(transport);
+visStjerneHint();
 process.stderr.write(`[MCP] Agent360 Browser MCP server running (stdio)\n`);

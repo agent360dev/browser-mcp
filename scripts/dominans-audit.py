@@ -115,7 +115,7 @@ for name, url, was_live in [
     # PulseMCP tilfoejet 7/9: den eneste kanal hvor vi kan se et faktisk trafiktal.
     ("PulseMCP",       "https://www.pulsemcp.com/servers/agent360dk-browser",    True),
     ("mcpservers.org", "https://mcpservers.org/servers/agent360dk/browser-mcp", True),
-    ("Glama",          "https://glama.ai/mcp/servers/Agent360dk/browser-mcp",    False),
+    ("Glama",          "https://glama.ai/mcp/servers/agent360dev/browser-mcp",    False),
     ("Smithery",       "https://smithery.ai/server/@Agent360dk/browser-mcp",     False),
     # Tilfoejet 19/9: her fandt vi juli-teksten. En listning vi ikke maaler, kan sige hvad som helst.
     ("mcp.so",         "https://mcp.so/server/browser-mcp/Agent360dk",           True),

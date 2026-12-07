@@ -1,7 +1,7 @@
 # Changelog
 
 Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" in the Chrome Web Store).
-Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/Agent360dk/browser-mcp/releases).
+Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
 ## 1.36.0 (not released yet)
@@ -32,7 +32,7 @@ Command to launch `npx`, Arguments `@agent360/browser-mcp@latest`). When `codex 
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
 server knows, and the server proves it back, before the server sends it a single command; a program that merely answers on a port in
-9876-9895 no longer gets one. The first time, the agent's answer is `pairing-needed` with a code (12 characters, good for 2 minutes
+9876-9895 no longer gets one. The first time, the agent's answer is `pairing-needed` with a code (12 characters, good for 10 minutes
 and once; asking again gives the same code) that the user pastes in the extension; after that every connection is a challenge and a
 reply with the port in the proof, and the keys live in `~/.browser-mcp/pairing` (one file per Chrome profile, `0600`, never uploaded
 or overwritten by the agent). An extension that cannot pair yet is still served, with a warning in every answer, until the machine has
@@ -251,6 +251,12 @@ it instead of choosing anew. When the chat drives no installation yet, the parti
 one named installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is
 created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
 choice.
+
+**On a Chrome Web Store page the error hands the step over instead of only refusing.** Chrome lets no extension script the
+store or its developer console, and the agent used to get Chrome's five words "The extensions gallery cannot be scripted." raw.
+The answer now says what still works from here (`browser_navigate`, `browser_list_tabs`, `browser_switch_tab`), that a
+desktop-level tool such as Computer MCP is not an extension and can take the page over, how it finds the right window, and that
+uploading a file there (a new package, a store image) also goes through that tool and the operating system's file dialog.
 
 **For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
 server works with the 1.34 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so

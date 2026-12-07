@@ -164,7 +164,7 @@ const PAIR_TEXT = {
   'sendt': 'Checking the code...',
   'forkert-kode': 'That code did not match. Check that you copied all of it from your agent, then paste it again.',
   'no-code': 'That program has no code ready right now. Ask your agent to use the browser again, then paste the new code.',
-  'code-expired': 'That code has expired (codes last 2 minutes). Ask your agent for a new one.',
+  'code-expired': 'That code has expired (codes last 10 minutes). Ask your agent for a new one.',
   'code-used': 'That code is used up. If you did not use it yourself, ask your agent for a new one.',
   'store-failed': 'The program could not save the pairing on this computer, so nothing was paired. Check that your home folder can be written to, then try again.',
   'kvittering-forkert': 'The program\'s answer to the pairing did not hold, so nothing was paired.',

@@ -613,6 +613,10 @@ test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => 
   assert.match(svar, /Read again/, 'beder ikke agenten laese igen, mens Chrome bygger traeet (3-15 s, maalt 5/11)');
   assert.doesNotMatch(svar, /to the front first/, 'beder stadig agenten tage skaermen - fejldiagnosen fra 4/11');
   assert.match(svar, /hand the step to the person/, 'gaetter stadig koordinater i stedet for at give trinnet til personen');
+  // 7/12 (Gustav: «husk computermcp kan tage over hvor browsermcp ikke kan naa»): upload af en pakke i konsollen gik i staa,
+  // fordi raadet kun naevnte laesning og tryk. Filvaelgeren paa butikkens sider hoerer ogsaa til skrivebords-vaerktoejet.
+  assert.match(svar, /browser_upload_file and browser_drop_file cannot attach a file here either/, 'upload paa butikkens sider er ikke naevnt');
+  assert.match(svar, /exact path of the file/, 'siger ikke at personen skal have den praecise sti, naar vaerktoejet afviser');
   assert.match(svar, /Do not build a second Chrome profile/,
     'advarer ikke mod netop den omvej vi selv byggede i uger');
 });
