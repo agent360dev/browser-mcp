@@ -187,7 +187,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spaerre-log
+          # 8/12 (panelet, kandidat-10): i npm foerst kalder udgivelsen spaerren to gange i SAMME koersel («spaerre» og
+          # «spaerre-butik»). Et artefaktnavn findes kun én gang pr. koersel, saa den sidste upload fejlede og tog sit job
+          # med - og «udgiv» kraever begge groenne. Butikskoerslen faar derfor sit eget navn. Fjernes med undtagelsen i 1.36.
+          name: spaerre-log${{ inputs.udvidelse_fra_butik != '' && '-butik' || '' }}
           path: |
             spaerre.log
             aerlighed.log

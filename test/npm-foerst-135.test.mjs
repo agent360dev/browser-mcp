@@ -307,6 +307,25 @@ test('betingelse 4: «spaerre-butik» koerer spaerre.yml mod butikkens version p
   assert.match(job('registry'), /if: \$\{\{ !cancelled\(\) && needs\.udgiv\.result == 'success'/);
 });
 
+// 8/12 (panelet, kandidat-10, B1): begge spaerrer koerer i samme koersel, og et artefaktnavn findes kun én gang pr. koersel.
+// Med samme navn fejler den sidste upload («an artifact with this name already exists»), dens job bliver roedt, og «udgiv»
+// starter aldrig. Proeven regner navnet ud for de to kald, som udgivelse.yml laver, og for PR'en og den daglige koersel.
+test('betingelse 4: de to spaerrer i samme koersel gemmer loggen under hvert sit navn', () => {
+  const t = sp();
+  const navne = [...t.matchAll(/uses: actions\/upload-artifact@[^\n]*\n        with:\n(?:          #[^\n]*\n)*          name: ([^\n]+)\n/g)].map((m) => m[1]);
+  assert.equal(navne.length, 1, `spaerre.yml skal gemme loggen ét sted, fandt ${navne.length}`);
+  const udtryk = navne[0];
+  // GitHubs udtryk for netop denne form: «a != '' && 'x' || ''» giver 'x', naar a er sat, ellers ''.
+  const m = udtryk.match(/^spaerre-log\$\{\{ inputs\.udvidelse_fra_butik != '' && '([a-z-]+)' \|\| '' \}\}$/);
+  assert.ok(m, `artefaktnavnet afhaenger ikke af udvidelse_fra_butik: ${udtryk}`);
+  const navn = (butik) => `spaerre-log${butik !== '' ? m[1] : ''}`;
+  const butik = (job('spaerre-butik').match(/\n      udvidelse_fra_butik: (.*)\n/) || [])[1];
+  assert.ok(butik, '«spaerre-butik» sender ikke udvidelse_fra_butik');
+  assert.doesNotMatch(job('spaerre'), /udvidelse_fra_butik/, '«spaerre» skal teste repoets udvidelse');
+  assert.notEqual(navn('1.34.0'), navn(''), 'de to kald i samme koersel faar samme artefaktnavn');
+  assert.equal(navn(''), 'spaerre-log', 'PR-spaerren og den daglige koersel skal beholde det gamle navn');
+});
+
 test('betingelse 4+5: «udgiv» sender --skip-cws og de to flag i npm foerst, og intet nyt i en almindelig udgivelse', { skip: POSIX }, () => {
   const m = wf().match(/- name: udgivelses-scriptet\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n\n/);
   assert.ok(m, 'udgivelses-trinnets run-blok blev ikke fundet');
