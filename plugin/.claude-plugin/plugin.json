@@ -1,0 +1,20 @@
+{
+  "name": "browser-mcp",
+  "displayName": "Agent360 Browser MCP",
+  "version": "1.33.0",
+  "description": "Drive the Chrome you are already signed into. It can stop and ask you for a 2FA code, a CAPTCHA, or a choice only you can make.",
+  "author": {
+    "name": "Agent360",
+    "url": "https://browsermcp.dev"
+  },
+  "homepage": "https://browsermcp.dev",
+  "repository": "https://github.com/agent360dev/browser-mcp",
+  "license": "MIT",
+  "keywords": ["browser", "chrome", "mcp", "2fa", "captcha"],
+  "mcpServers": {
+    "browser-mcp": {
+      "command": "npx",
+      "args": ["-y", "@agent360/browser-mcp@latest"]
+    }
+  }
+}
