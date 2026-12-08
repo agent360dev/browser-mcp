@@ -139,3 +139,11 @@ test('trin 1 og resten af scriptet skriver ikke i plugin-mappen - kun --plugin-p
   assert.ok(liste, 'JSON_FILES blev ikke fundet');
   for (const f of FILER) assert.ok(!liste[1].split(/\s+/).includes(f), `${f} staar i JSON_FILES - trin 1 (--prepare) ville haeve pinnen foer npm`);
 });
+
+// ── Delta-review 8/12 (D4): hovedet maa ikke love «dry-run», naar to tilstande skriver ─────────────────────────────────────────────
+test('hovedet i scriptet naevner, at --prepare og --plugin-pin skriver og committer uden --ship, lige efter «SAFE BY DEFAULT»', () => {
+  const hoved = script().split('\n').slice(0, 60).join('\n');
+  const m = hoved.match(/^# SAFE BY DEFAULT: runs as a DRY-RUN unless you pass --ship\.\n# EXCEPTION: ([^\n]*)$/m);
+  assert.ok(m, 'der staar ingen EXCEPTION-linje lige efter «SAFE BY DEFAULT»');
+  assert.ok(m[1].includes('--plugin-pin') && m[1].includes('--prepare') && /without --ship/.test(m[1]), `undtagelsen er ikke fuld: ${m[1]}`);
+});

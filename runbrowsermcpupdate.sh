@@ -25,6 +25,7 @@
 #                      version in .mcp.json and mcp.json), on a branch, committed, then a PR (8/12-2026, review F4)
 #
 # SAFE BY DEFAULT: runs as a DRY-RUN unless you pass --ship.
+# EXCEPTION: --prepare and --plugin-pin write and commit locally without --ship (no push, no publish; there is no preview first).
 #
 # Usage:
 #   ./runbrowsermcpupdate.sh 1.23.0            # dry-run: show the full plan, change nothing
