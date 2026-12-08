@@ -218,7 +218,8 @@ if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi
 # alle commits; uden mappe er der ingen pin at tjekke. test/plugin-pin-efter-npm.test.mjs koerer den mod en npm der siger ja/nej.
 # 8/12-2026 (review R2/R3): vagten skelner aegte E404 («versionen findes ikke») fra alt andet (npm mangler, intet net, E401 fra en gammel
 # noegle) og stopper i begge tilfaelde, men med den rigtige aarsag og npm's foerste fejllinje. Pins laeses linje for linje med globbing
-# slukket, saa en pin som «*» aldrig udvides til filnavne.
+# slukket, saa en pin som «*» aldrig udvides til filnavne. npm faar /dev/null som stdin (review N2, 8/12): ellers arver den loekkens
+# liste, og en npm, der laeser stdin, ville sluge de resterende pins, saa vagten svarede ja uden at have spurgt om dem.
 plugin_pin_er_paa_npm() {
   local mappe="plugins/agent360-browser-mcp" f pins pin svar sete=" " fejlfil="" fejl="" npmkode=0 forste="" linje="" stop=""
   local re404='npm (error|ERR!) code E404' refejl='^npm (error|ERR!) '
@@ -239,7 +240,7 @@ plugin_pin_er_paa_npm() {
       sete="${sete}${pin} "
       # npm's stderr gemmes for sig (ikke blandet ind i svaret): en advarsel eller opdateringsnotits maa ikke goere et ja til et nej.
       fejlfil="$(mktemp "${TMPDIR:-/tmp}/plugin-pin-npm.XXXXXX" 2>/dev/null)" || fejlfil=""
-      svar="$(npm view "@agent360/browser-mcp@${pin}" version 2>"${fejlfil:-/dev/null}")" && npmkode=0 || npmkode=$?
+      svar="$(npm view "@agent360/browser-mcp@${pin}" version 2>"${fejlfil:-/dev/null}" </dev/null)" && npmkode=0 || npmkode=$?
       fejl=""; if [[ -n "$fejlfil" ]]; then fejl="$(cat "$fejlfil")"; rm -f "$fejlfil"; fi
       if [[ "$npmkode" != 0 && ! "$fejl" =~ $re404 ]]; then
         forste=""

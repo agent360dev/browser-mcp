@@ -65,6 +65,8 @@ echo "npm notice New major version of npm available!" >&2
 printf '%s\\n' "\${NPM_SVAR-}"
 exit 0
 `;
+// Som NPM_ATTRAP, men den laeser stdin til ende foer den svarer (en npm-version eller indpakning, der laeser stdin). Review N2 8/12.
+const NPM_ATTRAP_STDIN = NPM_ATTRAP.replace('echo "$*" >> "$(dirname "$0")/kaldt"\n', 'echo "$*" >> "$(dirname "$0")/kaldt"\ncat >/dev/null\n');
 // Alt gaar til den rigtige node, undtagen `node --test` (scriptets test-gate): den stopper, saa en pre-flight-proeve ikke koerer hele udgivelsen.
 const NODE_ATTRAP = `#!/bin/bash
 if [[ "\${1:-}" == "--test" ]]; then echo "ATTRAP: test-gaten stopper her" >&2; exit 1; fi
@@ -377,6 +379,21 @@ test('R3: globbing er slaaet til igen, naar vagten er forbi - ved et ja, et stop
   assert.match(nej.ud, /WARN: plugin-mappens pin @agent360\/browser-mcp@\* .* er ikke paa npm .*\(dry-run: continuing\)/, nej.ud);
   assert.match(nej.ud, /EFTER-VAGTEN/, nej.ud);
   assert.doesNotMatch(nej.ud, /GLOB-SLUKKET/, `vagten (stop i proevekoersel) efterlod globbing slukket:\n${nej.ud}`);
+});
+
+// ── Opus-review 8/12 (N2): npm faar ikke loekkens liste som stdin ───────────────────────────────────────────────────────────────
+// MAALT af reviewet med en attrap: uden </dev/null slugte en npm, der laeser stdin, de resterende pins i filen, og vagten sagde ja.
+test('N2: to pins i .mcp.json og en npm, der laeser stdin -> npm spoerges om begge, og vagten stopper paa den, npm ikke har', { skip: MAA_KOERE }, () => {
+  const ANDEN = '1.34.7';
+  const mcpJson = JSON.stringify({ mcpServers: {
+    'browser-mcp': { command: 'npx', args: ['-y', `@agent360/browser-mcp@${PIN_I_MAPPEN}`] },
+    'browser-mcp-2': { command: 'npx', args: ['-y', `@agent360/browser-mcp@${ANDEN}`] },
+  } }, null, 2) + '\n';
+  assert.ok(NPM_ATTRAP_STDIN.includes('cat >/dev/null'), 'attrappen laeser ikke stdin');
+  const u = koerVagt({ ship: 1, npmHar: PIN_I_MAPPEN, opsaetning: { mcpJson, attrap: NPM_ATTRAP_STDIN } });
+  assert.notEqual(u.kode, 0, `vagten sagde ja, skoent npm ikke har ${ANDEN}:\n${u.ud}`);
+  assert.match(u.ud, new RegExp(`DIE: plugin-mappens pin @agent360/browser-mcp@${ANDEN.replaceAll('.', '\\.')} \\(plugins/agent360-browser-mcp/\\.mcp\\.json\\) er ikke paa npm`), u.ud);
+  assert.deepEqual(pinKald(u), [`view @agent360/browser-mcp@${PIN_I_MAPPEN} version`, `view @agent360/browser-mcp@${ANDEN} version`], u.npmKaldt);
 });
 
 // ── Opus-review 8/12 (R4): de tre gate-veje, der ikke er R2's npm-fejl, KOERES - ikke kun talt i strukturproeven ──────────────────
