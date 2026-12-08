@@ -65,6 +65,13 @@
     .ident p { font-size: 10px; line-height: 1.5; color: #94a3b8; margin-top: 6px; }
     .ident code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2e8f0; }
     .ident .fejl { color: #f59e0b; }
+    /* One line after the first successful connection. Dismissal lives in chrome.storage.local. */
+    .star { display: none; position: relative; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px 28px 8px 10px; margin-bottom: 8px; }
+    .star.show { display: block; }
+    .star p { font-size: 11px; line-height: 1.45; color: #94a3b8; margin: 0; }
+    .star a { color: #93c5fd; }
+    .star button { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; margin: 0; padding: 0; background: transparent; color: #94a3b8; font-size: 16px; line-height: 20px; }
+    .star button:hover { background: transparent; color: #e2e8f0; }
     </style>
 </head>
 <body>
@@ -73,6 +80,11 @@
   <div class="status">
     <div class="dot off" id="dot"></div>
     <span class="label" id="label">Checking…</span>
+  </div>
+
+  <div class="star" id="starHint">
+    <p>Browser MCP is free and open source. <a id="starLink" href="https://github.com/agent360dev/browser-mcp?ref=popup" target="_blank" rel="noopener">A GitHub star helps others find it.</a></p>
+    <button id="dismissStar" type="button" aria-label="Dismiss">×</button>
   </div>
 
   <div class="setup" id="setup">
