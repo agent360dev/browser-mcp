@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,12 +99,43 @@ test('spaerre.yml saetter det udgivne EFTER nulstillingen og kun fra hent-trinne
   const saet = wf.indexOf('export BMCP_SERVER_INDEX="$UDGIVET_SERVER"');
   const koer = wf.indexOf('node scripts/flow-isoleret.mjs --spaerre');
   assert.ok(nul > 0 && saet > nul && koer > saet, 'det udgivne skal saettes efter flow_nulstil_arv og foer spaerren');
-  // 3/12 (1.35-undtagelsen): inputtene afgoer det, ikke github.event_name (i et kaldt workflow er det kalderens). Ved PR, den daglige og en
-  // almindelig udgivelse er begge tomme: workflow_call har kun udvidelse_fra_butik, med '' som standard.
+  // Inputtene afgoer det, ikke github.event_name (i et kaldt workflow er det kalderens). Kun haandkoerslen har felterne; ved PR, den
+  // daglige og udgivelsen (workflow_call) er begge tomme. 8/12 (1.36): 1.35-undtagelsens udvidelse_fra_butik i workflow_call er fjernet.
   assert.match(wf, /if: \$\{\{ inputs\.udvidelse_fra_butik != '' \|\| inputs\.server_fra_npm != '' \}\}/, 'hent-trinnet koerer ogsaa ved PR og udgivelse');
   const kald = wf.slice(wf.indexOf('  workflow_call:'), wf.indexOf('  pull_request:'));
   assert.doesNotMatch(kald, /server_fra_npm/, 'en udgivelse maa ikke kunne bytte serveren ud med npm-serveren');
-  assert.match(kald, /udvidelse_fra_butik:\n[^\n]*\n\s+type: string\n\s+default: ''/, 'workflow_call-inputtet er ikke tomt som standard');
+  assert.doesNotMatch(kald, /udvidelse_fra_butik/, 'en udgivelse maa ikke kunne bytte udvidelsen ud med butikkens');
+});
+
+// 3/12, flyttet hertil fra test/npm-foerst-135.test.mjs 8/12, da 1.35-undtagelsen blev fjernet: vagten beskytter stadig haandkoerslen.
+test('spaerre.yml: en bestilt butiksudvidelse, som hent-trinnet ikke leverede, er roed - repoets udvidelse maales ikke i stedet', () => {
+  const wf = readFileSync(join(rod, '.github/workflows/spaerre.yml'), 'utf8');
+  const trin = spaerretrin(wf);
+  assert.match(trin, /\n          BESTILT_UDVIDELSE: \$\{\{ inputs\.udvidelse_fra_butik \}\}\n/, 'spaerretrinnet ved ikke, hvilken butiksudvidelse der blev bestilt');
+  const run = trin.slice(trin.indexOf('run: |') + 'run: |'.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+  const d = mkdtempSync(join(tmpdir(), 'spaerre-bestilt-'));
+  try {
+    mkdirSync(join(d, 'scripts')); mkdirSync(join(d, 'shim'));
+    writeFileSync(join(d, 'scripts/flow-daekning.sh'), readFileSync(join(rod, 'scripts/flow-daekning.sh'), 'utf8'));
+    // Et falsk `node`: noterer at flowet koerte og melder den udvidelse, BMCP_UDVIDELSE_KILDE peger paa.
+    writeFileSync(join(d, 'shim/node'), `#!/bin/bash\necho koert >> "${join(d, 'node-kaldt')}"\n`
+      + 'echo "MAALT-UDVIDELSE: ${BMCP_UDVIDELSE_KILDE:-repoets}"\necho "DAEKNING: 40/40 vaerktoejer beroert · 52 OK · 0 FEJL · 0 SPRUNGET"\n');
+    execFileSync('chmod', ['+x', join(d, 'shim/node')]);
+    const koer = (env) => {
+      rmSync(join(d, 'node-kaldt'), { force: true });
+      const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], { cwd: d, encoding: 'utf8',
+        env: { PATH: `${join(d, 'shim')}:${process.env.PATH}`, ...env } });
+      return { status: r.status, ud: r.stdout + r.stderr, koert: existsSync(join(d, 'node-kaldt')) };
+    };
+    const ikkeHentet = koer({ BESTILT_UDVIDELSE: '1.33.0', UDGIVET_UDVIDELSE: '' });
+    assert.notEqual(ikkeHentet.status, 0, 'en bestilt butiksudvidelse, som ikke blev hentet, blev til en maaling af repoets');
+    assert.equal(ikkeHentet.koert, false, 'flowet koerte, selv om butikkens udvidelse ikke blev hentet');
+    const hentet = koer({ BESTILT_UDVIDELSE: '1.33.0', UDGIVET_UDVIDELSE: '/runner/udgivet/udvidelse' });
+    assert.equal(hentet.status, 0, hentet.ud);
+    assert.equal(hentet.koert, true, 'kalibrering: flowet koerte ikke med den hentede butiksudvidelse');
+    const almindelig = koer({});
+    assert.equal(almindelig.status, 0, almindelig.ud);
+  } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
 // 30/11: butikkens pakke hentes med curl foerst (HTTP/2) og urllib som reserve; urllib fik timeout fra Gustavs Mac.

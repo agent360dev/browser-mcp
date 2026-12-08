@@ -54,6 +54,9 @@ nothing is sent. The popup's footer links to "Make a wish" (a GitHub issue templ
 required and one optional. It is plain HTML, without a script or a cookie, and its "Privacy" link goes to a new section of the
 privacy page, "Email sign-up". The software itself still collects nothing.
 
+**The release goes store first again, with no exception.** The route that let 1.35.0 alone reach npm before the Chrome Web Store
+had its extension is gone from the release script and the release workflow.
+
 ## 1.35.0 (2026-12-03)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

@@ -7,6 +7,7 @@
  *   - «udvidelse_fra_butik» i spaerre.yml's workflow_call (workflow_dispatch beholder sit eget felt af samme navn)
  * Paa 1.34/1.35 er den groen, og den bliver groen igen, saa snart maerkerne er fjernet - den er ikke en vagt, der staar roed for evigt.
  * Proeven er en fil for sig, saa den kan koeres paa en midlertidig kopi med en anden version (mutationsbeviset).
+ * 8/12: maerkerne er fjernet paa 1.36-grenen, foer versionen er loeftet. Kalibreringen viser det derfor paa en attrap, ikke paa repoet.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,12 +18,12 @@ import { fileURLToPath } from 'node:url';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (f) => readFileSync(join(rod, f), 'utf8');
 
-/** De filer, der stadig baerer undtagelsen. */
-function rester() {
+/** De filer, der stadig baerer undtagelsen. `laesFil` er repoets filer; kalibreringen giver en attrap. */
+function rester(laesFil = laes) {
   const fund = [];
-  if (laes('runbrowsermcpupdate.sh').includes('NPM-FOERST')) fund.push('runbrowsermcpupdate.sh (NPM-FOERST)');
-  if (laes('.github/workflows/udgivelse.yml').includes('npm_foerst_version')) fund.push('.github/workflows/udgivelse.yml (npm_foerst_version)');
-  const sp = laes('.github/workflows/spaerre.yml');
+  if (laesFil('runbrowsermcpupdate.sh').includes('NPM-FOERST')) fund.push('runbrowsermcpupdate.sh (NPM-FOERST)');
+  if (laesFil('.github/workflows/udgivelse.yml').includes('npm_foerst_version')) fund.push('.github/workflows/udgivelse.yml (npm_foerst_version)');
+  const sp = laesFil('.github/workflows/spaerre.yml');
   const a = sp.indexOf('\n  workflow_call:');
   assert.ok(a > -1, 'spaerre.yml har intet workflow_call - snubletraaden kan ikke se, om undtagelsen er fjernet');
   const naeste = sp.slice(a + 1).search(/\n  [a-z_]+:|\n[a-z]/);
@@ -47,10 +48,18 @@ test('snubletraad: npm-foerst-undtagelsen (raekke 44) er fjernet, naar versionen
     + 'test/hent-udgivet.test.mjs og test/udgivelse-isolation.test.mjs (se # <<NPM-FOERST-VAGT i runbrowsermcpupdate.sh).');
 });
 
-test('snubletraad (kalibrering): versionsgraensen ligger ved 1.36.0, og foer 1.36 finder den alle tre maerker', () => {
+test('snubletraad (kalibrering): versionsgraensen ligger ved 1.36.0, og den finder alle tre maerker', () => {
   for (const v of ['1.34.0', '1.35.0', '1.35.9', '0.99.0']) assert.equal(mindst136(v), false, v);
   for (const v of ['1.36.0', '1.36.1', '1.40.0', '2.0.0']) assert.equal(mindst136(v), true, v);
-  // Foer 1.36 skal undtagelsen vaere der, ellers kan snubletraaden ikke vise, at den ser den. Fra 1.36 gaelder kun proeven ovenfor.
-  if (mindst136(JSON.parse(laes('mcp-server/package.json')).version)) return;
-  assert.equal(rester().length, 3, 'snubletraaden ser ikke alle tre maerker - den ville aldrig fyre: ' + rester().join(', '));
+  // 8/12: repoet har ikke laengere maerkerne (fjernet paa 1.36-grenen), saa en attrap viser, at snubletraaden ser hvert af dem,
+  // og at workflow_dispatch' eget felt udvidelse_fra_butik ikke taeller med.
+  const felt = "      udvidelse_fra_butik:\n        type: string\n        default: ''\n";
+  const spaerre = (kald) => `on:\n  workflow_dispatch:\n    inputs:\n${felt}  workflow_call:\n    inputs:\n      ref:\n        type: string\n${kald}  pull_request:\n\njobs:\n`;
+  const attrap = (filer) => (f) => filer[f];
+  const med = rester(attrap({ 'runbrowsermcpupdate.sh': '# <<NPM-FOERST-VAGT\n', '.github/workflows/udgivelse.yml': '      npm_foerst_version:\n',
+    '.github/workflows/spaerre.yml': spaerre(felt) }));
+  assert.equal(med.length, 3, 'snubletraaden ser ikke alle tre maerker - den ville aldrig fyre: ' + med.join(', '));
+  const uden = rester(attrap({ 'runbrowsermcpupdate.sh': '# <<PLUGIN-PIN\n', '.github/workflows/udgivelse.yml': '      butik_klar:\n',
+    '.github/workflows/spaerre.yml': spaerre('') }));
+  assert.deepEqual(uden, [], 'snubletraaden taeller workflow_dispatch\' felt med - den ville aldrig blive groen igen');
 });
