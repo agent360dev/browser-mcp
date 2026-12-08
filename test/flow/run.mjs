@@ -15,7 +15,7 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
-import { laesSvar, udledUndtagelse, godtagNej, kodefiler } from './svar.mjs';
+import { laesSvar, udledUndtagelse, godtagNej, kodefiler, standardOrd } from './svar.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
@@ -186,7 +186,7 @@ const raaKald = async (navn, args = {}, ms) => {
 const fanesskiftFejl = [];
 // MAALT 13/9: spaerren var groen i én koersel og roed i den naeste med PRAECIS samme kode.
 // Aarsagen var ikke koden og ikke to skaerme: fire agenter delte den samme Chrome (portene
-// 9876-9879 optaget, fanegrupperne Claude 1-4). Museskridtene kraever at proevens fane er den
+// 9876-9879 optaget, fanegrupperne hed dengang Claude 1-4, foer 1.36 navngav efter programmet). Museskridtene kraever at proevens fane er den
 // viste, og en anden chats `switch_tab` stjaeler forgrunden midt i koerslen. En maaling under
 // de forhold er ugyldig, og en ugyldig maaling maa ikke se ud som et resultat.
 async function andreAgenter() {
@@ -322,6 +322,14 @@ try {
     console.log(u.linje);
   }
   console.log(`\nServeren udstiller ${alle.length} vaerktoejer. Fixture: ${BASE}\n`);
+  // 1.36 (delta-review 8/12, D1): standardnavnet er «<ord> N», og ordet afhaenger af, hvad der maales (se standardOrd i svar.mjs). Kandidatens
+  // egen server og udvidelse SKAL give «Agent N» (flowets klient hedder «flow») - det er beviset for, at ordet naar frem gennem broen.
+  const STANDARDORD = standardOrd({
+    udgivetUdvidelse: process.env.BMCP_UDVIDELSE_KILDE
+      ? (() => { try { return JSON.parse(readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8')).version || ''; } catch { return ''; } })()
+      : null,
+    udgivetServer: process.env.BMCP_SERVER_INDEX ? (SERVER_VERSION || '') : null });
+  console.log(`GRUPPENAVN-FORVENTET: «${STANDARDORD} N» (udvidelse ${process.env.BMCP_UDVIDELSE_KILDE || 'repoets'} · server ${process.env.BMCP_SERVER_INDEX || 'repoets'})`);
 
   // ── Bed om browseren FOER der ventes paa den (MAALT 7/9) ──────────────────
   //
@@ -581,7 +589,7 @@ try {
     const l = await kald('browser_list_tabs', {});
     skalVaere(l.data?.session === 'Flow - gruppenavn' && l.data?.color === 'cyan', `list_tabs siger ${l.data?.session}/${l.data?.color}`);
     const t = await kald('browser_set_group_label', { label: '' });
-    skalVaere(/^Claude \d+$/.test(t.data?.label || ''), `et tomt navn gav ikke standardnavnet: ${t.tekst.slice(0, 200)}`);
+    skalVaere(new RegExp(`^${STANDARDORD} \\d+$`).test(t.data?.label || ''), `et tomt navn gav ikke standardnavnet «${STANDARDORD} N»: ${t.tekst.slice(0, 200)}`);
   });
   await proev('browser_get_new_tab', 'finder en nyaabnet fane', async () => {
     await kald('browser_navigate', { url: BASE + '/#to', new_tab: true });

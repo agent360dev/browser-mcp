@@ -121,3 +121,26 @@ export function kodefiler(offscreenKilde) {
   if (!m) throw new Error('udvidelsens offscreen.js har ingen KODEFILER - aftrykket kan ikke tages som udvidelsen selv tager det');
   return [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]);
 }
+
+// ── Standardnavnet paa en sessions fanegruppe (1.36) ─────────────────────────────────────────────────────────────────────────────
+//
+// Delta-review 8/12 (D1): flowet krævede «Claude N», men 1.36 navngiver efter programmet. Flowets MCP-klient hedder «flow»
+// (clientInfo i run.mjs), serveren goer et ukendt navn til «Agent» (mcp-server/index.js, klientEtiket) og sender ordet med hver kommando,
+// og broen (extension/offscreen.js) skal sende det videre til baggrunden, der bruger det i navnet. Mangler ET led, hedder gruppen
+// «Claude N» som foer 1.36. Derfor afgoer flowet ordet af, hvad der MAALES - det accepterer aldrig begge:
+//  · kandidatens egen server og egen udvidelse (ingen BMCP_SERVER_INDEX, ingen BMCP_UDVIDELSE_KILDE) SKAL give «Agent N». Det er flowets
+//    bevis i ægte Chrome for, at ordet naar frem gennem broen (F1). Giver den «Claude N», er broen eller baggrunden brudt, og flowet er roedt.
+//  · en UDGIVET udvidelse eller server (butikkens, npm's) kender ordet fra og med 1.36.0. En aeldre giver «Claude N».
+
+/** Foerste udgivne version, hvor serveren sender programmets ord, og udvidelsens bro bærer det videre. */
+export const ORDET_KOM_I = '1.36.0';
+
+/**
+ * Ordet foran nummeret i en sessions standardnavn. Begge felter er versionen af en UDGIVET udvidelse/server, der maales, eller null,
+ * naar det er kandidatens egen kode i repoet (den kender ordet, og det er netop det, flowet skal bevise). Er en udgivet version tom eller
+ * ulaeselig, regnes den for aeldre (saa er svaret «Claude»).
+ */
+export function standardOrd({ udgivetUdvidelse, udgivetServer }) {
+  const kenderOrdet = (v) => v === null || sammenlign(v, ORDET_KOM_I) >= 0;
+  return kenderOrdet(udgivetUdvidelse) && kenderOrdet(udgivetServer) ? 'Agent' : 'Claude';
+}
