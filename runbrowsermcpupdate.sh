@@ -216,9 +216,13 @@ if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi
 # spoerger npm om HVER pin i plugin-mappens to npx-filer (.mcp.json og mcp.json) og stopper, hvis svaret ikke er netop pinnen. Den
 # koeres i pre-flight, og gate() goer den til et stop i --prepare og --ship (en proevekoersel advarer kun). Mappen findes ikke paa
 # alle commits; uden mappe er der ingen pin at tjekke. test/plugin-pin-efter-npm.test.mjs koerer den mod en npm der siger ja/nej.
+# 8/12-2026 (review R2): vagten skelner aegte E404 («versionen findes ikke») fra alt andet (npm mangler, intet net, E401 fra en gammel
+# noegle) og stopper i begge tilfaelde, men med den rigtige aarsag og npm's foerste fejllinje.
 plugin_pin_er_paa_npm() {
-  local mappe="plugins/agent360-browser-mcp" f pins pin svar sete=" "
+  local mappe="plugins/agent360-browser-mcp" f pins pin svar sete=" " fejlfil="" fejl="" npmkode=0 forste="" linje="" stop=""
+  local re404='npm (error|ERR!) code E404' refejl='^npm (error|ERR!) '
   [[ -f "$mappe/.mcp.json" || -f "$mappe/mcp.json" ]] || { say "ingen plugin-mappe i denne commit - ingen pin at tjekke mod npm"; return 0; }
+  command -v npm >/dev/null 2>&1 || { gate "kunne ikke spoerge npm om plugin-mappens pin: npm findes ikke paa PATH. Det er ikke et svar om, at versionen mangler - installer npm eller ret PATH, og koer igen. Intet er aendret."; return 0; }
   for f in "$mappe/.mcp.json" "$mappe/mcp.json"; do
     [[ -f "$f" ]] || continue
     pins="$(node -e '
@@ -230,12 +234,25 @@ plugin_pin_er_paa_npm() {
     for pin in $pins; do
       [[ "$sete" == *" ${pin} "* ]] && continue
       sete="${sete}${pin} "
-      svar="$(npm view "@agent360/browser-mcp@${pin}" version 2>/dev/null || true)"
+      # npm's stderr gemmes for sig (ikke blandet ind i svaret): en advarsel eller opdateringsnotits maa ikke goere et ja til et nej.
+      fejlfil="$(mktemp "${TMPDIR:-/tmp}/plugin-pin-npm.XXXXXX" 2>/dev/null)" || fejlfil=""
+      svar="$(npm view "@agent360/browser-mcp@${pin}" version 2>"${fejlfil:-/dev/null}")" && npmkode=0 || npmkode=$?
+      fejl=""; if [[ -n "$fejlfil" ]]; then fejl="$(cat "$fejlfil")"; rm -f "$fejlfil"; fi
+      if [[ "$npmkode" != 0 && ! "$fejl" =~ $re404 ]]; then
+        forste=""
+        while IFS= read -r linje; do
+          if [[ "$linje" =~ $refejl ]]; then forste="$linje"; break; fi
+          if [[ -z "$forste" && -n "${linje//[[:space:]]/}" ]]; then forste="$linje"; fi
+        done <<<"$fejl"
+        stop="kunne ikke spoerge npm om plugin-mappens pin @agent360/browser-mcp@${pin} (${f}): ${forste:-npm gav ingen fejltekst} (exit ${npmkode}). Det er ikke et svar om, at versionen mangler - tjek net, npm-login og PATH, og koer igen. Intet er aendret."
+        break
+      fi
       [[ "$svar" == "$pin" ]] || {
-        gate "plugin-mappens pin @agent360/browser-mcp@${pin} (${f}) er ikke paa npm (svar: «${svar:-intet}»). Markedspladserne peger paa mappen paa main, og main maa ikke love en server, npm ikke kan levere. Udgiv foerst versionen (eller saenk pinnen i mappen til en udgivet version), og koer igen. Intet er aendret."
-        return 0
+        stop="plugin-mappens pin @agent360/browser-mcp@${pin} (${f}) er ikke paa npm (svar: «${svar:-intet}»). Markedspladserne peger paa mappen paa main, og main maa ikke love en server, npm ikke kan levere. Udgiv foerst versionen (eller saenk pinnen i mappen til en udgivet version), og koer igen. Intet er aendret."
+        break
       }
     done
+    [[ -z "$stop" ]] || { gate "$stop"; return 0; }
   done
   ok "plugin-mappens pin er paa npm:${sete% }"
 }

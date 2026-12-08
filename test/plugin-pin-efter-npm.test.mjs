@@ -48,6 +48,23 @@ if [[ "$*" == "view @agent360/browser-mcp version" ]]; then echo "npm error code
 printf '%s' "\${NPM_SVAR-}"
 exit 0
 `;
+// «npm view» fejler med noget ANDET end E404 (her E401 fra en gammel noegle) og skriver en advarsel FOER fejlen, som npm goer det. Exit 1.
+const NPM_ATTRAP_FEJL = `#!/bin/bash
+echo "$*" >> "$(dirname "$0")/kaldt"
+echo "npm warn config production Use --omit=dev instead." >&2
+echo "npm error code E401" >&2
+echo "npm error Unable to authenticate, your authentication token seems to be invalid." >&2
+exit 1
+`;
+
+// «npm view» svarer NPM_SVAR og exit 0, men skriver advarsel og opdateringsnotits paa stderr, som npm goer: et ja maa ikke blive til et nej af det.
+const NPM_ATTRAP_ADVARSEL = `#!/bin/bash
+echo "$*" >> "$(dirname "$0")/kaldt"
+echo "npm warn config production Use --omit=dev instead." >&2
+echo "npm notice New major version of npm available!" >&2
+printf '%s\\n' "\${NPM_SVAR-}"
+exit 0
+`;
 // Alt gaar til den rigtige node, undtagen `node --test` (scriptets test-gate): den stopper, saa en pre-flight-proeve ikke koerer hele udgivelsen.
 const NODE_ATTRAP = `#!/bin/bash
 if [[ "\${1:-}" == "--test" ]]; then echo "ATTRAP: test-gaten stopper her" >&2; exit 1; fi
@@ -194,6 +211,31 @@ function koerPreflight(args, gren, opsaetning, kor) {
   } finally { r.oprydning(); }
 }
 
+const BASH = process.env.PATH.split(':').map((m) => join(m, 'bash')).find((f) => existsSync(f)) ?? 'bash';
+
+/**
+ * Koerer den AEGTE funktion plugin_pin_er_paa_npm og den AEGTE gate()-linje fra scriptet (say/ok/warn/die er stubbet) i et lille repo.
+ * `ship` 1 = gate() goer det til en DIE, 0 = en proevekoersel, der kun advarer. `env` lægges oven paa miljoeet.
+ * Efter vagten udskrives «EFTER-VAGTEN», og «GLOB-SLUKKET» hvis shellen stadig har globbing slaaet fra.
+ */
+function koerVagt({ ship, npmHar = '', npmSvar = '', opsaetning = {}, env = {} }) {
+  const s = script();
+  const funktion = s.match(/^plugin_pin_er_paa_npm\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
+  const gateLinje = s.match(/^gate\(\) \{.*\}$/m)?.[0];
+  assert.ok(funktion, 'fandt ikke plugin_pin_er_paa_npm i scriptet');
+  assert.ok(gateLinje && gateLinje.includes('die "$1"') && gateLinje.includes('dry-run: continuing'), `scriptets gate() ser anderledes ud: ${gateLinje}`);
+  const r = opsaet('pin-test', opsaetning);
+  try {
+    const sh = `set -euo pipefail\nY=""; Z=""; SHIP=${ship}\nsay() { echo "SAY: $*"; }; ok() { echo "OK: $*"; }; warn() { echo "WARN: $*"; }; die() { echo "DIE: $*" >&2; exit 1; }\n` +
+      `${gateLinje}\n${funktion}\nplugin_pin_er_paa_npm\necho "EFTER-VAGTEN"\ncase $- in *f*) echo "GLOB-SLUKKET";; esac\n`;
+    writeFileSync(join(r.d, 'vagt.sh'), sh);
+    const p = spawnSync(BASH, [join(r.d, 'vagt.sh')], {
+      cwd: r.d, encoding: 'utf8', env: { ...process.env, PATH: `${r.d}-shim:${process.env.PATH}`, NPM_HAR: npmHar, NPM_SVAR: npmSvar, ...env },
+    });
+    return { kode: p.status, ud: p.stdout + p.stderr, npmKaldt: r.npmKaldt() };
+  } finally { r.oprydning(); }
+}
+
 for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
   test(`${flag}: npm har IKKE pinnen i plugin-mappen -> scriptet stopper ved vagten, foer test-gaten, og npm blev spurgt om netop pinnen`, { skip: MAA_KOERE }, () => {
     const u = koerPreflight([flag], gren, {}, { npmHar: '' });
@@ -245,29 +287,55 @@ test('en commit uden plugin-mappe har ingen pin at tjekke: vagten siger det og s
 });
 
 test('vagten i en proevekoersel (uden --ship/--prepare) advarer kun, mens ship og prepare stopper - samme gate() som resten af pre-flight', { skip: MAA_KOERE }, () => {
-  const s = script();
-  const funktion = s.match(/^plugin_pin_er_paa_npm\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
-  const gateLinje = s.match(/^gate\(\) \{.*\}$/m)?.[0];
-  assert.ok(funktion, 'fandt ikke plugin_pin_er_paa_npm i scriptet');
-  assert.ok(gateLinje && gateLinje.includes('die "$1"') && gateLinje.includes('dry-run: continuing'), `scriptets gate() ser anderledes ud: ${gateLinje}`);
-  const kor = (ship) => {
-    const r = opsaet();
-    try {
-      const sh = `set -euo pipefail\nY=""; Z=""; SHIP=${ship}\nsay() { echo "SAY: $*"; }; ok() { echo "OK: $*"; }; warn() { echo "WARN: $*"; }; die() { echo "DIE: $*" >&2; exit 1; }\n` +
-        `${gateLinje}\n${funktion}\nplugin_pin_er_paa_npm\necho "EFTER-VAGTEN"\n`;
-      writeFileSync(join(r.d, 'vagt.sh'), sh);
-      const p = spawnSync('bash', [join(r.d, 'vagt.sh')], { cwd: r.d, encoding: 'utf8', env: { ...process.env, PATH: `${r.d}-shim:${process.env.PATH}`, NPM_HAR: '' } });
-      return { kode: p.status, ud: p.stdout + p.stderr };
-    } finally { r.oprydning(); }
-  };
-  const proeve = kor(0);
+  const proeve = koerVagt({ ship: 0 });
   assert.equal(proeve.kode, 0, proeve.ud);
   assert.match(proeve.ud, /WARN: plugin-mappens pin @agent360\/browser-mcp@[\d.]+ .* er ikke paa npm .*\(dry-run: continuing\)/, proeve.ud);
   assert.match(proeve.ud, /EFTER-VAGTEN/, proeve.ud);
-  const ship = kor(1);
+  const ship = koerVagt({ ship: 1 });
   assert.notEqual(ship.kode, 0, ship.ud);
   assert.match(ship.ud, /DIE: plugin-mappens pin @agent360\/browser-mcp@[\d.]+ .* er ikke paa npm/, ship.ud);
   assert.doesNotMatch(ship.ud, /EFTER-VAGTEN/, ship.ud);
+});
+
+// ── Opus-review 8/12 (R2): vagten skelner aegte E404 fra alle andre npm-fejl - begge stopper, men med den rigtige aarsag ────────────
+// MAALT: `npm view @agent360/browser-mcp@0.0.0-findes-ikke version` skriver «npm error code E404» paa stderr og exit 1. Foer R2 blev ENHVER
+// npm-fejl (npm mangler, intet net, E401 fra en gammel noegle i ~/.npmrc) til «er ikke paa npm ... Udgiv foerst versionen» - en forkert aarsag.
+for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
+  test(`R2 ${flag}: aegte E404 -> «er ikke paa npm (svar: «intet»)» og stop - ikke «kunne ikke spoerge npm»`, { skip: MAA_KOERE }, () => {
+    const u = koerPreflight([flag], gren, {}, { npmHar: '' });
+    assert.notEqual(u.kode, 0, u.ud);
+    assert.match(u.ud, VAGT_DOEDE(PIN_I_MAPPEN, `${PLUGIN}/.mcp.json`), u.ud);
+    assert.match(u.ud, /svar: «intet»/, u.ud);
+    assert.doesNotMatch(u.ud, /kunne ikke spoerge npm/, `en aegte E404 blev meldt som en npm-fejl:\n${u.ud}`);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+  });
+
+  test(`R2 ${flag}: npm fejler med E401 (ikke E404) -> stop med «kunne ikke spoerge npm» og npm's foerste FEJLlinje - aldrig «er ikke paa npm»`, { skip: MAA_KOERE }, () => {
+    const u = koerPreflight([flag], gren, { attrap: NPM_ATTRAP_FEJL }, {});
+    assert.notEqual(u.kode, 0, `${flag} gik videre, selv om npm ikke kunne svare:\n${u.ud}`);
+    assert.match(u.ud, new RegExp(`kunne ikke spoerge npm om plugin-mappens pin @agent360/browser-mcp@${PIN_I_MAPPEN.replaceAll('.', '\\.')} \\(${PLUGIN}/\\.mcp\\.json\\): npm error code E401 \\(exit 1\\)`), u.ud);
+    assert.doesNotMatch(u.ud, /er ikke paa npm/, `en npm-fejl blev meldt som at versionen mangler:\n${u.ud}`);
+    assert.doesNotMatch(u.ud, /npm warn config/, `advarslen blev vist i stedet for fejllinjen:\n${u.ud}`);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+  });
+}
+
+test('R2: npm skriver advarsler og opdateringsnotits paa stderr, men svarer pinnen og exit 0 -> vagten siger ja (stderr maa ikke blandes ind i svaret)', { skip: MAA_KOERE }, () => {
+  const u = koerPreflight(['--prepare'], 'pin-test', { attrap: NPM_ATTRAP_ADVARSEL }, { npmSvar: PIN_I_MAPPEN });
+  assert.match(u.ud, new RegExp(`plugin-mappens pin er paa npm: ${PIN_I_MAPPEN.replaceAll('.', '\\.')}`), u.ud);
+  assert.doesNotMatch(u.ud, /er ikke paa npm|kunne ikke spoerge npm/, u.ud);
+  assert.match(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+});
+
+test('R2: kan vagten ikke faa en midlertidig fil (TMPDIR findes ikke), stopper den stadig ved en npm-fejl og lader et ja staa', { skip: MAA_KOERE }, () => {
+  const udenTmp = { TMPDIR: join(tmpdir(), 'findes-ikke-plugin-pin') };
+  const nej = koerVagt({ ship: 1, npmHar: '', env: udenTmp });
+  assert.notEqual(nej.kode, 0, nej.ud);
+  assert.match(nej.ud, /DIE: kunne ikke spoerge npm om plugin-mappens pin .*npm gav ingen fejltekst \(exit 1\)/, nej.ud);
+  assert.doesNotMatch(nej.ud, /EFTER-VAGTEN/, nej.ud);
+  const ja = koerVagt({ ship: 1, npmHar: PIN_I_MAPPEN, env: udenTmp });
+  assert.equal(ja.kode, 0, ja.ud);
+  assert.match(ja.ud, /EFTER-VAGTEN/, ja.ud);
 });
 
 test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight lige efter gate() og foer test-gaten, spoerger npm foer den siger ja, og bruger gate()', () => {
@@ -282,7 +350,10 @@ test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight 
   assert.ok(funktion.indexOf('npm view "@agent360/browser-mcp@${pin}" version') > 0, 'vagten spoerger ikke npm om netop pinnen');
   assert.ok(funktion.indexOf('npm view') < funktion.indexOf('ok "plugin-mappens pin er paa npm'), 'vagten siger ja, foer den har spurgt npm');
   assert.ok(/\[\[ "\$svar" == "\$pin" \]\] \|\|/.test(funktion), 'svaret skal vaere NETOP pinnen (ikke bare ikke-tomt)');
-  assert.ok((funktion.match(/\bgate "/g) || []).length >= 3, 'vagten stopper ikke via gate() paa alle tre fejlveje (ulaeselig fil, ingen pin, pin ikke paa npm)');
+  assert.ok((funktion.match(/\bgate "/g) || []).length >= 4, 'vagten stopper ikke via gate() paa alle fire fejlveje (npm mangler, ulaeselig fil, ingen pin, npm-fejl eller pin ikke paa npm)');
+  // R2: npm's stderr maa ikke smides vaek, og en npm-fejl maa ikke skjules med `|| true`
+  const npmKald = funktion.split('\n').find((l) => l.includes('npm view "@agent360/browser-mcp@${pin}" version'));
+  assert.ok(npmKald && !/\|\| true/.test(npmKald), `npm-kaldet skjuler fejl: ${npmKald}`);
   assert.ok(!/\bdie "|\bwarn "/.test(funktion), 'vagten omgaar gate() med en egen die/warn');
   // kaldet: præcis ét, øverst paa linjen (ikke under en betingelse), efter gate()-definitionen og foer test-gaten
   const kald = [...s.matchAll(/^plugin_pin_er_paa_npm$/gm)];
