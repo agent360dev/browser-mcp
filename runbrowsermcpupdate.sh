@@ -9,8 +9,9 @@
 #                      version into the manifest on disk while the LOADED extension still answers the old one.
 #                      Proves the code being shipped: the bump touches no file the fingerprint hashes.
 #   1. Version-bump  → extension/manifest.json, mcp-server/extension/manifest.json, mcp-server/package.json,
-#                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link,
-#                      plugins/agent360-browser-mcp (3 manifests + the pinned npx version in .mcp.json and mcp.json)
+#                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link.
+#                      NOT plugins/agent360-browser-mcp: the marketplaces read that folder on main, and main gets this
+#                      commit before npm has the version. The plugin pin is raised AFTER step 5 (--plugin-pin, below).
 #   2. Pack check    → npm pack → unpack → start the packed server and talk to it
 #   3. Chrome Web Store → scripts/publish-cws.sh (Google review queue, 1-3 days)
 #   3b. Store first  → STOP until the store's public update address serves exactly this version (scripts/hent-udgivet.py);
@@ -20,6 +21,8 @@
 #   5c. Cold check   → npx the PUBLISHED package from the registry and talk to it (3 tries, 15s apart)
 #   5b. MCP registry → mcp-publisher publish (what MCP clients/directories discover)
 #   6. Local install → refresh ~/.browser-mcp/extension/ (then reload chrome://extensions)
+#   7. Plugin pin    → a SEPARATE run after npm has the version: --plugin-pin (3 plugin manifests + the pinned npx
+#                      version in .mcp.json and mcp.json), on a branch, committed, then a PR (8/12-2026, review F4)
 #
 # SAFE BY DEFAULT: runs as a DRY-RUN unless you pass --ship.
 #
@@ -37,6 +40,8 @@
 #   --skip-github     Don't commit/tag/push/release on GitHub
 #   --skip-local      Don't refresh ~/.browser-mcp/extension/
 #   --cws-draft       Upload to CWS but leave as draft (no auto-submit for review)
+#   --plugin-pin      Raise the plugin folder's versions and npx pin to X.Y.Z - ONLY when npm already has X.Y.Z. Runs alone,
+#                     on a branch (not main), commits the five plugin files; publishes nothing. Then open a PR.
 #   --allow-dirty     Proceed even if the working tree has unrelated changes
 #   --npm-foerst=1.35.0 --butik-har=1.34.x
 #                     1.35.0 ONLY, removed in 1.36: npm BEFORE the store, this once (row 44). Needs --ship and --skip-cws.
@@ -83,7 +88,7 @@ NEW_VERSION=""
 SHIP=0
 SKIP_NPM=0; SKIP_CWS=0; SKIP_GITHUB=0; SKIP_LOCAL=0; SKIP_REGISTRY=0; SKIP_FLOW=0; SKIP_AERLIGHED=0
 SKIP_TESTS=0; SKIP_PACK=0; SKIP_COLD=0; REGISTRY_EGET_JOB=0
-PREPARE=0; GENOPTAG=0
+PREPARE=0; GENOPTAG=0; PLUGIN_PIN=0
 CWS_DRAFT=0; ALLOW_DIRTY=0
 NPM_FOERST=""; BUTIK_HAR=""   # 1.35-undtagelsen (raekke 44) - fjernes i 1.36
 for arg in "$@"; do
@@ -91,6 +96,7 @@ for arg in "$@"; do
     --ship)        SHIP=1 ;;
     --prepare)     PREPARE=1 ;;
     --genoptag)    GENOPTAG=1; SKIP_CWS=1 ;;
+    --plugin-pin)  PLUGIN_PIN=1 ;;
     --skip-npm)    SKIP_NPM=1 ;;
     --skip-registry) SKIP_REGISTRY=1 ;;
     --skip-cws)    SKIP_CWS=1 ;;
@@ -146,6 +152,62 @@ if [[ -n "$NPM_FOERST" || -n "$BUTIK_HAR" ]]; then
   [[ "$SKIP_CWS" == 1 ]] || die "--npm-foerst indsender aldrig til butikken: koer med --skip-cws, og indsend 1.35.0 i Chrome Web Store-konsollen"
 fi
 # NPM-FOERST-VAGT>>
+
+# <<PLUGIN-PIN
+# ⛔ 8/12-2026 (Opus-review F4 af 1.36-integrationen): pinnen i plugin-mappen blev haevet i --prepare, men markedspladserne
+# (.claude-plugin/marketplace.json, .cursor-plugin/marketplace.json) peger paa plugin-mappen paa MAIN, og main faar kandidaten ved
+# PR-merget - foer butikken og foer `npm publish`. `claude plugin install` paa main gav saa en server-version, npm svarede
+# «findes ikke» paa, i dagevis mens butikken gennemgik udvidelsen. Husets regel er butikken foer npm, saa main maa aldrig love en
+# npm-version der ikke er udgivet: trin 1 roerer ikke plugin-mappen, og de fem filer haeves her, EFTER npm har versionen.
+# Foerst naar npm svarer med netop versionen, paa en gren, som en commit der gaar gennem en PR. Intet skubbes og intet udgives.
+# test/plugin-pin-efter-npm.test.mjs koerer denne blok mod en npm der siger ja/nej.
+PLUGIN_FILER="plugins/agent360-browser-mcp/.claude-plugin/plugin.json plugins/agent360-browser-mcp/.cursor-plugin/plugin.json plugins/agent360-browser-mcp/plugin.json plugins/agent360-browser-mcp/.mcp.json plugins/agent360-browser-mcp/mcp.json"
+plugin_pin() {
+  [[ "$SHIP" == 0 && "$PREPARE" == 0 && "$GENOPTAG" == 0 ]] \
+    || die "--plugin-pin staar alene: den koerer EFTER npm publish, ikke sammen med --ship, --prepare eller --genoptag"
+  local gren udgivet
+  gren="$(git branch --show-current)"
+  [[ -n "$gren" && "$gren" != "main" ]] \
+    || die "--plugin-pin laves paa en gren, ikke paa main - pinnen skal gennem en PR som resten af udgivelsen"
+  if [[ -n "$(git status --porcelain)" ]]; then
+    git status --short
+    die "arbejdstraeet er ikke rent - --plugin-pin committer kun de fem plugin-filer"
+  fi
+  udgivet="$(npm view "@agent360/browser-mcp@${NEW_VERSION}" version 2>/dev/null || true)"
+  [[ "$udgivet" == "$NEW_VERSION" ]] \
+    || die "npm har ikke @agent360/browser-mcp@${NEW_VERSION} (svar: «${udgivet:-intet}»). Pinnen haeves foerst naar npm publish er gennemfoert - ellers peger main paa en server ingen kan hente. Intet er aendret."
+  say "plugin-pin → ${NEW_VERSION} (npm har versionen) i: $PLUGIN_FILER"
+  node -e "
+    const fs=require('fs');
+    const V='$NEW_VERSION';
+    const files='$PLUGIN_FILER'.split(' ');
+    const PIN='@agent360/browser-mcp@';
+    const exactPin = (a) => typeof a === 'string' && a.startsWith(PIN) && (/^[0-9]+[.][0-9]+[.][0-9]+/.exec(a.slice(PIN.length)) || [])[0] === a.slice(PIN.length);
+    const nyere = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+    const parsed = files.map(f => ({f, j: JSON.parse(fs.readFileSync(f,'utf8'))}));   // validate all first
+    for (const {f,j} of parsed) {                                                      // never lower a pin
+      const staar = [j.version, ...Object.values(j.mcpServers || {}).flatMap(s => (s && s.args || []).filter(exactPin).map(a => a.slice(PIN.length)))];
+      for (const v of staar) if (typeof v === 'string' && nyere(v, V)) { console.error(f + ' staar allerede paa ' + v + ', nyere end ' + V); process.exit(3); }
+    }
+    for (const {f,j} of parsed) {
+      if ('version' in j) j.version = V;
+      if (j.mcpServers) for (const s of Object.values(j.mcpServers)) {
+        if (s && Array.isArray(s.args)) s.args = s.args.map(a => exactPin(a) ? PIN + V : a);
+      }
+      fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n');
+    }
+  " || die "plugin-filerne blev ikke haevet (en pin kan ikke saenkes, og filerne skal vaere gyldig JSON)"
+  git add -- $PLUGIN_FILER
+  if git diff --cached --quiet; then
+    ok "plugin-mappen peger allerede paa v${NEW_VERSION} paa '${gren}' - intet at committe"
+  else
+    git commit -q -m "release: plugin-pin v${NEW_VERSION} (efter npm publish)" || die "kunne ikke committe plugin-pinnen"
+    ok "plugin-pinnen er v${NEW_VERSION} paa '${gren}' ($(git rev-parse --short HEAD)) - intet er skubbet eller udgivet"
+  fi
+  say "naeste: skub grenen og aabn en PR mod main med de fem plugin-filer - foerst naar den er merget, peger markedspladsen paa v${NEW_VERSION}"
+}
+if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi
+# PLUGIN-PIN>>
 
 # Load secrets ONCE, early + exported, so both the npm pre-flight and `npm publish`
 # see NPM_TOKEN (.npmrc references ${NPM_TOKEN}) and the CWS step sees CWS_*. Both
@@ -327,13 +389,9 @@ MANAGED=(
   content/the-long-version.md
   docs/llms-install.md
   docs/the-long-version.md
-  # The shared plugin folder (Claude Code, Cursor, Agent Plugins): trin 1c bumps the three manifests and the pinned
-  # npx version. Claude's directory blocks `@latest`, so the pin has to follow every release.
-  plugins/agent360-browser-mcp/.claude-plugin/plugin.json
-  plugins/agent360-browser-mcp/.cursor-plugin/plugin.json
-  plugins/agent360-browser-mcp/plugin.json
-  plugins/agent360-browser-mcp/.mcp.json
-  plugins/agent360-browser-mcp/mcp.json
+  # 8/12-2026: plugin-mappen (Claude Code, Cursor, Agent Plugins) staar IKKE her laengere. Trin 1 skriver den ikke - pinnen
+  # haeves foerst af --plugin-pin efter npm publish (se <<PLUGIN-PIN). En plugin-fil der er beskidt under en udgivelse er et
+  # fremmed spor, og skal stoppe pre-flight, ikke gaa med i kandidaten.
 )
 is_managed() { # path → 0 if under a managed prefix
   local p="$1" m
@@ -674,10 +732,11 @@ open('mcp-server/server.json', 'a').write('\n')
 #     (Kommentaren sagde indtil 7/9 at registret ikke blev udgivet - det var sandt da den
 #     blev skrevet, og forkert fra 23/8. En foraeldet note om en kanal er hvordan kanalen
 #     bliver glemt.)
-#     The plugin folder's .mcp.json and mcp.json carry the version inside an npx argument
-#     (`@agent360/browser-mcp@X.Y.Z`); only an exact pin is rewritten, so gemini-extension.json's
-#     deliberate `@latest` stays as it is. test/plugin-mappe.test.mjs runs this block on a copy.
-JSON_FILES="server.json extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json mcp-server/package-lock.json mcp-server/server.json gemini-extension.json plugins/agent360-browser-mcp/.claude-plugin/plugin.json plugins/agent360-browser-mcp/.cursor-plugin/plugin.json plugins/agent360-browser-mcp/plugin.json plugins/agent360-browser-mcp/.mcp.json plugins/agent360-browser-mcp/mcp.json"
+#     ⛔ 8/12-2026 (review F4): plugins/agent360-browser-mcp er IKKE i listen. Markedspladserne laeser mappen paa main, og main
+#     faar denne commit foer butikken og foer npm - en pin her ville love en version npm ikke har. Pinnen haeves af
+#     --plugin-pin EFTER npm publish (<<PLUGIN-PIN). test/plugin-pin-efter-npm.test.mjs holder mappen ude af trin 1.
+#     (Kun en nøjagtig pin `@agent360/browser-mcp@X.Y.Z` skrives om, saa gemini-extension.json's bevidste `@latest` bliver.)
+JSON_FILES="server.json extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json mcp-server/package-lock.json mcp-server/server.json gemini-extension.json"
 say "bump .version → $NEW_VERSION in: $JSON_FILES"
 run node -e "
   const fs=require('fs');
@@ -1259,6 +1318,8 @@ elif [[ "$SHIP" == 1 ]]; then
   else echo "   • CWS: indsendt (1-3 dage hos Google)"; fi
   if [[ "$SKIP_GITHUB" == 1 ]]; then echo "   • GitHub: sprunget over"; else echo "   • GitHub: tag + release pushed"; fi
   echo "   • local: reload chrome://extensions to pick it up"
+  # 8/12-2026 (review F4): plugin-pinnen er ikke haevet af denne koersel - markedspladserne peger paa main, og main maa ikke love en version foer npm har den.
+  if [[ "$SKIP_NPM" != 1 ]]; then echo "   • plugin-pinnen: naar npm har v${NEW_VERSION}, koer ./runbrowsermcpupdate.sh ${NEW_VERSION} --plugin-pin paa en gren og aabn en PR mod main"; fi
 else
   echo "${Y}${B}Dry-run complete - nothing changed.${Z}"
   echo "Review the plan above, then run:  ${C}./runbrowsermcpupdate.sh ${NEW_VERSION} --ship${Z}"

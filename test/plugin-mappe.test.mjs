@@ -13,8 +13,11 @@
  *   Agent Plugins  agent-plugins.org/schemas/1.0.0/{plugin,mcp}.schema.json
  *   OpenAI   developers.openai.com plugins/deploy/submission («Manifest fields») and plugin-guidelines («Names»)
  *
- * The version appears in five files. The release script bumps all of them (step 1c); the last tests here make sure it
- * keeps doing so, because Claude's directory blocks `@latest` and a stale pin would start an old server for every user.
+ * The version appears in five files. They are raised together by `runbrowsermcpupdate.sh <version> --plugin-pin`, AFTER npm has
+ * the release (review F4, 8/12-2026): the marketplaces read this folder on main, and main gets a release candidate before the
+ * store and before `npm publish`, so a pin raised with the candidate would name a server npm cannot serve. The release bump
+ * (step 1c) therefore leaves the folder alone; test/plugin-pin-efter-npm.test.mjs runs --plugin-pin. Claude's directory blocks
+ * `@latest`, so the pin stays exact: the tests below make sure the five files agree and never run ahead of package.json.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -313,26 +316,35 @@ test('every npx launcher is pinned to an exact version - no @latest, no range', 
     'README: the by-hand route must set Command to launch to npx and Arguments to the pinned package');
 });
 
-test('the plugin versions and the pinned server follow mcp-server/package.json', () => {
+test('the plugin versions and the pinned server agree with each other and never run ahead of mcp-server/package.json', () => {
+  // The pin may LAG package.json: between the merge of a release candidate and `npm publish` it names the last published release.
+  // It may never be AHEAD: it would name a release this commit does not have, and one npm may not have either.
   const v = packageVersion();
-  for (const rel of Object.values(MANIFESTS)) {
-    assert.equal(readJson(rel).version, v, `${rel} has version ${readJson(rel).version}, mcp-server/package.json has ${v}`);
-  }
+  const naevnt = new Map();
+  for (const rel of Object.values(MANIFESTS)) naevnt.set(rel, readJson(rel).version);
   for (const rel of Object.values(MCP_FILES)) {
     for (const [name, s] of Object.entries(readJson(rel).mcpServers)) {
-      assert.ok(s.args.includes(`${PKG}@${v}`),
-        `${rel} ${name} starts ${s.args.join(' ')}, not ${PKG}@${v} - the plugin would run another release than the one in this commit`);
+      const spec = s.args.find((a) => a.startsWith(`${PKG}@`));
+      assert.ok(spec, `${rel} ${name} starts ${s.args.join(' ')}, not ${PKG}@<version>`);
+      naevnt.set(`${rel} ${name}`, spec.slice(PKG.length + 1));
     }
   }
+  assert.equal(new Set(naevnt.values()).size, 1, `the five files name different releases: ${JSON.stringify([...naevnt])}`);
+  const [pinnet] = naevnt.values();
+  const tal = (x) => x.split('.').map(Number);
+  const [a, b] = [tal(pinnet), tal(v)];
+  const foran = a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2];
+  assert.ok(!foran, `the plugin names ${pinnet}, ahead of mcp-server/package.json (${v}) - raise it with --plugin-pin after npm has the release`);
 });
 
-test('the release bump moves every plugin version and pin - and leaves an @latest alone', { skip: process.platform === 'win32' && 'runbrowsermcpupdate.sh runs on macOS/Linux only' }, () => {
-  // Runs the script's own step 1c (the JSON_FILES line and the atomic node block) on a copy of the files.
+test('the release bump (step 1) leaves the plugin folder alone - the pin is raised after npm, not with the candidate', { skip: process.platform === 'win32' && 'runbrowsermcpupdate.sh runs on macOS/Linux only' }, () => {
+  // Runs the script's own step 1c (the JSON_FILES line and the atomic node block) on a copy of the files - the five plugin files
+  // included, whatever JSON_FILES says, so a bump that reaches them by any route shows up as a changed byte.
   const script = read('runbrowsermcpupdate.sh');
   const listLine = script.match(/^JSON_FILES="[^"]+"$/m);
   assert.ok(listLine, 'JSON_FILES was not found in runbrowsermcpupdate.sh');
   const listed = listLine[0].slice('JSON_FILES="'.length, -1).split(/\s+/);
-  for (const rel of VERSIONED) assert.ok(listed.includes(rel), `${rel} is not in JSON_FILES - a release would leave its version behind`);
+  for (const rel of VERSIONED) assert.ok(!listed.includes(rel), `${rel} is in JSON_FILES - a release candidate would raise the pin before npm has the release (review F4)`);
   const from = script.indexOf('run node -e "', script.indexOf('say "bump .version'));
   const to = script.indexOf('\n"\n', from);
   assert.ok(from > 0 && to > from, 'the bump block was not found in runbrowsermcpupdate.sh');
@@ -341,7 +353,7 @@ test('the release bump moves every plugin version and pin - and leaves an @lates
   const NEW = '98.76.54';
   const tmp = mkdtempSync(join(tmpdir(), 'plugin-bump-'));
   try {
-    for (const rel of listed) {
+    for (const rel of new Set([...listed, ...VERSIONED])) {
       mkdirSync(join(tmp, dirname(rel)), { recursive: true });
       copyFileSync(join(root, rel), join(tmp, rel));
     }
@@ -352,11 +364,9 @@ test('the release bump moves every plugin version and pin - and leaves an @lates
       ${listLine[0]}
       ${block}`], { cwd: tmp, encoding: 'utf8', env: { ...process.env, NODE_BIN: process.execPath } });
     assert.equal(r.status, 0, `the bump block failed: ${r.stderr}`);
-    const old = packageVersion();
+    assert.equal(JSON.parse(readFileSync(join(tmp, 'mcp-server/package.json'), 'utf8')).version, NEW, 'the bump did not move package.json - the test measures nothing');
     for (const rel of VERSIONED) {
-      // Exactly the version and the pin change; every other byte, the layout included, stays.
-      assert.equal(readFileSync(join(tmp, rel), 'utf8'), read(rel).split(old).join(NEW), `${rel} after the bump`);
-      assert.ok(!readFileSync(join(tmp, rel), 'utf8').includes(old), `${rel} still names ${old} after the bump`);
+      assert.equal(readFileSync(join(tmp, rel), 'utf8'), read(rel), `${rel} changed in the release bump - the pin would run ahead of npm`);
     }
     // gemini-extension.json runs @latest on purpose; the pin rewrite must not touch it.
     const latest = (rel) => JSON.stringify(JSON.parse(readFileSync(rel, 'utf8')).mcpServers);
