@@ -75,9 +75,9 @@ exec "$EGEN_NODE" "$@"
  * Et lille repo med det rigtige script og de rigtige plugin-filer, paa grenen `gren`, ét commit.
  * Valgfrit (kun pre-flight-proeverne nederst): `udgivelse` laegger de to versionsfiler til, som pre-flight laeser, og en attrap for `node --test`,
  * saa scriptet stopper ved test-gaten i stedet for at koere videre; `plugin: false` udelader plugin-mappen; `pinMcp` giver mcp.json en anden pin
- * end .mcp.json; `attrap` er npm-attrappen.
+ * end .mcp.json; `mcpJson` erstatter hele .mcp.json (en tekst, ogsaa ugyldig JSON); `attrap` er npm-attrappen.
  */
-function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = null, attrap = NPM_ATTRAP } = {}) {
+function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = null, mcpJson = null, attrap = NPM_ATTRAP } = {}) {
   const d = mkdtempSync(join(tmpdir(), 'plugin-pin-'));
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: d, env, encoding: 'utf8' });
@@ -86,6 +86,7 @@ function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = 
   copyFileSync(join(rod, 'scripts/flow-daekning.sh'), join(d, 'scripts/flow-daekning.sh'));
   if (plugin) for (const f of FILER) { mkdirSync(join(d, dirname(f)), { recursive: true }); copyFileSync(join(rod, f), join(d, f)); }
   if (plugin && pinMcp) writeFileSync(join(d, PLUGIN, 'mcp.json'), laes(`${PLUGIN}/mcp.json`).split(PIN_I_MAPPEN).join(pinMcp));
+  if (plugin && mcpJson !== null) writeFileSync(join(d, PLUGIN, '.mcp.json'), mcpJson);
   if (udgivelse) {
     mkdirSync(join(d, 'extension')); mkdirSync(join(d, 'mcp-server'));
     writeFileSync(join(d, 'extension/manifest.json'), '{ "version": "1.0.0" }\n');
@@ -338,6 +339,32 @@ test('R2: kan vagten ikke faa en midlertidig fil (TMPDIR findes ikke), stopper d
   assert.match(ja.ud, /EFTER-VAGTEN/, ja.ud);
 });
 
+// ── Opus-review 8/12 (R3): pins laeses linje for linje med globbing slukket - en pin som «*» bliver aldrig til filnavne ────────────
+// MAALT: `for pin in $pins` uden anfoerselstegn globbede pinnen «*» til «plugins», og npm blev spurgt om `@...@plugins`.
+test('R3: en pin som «*» spoerges npm om som «*» (ikke som filnavnene i mappen), og vagten stopper med netop den pin i beskeden', { skip: MAA_KOERE }, () => {
+  const mcpJson = laes(`${PLUGIN}/.mcp.json`).split(PIN_I_MAPPEN).join('*');
+  assert.ok(mcpJson.includes('@agent360/browser-mcp@*'), 'proeven fik ikke lagt «*» ind som pin');
+  for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
+    const u = koerPreflight([flag], gren, { mcpJson }, { npmHar: '' });
+    assert.notEqual(u.kode, 0, `${flag} gik videre med pinnen «*»:\n${u.ud}`);
+    assert.match(u.ud, /plugin-mappens pin @agent360\/browser-mcp@\* \(plugins\/agent360-browser-mcp\/\.mcp\.json\) er ikke paa npm/, u.ud);
+    const pinKald = u.npmKaldt.split('\n').filter((l) => l.includes('@agent360/browser-mcp@'));   // pre-flight spoerger ogsaa om npm-latest (uden @)
+    assert.deepEqual(pinKald, ['view @agent360/browser-mcp@* version'], `npm blev spurgt om andet end «*» (pinnen er blevet globbet til filnavne?):\n${u.npmKaldt}`);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+  }
+});
+
+test('R3: globbing er slaaet til igen, naar vagten er forbi - ved et ja, et stop i en proevekoersel og en pin med «*»', { skip: MAA_KOERE }, () => {
+  const ja = koerVagt({ ship: 0, npmHar: PIN_I_MAPPEN });
+  assert.match(ja.ud, /EFTER-VAGTEN/, ja.ud);
+  assert.doesNotMatch(ja.ud, /GLOB-SLUKKET/, `vagten (ja) efterlod globbing slukket:\n${ja.ud}`);
+  const mcpJson = laes(`${PLUGIN}/.mcp.json`).split(PIN_I_MAPPEN).join('*');
+  const nej = koerVagt({ ship: 0, npmHar: '', opsaetning: { mcpJson } });
+  assert.match(nej.ud, /WARN: plugin-mappens pin @agent360\/browser-mcp@\* .* er ikke paa npm .*\(dry-run: continuing\)/, nej.ud);
+  assert.match(nej.ud, /EFTER-VAGTEN/, nej.ud);
+  assert.doesNotMatch(nej.ud, /GLOB-SLUKKET/, `vagten (stop i proevekoersel) efterlod globbing slukket:\n${nej.ud}`);
+});
+
 test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight lige efter gate() og foer test-gaten, spoerger npm foer den siger ja, og bruger gate()', () => {
   const s = script();
   const blok = s.match(/^# <<PLUGIN-PIN\n([\s\S]*?)^# PLUGIN-PIN>>$/m)?.[1];
@@ -354,6 +381,12 @@ test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight 
   // R2: npm's stderr maa ikke smides vaek, og en npm-fejl maa ikke skjules med `|| true`
   const npmKald = funktion.split('\n').find((l) => l.includes('npm view "@agent360/browser-mcp@${pin}" version'));
   assert.ok(npmKald && !/\|\| true/.test(npmKald), `npm-kaldet skjuler fejl: ${npmKald}`);
+  // R3: pins laeses med `while IFS= read -r pin` (aldrig `for pin in $pins`), og globbing slukkes kun om den loekke og slaas til igen foer gate()
+  assert.ok(!/for pin in \$pins/.test(funktion), 'pins laeses med word-splitting (en pin som «*» bliver globbet)');
+  const loekke = funktion.indexOf('while IFS= read -r pin; do');
+  assert.ok(loekke > 0, 'pins laeses ikke med `while IFS= read -r pin`');
+  assert.ok(funktion.indexOf('set -f') > 0 && funktion.indexOf('set -f') < loekke, 'globbing slukkes ikke foer pin-loekken');
+  assert.ok(funktion.indexOf('set +f') > funktion.indexOf('done <<<"$pins"') && funktion.indexOf('set +f') < funktion.indexOf('gate "$stop"'), 'globbing slaas ikke til igen efter loekken og foer gate()');
   assert.ok(!/\bdie "|\bwarn "/.test(funktion), 'vagten omgaar gate() med en egen die/warn');
   // kaldet: præcis ét, øverst paa linjen (ikke under en betingelse), efter gate()-definitionen og foer test-gaten
   const kald = [...s.matchAll(/^plugin_pin_er_paa_npm$/gm)];
