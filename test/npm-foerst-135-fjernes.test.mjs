@@ -2,7 +2,7 @@
  * Snubletraad: npm-foerst-undtagelsen (raekke 44) gaelder 1.35.0 alene og skal vaere VAEK i 1.36.
  *
  * Naar mcp-server/package.json siger 1.36.0 eller hoejere, er proeven roed, saa laenge et af maerkerne staar tilbage:
- *   - «NPM-FOERST» i runbrowsermcpupdate.sh (flagene, vagten, grenen i trin 3b, slutlinjen)
+ *   - «NPM-FOERST» i .internal/runbrowsermcpupdate.sh (flagene, vagten, grenen i trin 3b, slutlinjen)
  *   - «npm_foerst_version» i .github/workflows/udgivelse.yml (felterne og jobbene npm-foerst/spaerre-butik)
  *   - «udvidelse_fra_butik» i spaerre.yml's workflow_call (workflow_dispatch beholder sit eget felt af samme navn)
  * Paa 1.34/1.35 er den groen, og den bliver groen igen, saa snart maerkerne er fjernet - den er ikke en vagt, der staar roed for evigt.
@@ -20,7 +20,7 @@ const laes = (f) => readFileSync(join(rod, f), 'utf8');
 /** De filer, der stadig baerer undtagelsen. */
 function rester() {
   const fund = [];
-  if (laes('runbrowsermcpupdate.sh').includes('NPM-FOERST')) fund.push('runbrowsermcpupdate.sh (NPM-FOERST)');
+  if (laes('.internal/runbrowsermcpupdate.sh').includes('NPM-FOERST')) fund.push('.internal/runbrowsermcpupdate.sh (NPM-FOERST)');
   if (laes('.github/workflows/udgivelse.yml').includes('npm_foerst_version')) fund.push('.github/workflows/udgivelse.yml (npm_foerst_version)');
   const sp = laes('.github/workflows/spaerre.yml');
   const a = sp.indexOf('\n  workflow_call:');
@@ -44,7 +44,7 @@ test('snubletraad: npm-foerst-undtagelsen (raekke 44) er fjernet, naar versionen
   const fund = rester();
   assert.deepEqual(fund, [], `version ${version}: 1.35-undtagelsen «npm foer butikken» skulle vaere fjernet i 1.36, men staar stadig i: `
     + `${fund.join(', ')}. Fjern ogsaa test/npm-foerst-135.test.mjs og 1.35-tilpasningerne i test/butik-foerst.test.mjs, `
-    + 'test/hent-udgivet.test.mjs og test/udgivelse-isolation.test.mjs (se # <<NPM-FOERST-VAGT i runbrowsermcpupdate.sh).');
+    + 'test/hent-udgivet.test.mjs og test/udgivelse-isolation.test.mjs (se # <<NPM-FOERST-VAGT i .internal/runbrowsermcpupdate.sh).');
 });
 
 test('snubletraad (kalibrering): versionsgraensen ligger ved 1.36.0, og foer 1.36 finder den alle tre maerker', () => {

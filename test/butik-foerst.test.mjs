@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const POSIX_SKRIPT = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
-const script = () => readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+const script = () => readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
 const blok = () => {
   const m = script().match(/# <<BUTIK-FOERST\n([\s\S]*?)# BUTIK-FOERST>>/);
   assert.ok(m, 'trin 3b (# <<BUTIK-FOERST ... # BUTIK-FOERST>>) blev ikke fundet');
@@ -251,7 +251,7 @@ test('butikken foerst: arbejdsgangens «butik_klar» springer kun indsendelsen o
   const m = wf.match(/- name: udgivelses-scriptet\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n\n/);
   assert.ok(m, 'udgivelses-trinnets run-blok blev ikke fundet');
   assert.match(m[0], /\n          BUTIK_KLAR: \$\{\{ inputs\.butik_klar \}\}\n/, 'inputtet skal foeres ind i trinnets miljoe');
-  const krop = m[1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n').replace(/\.\/runbrowsermcpupdate\.sh "\$VERSION" "\$\{flag\[@\]\}"/, 'echo "FLAG ${flag[*]}"');
+  const krop = m[1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n').replace(/\.\/\.internal\/runbrowsermcpupdate\.sh "\$VERSION" "\$\{flag\[@\]\}"/, 'echo "FLAG ${flag[*]}"');
   assert.match(krop, /echo "FLAG/, 'kaldet af scriptet blev ikke fundet');
   const flag = (ship, genoptag, klar) => {
     const r = spawnSync('bash', ['-c', krop], { encoding: 'utf8', env: { ...process.env, SHIP: ship, GENOPTAG: genoptag, BUTIK_KLAR: klar } });

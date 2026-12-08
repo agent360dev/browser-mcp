@@ -12,7 +12,7 @@
  *   5. koerslen indsender aldrig til butikken (--skip-cws); indsendelsen er et menneskes tryk i konsollen.
  * Ellers standser trin 3b PRAECIS som foer, og GitHub, npm og registret roeres ikke.
  *
- * ⛔ FJERNES I 1.36 sammen med koden (se # <<NPM-FOERST-VAGT i runbrowsermcpupdate.sh).
+ * ⛔ FJERNES I 1.36 sammen med koden (se # <<NPM-FOERST-VAGT i .internal/runbrowsermcpupdate.sh).
  * Proeverne laeser blokkene ud af scriptet og arbejdsgangene og koerer dem med attrapper, saa de foelger koden.
  */
 import { test, after } from 'node:test';
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const POSIX = process.platform === 'win32' && 'runbrowsermcpupdate.sh og arbejdsgangenes bash koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (f) => readFileSync(join(rod, f), 'utf8');
-const script = () => laes('runbrowsermcpupdate.sh');
+const script = () => laes('.internal/runbrowsermcpupdate.sh');
 const mellem = (tekst, fra, til) => {
   const a = tekst.indexOf(fra), b = tekst.indexOf(til, a);
   assert.ok(a > -1 && b > a, `fandt ikke ${fra} ... ${til}`);
@@ -310,7 +310,9 @@ test('betingelse 4: «spaerre-butik» koerer spaerre.yml mod butikkens version p
 test('betingelse 4+5: «udgiv» sender --skip-cws og de to flag i npm foerst, og intet nyt i en almindelig udgivelse', { skip: POSIX }, () => {
   const m = wf().match(/- name: udgivelses-scriptet\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n\n/);
   assert.ok(m, 'udgivelses-trinnets run-blok blev ikke fundet');
-  const krop = m[1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n').replace(/\.\/runbrowsermcpupdate\.sh "\$VERSION" "\$\{flag\[@\]\}"/, 'echo "FLAG ${flag[*]}"');
+  const krop = m[1].split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n').replace(/\.\/\.internal\/runbrowsermcpupdate\.sh "\$VERSION" "\$\{flag\[@\]\}"/, 'echo "FLAG ${flag[*]}"');
+  // Uden udskiftningen ville bash koere det rigtige script med --ship fra repo-mappen (8/12: #150 flyttede det til .internal/).
+  assert.match(krop, /echo "FLAG/, 'kaldet af scriptet blev ikke fundet');
   const flag = (env) => (bash(krop, { VERSION: '1.35.0', GENOPTAG: 'false', BUTIK_KLAR: 'false', ...env }).ud.match(/^FLAG (.*)$/m) || [])[1] || '';
   assert.match(flag({ SHIP: 'true', NPM_FOERST: '1.35.0', BUTIKKENS_VERSION: '1.34.0' }), /^--ship .* --skip-cws --npm-foerst=1\.35\.0 --butik-har=1\.34\.0$/);
   // ogsaa uden ship sendes de, saa scriptet selv afviser dem (vagtjobbet har allerede standset koerslen)
