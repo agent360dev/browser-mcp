@@ -37,9 +37,9 @@
 #   --skip-local      Don't refresh ~/.browser-mcp/extension/
 #   --cws-draft       Upload to CWS but leave as draft (no auto-submit for review)
 #   --allow-dirty     Proceed even if the working tree has unrelated changes
-#   --npm-foerst=1.35.0 --butik-har=1.34.x
+#   --npm-foerst=1.35.0 --butik-har=1.33.x|1.34.x
 #                     1.35.0 ONLY, removed in 1.36: npm BEFORE the store, this once (row 44). Needs --ship and --skip-cws.
-#                     Step 3b goes on without the store only while the store serves that 1.34.x byte for byte AND the
+#                     Step 3b goes on without the store only while the store serves that 1.33.x/1.34.x byte for byte AND the
 #                     workflow's second flow gate ran the new server green against it at this commit (udgivelse.yml)
 #
 # One-time setup for the publish channels: noter/CWS_PUBLISH_SETUP.md  +  `npm login`
@@ -136,11 +136,13 @@ if [[ "$SKIP_TESTS" == 1 ]]; then export CWS_SKIP_TESTS=1; fi   # butiksscriptet
 # ⛔ FJERNES I 1.36: flagene, denne vagt, grenen i trin 3b, slutlinjen, inputtene og jobbene «npm-foerst»/«spaerre-butik» i
 # udgivelse.yml, udvidelse_fra_butik/maalt_butiksudvidelse i spaerre.yml's workflow_call og test/npm-foerst-135.test.mjs.
 # Snubletraaden test/npm-foerst-135-fjernes.test.mjs er roed fra version 1.36.0, til det er sket.
+# 8/12-2026: 1.34 blev sprunget over i butikken (Gustav, B1), saa den udleverer 1.33.0. --butik-har godtager derfor 1.33.x og
+# 1.34.x; det er spaerre-butik (trin 3b, betingelse b), der beviser, at den nye server virker med netop den udvidelse.
 if [[ -n "$NPM_FOERST" || -n "$BUTIK_HAR" ]]; then
   [[ "$NPM_FOERST" == "1.35.0" && "$NEW_VERSION" == "1.35.0" ]] \
     || die "--npm-foerst er en undtagelse for 1.35.0 alene (raekke 44), fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION}. Udgiv med butikken foerst."
-  [[ "$BUTIK_HAR" =~ ^1\.34\.[0-9]+$ ]] \
-    || die "--npm-foerst kraever --butik-har=<1.34.x>, den version butikken udleverer i dag; fik «${BUTIK_HAR}»"
+  [[ "$BUTIK_HAR" =~ ^1\.3[34]\.[0-9]+$ ]] \
+    || die "--npm-foerst kraever --butik-har=<1.33.x eller 1.34.x>, den version butikken udleverer i dag; fik «${BUTIK_HAR}»"
   [[ "$SHIP" == 1 ]] || die "--npm-foerst bruges kun med --ship: en proevekoersel kan ikke vise undtagelsen, og --prepare udgiver intet"
   [[ "$SKIP_CWS" == 1 ]] || die "--npm-foerst indsender aldrig til butikken: koer med --skip-cws, og indsend 1.35.0 i Chrome Web Store-konsollen"
 fi
@@ -933,15 +935,15 @@ else
     elif [[ -n "${NPM_FOERST:-}" ]]; then
       # <<NPM-FOERST-135 - 1.35-undtagelsen (raekke 44). ⛔ FJERNES I 1.36 (se # <<NPM-FOERST-VAGT).
       # Koerslen fortsaetter uden butikken KUN naar alt dette holder lige nu, ellers standser den som foer:
-      #  (a) butikken udleverer maalbart 1.34.x (--butik-har): hent-udgivet.py, byte for byte mod maerket v1.34.x;
+      #  (a) butikken udleverer maalbart 1.33.x/1.34.x (--butik-har): hent-udgivet.py, byte for byte mod maerket v<--butik-har>;
       #  (b) workflowets anden flow-spaerre (udgivelse.yml, jobbet «spaerre-butik») koerte DEN NYE server groent mod netop den
       #      butiksudvidelse paa netop denne commit. Kun workflowet saetter SPAERRE_BUTIK_*; en lokal koersel standser.
       NPM_FOERST_GRUND=""
       NPM_FOERST_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
       if [[ "$NPM_FOERST" != "1.35.0" || "$NEW_VERSION" != "1.35.0" ]]; then
         NPM_FOERST_GRUND="undtagelsen gaelder kun 1.35.0 (fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION})"
-      elif ! [[ "$BUTIK_HAR" =~ ^1\.34\.[0-9]+$ ]]; then
-        NPM_FOERST_GRUND="--butik-har=${BUTIK_HAR} er ikke en 1.34.x"
+      elif ! [[ "$BUTIK_HAR" =~ ^1\.3[34]\.[0-9]+$ ]]; then
+        NPM_FOERST_GRUND="--butik-har=${BUTIK_HAR} er ikke en 1.33.x eller 1.34.x"
       elif [[ "${SPAERRE_BUTIK_RESULTAT:-}" != "success" ]]; then
         NPM_FOERST_GRUND="ingen groen flow-spaerre med den nye server mod butikkens ${BUTIK_HAR} (spaerre-butik: ${SPAERRE_BUTIK_RESULTAT:-ikke koert})"
       elif [[ "${SPAERRE_BUTIK_UDVIDELSE:-}" != "$BUTIK_HAR" ]]; then

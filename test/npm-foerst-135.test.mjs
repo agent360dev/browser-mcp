@@ -5,7 +5,8 @@
  * paa npm foer Chrome Web Store har 1.35-udvidelsen. Trin 3b (butikken foerst) standser ellers GitHub, npm og registret, til
  * butikken udleverer versionen; undtagelsen lader det gaa videre, KUN naar alt dette holder:
  *   1. flaget gaelder den bogstavelige version 1.35.0 (alt andet standser);
- *   2a. butikken udleverer maalbart 1.34.x lige nu (hent-udgivet.py, byte for byte mod maerket v1.34.x);
+ *   2a. butikken udleverer maalbart 1.33.x eller 1.34.x lige nu (hent-udgivet.py, byte for byte mod maerket for netop den version;
+ *       1.34 blev sprunget over i butikken 8/12, saa den udleverer 1.33.0);
  *   2b. workflowets anden flow-spaerre koerte DEN NYE server groent mod netop den butiksudvidelse, paa netop denne commit;
  *   4. den anden spaerre er koblet paa og paakraevet: workflowet naar ikke npm i npm-foerst uden den;
  *   5. koerslen indsender aldrig til butikken (--skip-cws); indsendelsen er et menneskes tryk i konsollen.
@@ -60,11 +61,11 @@ test('betingelse 1: flaget med en anden version end den bogstavelige 1.35.0 stan
     assert.equal(r.kode, 7, `${args.join(' ')} slap igennem:\n${r.ud}`);
     assert.match(r.ud, /DIE: --npm-foerst er en undtagelse for 1\.35\.0 alene/, args.join(' '));
   }
-  // --butik-har skal vaere en 1.34.x
-  for (const har of ['1.33.9', '1.35.0', '1.34', '1.34.0x', 'x1.34.0', '']) {
+  // --butik-har skal vaere en 1.33.x eller 1.34.x
+  for (const har of ['1.32.9', '1.35.0', '1.34', '1.33', '1.34.0x', 'x1.34.0', 'x1.33.0', '']) {
     const r = vagt(['1.35.0', '--ship', '--skip-cws', '--npm-foerst=1.35.0', `--butik-har=${har}`]);
     assert.equal(r.kode, 7, `--butik-har=${har} slap igennem:\n${r.ud}`);
-    assert.match(r.ud, /DIE: --npm-foerst kraever --butik-har=<1\.34\.x>/);
+    assert.match(r.ud, /DIE: --npm-foerst kraever --butik-har=<1\.33\.x eller 1\.34\.x>/);
   }
   // et loest tal efter flaget er ikke en vaerdi: det ville blive laest som versionen
   const loest = vagt(['1.35.0', '--ship', '--skip-cws', '--npm-foerst', '1.35.0']);
@@ -72,6 +73,8 @@ test('betingelse 1: flaget med en anden version end den bogstavelige 1.35.0 stan
   // kalibrering: de rigtige flag og ingen flag passerer
   assert.match(vagt(GODE).ud, /PASSERET npm=1\.35\.0 butik=1\.34\.0 ship=1 cws=1/);
   assert.match(vagt(['1.35.0', '--ship', '--skip-cws', '--npm-foerst=1.35.0', '--butik-har=1.34.17']).ud, /PASSERET/);
+  // 8/12: butikken udleverer 1.33.0, fordi 1.34 blev sprunget over
+  assert.match(vagt(['1.35.0', '--ship', '--skip-cws', '--npm-foerst=1.35.0', '--butik-har=1.33.0']).ud, /PASSERET npm=1\.35\.0 butik=1\.33\.0 ship=1 cws=1/);
   assert.match(vagt(['1.36.0', '--ship']).ud, /PASSERET npm= butik= ship=1 cws=0/);
 });
 
@@ -158,6 +161,12 @@ test('kalibrering: med butikkens 1.34.x maalt NU og en groen spaerre mod den paa
     assert.match(r.kaldt, /^--udvidelse 1\.35\.0 --ud \S+\n--udvidelse 1\.34\.0 --ud \S+\n$/, 'butikken skal maales for 1.35.0 og derefter for netop --butik-har');
     if (GITHUB_ACTIONS) assert.match(r.ud, /^::warning::NPM FOERST: v1\.35\.0 gaar paa GitHub og npm, mens butikken udleverer 1\.34\.0/m);
   }
+  // 8/12: 1.34 blev sprunget over, saa butikken udleverer 1.33.0. Med den maalt NU og spaerren groen mod netop den gaar det ogsaa
+  const tre3 = koer3b({ BUTIK_HAR: '1.33.0', BUTIK_SERVERER: '1.33.0', SPAERRE_BUTIK_UDVIDELSE: '1.33.0' });
+  assert.equal(tre3.kode, 0, tre3.ud);
+  assert.match(tre3.ud, /SLUT venter=0 github=0 npm=0 registry=0 ok=0 npmfoerst=1/, tre3.ud);
+  assert.match(tre3.ud, /butikken udleverer 1\.33\.0 byte for byte/);
+  assert.match(tre3.kaldt, /^--udvidelse 1\.35\.0 --ud \S+\n--udvidelse 1\.33\.0 --ud \S+\n$/);
   // udleverer butikken allerede 1.35.0, er undtagelsen ikke i brug: den almindelige vej
   const allerede = koer3b({ BUTIK_SERVERER: '1.35.0' });
   assert.match(allerede.ud, /OK: butikken udleverer v1\.35\.0, byte for byte/);
@@ -182,11 +191,11 @@ test('betingelse 2a: butikken udleverer noget andet end 1.34.x, eller kan ikke m
     standset(r, `butikken: ${BUTIK_SERVERER || 'tom'}`);
     assert.match(r.ud, grund, r.ud);
   }
-  // --butik-har, der ikke er en 1.34.x, standser - ogsaa naar butikken og spaerren ellers «passer» med den
-  for (const har of ['1.33.0', '1.36.0', '1.34']) {
+  // --butik-har, der ikke er en 1.33.x eller 1.34.x, standser - ogsaa naar butikken og spaerren ellers «passer» med den
+  for (const har of ['1.32.0', '1.36.0', '1.34', '1.33']) {
     const r = koer3b({ BUTIK_HAR: har, BUTIK_SERVERER: har, SPAERRE_BUTIK_UDVIDELSE: har });
     standset(r, `--butik-har=${har}`);
-    assert.match(r.ud, new RegExp(`--butik-har=${har.replace(/\./g, '\\.')} er ikke en 1\\.34\\.x`));
+    assert.match(r.ud, new RegExp(`--butik-har=${har.replace(/\./g, '\\.')} er ikke en 1\\.33\\.x eller 1\\.34\\.x`));
   }
 });
 
@@ -268,8 +277,9 @@ test('betingelse 4: felterne findes, er tomme som standard, og et ugyldigt felt 
   assert.equal(k('1.36.0', 'true', '', ''), 0, 'en almindelig udgivelse skal passere');
   assert.equal(k('1.35.0', 'false', '', ''), 0, 'en almindelig proevekoersel skal passere');
   assert.equal(k('1.35.0', 'true', '1.35.0', '1.34.0'), 0, 'npm foerst med gyldige felter skal passere');
+  assert.equal(k('1.35.0', 'true', '1.35.0', '1.33.0'), 0, 'npm foerst mod butikkens 1.33.0 (1.34 sprunget over) skal passere');
   for (const [v, s, n, b] of [['1.35.1', 'true', '1.35.0', '1.34.0'], ['1.36.0', 'true', '1.36.0', '1.34.0'], ['1.35.0', 'true', '1.35', '1.34.0'],
-    ['1.35.0', 'true', '1.35.0', '1.33.0'], ['1.35.0', 'true', '1.35.0', ''], ['1.35.0', 'true', '', '1.34.0'], ['1.35.0', 'false', '1.35.0', '1.34.0'],
+    ['1.35.0', 'true', '1.35.0', '1.32.0'], ['1.35.0', 'true', '1.35.0', '1.33'], ['1.35.0', 'true', '1.35.0', ''], ['1.35.0', 'true', '', '1.34.0'], ['1.35.0', 'false', '1.35.0', '1.34.0'],
     ['1.35.0', 'true', '1.35.0', '1.34.0; true']]) {
     assert.equal(k(v, s, n, b), 1, `version=${v} ship=${s} npm_foerst=${n} butikkens=${b} slap igennem`);
   }

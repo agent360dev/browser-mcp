@@ -36,7 +36,7 @@ on:
         required: false
         default: ''
       butikkens_version:
-        description: 'Kun med npm_foerst_version: den 1.34.x, butikken udleverer i dag. En ekstra flow-spaerre koerer den nye server mod netop den.'
+        description: 'Kun med npm_foerst_version: den 1.33.x eller 1.34.x, butikken udleverer i dag. En ekstra flow-spaerre koerer den nye server mod netop den.'
         required: false
         default: ''
 
@@ -50,14 +50,14 @@ permissions:
 
 jobs:
   # <<NPM-FOERST-135 · 3/12-2026, raekke 44 (DESIGN-PARRING-188 §6): 1.35-serveren gaar paa npm FOER butikken, denne ene gang.
-  # ⛔ FJERNES I 1.36. Tomme felter = butikken foerst som altid. Ellers kun 1.35.0, kun en rigtig udgivelse, og kun mod butikkens 1.34.x.
+  # ⛔ FJERNES I 1.36. Tomme felter = butikken foerst som altid. Ellers kun 1.35.0, kun en rigtig udgivelse, og kun mod butikkens 1.33.x eller 1.34.x (1.34 blev sprunget over i butikken 8/12).
   # Jobbet koerer foerst, saa et ugyldigt felt standser alt, foer spaerrerne bruger en time paa det.
   npm-foerst:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: npm foerst kun for 1.35.0 mod butikkens 1.34.x
+      - name: npm foerst kun for 1.35.0 mod butikkens 1.33.x eller 1.34.x
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
@@ -67,7 +67,7 @@ jobs:
         run: |
           if [[ -z "$NPM_FOERST" && -z "$BUTIKKENS" ]]; then echo "butikken foerst, som altid"; exit 0; fi
           if [[ "$NPM_FOERST" != "1.35.0" || "$VERSION" != "1.35.0" ]]; then echo "::error::npm foerst er en undtagelse for 1.35.0 alene: fik npm_foerst_version=«${NPM_FOERST}» til version ${VERSION}"; exit 1; fi
-          if ! [[ "$BUTIKKENS" =~ ^1\.34\.[0-9]+$ ]]; then echo "::error::butikkens_version skal vaere den 1.34.x, butikken udleverer i dag: fik «${BUTIKKENS}»"; exit 1; fi
+          if ! [[ "$BUTIKKENS" =~ ^1\.3[34]\.[0-9]+$ ]]; then echo "::error::butikkens_version skal vaere den 1.33.x eller 1.34.x, butikken udleverer i dag: fik «${BUTIKKENS}»"; exit 1; fi
           if [[ "$SHIP" != "true" ]]; then echo "::error::npm foerst er kun til en rigtig udgivelse (ship): scriptet afviser flagene i en proevekoersel"; exit 1; fi
           echo "::notice::NPM FOERST (1.35-undtagelsen): flow-spaerren koeres ogsaa med den nye server mod butikkens ${BUTIKKENS}"
 
