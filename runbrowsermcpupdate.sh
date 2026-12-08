@@ -4,7 +4,8 @@
 #
 # Ships a single version across EVERY channel, in sync. The steps run in THIS order - the two gates sit where
 # they do on purpose, and moving either one breaks the release (measured 13/9, twice):
-#   Pre-flight       → clean tree, tags, npm token, gh auth, docs in sync, node --test test/*.test.mjs
+#   Pre-flight       → clean tree, tags, npm token, gh auth, docs in sync, node --test test/*.test.mjs,
+#                      and the plugin folder's pin must already be on npm (--prepare and --ship stop otherwise)
 #   2b. Flow gate    → npm run flow against a real Chrome. BEFORE the bump, because the bump writes the new
 #                      version into the manifest on disk while the LOADED extension still answers the old one.
 #                      Proves the code being shipped: the bump touches no file the fingerprint hashes.
@@ -208,6 +209,36 @@ plugin_pin() {
   say "naeste: skub grenen og aabn en PR mod main med de fem plugin-filer - foerst naar den er merget, peger markedspladsen paa v${NEW_VERSION}"
 }
 if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi
+
+# ⛔ 8/12-2026 (delta-review D3): CHANGELOG lover, at markedspladsen aldrig naevner en server, npm ikke kan levere. --plugin-pin haever
+# kun pinnen EFTER npm, men den pin, der foelger kandidaten ind paa main ved PR-merget, tjekkede intet: staar mappen paa en version, npm
+# ikke har (fx 1.35.0 foer 1.35.0 er udgivet), naevner main en server ingen kan hente - praecis F4-fejlen, foerste gang. Vagten
+# spoerger npm om HVER pin i plugin-mappens to npx-filer (.mcp.json og mcp.json) og stopper, hvis svaret ikke er netop pinnen. Den
+# koeres i pre-flight, og gate() goer den til et stop i --prepare og --ship (en proevekoersel advarer kun). Mappen findes ikke paa
+# alle commits; uden mappe er der ingen pin at tjekke. test/plugin-pin-efter-npm.test.mjs koerer den mod en npm der siger ja/nej.
+plugin_pin_er_paa_npm() {
+  local mappe="plugins/agent360-browser-mcp" f pins pin svar sete=" "
+  [[ -f "$mappe/.mcp.json" || -f "$mappe/mcp.json" ]] || { say "ingen plugin-mappe i denne commit - ingen pin at tjekke mod npm"; return 0; }
+  for f in "$mappe/.mcp.json" "$mappe/mcp.json"; do
+    [[ -f "$f" ]] || continue
+    pins="$(node -e '
+      const PIN = "@agent360/browser-mcp@";
+      const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      for (const s of Object.values(j.mcpServers || {})) for (const a of (s && s.args) || []) if (typeof a === "string" && a.startsWith(PIN)) console.log(a.slice(PIN.length));
+    ' "$f" 2>/dev/null)" || { gate "kunne ikke laese pinnen i ${f} (skal vaere gyldig JSON) - markedspladsen kan ikke tjekkes mod npm"; return 0; }
+    [[ -n "$pins" ]] || { gate "${f} har ingen pinnet @agent360/browser-mcp@X.Y.Z - markedspladsen kan ikke tjekkes mod npm"; return 0; }
+    for pin in $pins; do
+      [[ "$sete" == *" ${pin} "* ]] && continue
+      sete="${sete}${pin} "
+      svar="$(npm view "@agent360/browser-mcp@${pin}" version 2>/dev/null || true)"
+      [[ "$svar" == "$pin" ]] || {
+        gate "plugin-mappens pin @agent360/browser-mcp@${pin} (${f}) er ikke paa npm (svar: «${svar:-intet}»). Markedspladserne peger paa mappen paa main, og main maa ikke love en server, npm ikke kan levere. Udgiv foerst versionen (eller saenk pinnen i mappen til en udgivet version), og koer igen. Intet er aendret."
+        return 0
+      }
+    done
+  done
+  ok "plugin-mappens pin er paa npm:${sete% }"
+}
 # PLUGIN-PIN>>
 
 # Load secrets ONCE, early + exported, so both the npm pre-flight and `npm publish`
@@ -430,6 +461,9 @@ fi
 # roedt testresultat derfor "gate: command not found" og exit 127 i stedet for den
 # tilsigtede besked. Gaten HOLDT, men dry-run-adfaerden ("advar og fortsaet") fandtes ikke.
 gate() { if [[ "$SHIP" == 1 ]]; then die "$1"; else warn "$1 ${Y}(dry-run: continuing)${Z}"; fi; }
+
+# 8/12-2026 (delta-review D3): plugin-mappens pin skal vaere paa npm, foer en kandidat kan forberedes eller udgives - se plugin_pin_er_paa_npm.
+plugin_pin_er_paa_npm
 
 # ── test-gate ────────────────────────────────────────────────────────────────
 # Der var INGEN test-gate her. Udgivelsen kunne - og gjorde det - sende en kopi af

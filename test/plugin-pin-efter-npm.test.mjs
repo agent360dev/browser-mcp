@@ -27,6 +27,8 @@ const laes = (rel) => readFileSync(join(rod, rel), 'utf8');
 const script = () => laes('runbrowsermcpupdate.sh');
 const GAMMEL = JSON.parse(laes(`${PLUGIN}/plugin.json`)).version;   // det plugin-mappen peger paa i dag
 const NY = '98.76.54';                                              // en version langt foran alt andet
+// Den pin, plugin-mappen peger paa i dag (laest af .mcp.json, som pre-flight-vagten goer).
+const PIN_I_MAPPEN = JSON.parse(laes(`${PLUGIN}/.mcp.json`)).mcpServers['browser-mcp'].args.find((a) => a.startsWith('@agent360/browser-mcp@')).split('@').pop();
 
 // «npm view @agent360/browser-mcp@X version» svarer kun for versionerne i NPM_HAR (kommasepareret); ellers 404 som npm.
 const NPM_ATTRAP = `#!/bin/bash
@@ -38,23 +40,49 @@ echo "npm error code E404" >&2
 exit 1
 `;
 
-/** Et lille repo med det rigtige script og de rigtige plugin-filer, paa grenen `gren`, ét commit. */
-function opsaet(gren = 'pin-test') {
+// «npm view @agent360/browser-mcp@X version» svarer ALTID med NPM_SVAR (tomt eller en anden version) og exit 0 - et register, der svarer
+// uden at kende versionen. Opslaget uden version (npm-latest) svarer 404 som i den anden attrap.
+const NPM_ATTRAP_SVAR = `#!/bin/bash
+echo "$*" >> "$(dirname "$0")/kaldt"
+if [[ "$*" == "view @agent360/browser-mcp version" ]]; then echo "npm error code E404" >&2; exit 1; fi
+printf '%s' "\${NPM_SVAR-}"
+exit 0
+`;
+// Alt gaar til den rigtige node, undtagen `node --test` (scriptets test-gate): den stopper, saa en pre-flight-proeve ikke koerer hele udgivelsen.
+const NODE_ATTRAP = `#!/bin/bash
+if [[ "\${1:-}" == "--test" ]]; then echo "ATTRAP: test-gaten stopper her" >&2; exit 1; fi
+exec "$EGEN_NODE" "$@"
+`;
+
+/**
+ * Et lille repo med det rigtige script og de rigtige plugin-filer, paa grenen `gren`, ét commit.
+ * Valgfrit (kun pre-flight-proeverne nederst): `udgivelse` laegger de to versionsfiler til, som pre-flight laeser, og en attrap for `node --test`,
+ * saa scriptet stopper ved test-gaten i stedet for at koere videre; `plugin: false` udelader plugin-mappen; `pinMcp` giver mcp.json en anden pin
+ * end .mcp.json; `attrap` er npm-attrappen.
+ */
+function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = null, attrap = NPM_ATTRAP } = {}) {
   const d = mkdtempSync(join(tmpdir(), 'plugin-pin-'));
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: d, env, encoding: 'utf8' });
   mkdirSync(join(d, 'scripts'));
   copyFileSync(join(rod, 'runbrowsermcpupdate.sh'), join(d, 'runbrowsermcpupdate.sh'));
   copyFileSync(join(rod, 'scripts/flow-daekning.sh'), join(d, 'scripts/flow-daekning.sh'));
-  for (const f of FILER) { mkdirSync(join(d, dirname(f)), { recursive: true }); copyFileSync(join(rod, f), join(d, f)); }
+  if (plugin) for (const f of FILER) { mkdirSync(join(d, dirname(f)), { recursive: true }); copyFileSync(join(rod, f), join(d, f)); }
+  if (plugin && pinMcp) writeFileSync(join(d, PLUGIN, 'mcp.json'), laes(`${PLUGIN}/mcp.json`).split(PIN_I_MAPPEN).join(pinMcp));
+  if (udgivelse) {
+    mkdirSync(join(d, 'extension')); mkdirSync(join(d, 'mcp-server'));
+    writeFileSync(join(d, 'extension/manifest.json'), '{ "version": "1.0.0" }\n');
+    writeFileSync(join(d, 'mcp-server/package.json'), '{ "version": "1.0.0" }\n');
+  }
   git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-q', '-m', 'kandidat');
   if (gren !== 'main') git('checkout', '-q', '-b', gren);
   const shim = d + '-shim';
   mkdirSync(shim);
-  writeFileSync(join(shim, 'npm'), NPM_ATTRAP); chmodSync(join(shim, 'npm'), 0o755);
-  const koer = (args, { npmHar = '' } = {}) => {
+  writeFileSync(join(shim, 'npm'), attrap); chmodSync(join(shim, 'npm'), 0o755);
+  if (udgivelse) { writeFileSync(join(shim, 'node'), NODE_ATTRAP); chmodSync(join(shim, 'node'), 0o755); }
+  const koer = (args, { npmHar = '', npmSvar = '' } = {}) => {
     const r = spawnSync('bash', [join(d, 'runbrowsermcpupdate.sh'), ...args], {
-      cwd: d, encoding: 'utf8', env: { ...env, PATH: `${shim}:${process.env.PATH}`, NPM_HAR: npmHar },
+      cwd: d, encoding: 'utf8', env: { ...env, PATH: `${shim}:${process.env.PATH}`, NPM_HAR: npmHar, NPM_SVAR: npmSvar, EGEN_NODE: process.execPath },
     });
     return { kode: r.status, ud: r.stdout + r.stderr };
   };
@@ -138,6 +166,134 @@ test('trin 1 og resten af scriptet skriver ikke i plugin-mappen - kun --plugin-p
   const liste = kode.match(/^JSON_FILES="([^"]+)"/m);
   assert.ok(liste, 'JSON_FILES blev ikke fundet');
   for (const f of FILER) assert.ok(!liste[1].split(/\s+/).includes(f), `${f} staar i JSON_FILES - trin 1 (--prepare) ville haeve pinnen foer npm`);
+});
+
+// ── Delta-review 8/12 (D3): pinnen i plugin-mappen skal vaere paa npm, foer en kandidat forberedes eller udgives ───────────────────
+//
+// MAALT 8/12 02.12: `npm view @agent360/browser-mcp dist-tags` gav latest = 1.33.0, og @1.35.0 gav E404, mens plugin-mappen pinner 1.35.0.
+// --plugin-pin haever kun pinnen EFTER npm, men den pin, der foelger kandidaten ind paa main ved PR-merget, tjekkede intet - saa CHANGELOG's
+// «the marketplace never names a server that npm cannot serve» holdt ikke for foerste gang mappen lander paa main. Vagten
+// `plugin_pin_er_paa_npm` spoerger npm om hver pin i .mcp.json og mcp.json og stopper (via gate()) i --prepare og --ship, hvis svaret ikke er
+// netop pinnen. Her koeres det AEGTE script i et lille repo med attrapper for npm og `node --test`: scriptet maa stoppe ved vagten, FOER
+// test-gaten, og gaa forbi den, naar npm har pinnen.
+const ZIP_MANGLER = spawnSync('zip', ['-v']).error ? 'zip findes ikke paa maskinen (scriptets pre-flight kraever den)' : false;
+const MAA_KOERE = POSIX_SKRIPT || ZIP_MANGLER;
+const VAGT_DOEDE = (pin, fil) => new RegExp(`plugin-mappens pin @agent360/browser-mcp@${pin.replaceAll('.', '\\.')} \\(${fil.replaceAll('.', '\\.')}\\) er ikke paa npm`);
+const STOPPET_VED_TESTGATEN = /ATTRAP: test-gaten stopper her/;
+
+/** Koerer scriptet (--prepare paa en gren eller --ship paa main) og kraever, at intet blev aendret eller committet, uanset udfaldet. */
+function koerPreflight(args, gren, opsaetning, kor) {
+  const r = opsaet(gren, { udgivelse: true, ...opsaetning });
+  try {
+    const foer = Object.fromEntries(FILER.filter((f) => existsSync(join(r.d, f))).map((f) => [f, r.fil(f)]));
+    const u = r.koer([NY, ...args], kor);
+    for (const f of Object.keys(foer)) assert.equal(r.fil(f), foer[f], `${f} blev aendret af pre-flight`);
+    assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '1', 'pre-flight committede');
+    assert.equal(r.git('status', '--porcelain').trim(), '', 'pre-flight efterlod et beskidt traee');
+    return { ...u, npmKaldt: r.npmKaldt() };
+  } finally { r.oprydning(); }
+}
+
+for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
+  test(`${flag}: npm har IKKE pinnen i plugin-mappen -> scriptet stopper ved vagten, foer test-gaten, og npm blev spurgt om netop pinnen`, { skip: MAA_KOERE }, () => {
+    const u = koerPreflight([flag], gren, {}, { npmHar: '' });
+    assert.notEqual(u.kode, 0, `${flag} gik videre, selv om npm ikke har ${PIN_I_MAPPEN}:\n${u.ud}`);
+    assert.match(u.ud, VAGT_DOEDE(PIN_I_MAPPEN, `${PLUGIN}/.mcp.json`), u.ud);
+    assert.match(u.ud, /svar: «intet»/, u.ud);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, `${flag} naaede test-gaten, saa vagten stoppede ikke foer den:\n${u.ud}`);
+    assert.match(u.npmKaldt, new RegExp(`^view @agent360/browser-mcp@${PIN_I_MAPPEN.replaceAll('.', '\\.')} version$`, 'm'), 'vagten spurgte ikke npm om netop pinnen');
+  });
+
+  test(`${flag}: npm HAR pinnen -> vagten lader scriptet gaa videre (til test-gaten) og siger, hvad den tjekkede`, { skip: MAA_KOERE }, () => {
+    const u = koerPreflight([flag], gren, {}, { npmHar: PIN_I_MAPPEN });
+    assert.match(u.ud, new RegExp(`plugin-mappens pin er paa npm: ${PIN_I_MAPPEN.replaceAll('.', '\\.')}`), u.ud);
+    assert.doesNotMatch(u.ud, /er ikke paa npm/, u.ud);
+    assert.match(u.ud, STOPPET_VED_TESTGATEN, `${flag} kom ikke forbi vagten:\n${u.ud}`);
+  });
+}
+
+test('vagten stopper ogsaa naar npm svarer tomt eller med en ANDEN version (et svar der ikke er netop pinnen)', { skip: MAA_KOERE }, () => {
+  const tomt = koerPreflight(['--prepare'], 'pin-test', { attrap: NPM_ATTRAP_SVAR }, { npmSvar: '' });
+  assert.notEqual(tomt.kode, 0, tomt.ud);
+  assert.match(tomt.ud, VAGT_DOEDE(PIN_I_MAPPEN, `${PLUGIN}/.mcp.json`), tomt.ud);
+  assert.match(tomt.ud, /svar: «intet»/, tomt.ud);
+  assert.doesNotMatch(tomt.ud, STOPPET_VED_TESTGATEN, tomt.ud);
+  const anden = koerPreflight(['--ship'], 'main', { attrap: NPM_ATTRAP_SVAR }, { npmSvar: '1.33.0' });
+  assert.notEqual(anden.kode, 0, anden.ud);
+  assert.match(anden.ud, VAGT_DOEDE(PIN_I_MAPPEN, `${PLUGIN}/.mcp.json`), anden.ud);
+  assert.match(anden.ud, /svar: «1\.33\.0»/, anden.ud);
+  assert.doesNotMatch(anden.ud, STOPPET_VED_TESTGATEN, anden.ud);
+});
+
+test('vagten tjekker hver pin: staar mcp.json paa en anden version end .mcp.json, skal npm have den ogsaa', { skip: MAA_KOERE }, () => {
+  const ANDEN_PIN = '1.34.7';
+  const nej = koerPreflight(['--prepare'], 'pin-test', { pinMcp: ANDEN_PIN }, { npmHar: PIN_I_MAPPEN });   // npm har kun den ene
+  assert.notEqual(nej.kode, 0, nej.ud);
+  assert.match(nej.ud, VAGT_DOEDE(ANDEN_PIN, `${PLUGIN}/mcp.json`), nej.ud);
+  assert.doesNotMatch(nej.ud, STOPPET_VED_TESTGATEN, nej.ud);
+  assert.match(nej.npmKaldt, new RegExp(`^view @agent360/browser-mcp@${PIN_I_MAPPEN.replaceAll('.', '\\.')} version$`, 'm'));
+  assert.match(nej.npmKaldt, new RegExp(`^view @agent360/browser-mcp@${ANDEN_PIN.replaceAll('.', '\\.')} version$`, 'm'));
+  const ja = koerPreflight(['--prepare'], 'pin-test', { pinMcp: ANDEN_PIN }, { npmHar: `${PIN_I_MAPPEN},${ANDEN_PIN}` });
+  assert.match(ja.ud, STOPPET_VED_TESTGATEN, ja.ud);
+});
+
+test('en commit uden plugin-mappe har ingen pin at tjekke: vagten siger det og stopper ikke', { skip: MAA_KOERE }, () => {
+  const u = koerPreflight(['--prepare'], 'pin-test', { plugin: false }, { npmHar: '' });
+  assert.match(u.ud, /ingen plugin-mappe i denne commit/, u.ud);
+  assert.match(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+  assert.doesNotMatch(u.npmKaldt, /@agent360\/browser-mcp@\d/, 'vagten spurgte npm om en pin, der ikke findes');
+});
+
+test('vagten i en proevekoersel (uden --ship/--prepare) advarer kun, mens ship og prepare stopper - samme gate() som resten af pre-flight', { skip: MAA_KOERE }, () => {
+  const s = script();
+  const funktion = s.match(/^plugin_pin_er_paa_npm\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
+  const gateLinje = s.match(/^gate\(\) \{.*\}$/m)?.[0];
+  assert.ok(funktion, 'fandt ikke plugin_pin_er_paa_npm i scriptet');
+  assert.ok(gateLinje && gateLinje.includes('die "$1"') && gateLinje.includes('dry-run: continuing'), `scriptets gate() ser anderledes ud: ${gateLinje}`);
+  const kor = (ship) => {
+    const r = opsaet();
+    try {
+      const sh = `set -euo pipefail\nY=""; Z=""; SHIP=${ship}\nsay() { echo "SAY: $*"; }; ok() { echo "OK: $*"; }; warn() { echo "WARN: $*"; }; die() { echo "DIE: $*" >&2; exit 1; }\n` +
+        `${gateLinje}\n${funktion}\nplugin_pin_er_paa_npm\necho "EFTER-VAGTEN"\n`;
+      writeFileSync(join(r.d, 'vagt.sh'), sh);
+      const p = spawnSync('bash', [join(r.d, 'vagt.sh')], { cwd: r.d, encoding: 'utf8', env: { ...process.env, PATH: `${r.d}-shim:${process.env.PATH}`, NPM_HAR: '' } });
+      return { kode: p.status, ud: p.stdout + p.stderr };
+    } finally { r.oprydning(); }
+  };
+  const proeve = kor(0);
+  assert.equal(proeve.kode, 0, proeve.ud);
+  assert.match(proeve.ud, /WARN: plugin-mappens pin @agent360\/browser-mcp@[\d.]+ .* er ikke paa npm .*\(dry-run: continuing\)/, proeve.ud);
+  assert.match(proeve.ud, /EFTER-VAGTEN/, proeve.ud);
+  const ship = kor(1);
+  assert.notEqual(ship.kode, 0, ship.ud);
+  assert.match(ship.ud, /DIE: plugin-mappens pin @agent360\/browser-mcp@[\d.]+ .* er ikke paa npm/, ship.ud);
+  assert.doesNotMatch(ship.ud, /EFTER-VAGTEN/, ship.ud);
+});
+
+test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight lige efter gate() og foer test-gaten, spoerger npm foer den siger ja, og bruger gate()', () => {
+  const s = script();
+  const blok = s.match(/^# <<PLUGIN-PIN\n([\s\S]*?)^# PLUGIN-PIN>>$/m)?.[1];
+  assert.ok(blok, 'blokken # <<PLUGIN-PIN ... # PLUGIN-PIN>> blev ikke fundet');
+  const start = blok.indexOf('plugin_pin_er_paa_npm() {');
+  assert.ok(start > blok.indexOf('if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi'), 'vagten staar ikke efter --plugin-pin\'s egen afslutning (saa den kunne forskyde dens egen npm-rækkefoelge)');
+  const funktion = blok.slice(start, blok.indexOf('\n}\n', start) + 3);
+  // spoerger npm (begge filer), foer den siger ja - og stopper via gate(), aldrig kun en advarsel
+  assert.ok(funktion.includes('.mcp.json') && funktion.includes('mcp.json'), 'vagten tjekker ikke begge npx-filer');
+  assert.ok(funktion.indexOf('npm view "@agent360/browser-mcp@${pin}" version') > 0, 'vagten spoerger ikke npm om netop pinnen');
+  assert.ok(funktion.indexOf('npm view') < funktion.indexOf('ok "plugin-mappens pin er paa npm'), 'vagten siger ja, foer den har spurgt npm');
+  assert.ok(/\[\[ "\$svar" == "\$pin" \]\] \|\|/.test(funktion), 'svaret skal vaere NETOP pinnen (ikke bare ikke-tomt)');
+  assert.ok((funktion.match(/\bgate "/g) || []).length >= 3, 'vagten stopper ikke via gate() paa alle tre fejlveje (ulaeselig fil, ingen pin, pin ikke paa npm)');
+  assert.ok(!/\bdie "|\bwarn "/.test(funktion), 'vagten omgaar gate() med en egen die/warn');
+  // kaldet: præcis ét, øverst paa linjen (ikke under en betingelse), efter gate()-definitionen og foer test-gaten
+  const kald = [...s.matchAll(/^plugin_pin_er_paa_npm$/gm)];
+  assert.equal(kald.length, 1, 'vagten skal kaldes praecis én gang');
+  const gateDef = s.search(/^gate\(\) \{/m);
+  const testGate = s.indexOf('# ── test-gate');
+  assert.ok(gateDef > 0 && testGate > gateDef, 'fandt ikke gate() og test-gaten');
+  assert.ok(kald[0].index > gateDef && kald[0].index < testGate, 'vagten kaldes ikke mellem gate() og test-gaten');
+  // intet SHIP/PREPARE-forbehold paa linjen foer: vagten gaelder baade --prepare og --ship (gate() afgoer, om den stopper eller advarer)
+  const foer = s.slice(gateDef, kald[0].index).split('\n').filter((l) => l.trim() && !/^\s*#/.test(l));
+  assert.deepEqual(foer.length, 1, `der staar andet end gate() mellem definitionen og kaldet: ${foer.join(' | ')}`);
 });
 
 // ── Delta-review 8/12 (D4): hovedet maa ikke love «dry-run», naar to tilstande skriver ─────────────────────────────────────────────
