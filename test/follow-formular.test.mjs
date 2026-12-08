@@ -5,7 +5,7 @@
  * Formularen er en almindelig HTML-formular uden script og uden cookie. Her laeses de AEGTE filer i docs/ (byggeoutput af scripts/generate-docs.py), og
  * docs-vagten (scripts/check-docs.py) koeres mod en kopi, hvor reglerne brydes, saa den beviseligt ser det.
  *
- * J1-ordlyden og privatlivsafsnittet (JP1) proeves ikke her: de er ikke godkendt og ligger i sin egen commit og sin egen proevefil.
+ * J1-ordlyden og privatlivsafsnittet (JP1) proeves ikke her, men i test/jura-ordlyd.test.mjs (godkendt af Gustav 8/12 09.48, lagt ind i 59969868).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -792,23 +792,19 @@ open('mcp-server/server.json', 'a').write('\n')
 #     ⛔ 8/12-2026 (review F4): plugins/agent360-browser-mcp er IKKE i listen. Markedspladserne laeser mappen paa main, og main
 #     faar denne commit foer butikken og foer npm - en pin her ville love en version npm ikke har. Pinnen haeves af
 #     --plugin-pin EFTER npm publish (<<PLUGIN-PIN). test/plugin-pin-efter-npm.test.mjs holder mappen ude af trin 1.
-#     (Kun en nøjagtig pin `@agent360/browser-mcp@X.Y.Z` skrives om, saa gemini-extension.json's bevidste `@latest` bliver.)
+#     Trin 1 roerer ingen `mcpServers`-pins (samlet review N5, 8/12): kun plugin-mappen havde noejagtige pins, og den haeves af --plugin-pin.
+#     test/plugin-pin-efter-npm.test.mjs kraever, at ingen fil i listen har en noejagtig pin, saa ingen kan forvente, at trin 1 haever den.
 JSON_FILES="server.json extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json mcp-server/package-lock.json mcp-server/server.json gemini-extension.json"
 say "bump .version → $NEW_VERSION in: $JSON_FILES"
 run node -e "
   const fs=require('fs');
   const V='$NEW_VERSION';
   const files='$JSON_FILES'.split(' ');
-  const PIN='@agent360/browser-mcp@';
-  const exactPin = (a) => typeof a === 'string' && a.startsWith(PIN) && (/^[0-9]+[.][0-9]+[.][0-9]+/.exec(a.slice(PIN.length)) || [])[0] === a.slice(PIN.length);
   const parsed = files.map(f => ({f, j: JSON.parse(fs.readFileSync(f,'utf8'))}));  // validate all first
   for (const {f,j} of parsed) {
     if ('version' in j) j.version = V;
     if (Array.isArray(j.packages)) j.packages.forEach(p => { if (p && p.version) p.version = V; });       // server.json
     if (j.packages && j.packages[''] && j.packages[''].version) j.packages[''].version = V;               // package-lock root
-    if (j.mcpServers) for (const s of Object.values(j.mcpServers)) {                                      // plugin .mcp.json / mcp.json
-      if (s && Array.isArray(s.args)) s.args = s.args.map(a => exactPin(a) ? PIN + V : a);
-    }
     fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n');
   }
 "

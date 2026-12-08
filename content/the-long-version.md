@@ -18,7 +18,7 @@ Want the extension files on disk for the unpacked install in Step 2? Also run:
 npx @agent360/browser-mcp install
 ```
 
-It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, the ChatGPT desktop app (when `~/.codex` exists), VS Code, Cursor and Claude Desktop if it finds them.)
+It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.36 also with the ChatGPT desktop app (when `~/.codex` exists) and Claude Desktop.)
 
 ### Step 2: Load the extension in Chrome
 

@@ -187,6 +187,14 @@ test('trin 1 og resten af scriptet skriver ikke i plugin-mappen - kun --plugin-p
   const liste = kode.match(/^JSON_FILES="([^"]+)"/m);
   assert.ok(liste, 'JSON_FILES blev ikke fundet');
   for (const f of FILER) assert.ok(!liste[1].split(/\s+/).includes(f), `${f} staar i JSON_FILES - trin 1 (--prepare) ville haeve pinnen foer npm`);
+  // Samlet review N5 (8/12): trin 1 haever ingen `mcpServers`-pins mere. Faar en fil i listen en noejagtig pin, bliver den staaende paa
+  // den gamle version, uden at nogen ser det - derfor maa ingen fil i listen have en.
+  for (const f of liste[1].split(/\s+/)) {
+    const j = JSON.parse(laes(f));
+    const pins = Object.values(j.mcpServers || {}).flatMap((s) => (s && s.args) || [])
+      .filter((a) => typeof a === 'string' && /^@agent360\/browser-mcp@\d+\.\d+\.\d+$/.test(a));
+    assert.deepEqual(pins, [], `${f} (i JSON_FILES) har en noejagtig pin, som trin 1 ikke haever`);
+  }
 });
 
 // ── Delta-review 8/12 (D3): pinnen i plugin-mappen skal vaere paa npm, foer en kandidat forberedes eller udgives ───────────────────

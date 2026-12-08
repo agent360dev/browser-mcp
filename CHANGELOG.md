@@ -43,6 +43,17 @@ name the agent set with `browser_set_group_label` is kept. With a server or an e
 "Claude N" as before. Every default name is reserved: a label like another session's
 "Codex 2" is refused.
 
+**A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
+https://browsermcp.dev/welcome/ once, with nothing added to the address. The popup can show one card at a time, and only when you
+open it: a "Star on GitHub" card once the action log has 25 lines; after the star, a card to follow along by email; and on macOS,
+after "No thanks" on that card and once all 50 lines in the log are newer than that answer, a card about Computer MCP. "Not now"
+hides a card for 30 days, and "Don't ask again" hides all three. The only thing kept is your answer, in `chrome.storage.local`;
+nothing is sent. The popup's footer links to "Make a wish" (a GitHub issue template) and "See what's new" (the welcome page).
+
+**Email sign-up on browsermcp.dev.** Pages on the site carry a "Follow along" form: an email address and two tick boxes, one
+required and one optional. It is plain HTML, without a script or a cookie, and its "Privacy" link goes to a new section of the
+privacy page, "Email sign-up". The software itself still collects nothing.
+
 ## 1.35.0 (2026-12-03)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

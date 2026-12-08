@@ -28,6 +28,9 @@ const JP1 = 'If you sign up on this website, Agent360 Group ApS keeps your email
 const J2 = '- **The software collects nothing.** No identifiers';
 
 const tekst = (htmlStykke) => htmlStykke.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+// Al synlig tekst i formularen (samlet review N1, 8/12): en ny saetning et andet sted i formularen, fx foer knappen, er ogsaa en tekst ved
+// tilmeldingen og skal have Gustavs ja. Feltnavnet, knappen og linket er ikke jura, men staar her, saa intet kan sniges ind ved siden af.
+const FORM_TEKST = `Email ${J1} ${J1_FRIVILLIG} Follow along Privacy`;
 
 function alleHtml(mappe) {
   const ud = [];
@@ -44,6 +47,7 @@ test('J1: kilden til formularen har netop de to godkendte afkrydsninger, den kra
   const felter = [...form.matchAll(/<label class="f-ck"><input type="checkbox" name="([a-z]+)" value="1"( required)?><span>([^<]*)<\/span><\/label>/g)]
     .map((m) => [m[1], Boolean(m[2]), m[3]]);
   assert.deepEqual(felter, [['releases', true, J1], ['freelance', false, J1_FRIVILLIG]]);
+  assert.equal(tekst(form), FORM_TEKST, 'formularen har synlig tekst ud over de godkendte linjer, feltnavnet, knappen og linket');
 });
 
 test('J1: hver genereret formular paa browsermcp.dev baerer samme ordlyd, og ingen side har en J1-pladsholder tilbage', () => {
@@ -55,6 +59,7 @@ test('J1: hver genereret formular paa browsermcp.dev baerer samme ordlyd, og ing
       formularer++;
       assert.ok(m[0].includes(`<span>${J1}</span>`), `${relative(rod, f)}: formularen har ikke J1 ordret`);
       assert.ok(m[0].includes(`<span>${J1_FRIVILLIG}</span>`), `${relative(rod, f)}: formularen har ikke den frivillige J1 ordret`);
+      assert.equal(tekst(m[0]), FORM_TEKST, `${relative(rod, f)}: formularen har anden synlig tekst end skabelonen`);
     }
   }
   assert.ok(formularer >= 40, `kun ${formularer} formularer fundet - er generatoren holdt op med at saette dem ind?`);
