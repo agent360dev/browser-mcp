@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const POSIX = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const roegtest = join(rod, 'scripts/pakke-roegtest.mjs');
-const script = () => readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+const script = () => readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
 
 const HEMMELIGHEDER = {
   CWS_CLIENT_ID: 'h-cid', CWS_CLIENT_SECRET: 'h-sec', CWS_REFRESH_TOKEN: 'h-ref', CWS_EXTENSION_ID: 'h-ext', CWS_PUBLISHER_ID: 'h-pub',

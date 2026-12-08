@@ -127,10 +127,10 @@ LABELS={url:label for _,_,label,url in LIVE}
 # retter KILDEN kan tro at titlen foelger med. browsermcp-io-titlen sagde «which is maintained?» laenge efter
 # at tesen var doed (browsermcp.io udgav igen fra 26/10-2026) - paa den flade Google og enhver AI laeser FOERST.
 # Retter du en sides vinkel, saa ret dens linje HER i samme commit.
-TITLE_TAG={'/compare/browsermcp-io':'Browser MCP by Agent360 vs. browsermcp.io - The Actual Numbers (2026)',
+TITLE_TAG={'/compare/browsermcp-io':'browsermcp.io alternative: Browser MCP vs BrowserMCP/mcp',
  '/compare/browser-automation-mcp-servers':'Best Browser Automation MCP Servers (2026) - Compared',
  '/docs/install-claude-code':'Browser MCP for Claude Code - Give Claude Your Real, Logged-In Chrome',
- '/compare/playwright-mcp':'Browser MCP vs Playwright MCP (2026): Logged-In vs Headless',
+ '/compare/playwright-mcp':'Playwright MCP vs Browser MCP: signed-in Chrome or CI',
  '/compare/mcp-chrome':'Browser MCP vs mcp-chrome (2026): Is mcp-chrome Still Maintained?',
  '/docs/uninstall':'Uninstall Browser MCP + Exactly What Data It Touches (2026)',
  '/docs/when-not-to-use':'When NOT to Use Browser MCP (Honest Guide, 2026)',

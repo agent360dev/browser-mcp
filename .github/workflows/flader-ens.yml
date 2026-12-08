@@ -12,7 +12,7 @@ on:
 
 permissions:
   contents: read
-  issues: write          # kun til vagt-besked.sh: «vagt roed: flader-ens» oprettes, opdateres og lukkes
+  issues: write          # kun til vagt-besked.sh: «guard red: flader-ens» oprettes, opdateres og lukkes
 
 concurrency:
   group: vagt-flader-ens

@@ -445,7 +445,7 @@ import sys,re,html
 n=lambda x: re.sub(r'\s+',' ',x).strip()
 raw=open(sys.argv[1],encoding='utf-8').read()
 felter=[n(html.unescape(re.sub(r'<[^>]+>',' ',x))) for x in re.findall(r'<p[^>]*>(.*?)</p>',raw,re.S) if 'MIT licensed, source at' in x]
-s=open('noter/CWS_LISTING_TEXT.md',encoding='utf-8').read(); i=s.index('## §1 Detailed description'); a=s.index('```\n',i)+4; blok=n(s[a:s.index('\n```',a)])
+s=open('.internal/noter/CWS_LISTING_TEXT.md',encoding='utf-8').read(); i=s.index('## §1 Detailed description'); a=s.index('```\n',i)+4; blok=n(s[a:s.index('\n```',a)])
 if len(felter)!=1: print('AFVIGER: fandt %d beskrivelsesfelter, ikke 1' % len(felter))
 elif felter[0]==blok: print('hele §1 live, og intet andet i feltet')
 else:
