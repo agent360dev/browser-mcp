@@ -205,8 +205,9 @@ test('hver citeret fejlbesked paa siderne findes ogsaa i koden', () => {
 });
 
 // 6/10 (3c): vagten ovenfor skaerer parentesen fra, saa «(green)» slap igennem, selv om koden
-// skriver sessionens NAVN der: `does not belong to this session (${session.label})`, og navnet er
-// altid «Claude N» (background.js), uanset klient og farve.
+// skriver sessionens NAVN der: `does not belong to this session (${session.label})`. Fra 1.36 hedder navnet «<ord> N» efter
+// programmet, der styrer sessionen (background.js: klientNavn/standardNavn): «Claude N» for en Claude-klient eller en server foer 1.36,
+// «Codex N», «Agent N» osv. for andre. Indholdsfilerne citerer en Claude-session, saa her kraeves netop «Claude N».
 test('en citeret sessions-fejl naevner sessionen ved dens rigtige navn, Claude N', () => {
   const fund = [];
   for (const fil of readdirSync(join(rod, 'content')).filter((f) => f.endsWith('.md'))) {
@@ -215,7 +216,7 @@ test('en citeret sessions-fejl naevner sessionen ved dens rigtige navn, Claude N
       if (m && !/^Claude \d+$/.test(m[1])) fund.push(`content/${fil}:${i + 1}  (${m[1]})`);
     });
   }
-  assert.deepEqual(fund, [], `sessionen hedder Claude N i koden:\n  ${fund.join('\n  ')}`);
+  assert.deepEqual(fund, [], `indholdet citerer en Claude-session, som hedder Claude N (andre programmer faar deres eget ord, se background.js):\n  ${fund.join('\n  ')}`);
 });
 
 // 6/10 (3c): forsiden maa ikke love «about a minute» (forside.test), fordi installationstiden aldrig er
