@@ -40,7 +40,8 @@ export function nytHjem() {
   return d;
 }
 
-export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bredde = 5 } = {}) {
+// `klientNavn` er det, programmet siger i MCP-haandtrykket (clientInfo.name); serveren goer det til ét ord, som udvidelsen saetter foran gruppens nummer (1.36).
+export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bredde = 5, klientNavn = 'proeve' } = {}) {
   const base = await ledigtSpaend(bredde);
   const p = spawn(process.execPath, [SRV], {
     cwd: cwd || join(hjem, 'arbejde'), stdio: ['pipe', 'pipe', 'pipe'],
@@ -95,7 +96,7 @@ export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bred
     ventende.set(1, (m) => { clearTimeout(ur); initDoed = null; ok(m); });
     initDoed = (grund) => { clearTimeout(ur); ventende.delete(1); initDoed = null; fejl(new Error(`intet svar paa initialize: ${grund}`)); };
   });
-  send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
+  send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: klientNavn, version: '0' } } });
   try { await init; } catch (e) { try { p.kill('SIGKILL'); } catch {} throw e; }   // en tavs server lever ikke videre efter graensen
   send({ method: 'notifications/initialized' });
 

@@ -573,7 +573,7 @@ async function behandl(ws, st, msg) {
 }
 
 async function udfoerKommando(ws, st, cmd) {
-  const { id, method, params, pid, keepTabs } = cmd;
+  const { id, method, params, pid, keepTabs, klient } = cmd;
   try {
     // Include port so background.js knows which session owns this command
     // 30/11 (1.34): gennem sendTilBaggrund - et nyt forsoeg, naar Chromes baggrundsdel ikke lytter, og ellers en forklaring til agenten.
@@ -582,6 +582,7 @@ async function udfoerKommando(ws, st, cmd) {
       port: st.port,
       pid,
       keepTabs,   // #95: serverens BROWSER_MCP_KEEP_TABS - sand/falsk; en aeldre server sender ingenting, og det er falsk
+      klient,     // 1.36: programmets ord (Claude/Codex/...) fra serverens MCP-haandtryk; en server foer 1.36 sender intet, og saa hedder gruppen «Claude N» som foer
       gen: st.gen,
       method,
       params: params || {},
