@@ -44,7 +44,7 @@ export function broKilde() {
  * `genforsoegMs` korter broens genforsoeg (5 x 1500 ms, plus 5 til hvis porten lige er aabnet) ned, saa en proeve af et
  * udtoemt budget ikke tager 15 s. Kun de 1500 ms aendres; alle andre frister er broens egne.
  */
-export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null } = {}) {
+export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null, klient = null } = {}) {
   const log = [];
   const egenMappe = parringsMappe ? null : realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-model-')));
   const parringen = lavParring({ lager: lavLager({ mappe: parringsMappe || join(egenMappe, '.browser-mcp'), log: (t) => log.push(`[MCP] ${t}\n`) }),
@@ -68,6 +68,11 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, par
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
     tomgangMs, beholdFaner, klientPid, beholdVirker,
+    // 1.36 (fanenavne efter programmet, e7dfa780): broens blok kalder klientOrd(), som laeser mcpServer.getClientVersion().
+    // mcpServer oprettes UDEN FOR udsnittet (efter `// ── MCP Server`), saa uden den her kastede hver sendToExtension i modellen
+    // «mcpServer is not defined» (94 roede i hele suiten 8/12, f0e). En attrap som process: svarer som en server, hvis klient ikke
+    // har sagt sit navn endnu (null), med mindre proeven giver et ({ name, version }).
+    mcpServer: { getClientVersion: () => klient },
   };
   vm.createContext(ctx);
   vm.runInContext(broKilde(), ctx, { filename: 'index.js (broen)' });
