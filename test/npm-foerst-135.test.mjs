@@ -224,7 +224,7 @@ test('betingelse 2: trin 3b gaar kun uden om butikken ét sted, og kun efter all
   const b = blok3b().replace(/^\s*#.*$/gm, '');
   const gren = mellem(b, 'elif [[ -n "${NPM_FOERST:-}" ]]; then', '\n    else\n');
   assert.equal((b.match(/NPM_FOERST_OK=1/g) || []).length, 1, 'NPM_FOERST_OK=1 maa kun saettes ét sted');
-  const raekke = ['"$NPM_FOERST" != "1.35.0"', '=~ ^1\\.34\\.[0-9]+$', '"${SPAERRE_BUTIK_RESULTAT:-}" != "success"',
+  const raekke = ['"$NPM_FOERST" != "1.35.0"', '=~ ^1\\.3[34]\\.[0-9]+$', '"${SPAERRE_BUTIK_RESULTAT:-}" != "success"',
     '"${SPAERRE_BUTIK_UDVIDELSE:-}" != "$BUTIK_HAR"', '"${SPAERRE_BUTIK_SHA:-}" != "$NPM_FOERST_HEAD"',
     'scripts/hent-udgivet.py" --udvidelse "$BUTIK_HAR"', '|| die ', 'NPM_FOERST_OK=1'];
   let forrige = -1;
