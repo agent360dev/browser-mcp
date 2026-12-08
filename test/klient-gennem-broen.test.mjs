@@ -11,7 +11,12 @@
  *   1. broen alene, med den aegte baggrund efter sig og serverens haandtryk (parring.js) foran - hurtig, og viser ogsaa en server foer 1.36.
  *   2. HELE vejen: den aegte server (mcp-server/index.js som en proces), en aegte WebSocket, den aegte bro, den aegte baggrund.
  *
- * Mutation (8/12): `klient` fjernes fra beskeden i offscreen.js -> begge prøver roede; gendannet -> groenne.
+ * Mutation (FORVENTET UDFALD, IKKE KOERT ENDNU): `klient` fjernes fra beskeden i offscreen.js -> begge proever skal blive roede; gendannet ->
+ * groenne. Husets koersel delta136 (~/.claude/plans/browsermcp-133/136-integration/delta136.log, fase MK) skal maale det. Foer den har koert,
+ * er udfaldet en forventning ud fra koden, ikke en maling. Naar den har koert, skrives dato og udfald her.
+ *
+ * Chrome er en attrap i begge proever: udvidelses-sele.mjs optager kaldene til chrome.tabGroups.update, men aabner ingen gruppe. Proeverne
+ * viser titlen, baggrunden giver Chrome - ikke en gruppe i ægte Chrome. Beviset i ægte Chrome er flowets gruppenavn-proeve (test/flow/run.mjs).
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +38,7 @@ function baggrund() {
   return { u, tilBaggrund };
 }
 
-/** Det, brugeren ser i Chrome: titlen paa den gruppe, sessionens foerste fane kommer i (samme kode som en navigering bruger). */
+/** Titlen, baggrunden giver Chrome for den gruppe, sessionens foerste fane kommer i (samme kode som en navigering bruger). Chrome er en attrap: titlen optages, ingen gruppe aabnes. */
 async function gruppetitel(u, port) {
   await u.hent('addTabToSession')(port, 41);
   return u.optager.sidste('tabGroups.update')?.args?.[1]?.title;
@@ -61,7 +66,7 @@ test('1.36 (F1): broen sender programmets ord videre til baggrunden - gruppen he
   const s = u.hent('sessions').get(PORT);
   assert.equal(s?.klient, 'Codex', 'baggrunden fik ikke programmets ord');
   assert.equal(s?.label, 'Codex 1', 'en Codex-session hedder ikke «Codex 1»');
-  assert.equal(await gruppetitel(u, PORT), 'Codex 1', 'gruppen i Chrome hedder ikke «Codex 1»');
+  assert.equal(await gruppetitel(u, PORT), 'Codex 1', 'titlen, baggrunden giver Chrome for gruppen, er ikke «Codex 1»');
 });
 
 test('1.36 (F1): en server foer 1.36 sender intet ord, og saa hedder gruppen «Claude 1» som foer', async () => {
@@ -116,5 +121,5 @@ test('1.36 (F6): den aegte server -> den aegte bro -> baggrunden: en chat fra Co
   assert.equal(sendt[0].klient, 'Codex', `kommandoen naaede baggrunden uden programmets ord: ${JSON.stringify(sendt[0])}`);
   const session = u.hent('sessions').get(port);
   assert.equal(session?.label, 'Codex 1', 'en Codex-chat hedder ikke «Codex 1» i baggrunden');
-  assert.equal(await gruppetitel(u, port), 'Codex 1', 'gruppen i Chrome hedder ikke «Codex 1»');
+  assert.equal(await gruppetitel(u, port), 'Codex 1', 'titlen, baggrunden giver Chrome for gruppen, er ikke «Codex 1»');
 });
