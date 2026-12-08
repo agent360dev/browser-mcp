@@ -403,6 +403,19 @@ try {
       // En udvidelse UDEN parring (den udgivne 1.33.0 og 1.34.0, maalt mod kandidatens server) har hullet, og det er maalt og kendt: det er ikke kandidatens
       // fejl. Det staar her som maaling, ikke som krav. En udvidelse, der kan parres, er fra samme linje som rettelsen (del 1) og SKAL holde.
       if (fejl.length) console.log(`    M1-AELDRE-UDVIDELSE: udvidelsen har ingen parring og har hullet (ikke et krav til den): ${fejl.join(' · ').slice(0, 300)}`);
+      // 8/12 (m133, 1.35-serveren mod butikkens 1.33.0): hullet flytter sessionens fane til popup.html og aabner nye faner dér. Uden
+      // oprydningen maalte resten af flowet udvidelsens side og ikke fixturen: 15 vaerktoejer svarede «Cannot access contents of url
+      // … popup.html» - en fejl i proeven, ikke i serveren. Fanerne paa udvidelsens side lukkes, og sessionen vender tilbage til fixturen.
+      const efter = (await kald('browser_list_tabs', {}).catch(() => ({ data: { tabs: [] } }))).data.tabs;
+      // Beholdes: en fane uden for udvidelsen, ellers den foerste (den navigeres tilbage nedenfor), saa sessionen aldrig staar uden fane.
+      const behold = efter.find((t) => !String(t.url || '').startsWith('chrome-extension:')) || efter[0];
+      if (behold) await kald('browser_switch_tab', { tab_id: behold.id });
+      for (const t of efter) {
+        if (t !== behold && String(t.url || '').startsWith('chrome-extension:')) await raaKald('browser_close_tab', { tab_id: t.id }).catch(() => {});
+      }
+      await kald('browser_navigate', { url: BASE });
+      const tilbage = JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ href: location.href })' })).data.result).href;
+      skalVaere(tilbage.startsWith(BASE), `sessionen kom ikke tilbage til fixturen efter M1 med en aeldre udvidelse: ${tilbage}`);
       return;
     }
     skalVaere(fejl.length === 0, fejl.join(' · '));
