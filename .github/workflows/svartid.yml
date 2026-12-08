@@ -18,7 +18,7 @@ on:
 
 permissions:
   contents: read
-  issues: write          # kun til vagt-besked.sh: «vagt roed: svartid» oprettes, opdateres og lukkes
+  issues: write          # kun til vagt-besked.sh: «guard red: svartid» oprettes, opdateres og lukkes
   pull-requests: read
 
 # Review #107 R2: to samtidige koersler maa ikke oprette to issues.

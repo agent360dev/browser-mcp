@@ -5,8 +5,8 @@ v1.29.0, extension v1.29.0. Every number below came out of a harness that spawns
 process, speaks JSON-RPC to it over stdio and times the round trip, against real pages. Nothing
 here is estimated.
 
-Method: `maaling/latens.mjs` (5 rounds per tool, medians), `maaling/cdp-test.mjs` (isolates
-the debugger path), `maaling/scroll-hypotese.mjs` (short page vs long page). Pages:
+Method: `.internal/maaling/latens.mjs` (5 rounds per tool, medians), `.internal/maaling/cdp-test.mjs` (isolates
+the debugger path), `.internal/maaling/scroll-hypotese.mjs` (short page vs long page). Pages:
 `example.com` and `en.wikipedia.org/wiki/Model_Context_Protocol`.
 
 ## The measurements

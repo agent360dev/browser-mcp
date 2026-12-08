@@ -101,7 +101,7 @@ jobs:
         if: ${{ !inputs.genoptag }}
         env:
           VERSION: ${{ inputs.version }}
-        run: ./runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
+        run: ./.internal/runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
 
   udgiv:
     needs: [spaerre, kandidat]
@@ -173,7 +173,7 @@ jobs:
             echo "::notice::Proevekoersel: intet sendes ud. Butikkens noegler findes kun i miljoeet «udgivelse», saa butikstrinnet springes over."
             flag+=(--skip-cws)
           fi
-          ./runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
+          ./.internal/runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
 
   # ⛔ 1/10: det kolde tjek af den UDGIVNE pakke koerer HER, uden udgivelsesrettigheder. npx opsloeser afhaengighederne efter interval
   # paa udgivelsesdagen; den kode maa ikke koere i `udgiv`. Falder det kolde tjek, er pakken allerede udgivet - jobbet bliver roedt,
