@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -212,14 +212,19 @@ function koerPreflight(args, gren, opsaetning, kor) {
   } finally { r.oprydning(); }
 }
 
-const BASH = process.env.PATH.split(':').map((m) => join(m, 'bash')).find((f) => existsSync(f)) ?? 'bash';
+/** Linjerne i npm-attrappens kald-log, der spoerger om en PIN (pre-flight spoerger ogsaa om npm-latest uden @, og det er ikke vagten). */
+const pinKald = (u) => u.npmKaldt.split('\n').filter((l) => l.includes('@agent360/browser-mcp@'));   // pre-flight spoerger ogsaa om npm-latest (uden @)
+
+const findIPath = (navn) => process.env.PATH.split(':').map((m) => join(m, navn)).find((f) => existsSync(f)) ?? navn;
+const BASH = findIPath('bash');
 
 /**
  * Koerer den AEGTE funktion plugin_pin_er_paa_npm og den AEGTE gate()-linje fra scriptet (say/ok/warn/die er stubbet) i et lille repo.
- * `ship` 1 = gate() goer det til en DIE, 0 = en proevekoersel, der kun advarer. `env` lægges oven paa miljoeet.
+ * `ship` 1 = gate() goer det til en DIE, 0 = en proevekoersel, der kun advarer. `env` lægges oven paa miljoeet. `utenNpm`: PATH er en mappe med kun
+ * node, mktemp, cat og rm (symlinks), saa `npm` ikke findes - ikke en attrap, der svarer, men en kommando der mangler.
  * Efter vagten udskrives «EFTER-VAGTEN», og «GLOB-SLUKKET» hvis shellen stadig har globbing slaaet fra.
  */
-function koerVagt({ ship, npmHar = '', npmSvar = '', opsaetning = {}, env = {} }) {
+function koerVagt({ ship, npmHar = '', npmSvar = '', opsaetning = {}, env = {}, utenNpm = false }) {
   const s = script();
   const funktion = s.match(/^plugin_pin_er_paa_npm\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
   const gateLinje = s.match(/^gate\(\) \{.*\}$/m)?.[0];
@@ -230,11 +235,20 @@ function koerVagt({ ship, npmHar = '', npmSvar = '', opsaetning = {}, env = {} }
     const sh = `set -euo pipefail\nY=""; Z=""; SHIP=${ship}\nsay() { echo "SAY: $*"; }; ok() { echo "OK: $*"; }; warn() { echo "WARN: $*"; }; die() { echo "DIE: $*" >&2; exit 1; }\n` +
       `${gateLinje}\n${funktion}\nplugin_pin_er_paa_npm\necho "EFTER-VAGTEN"\ncase $- in *f*) echo "GLOB-SLUKKET";; esac\n`;
     writeFileSync(join(r.d, 'vagt.sh'), sh);
+    let path = `${r.d}-shim:${process.env.PATH}`;
+    if (utenNpm) {
+      const bin = `${r.d}-bin`;
+      mkdirSync(bin);
+      for (const vaerktoej of ['mktemp', 'cat', 'rm']) symlinkSync(findIPath(vaerktoej), join(bin, vaerktoej));
+      symlinkSync(process.execPath, join(bin, 'node'));
+      path = bin;
+      assert.ok(!existsSync(join(bin, 'npm')), 'proeven har lagt en npm i PATH');
+    }
     const p = spawnSync(BASH, [join(r.d, 'vagt.sh')], {
-      cwd: r.d, encoding: 'utf8', env: { ...process.env, PATH: `${r.d}-shim:${process.env.PATH}`, NPM_HAR: npmHar, NPM_SVAR: npmSvar, ...env },
+      cwd: r.d, encoding: 'utf8', env: { ...process.env, PATH: path, NPM_HAR: npmHar, NPM_SVAR: npmSvar, ...env },
     });
     return { kode: p.status, ud: p.stdout + p.stderr, npmKaldt: r.npmKaldt() };
-  } finally { r.oprydning(); }
+  } finally { r.oprydning(); rmSync(`${r.d}-bin`, { recursive: true, force: true }); }
 }
 
 for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
@@ -348,8 +362,7 @@ test('R3: en pin som «*» spoerges npm om som «*» (ikke som filnavnene i mapp
     const u = koerPreflight([flag], gren, { mcpJson }, { npmHar: '' });
     assert.notEqual(u.kode, 0, `${flag} gik videre med pinnen «*»:\n${u.ud}`);
     assert.match(u.ud, /plugin-mappens pin @agent360\/browser-mcp@\* \(plugins\/agent360-browser-mcp\/\.mcp\.json\) er ikke paa npm/, u.ud);
-    const pinKald = u.npmKaldt.split('\n').filter((l) => l.includes('@agent360/browser-mcp@'));   // pre-flight spoerger ogsaa om npm-latest (uden @)
-    assert.deepEqual(pinKald, ['view @agent360/browser-mcp@* version'], `npm blev spurgt om andet end «*» (pinnen er blevet globbet til filnavne?):\n${u.npmKaldt}`);
+    assert.deepEqual(pinKald(u), ['view @agent360/browser-mcp@* version'], `npm blev spurgt om andet end «*» (pinnen er blevet globbet til filnavne?):\n${u.npmKaldt}`);
     assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
   }
 });
@@ -363,6 +376,39 @@ test('R3: globbing er slaaet til igen, naar vagten er forbi - ved et ja, et stop
   assert.match(nej.ud, /WARN: plugin-mappens pin @agent360\/browser-mcp@\* .* er ikke paa npm .*\(dry-run: continuing\)/, nej.ud);
   assert.match(nej.ud, /EFTER-VAGTEN/, nej.ud);
   assert.doesNotMatch(nej.ud, /GLOB-SLUKKET/, `vagten (stop i proevekoersel) efterlod globbing slukket:\n${nej.ud}`);
+});
+
+// ── Opus-review 8/12 (R4): de tre gate-veje, der ikke er R2's npm-fejl, KOERES - ikke kun talt i strukturproeven ──────────────────
+// Ugyldig JSON i .mcp.json, ingen pin i filen og «npm findes ikke» stopper hver for sig i --prepare og --ship, foer test-gaten, med sin egen aarsag.
+for (const [flag, gren] of [['--prepare', 'pin-test'], ['--ship', 'main']]) {
+  test(`R4 ${flag}: ugyldig JSON i .mcp.json -> stop «kunne ikke laese pinnen», npm blev ikke spurgt om nogen pin`, { skip: MAA_KOERE }, () => {
+    const u = koerPreflight([flag], gren, { mcpJson: '{' }, { npmHar: PIN_I_MAPPEN });
+    assert.notEqual(u.kode, 0, `${flag} gik videre med en .mcp.json, der ikke er JSON:\n${u.ud}`);
+    assert.match(u.ud, /kunne ikke laese pinnen i plugins\/agent360-browser-mcp\/\.mcp\.json \(skal vaere gyldig JSON\)/, u.ud);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+    assert.deepEqual(pinKald(u), [], 'vagten spurgte npm om en pin i en fil, den ikke kunne laese');
+  });
+
+  test(`R4 ${flag}: gyldig JSON uden pinnet @agent360/browser-mcp@X.Y.Z -> stop «har ingen pinnet», npm blev ikke spurgt om nogen pin`, { skip: MAA_KOERE }, () => {
+    const mcpJson = JSON.stringify({ mcpServers: { 'browser-mcp': { command: 'npx', args: ['-y', '@agent360/browser-mcp'] } } }, null, 2) + '\n';
+    const u = koerPreflight([flag], gren, { mcpJson }, { npmHar: PIN_I_MAPPEN });
+    assert.notEqual(u.kode, 0, `${flag} gik videre med en .mcp.json uden pin:\n${u.ud}`);
+    assert.match(u.ud, /plugins\/agent360-browser-mcp\/\.mcp\.json har ingen pinnet @agent360\/browser-mcp@X\.Y\.Z/, u.ud);
+    assert.doesNotMatch(u.ud, STOPPET_VED_TESTGATEN, u.ud);
+    assert.deepEqual(pinKald(u), [], 'vagten spurgte npm om en pin, der ikke findes i filen');
+  });
+}
+
+test('R4: npm findes ikke paa PATH -> DIE i --ship/--prepare med «npm findes ikke paa PATH» (ikke «er ikke paa npm»), og kun en advarsel i en proevekoersel', { skip: MAA_KOERE }, () => {
+  const ship = koerVagt({ ship: 1, utenNpm: true });
+  assert.notEqual(ship.kode, 0, ship.ud);
+  assert.match(ship.ud, /DIE: kunne ikke spoerge npm om plugin-mappens pin: npm findes ikke paa PATH/, ship.ud);
+  assert.doesNotMatch(ship.ud, /er ikke paa npm|EFTER-VAGTEN/, ship.ud);
+  const proeve = koerVagt({ ship: 0, utenNpm: true });
+  assert.equal(proeve.kode, 0, proeve.ud);
+  assert.match(proeve.ud, /WARN: kunne ikke spoerge npm om plugin-mappens pin: npm findes ikke paa PATH\..*\(dry-run: continuing\)/, proeve.ud);
+  assert.match(proeve.ud, /EFTER-VAGTEN/, proeve.ud);
+  assert.doesNotMatch(proeve.ud, /GLOB-SLUKKET/, proeve.ud);
 });
 
 test('strukturen: vagten bor i PLUGIN-PIN-blokken, kaldes ÉN gang i pre-flight lige efter gate() og foer test-gaten, spoerger npm foer den siger ja, og bruger gate()', () => {
