@@ -22,9 +22,9 @@
 #
 # SAFE BY DEFAULT: runs as a DRY-RUN unless you pass --ship.
 #
-# Usage:
-#   ./runbrowsermcpupdate.sh 1.23.0            # dry-run: show the full plan, change nothing
-#   ./runbrowsermcpupdate.sh 1.23.0 --ship     # execute the release
+# Usage (from the repo root; the script lives in .internal/ so the root stays the product):
+#   ./.internal/runbrowsermcpupdate.sh 1.23.0            # dry-run: show the full plan, change nothing
+#   ./.internal/runbrowsermcpupdate.sh 1.23.0 --ship     # execute the release
 #
 # Flags:
 #   --ship            Actually do it (default is dry-run)
@@ -42,17 +42,19 @@
 #                     Step 3b goes on without the store only while the store serves that 1.33.x/1.34.x byte for byte AND the
 #                     workflow's second flow gate ran the new server green against it at this commit (udgivelse.yml)
 #
-# One-time setup for the publish channels: noter/CWS_PUBLISH_SETUP.md  +  `npm login`
+# One-time setup for the publish channels: .internal/noter/CWS_PUBLISH_SETUP.md  +  `npm login`
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The script sits in .internal/ so the repo root a visitor sees is the product. The root is the parent.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 # Beviset for at koden er set koere i en browser maa KUN kunne komme fra trin 2b i denne koersel. Arvede vi
 # flaget fra skallen, kunne en tidligere koersels bevis slukke spaerren for kode den aldrig har set.
 # Én vagt, to udgivelses-veje - se scripts/flow-daekning.sh for hvorfor.
-. "$(dirname "$0")/scripts/flow-daekning.sh"
+. "$REPO_ROOT/scripts/flow-daekning.sh"
 flow_nulstil_arv
 
 # ── colours ──────────────────────────────────────────────────────────────────
@@ -114,7 +116,7 @@ for arg in "$@"; do
   esac
 done
 
-[[ -n "$NEW_VERSION" ]] || die "Usage: ./runbrowsermcpupdate.sh <X.Y.Z> [--ship | --prepare]  (see --help)"
+[[ -n "$NEW_VERSION" ]] || die "Usage: ./.internal/runbrowsermcpupdate.sh <X.Y.Z> [--ship | --prepare]  (see --help)"
 [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Version '$NEW_VERSION' is not semver X.Y.Z"
 
 # <<ISOLERET-VAGT
@@ -462,7 +464,7 @@ fi
 if [[ "$SKIP_CWS" == 0 ]]; then
   # 24/9: paa GitHub kommer butikkens vaerdier fra miljoeet «udgivelse» som hemmeligheder, ikke fra
   # en .env-fil. Reglen er den samme - alle fem SKAL vaere der - kun kilden er en anden.
-  if [[ ! -f .env && "${GITHUB_ACTIONS:-}" != "true" ]]; then gate ".env missing (CWS secrets) - see noter/CWS_PUBLISH_SETUP.md, or --skip-cws"
+  if [[ ! -f .env && "${GITHUB_ACTIONS:-}" != "true" ]]; then gate ".env missing (CWS secrets) - see .internal/noter/CWS_PUBLISH_SETUP.md, or --skip-cws"
   else
     # .env already sourced early (top of file); just verify the required vars.
     CWS_MISSING=""
@@ -470,7 +472,7 @@ if [[ "$SKIP_CWS" == 0 ]]; then
     for v in CWS_CLIENT_ID CWS_CLIENT_SECRET CWS_REFRESH_TOKEN CWS_EXTENSION_ID CWS_PUBLISHER_ID; do
       [[ -n "${!v:-}" ]] || CWS_MISSING="$CWS_MISSING $v"
     done
-    if [[ -n "$CWS_MISSING" ]]; then gate "CWS secrets missing in .env:$CWS_MISSING - see noter/CWS_PUBLISH_SETUP.md"
+    if [[ -n "$CWS_MISSING" ]]; then gate "CWS secrets missing in .env:$CWS_MISSING - see .internal/noter/CWS_PUBLISH_SETUP.md"
     elif [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then ok "CWS secrets present (GitHub-miljoeet «udgivelse»)"
     else ok "CWS secrets present in .env"; fi
   fi
@@ -778,7 +780,7 @@ git fetch -q origin main 2>/dev/null || true
 if [[ "$SHIP" == 1 ]]; then
   if [[ -n "$(git status --porcelain)" ]]; then
     git status --short
-    die "kandidaten er ikke forberedt: trin 1 aendrede filerne ovenfor. Koer ./runbrowsermcpupdate.sh ${NEW_VERSION} --prepare paa en gren, merge PR'en, og udgiv derefter. Intet er udgivet."
+    die "kandidaten er ikke forberedt: trin 1 aendrede filerne ovenfor. Koer ./.internal/runbrowsermcpupdate.sh ${NEW_VERSION} --prepare paa en gren, merge PR'en, og udgiv derefter. Intet er udgivet."
   fi
   # Foer butikken, ikke efter (Astra 26/9): en lokal commit der ikke er paa origin/main, maa ikke naa butikken.
   git merge-base --is-ancestor HEAD origin/main \
@@ -1247,5 +1249,5 @@ elif [[ "$SHIP" == 1 ]]; then
   echo "   • local: reload chrome://extensions to pick it up"
 else
   echo "${Y}${B}Dry-run complete - nothing changed.${Z}"
-  echo "Review the plan above, then run:  ${C}./runbrowsermcpupdate.sh ${NEW_VERSION} --ship${Z}"
+  echo "Review the plan above, then run:  ${C}./.internal/runbrowsermcpupdate.sh ${NEW_VERSION} --ship${Z}"
 fi

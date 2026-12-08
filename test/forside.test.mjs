@@ -163,7 +163,7 @@ test('privacy-teksten er last (hash af den synlige tekst: beviser stabilitet, ik
 
 test('udgivelsens tool-sweep omskriver vores tal men lader konkurrentens stå (Opus/Astra 2/10)', () => {
   // Samme tre regexes som runbrowsermcpupdate.sh trin 1d; scriptet tjekkes for at de stadig står der.
-  const script = readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+  const script = readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
   for (const r of ['s/\\b[0-9]+ browser tools\\b/${TOOL_COUNT} browser tools/g', 's/\\b[0-9]+ tools\\b/${TOOL_COUNT} tools/g']) {
     assert.ok(script.includes(r), `sweepet er aendret: ${r} findes ikke laengere, saa testens kopi er forkert`);
   }
@@ -293,7 +293,7 @@ test('docs/ indeholder ingen interne noter, kun offentlig markdown der hoerer ti
   md.sort();
   assert.deepEqual(md, ['docs/llms-install.md', 'docs/the-long-version.md'], `markdown i docs/ bliver serveret offentligt: ${md.join(', ')}`);
   for (const f of ['CWS_LISTING_TEXT.md', 'CWS_PUBLISH_SETUP.md', 'PERFORMANCE-2026-09-08.md']) {
-    assert.ok(existsSync(join(rod, 'noter', f)), `noter/${f} mangler - en henvisning peger paa en fil der ikke findes`);
+    assert.ok(existsSync(join(rod, '.internal/noter', f)), `.internal/noter/${f} mangler - en henvisning peger paa en fil der ikke findes`);
   }
 });
 

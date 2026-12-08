@@ -149,7 +149,7 @@ jobs:
         if: ${{ !inputs.genoptag }}
         env:
           VERSION: ${{ inputs.version }}
-        run: ./runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
+        run: ./.internal/runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
 
   udgiv:
     needs: [spaerre, kandidat, spaerre-butik]
@@ -249,7 +249,7 @@ jobs:
             echo "::warning::NPM FOERST: ${VERSION} gaar paa npm foer butikken, kun hvis butikken udleverer ${BUTIKKENS_VERSION:-} og spaerren mod den er groen."
             flag+=(--skip-cws "--npm-foerst=${NPM_FOERST}" "--butik-har=${BUTIKKENS_VERSION:-}")
           fi
-          ./runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
+          ./.internal/runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
 
   # ⛔ 1/10: det kolde tjek af den UDGIVNE pakke koerer HER, uden udgivelsesrettigheder. npx opsloeser afhaengighederne efter interval
   # paa udgivelsesdagen; den kode maa ikke koere i `udgiv`. Falder det kolde tjek, er pakken allerede udgivet - jobbet bliver roedt,

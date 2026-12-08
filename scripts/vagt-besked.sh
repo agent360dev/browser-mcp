@@ -7,7 +7,7 @@
 #
 #   bash scripts/vagt-besked.sh <vagt> <ok|roed> [fil med fund, en pr. linje]
 #
-# Én aaben issue pr. vagt, titel «vagt roed: <vagt>», tildelt VAGT_EJER (standard GLouv). Tildelingen
+# Én aaben issue pr. vagt, titel «guard red: <vagt>», tildelt VAGT_EJER (standard GLouv). Tildelingen
 # er det der sender mailen.
 #   roed, ingen aaben issue         -> opret den
 #   roed, ANDRE fund end sidst      -> skriv de nye fund ind og kommentér (ny mail)
@@ -23,7 +23,7 @@ status=$2
 fil=${3:-}
 repo=$GITHUB_REPOSITORY
 ejer=${VAGT_EJER:-GLouv}
-titel="vagt roed: $vagt"
+titel="guard red: $vagt"
 koersel="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
 
 # Review #107 R4: kun issues, som Actions-botten selv har oprettet - en fremmeds issue med samme titel overtages aldrig.
@@ -35,16 +35,16 @@ nr=$(gh issue list --repo "$repo" --state open --limit 200 --author "github-acti
 
 if [ "$status" = ok ]; then
   if [ -n "$nr" ]; then
-    gh issue close "$nr" --repo "$repo" --comment "Groen igen: $koersel"
+    gh issue close "$nr" --repo "$repo" --comment "Green again: $koersel"
   fi
   exit 0
 fi
 
 fund=""
 if [ -n "$fil" ] && [ -s "$fil" ]; then fund=$(sort -u "$fil"); fi
-[ -n "$fund" ] || fund="(ingen fund-linjer - aabn koerslen)"
+[ -n "$fund" ] || fund="(no finding lines - open the run)"
 aftryk=$(printf '%s' "$fund" | git hash-object --stdin | cut -c1-16)
-krop=$(printf 'Koersel: %s\n\nSidst sete fund. Der skrives kun igen, naar de aendrer sig; issuen lukker sig selv, naar vagten er groen.\n\n```\n%s\n```\n\n<!-- aftryk:%s -->\n' \
+krop=$(printf 'Run: %s\n\nFindings last seen. This issue is updated only when they change, and it closes itself when the guard is green.\n\n```\n%s\n```\n\n<!-- aftryk:%s -->\n' \
          "$koersel" "$fund" "$aftryk")
 
 if [ -z "$nr" ]; then
@@ -53,6 +53,6 @@ elif gh issue view "$nr" --repo "$repo" --json body --jq .body | grep -qF "<!-- 
   echo "samme fund som sidst (aftryk $aftryk, issue #$nr) - ingen ny besked"
 else
   # Review #107 R1: kommentér FØR redigering - fejler kommentaren efter en redigering, er det nye aftryk gemt og beskeden tabt for altid.
-  gh issue comment "$nr" --repo "$repo" --body "Fundene har aendret sig: $koersel"
+  gh issue comment "$nr" --repo "$repo" --body "The findings have changed: $koersel"
   gh issue edit "$nr" --repo "$repo" --body "$krop"
 fi

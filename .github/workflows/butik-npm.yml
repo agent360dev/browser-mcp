@@ -12,7 +12,7 @@ on:
 
 permissions:
   contents: read
-  issues: write          # kun til vagt-besked.sh: «vagt roed: butik-npm» oprettes, opdateres og lukkes
+  issues: write          # kun til vagt-besked.sh: «guard red: butik-npm» oprettes, opdateres og lukkes
 
 concurrency:
   group: vagt-butik-npm
