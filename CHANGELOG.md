@@ -7,11 +7,11 @@ Dates are when the version was published on GitHub. The full notes for each rele
 ## 1.36.0 (not released yet)
 
 **A plugin folder for Claude Code, Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same
-server with `npx -y @agent360/browser-mcp@<version>`, pinned to the release instead of `@latest`, next to the manifests each
+server with `npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each
 format reads. In Claude Code: `claude plugin marketplace add agent360dev/browser-mcp`, then
 `claude plugin install agent360-browser-mcp@agent360`. The release script raises the plugin's versions and the pin only
-after npm has the release (`--plugin-pin`, merged in a pull request of its own), so the marketplace never names a server
-that npm cannot serve, and a test fails when the five files disagree or run ahead of `mcp-server/package.json`.
+after npm has the release (`--plugin-pin`, merged in a pull request of its own), and `--prepare` and `--ship` stop while the
+folder's pin is not on npm. A test fails when the five files disagree or run ahead of `mcp-server/package.json`.
 
 **`npx @agent360/browser-mcp install` registers with Claude Desktop too (#124).** It merges `browser-mcp` into Claude Desktop's
 `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`

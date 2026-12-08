@@ -11,8 +11,9 @@
  *   1. broen alene, med den aegte baggrund efter sig og serverens haandtryk (parring.js) foran - hurtig, og viser ogsaa en server foer 1.36.
  *   2. HELE vejen: den aegte server (mcp-server/index.js som en proces), en aegte WebSocket, den aegte bro, den aegte baggrund.
  *
- * Mutation (FORVENTET UDFALD, IKKE KOERT ENDNU): `klient` fjernes fra beskeden i offscreen.js -> begge proever skal blive roede; gendannet ->
- * groenne. Husets koersel delta136 (~/.claude/plans/browsermcp-133/136-integration/delta136.log, fase MK) skal maale det. Foer den har koert,
+ * Mutation (FORVENTET UDFALD, IKKE KOERT ENDNU): `klient` fjernes fra beskeden i offscreen.js -> de to «Codex 1»-proever (F1 og F6) skal blive
+ * roede, og «en server foer 1.36» skal forblive groen; gendannet -> groenne. Husets koersel delta136b
+ * (~/.claude/plans/browsermcp-133/136-integration/delta136b.log, fase MK) skal maale det. Foer den har koert,
  * er udfaldet en forventning ud fra koden, ikke en maling. Naar den har koert, skrives dato og udfald her.
  *
  * Chrome er en attrap i begge proever: udvidelses-sele.mjs optager kaldene til chrome.tabGroups.update, men aabner ingen gruppe. Proeverne

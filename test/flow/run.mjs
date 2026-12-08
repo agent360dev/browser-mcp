@@ -589,7 +589,7 @@ try {
     const l = await kald('browser_list_tabs', {});
     skalVaere(l.data?.session === 'Flow - gruppenavn' && l.data?.color === 'cyan', `list_tabs siger ${l.data?.session}/${l.data?.color}`);
     const t = await kald('browser_set_group_label', { label: '' });
-    skalVaere(new RegExp(`^${STANDARDORD} \\d+$`).test(t.data?.label || ''), `et tomt navn gav ikke standardnavnet «${STANDARDORD} N»: ${t.tekst.slice(0, 200)}`);
+    skalVaere(new RegExp(`^${STANDARDORD} \\d+$`).test(t.data?.label || '') && t.data?.applied === true, `et tomt navn gav ikke standardnavnet «${STANDARDORD} N» paa gruppen i Chrome: ${t.tekst.slice(0, 200)}`);
   });
   await proev('browser_get_new_tab', 'finder en nyaabnet fane', async () => {
     await kald('browser_navigate', { url: BASE + '/#to', new_tab: true });
