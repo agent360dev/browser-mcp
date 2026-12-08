@@ -502,7 +502,7 @@ account and no server of ours between you and the page.
   `browser_extract_list` will carry a token that the page itself puts in the
   DOM. When any of them runs, that value goes to your MCP client like any other
   tool result. Nowhere else, and never to us.
-- **We collect nothing.** No identifiers, no usage counts, no crash reports, no
+- **The software collects nothing.** No identifiers, no usage counts, no crash reports, no
   analytics in the extension or the server.
 - **Your agent's own reports.** `browser_provide_feedback` returns its report to
   your AI client like any other tool result, and it tries to add one line per new
