@@ -216,20 +216,21 @@ const ETIKET_KILDE = readFileSync(join(rod, 'mcp-server/index.js'), 'utf8').matc
 test('en citeret sessions-fejl naevner sessionen ved det ord, serveren giver programmet der taler («Agent N» for Copilot, «Claude N» for Claude)', () => {
   assert.ok(ETIKET_KILDE, 'klientEtiket findes ikke laengere i mcp-server/index.js, saa vagten ved ikke, hvilket ord et program faar');
   const klientEtiket = new Function(`${ETIKET_KILDE[0]}\nreturn klientEtiket;`)();
-  const ord = new Set([...ETIKET_KILDE[0].matchAll(/return '([A-Za-z]+)'/g)].map((m) => m[1]));
   const fund = [];
   let citater = 0;
   for (const fil of readdirSync(join(rod, 'content')).filter((f) => f.endsWith('.md'))) {
-    let taler = null;
+    let taler = null, iBlok = false;
     readFileSync(join(rod, 'content', fil), 'utf8').split('\n').forEach((linje, i) => {
-      const t = linje.match(/^([A-Z][A-Za-z ]{1,24}):\s/);
+      // Review N3 (8/12): en taler («Copilot:») gaelder kun i den kodeblok, den staar i - ikke en «Tip:»-linje i broedteksten.
+      if (/^\s*```/.test(linje)) { iBlok = !iBlok; taler = null; return; }
+      const t = iBlok && linje.match(/^([A-Z][A-Za-z ]{1,24}):\s/);
       if (t) taler = t[1];
       const m = linje.match(/does not belong to this session \(([^)]*)\)/);
       if (!m) return;
       citater++;
       const forventet = taler && taler !== 'You' ? klientEtiket(taler) : null;
-      const ok = forventet ? new RegExp(`^${forventet} \\d+$`).test(m[1]) : /^[A-Za-z]+ \d+$/.test(m[1]) && ord.has(m[1].split(' ')[0]);
-      if (!ok) fund.push(`content/${fil}:${i + 1}  (${m[1]})${forventet ? `: ${taler} faar ordet «${forventet}»` : ''}`);
+      const ok = new RegExp(`^${forventet ?? 'Claude'} \\d+$`).test(m[1]);   // uden taler: Claude, som foer 1.36 (review N3)
+      if (!ok) fund.push(`content/${fil}:${i + 1}  (${m[1]}): ${forventet ? `${taler} faar ordet «${forventet}»` : 'ingen taler i kodeblokken, saa «Claude»'}`);
     });
   }
   assert.ok(citater > 0, 'ingen citeret sessions-fejl i content/: vagten maaler intet (er eksemplet flyttet?)');
