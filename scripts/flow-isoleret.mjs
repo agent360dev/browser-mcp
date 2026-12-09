@@ -56,6 +56,9 @@ const SPAERRE = process.argv.includes('--spaerre');
 const KOER_I = process.argv.indexOf('--koer');
 const KOER = KOER_I > -1 ? process.argv.slice(KOER_I + 1) : null;
 const UDVIDELSENS_NAVN = 'Agent360 Browser MCP';
+// #100: Aras' fejl er set i en synlig Chrome paa Windows. BMCP_ISOLERET_SYNLIG=1 starter test-browseren uden --headless,
+// saa samme maaling kan koeres begge veje. Kun til CI-maskiner: lokalt ville vinduet dukke op foran mennesket.
+const SYNLIG = process.env.BMCP_ISOLERET_SYNLIG === '1';
 
 /** Finder Chrome for Testing, og henter den hvis den mangler. */
 function findBrowser() {
@@ -68,14 +71,18 @@ function findBrowser() {
       if (existsSync(p)) return p;
       const linux = join(rod, d, 'chrome-linux64', 'chrome');
       if (existsSync(linux)) return linux;
+      // #100: Windows-fejlen kan kun maales paa Windows (GitHubs windows-latest).
+      const win = join(rod, d, 'chrome-win64', 'chrome.exe');
+      if (existsSync(win)) return win;
     }
     return null;
   };
   let p = find();
   if (p) return p;
   console.log('Henter Chrome for Testing (~360 MB, én gang)...');
+  // Paa Windows er npx en .cmd-fil, og Node starter den kun gennem en skal.
   const r = spawnSync('npx', ['--yes', '@puppeteer/browsers', 'install', 'chrome@stable'],
-    { cwd: ROD, stdio: 'inherit' });
+    { cwd: ROD, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0) throw new Error('kunne ikke hente Chrome for Testing');
   p = find();
   if (!p) throw new Error('hentede Chrome for Testing, men fandt den ikke bagefter');
@@ -169,12 +176,12 @@ async function main() {
   }
   writeFileSync(offPath, offKilde.replace(standard, `return [${fraP}, ${tilP}];`));
 
-  console.log(`Browser:  ${browser.split('/').slice(-1)[0]}`);
+  console.log(`Browser:  ${basename(browser)}${SYNLIG ? ' (synlig, ikke headless)' : ''}`);
   console.log(`Profil:   ${d}`);
   console.log(`Porte:    ${PORTE}  (menneskets eget spaend 9876-9895 roeres ikke)\n`);
 
   const chrome = spawn(browser, [
-    '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
+    ...(SYNLIG ? [] : ['--headless=new']), `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${join(d, 'profil')}`, `--load-extension=${join(d, 'ext')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
     // MAALT 24/11-2026: uden dette flag spoerger test-Chrome Mac'ens noeglering om noeglen til cookie-lageret.

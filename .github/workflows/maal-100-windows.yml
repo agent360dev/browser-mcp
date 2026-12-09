@@ -1,0 +1,52 @@
+name: maal-100-windows
+
+# #100 (Aras 27/11): et klik, der aabner confirm() paa en frisk fane, laaser fanen paa Windows 11 med 1.33.0. Paa macOS
+# gik de samme trin igennem 4 af 4 (14/11). Fejlen er aldrig gengivet hos os, fordi ingen af husets maskiner er Windows.
+# Dette workflow koerer maaleinstrumentet test/flow/repro-100.mjs paa GitHubs Windows-maskine, headless og synligt
+# (Aras saa det i en synlig Chrome), og gemmer loggene. Det er et instrument, ikke en spaerre: det blokerer intet.
+
+on:
+  push:
+    branches: ['feat/100-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  maal:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        synlig: ['0', '1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      # MAALT 13/9 (tests.yml): `npm install --prefix mcp-server` doer paa Windows, fordi roden ikke har en package.json.
+      - name: installer serveren
+        working-directory: mcp-server
+        run: npm install --no-audit --no-fund
+
+      # `shell: bash` = pipefail, saa tee ikke skjuler instrumentets exitkode (spaerre.yml, Astra 27/9).
+      - name: repro-100, isoleret
+        shell: bash
+        env:
+          BMCP_ISOLERET_SYNLIG: ${{ matrix.synlig }}
+        run: |
+          if node scripts/flow-isoleret.mjs --koer test/flow/repro-100.mjs 2>&1 | tee repro-100.log; then KODE=0; else KODE=$?; fi
+          echo "exitkode: $KODE" | tee -a repro-100.log
+          exit "$KODE"
+
+      - name: gem loggen
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repro-100-windows-synlig-${{ matrix.synlig }}
+          path: repro-100.log
