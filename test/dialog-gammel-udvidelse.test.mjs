@@ -93,7 +93,8 @@ test('udvidelse 1.31.0: accept med leave_page:true og dismiss sendes, armeringen
     const e = await udvidelse(m, '1.31.0', { instance: I1 });
     const tilfaelde = [
       [{ action: 'accept', leave_page: true }, 30000],
-      [{ leave_page: true, timeout: 60000 }, 30000],
+      // #90 (1.36): uden action sendes intet til en udvidelse fra foer 1.36 (test/dialog-action-90-server.test.mjs).
+      [{ action: 'accept', leave_page: true, timeout: 60000 }, 30000],
       [{ action: 'dismiss' }, 30000],
       [{ action: 'dismiss', timeout: 5000 }, 5000],
       [{ action: 'dismiss', timeout: 0 }, 30000],
@@ -115,7 +116,9 @@ for (const [version, evne] of [['1.33.0', true], ['1.34.0', true], ['1.33.0', fa
     const m = await bro();
     try {
       const e = await udvidelse(m, version, { evne, instance: I1 });
-      await uroert(m, e, {});
+      // #90 (1.36): {} (intet action) naar ikke laengere en udvidelse fra foer 1.36 - serverens action-required-vagt tager den
+      // (test/dialog-action-90-server.test.mjs). leave_page-vagten maales derfor med et accept uden leave_page.
+      await uroert(m, e, { action: 'accept' });
       await uroert(m, e, { action: 'accept', wait: true, timeout: 60000 });
     } finally { m.luk(); }
   });
@@ -129,7 +132,7 @@ test('samme installation opdateres og nedgraderes: afgoerelsen foelger forbindel
     gammel.luk();
     assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 0));
     const ny = await udvidelse(m, '1.33.0', { evne: true, instance: I1 });
-    await uroert(m, ny, {});
+    await uroert(m, ny, { action: 'accept' });
     ny.luk();
     assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 0));
     const igen = await udvidelse(m, '1.31.0', { instance: I1 });
@@ -147,7 +150,7 @@ test('partition: vagten bruger banens egen forbindelse - en gammel paa partition
       const gammel = await udvidelse(m, '1.31.0', { bane: gammelBane, instance: '2222222222222222' });
       await afvist(m, {}, '1.31.0', gammelBane);
       assert.equal((await sendteDialoger(m, gammel, gammelBane)).length, 0, `${gammelBane}: en afvist accept blev sendt`);
-      await uroert(m, ny, {}, nyBane);
+      await uroert(m, ny, { action: 'accept' }, nyBane);
       assert.equal(gammel.kom.filter((k) => k.method === 'handle_dialog').length, 0, 'den nye banes kald naaede den gamle');
     } finally { m.luk(); }
   }
