@@ -21,17 +21,42 @@ function paintStatus(connected, count, sessionCount) {
 // ingen forbindelse. Den taeller ikke som aktiv, og den vises som beholdt, ikke som «port -9876».
 const levende = ([port, s]) => Number(port) > 0 && !(s && s.beholdt === true);
 
+// Stoetter-trappens noegle og taerskler (A1-A3, se blokken laengere nede) staar HER, foer refreshStatus(): stjerne-hintet nedenfor
+// spoerger vaelgStoetterKort, og den bruger dem. En const, der staar laengere nede, er i sin doede zone, hvis lagerets svar kommer i
+// samme taek som kaldet - som i proeverne - og popuppen ville vaelte allerede ved foerste kald.
+const STOETTER_KEY = 'bmcpStoetter';
+const STOETTER_DAGE = 30 * 86400000;
+const STOETTER_STJERNE_FRA = 25;
+const STOETTER_LOG_FULD = 50;
+
 // Shown after the first successful connection until the user dismisses it.
 // chrome.storage.local only. Nothing is fetched.
-function paintStarHint(connected, dismissed) {
-  document.getElementById('starHint').classList.toggle('show', connected === true && dismissed !== true);
+// 1.36: kun ét stjerne-spoergsmaal ad gangen, og et svar til det ene gaelder for begge:
+//   - er stjernekortet (A1) det valgte kort, er hintet skjult;
+//   - har brugeren svaret paa A1 (stjerne.svar: klik eller ikke-nu, eller «Don't ask again»), er hintet skjult;
+//   - har brugeren afvist hintet (X), vaelges A1 ikke (vaelgStoetterKort faar starHintDismissed med).
+// Hintet afgoeres af ÉT udtraek af lageret med alle noeglerne (r), ikke af to laesninger, der kan blive faerdige i hver sin raekkefoelge.
+function stoetterValg(r) {
+  return vaelgStoetterKort(r && r.actionLog, r && r[STOETTER_KEY], Date.now(), stoetterErMac(), Boolean(r) && r.starHintDismissed === true);
+}
+
+function stjerneHintSynlig(r) {
+  if (!r || r.mcpConnected !== true || r.starHintDismissed === true) return false;
+  const t = r[STOETTER_KEY] && typeof r[STOETTER_KEY] === 'object' ? r[STOETTER_KEY] : {};
+  if (t.aldrig === true) return false;
+  if (t.stjerne && typeof t.stjerne === 'object' && t.stjerne.svar) return false;
+  return stoetterValg(r) !== 'stjerne';
+}
+
+function paintStarHint(r) {
+  document.getElementById('starHint').classList.toggle('show', stjerneHintSynlig(r));
 }
 
 function refreshStatus() {
-  chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {}, starHintDismissed: false }, (result) => {
+  chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {}, starHintDismissed: false, actionLog: [], [STOETTER_KEY]: {} }, (result) => {
     paintStatus(result.mcpConnected === true, result.mcpCount || 0,
                 Object.entries(result.sessions || {}).filter(levende).length);
-    paintStarHint(result.mcpConnected === true, result.starHintDismissed === true);
+    paintStarHint(result);
   });
 }
 
@@ -132,20 +157,20 @@ renderLog();
 //   A1 stjernekortet: loggen har mindst 25 linjer.   A2 tilmeldingen: efter klikket paa stjernen.
 //   A3 Computer MCP: kun macOS, kun efter «No thanks» paa A2, og naar ALLE 50 linjer i loggen er nyere end det svar.
 // «Not now» holder 30 dage; «Don't ask again» fjerner alle tre kort (oenske-linket i bunden bliver).
-const STOETTER_KEY = 'bmcpStoetter';
-const STOETTER_DAGE = 30 * 86400000;
-const STOETTER_STJERNE_FRA = 25;
-const STOETTER_LOG_FULD = 50;
+// (STOETTER_KEY og taerskelkonstanterne staar oeverst i filen, foer refreshStatus().)
+//   Stjerne-hintet fra 1.35 (#starHint) og A1 deler ét spoergsmaal: A1 kommer ikke, hvis hintet er afvist (X), og hintet vises ikke,
+//   mens A1 staar, eller efter et svar paa A1. Se stjerneHintSynlig() oeverst.
 
 // Ren funktion: hvilket kort (stjerne | folg | mac) skal vises nu, ud fra loggen, brugerens svar, klokken og styresystemet? null = intet.
-function vaelgStoetterKort(log, tilstand, nu, erMac) {
+// hintAfvist: brugeren har afvist stjerne-hintet (starHintDismissed). Saa vaelges A1 ikke; A2 og A3 er uaendrede (de kraever et stjerne-klik).
+function vaelgStoetterKort(log, tilstand, nu, erMac, hintAfvist) {
   const t = tilstand && typeof tilstand === 'object' ? tilstand : {};
   if (t.aldrig === true) return null;
   const poster = Array.isArray(log) ? log.filter(Boolean) : [];
   const hviler = (x) => Boolean(x) && x.svar === 'ikke-nu' && Number.isFinite(x.t) && nu - x.t < STOETTER_DAGE;
   const svar = (x) => (x && typeof x === 'object' ? x.svar : null);
   if (svar(t.stjerne) === 'klik' && !svar(t.folg)) return 'folg';
-  if (svar(t.stjerne) !== 'klik' && !hviler(t.stjerne) && poster.length >= STOETTER_STJERNE_FRA) return 'stjerne';
+  if (svar(t.stjerne) !== 'klik' && !hviler(t.stjerne) && poster.length >= STOETTER_STJERNE_FRA && hintAfvist !== true) return 'stjerne';
   if (erMac === true && svar(t.folg) === 'nej' && Number.isFinite(t.folg.t) && svar(t.mac) !== 'set' && !hviler(t.mac)
     && poster.length >= STOETTER_LOG_FULD && poster.every((p) => Number(p.time) > t.folg.t)) return 'mac';
   return null;
@@ -159,13 +184,14 @@ function stoetterErMac() {
 
 function renderStoetter() {
   try {
-    chrome.storage.local.get({ actionLog: [], [STOETTER_KEY]: {} }, (r) => {
+    chrome.storage.local.get({ actionLog: [], [STOETTER_KEY]: {}, mcpConnected: false, starHintDismissed: false }, (r) => {
       try {
-        const valgt = vaelgStoetterKort(r && r.actionLog, r && r[STOETTER_KEY], Date.now(), stoetterErMac());
+        const valgt = stoetterValg(r);
         for (const [navn, id] of Object.entries(STOETTER_KORT)) {
           const kort = document.getElementById(id);
           if (kort) kort.hidden = navn !== valgt;
         }
+        paintStarHint(r);   // hintet afhaenger af kortet og af svarene: faerdigmalet fra samme udtraek som kortene
       } catch (e) { /* kortene er en ekstra: de maa aldrig vaelte resten af popuppen */ }
     });
   } catch (e) { /* ingen lager i denne kontekst */ }

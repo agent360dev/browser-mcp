@@ -352,3 +352,60 @@ test('vaelgStoetterKort: den rene funktion er enig med popuppen, og ukendte form
   assert.equal(v(logAf(25), { aldrig: true }, T0, true), null);
   assert.equal(v(logAf(25), { aldrig: 'ja' }, T0, true), 'stjerne', 'kun en ægte true betyder «aldrig»');
 });
+
+// ── 1.36: stjerne-hintet fra 1.35 (#starHint) og A1 deler ét spoergsmaal ────────────────────────────────────────────────────────────
+// Er hintet afvist (starHintDismissed: true), vaelges A1 ikke. A2 og A3 er uaendrede: de kraever et stjerne-klik, som hint-afvisningen ikke giver.
+// (Hintets egen side - skjult mens A1 staar, og efter et svar - proeves i popup-star-hint.test.mjs.)
+
+test('A1: er stjerne-hintet afvist (X), vaelges stjernekortet ikke - uanset hvor mange linjer loggen har', async () => {
+  for (const n of [25, 26, 30, 50]) {
+    const afvist = aabn({ lager: { actionLog: logAf(n), starHintDismissed: true } });
+    await vent();
+    assert.deepEqual(afvist.synlige(), [], `${n} linjer, hint afvist: A1 skulle ikke staa`);
+    // kontrol: samme lager uden afvisningen (og med en udtrykkelig false) viser kortet, saa proeven kan blive roed
+    for (const start of [{}, { starHintDismissed: false }]) {
+      const ikkeAfvist = aabn({ lager: { actionLog: logAf(n), ...start } });
+      await vent();
+      assert.deepEqual(ikkeAfvist.synlige(), ['kortStjerne'], `${n} linjer, hint ikke afvist (${JSON.stringify(start)})`);
+    }
+  }
+  // et udloebet «Not now» (31 dage) vilde bringe A1 tilbage - ikke naar hintet er afvist
+  const lager = { actionLog: logAf(40, T0 + 31 * DAG), bmcpStoetter: { stjerne: { svar: 'ikke-nu', t: T0 } }, starHintDismissed: true };
+  const senere = aabn({ lager, nu: T0 + 31 * DAG });
+  await vent();
+  assert.deepEqual(senere.synlige(), []);
+  lager.starHintDismissed = false;
+  const medHint = aabn({ lager, nu: T0 + 31 * DAG });
+  await vent();
+  assert.deepEqual(medHint.synlige(), ['kortStjerne'], 'kontrol: uden afvisningen kommer A1 igen efter 30 dage');
+});
+
+test('afvist hint aendrer ikke A2 og A3: tilmeldingen og Mac-kortet kommer, som de plejer, efter et stjerne-klik', async () => {
+  const a2 = aabn({ lager: { actionLog: logAf(30), starHintDismissed: true, bmcpStoetter: { stjerne: { svar: 'klik', t: T0 - 60000 } } } });
+  await vent();
+  assert.deepEqual(a2.synlige(), ['kortFolg'], 'A2 efter stjerne-klik, hint afvist');
+  for (const [ua, kort] of [[MAC, ['kortMac']], [WINDOWS, []]]) {
+    const a3 = aabn({ lager: { actionLog: efterNej(50), starHintDismissed: true, bmcpStoetter: EFTER_NEJ }, ua });
+    await vent();
+    assert.deepEqual(a3.synlige(), kort, 'A3 efter «No thanks», hint afvist');
+  }
+  // «Don't ask again» og dens svar er uaendret
+  const aldrig = aabn({ lager: { actionLog: logAf(50), starHintDismissed: true, bmcpStoetter: { aldrig: true } } });
+  await vent();
+  assert.deepEqual(aldrig.synlige(), []);
+});
+
+test('vaelgStoetterKort: femte parameter (hintAfvist) afviser kun A1 - kun en aegte true, og uden den er alt som foer', () => {
+  const v = aabn().ctx.vaelgStoetterKort;
+  assert.equal(v(logAf(25), {}, T0, true, true), null, 'afvist hint: ingen A1');
+  assert.equal(v(logAf(25), {}, T0, true, false), 'stjerne');
+  assert.equal(v(logAf(25), {}, T0, true), 'stjerne', 'uden femte parameter: som foer');
+  assert.equal(v(logAf(25), {}, T0, true, 'ja'), 'stjerne', 'kun en aegte true betyder «afvist»');
+  assert.equal(v(logAf(25), {}, T0, true, 1), 'stjerne', 'kun en aegte true betyder «afvist»');
+  assert.equal(v(logAf(24), {}, T0, true, false), null, 'under 25 linjer: intet kort, som foer');
+  assert.equal(v(logAf(30), { stjerne: { svar: 'klik', t: T0 } }, T0, true, true), 'folg', 'A2 er uaendret');
+  assert.equal(v(efterNej(50), EFTER_NEJ, T0, true, true), 'mac', 'A3 er uaendret');
+  assert.equal(v(efterNej(50), EFTER_NEJ, T0, false, true), null, 'A3 kun paa Mac, som foer');
+  assert.equal(v(logAf(30), { stjerne: { svar: 'ikke-nu', t: T0 - 31 * DAG } }, T0, true, true), null, 'udloebet «Not now» og afvist hint: intet');
+  assert.equal(v(logAf(30), { stjerne: { svar: 'ikke-nu', t: T0 - 31 * DAG } }, T0, true, false), 'stjerne', 'kontrol uden afvisning');
+});
