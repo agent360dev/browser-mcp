@@ -47,6 +47,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     'pauseTilstand', 'pauseSvar',   // «Stop all agents» (1.35): proeves i stop-alle.test.mjs
     'erFraEgetOffscreen',   // 1.35 (#188): afsenderen proeves i egen-side-og-afsender.test.mjs med den aegte funktion; her er kanalen emnet
     'kommandoStart', 'kommandoSlut',   // 28/11: en ventende butiksopdatering venter paa, at ingen kommando koerer
+    'omridsSkjul',   // #106 (1.36): omridset fjernes, foer svaret sendes; proeves i omrids-106.test.mjs
     `return (${udklipLytter(0)});`,
   )(
     async () => {},
@@ -69,6 +70,7 @@ async function send(besked, { dispatchSvar = { ok: true }, dispatchFejler = null
     () => true,
     () => {},
     () => {},
+    async () => {},
   );
 
   const retur = fn(besked, {}, sendResponse);
