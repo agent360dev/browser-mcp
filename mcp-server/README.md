@@ -38,6 +38,15 @@ Or paste this to your assistant (Claude Code, Cursor, Codex, VS Code, Windsurf, 
 
 Guides: [Cursor](https://browsermcp.dev/docs/install-cursor/), [VS Code](https://browsermcp.dev/docs/install-vscode/), [Codex](https://browsermcp.dev/docs/install-codex/), [the rest](https://browsermcp.dev/docs/install-claude-code/). Unpacked install and the zip: [the long version](https://github.com/agent360dev/browser-mcp/blob/main/docs/the-long-version.md).
 
+Inside Claude Code, install the server as a plugin instead of `claude mcp add`. The Chrome extension is still required.
+
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
+```
+
+The plugin starts the server with `npx @agent360/browser-mcp@latest`.
+
 </details>
 
 ## How it compares

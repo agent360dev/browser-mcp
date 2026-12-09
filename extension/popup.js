@@ -21,10 +21,17 @@ function paintStatus(connected, count, sessionCount) {
 // ingen forbindelse. Den taeller ikke som aktiv, og den vises som beholdt, ikke som «port -9876».
 const levende = ([port, s]) => Number(port) > 0 && !(s && s.beholdt === true);
 
+// Shown after the first successful connection until the user dismisses it.
+// chrome.storage.local only. Nothing is fetched.
+function paintStarHint(connected, dismissed) {
+  document.getElementById('starHint').classList.toggle('show', connected === true && dismissed !== true);
+}
+
 function refreshStatus() {
-  chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {} }, (result) => {
+  chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {}, starHintDismissed: false }, (result) => {
     paintStatus(result.mcpConnected === true, result.mcpCount || 0,
                 Object.entries(result.sessions || {}).filter(levende).length);
+    paintStarHint(result.mcpConnected === true, result.starHintDismissed === true);
   });
 }
 
@@ -360,5 +367,12 @@ document.getElementById('copyCmd').addEventListener('click', (e) => {
 
 document.getElementById('clearLog').addEventListener('click', () => {
   chrome.storage.local.set({ actionLog: [] }, renderLog);
+});
+
+document.getElementById('dismissStar').addEventListener('click', () => {
+  chrome.storage.local.set({ starHintDismissed: true }, () => {
+    if (chrome.runtime.lastError) return;
+    document.getElementById('starHint').classList.remove('show');
+  });
 });
 
