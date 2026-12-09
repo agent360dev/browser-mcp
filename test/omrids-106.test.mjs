@@ -415,6 +415,19 @@ test('omrids: tilslutter kun selv debuggeren, hvor vaerktoejet beder om det (til
   const egenTilslut = sele({ fane: { ...FANE, url: 'chrome-extension://test-udvidelse-id/popup.html' }, tilsluttet: false });
   await egenTilslut.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, tilslut: true });
   assert.equal(egenTilslut.u.optager.antal('debugger.attach'), 0, 'omridset tilsluttede debuggeren paa en udvidelsesside');
+  assert.equal(egen.u.optager.antal('scripting.executeScript'), 0, 'etikettens maaling naaede en udvidelsesside');
+  assert.equal(egenTilslut.u.optager.antal('scripting.executeScript'), 0, 'etikettens maaling naaede en udvidelsesside (tilslut)');
+});
+
+test('omrids: etikettens maaling ved en CSS-vaelger koerer i udvidelsens ISOLATED-verden og ruller ikke siden', async () => {
+  const s = sele();
+  await s.kald('fill', { selector: '#felt', value: 'x' });
+  const m = s.spor.find((x) => x.m === 'scripting:omridsMaal');
+  assert.ok(m, 'feltet blev ikke maalt');
+  assert.equal(m.p.world, 'ISOLATED');
+  assert.deepEqual([...m.p.args], ['#felt', null]);
+  const kilde = String(s.u.hent('omridsMaal'));
+  assert.doesNotMatch(kilde, /scrollIntoView|scrollTo|focus\(|setAttribute|dispatchEvent/, 'maalingen aendrer noget i siden');
 });
 
 test('omrids: pausen foer handlingen er den valgte - og ingen pause, naar intet blev tegnet', async (t) => {

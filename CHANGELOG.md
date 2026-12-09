@@ -59,7 +59,9 @@ connected to, when Chrome cannot point at the element (a hidden file field, for 
 250 ms; the action then goes ahead as before. What is highlighted is the element
 the tool acts on: `browser_set_combobox` highlights the field, not the option it picks, `browser_set_date` does not highlight the
 calendar clicks, and `browser_drop_file` without a selector highlights the whole page. `browser_set_combobox` measures the field
-again after the highlight and does not click if the page has moved it meanwhile. No new permission.
+again after the highlight and does not click if the page has moved it meanwhile. With the switch on, each line in the popup's
+log also names what was highlighted: its visible label, for example a button's text or a field's label, at most six words. Never
+what was typed, and nothing for a password field. No new permission.
 
 **A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
 https://browsermcp.dev/welcome/ once, with nothing added to the address. The popup can show one card at a time, and only when you

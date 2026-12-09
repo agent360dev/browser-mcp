@@ -6001,26 +6001,63 @@ const SENSITIVE = new Set(['get_cookies', 'get_local_storage', 'execute_script',
 // vaerdier og adresser med login-tokens — laa i klartekst i chrome.storage.local. Popuppen
 // viser kun tid, vaerktoej og session, saa parametrene tjente intet. De gemmes ikke laengere,
 // og poster gemt af aeldre udgaver renses ved opdatering (rensHandlingslog i onInstalled).
+// #106 (1.36): loggens skrivninger koeres efter hinanden. logEtiket skriver ind i en post, der allerede staar, og to samtidige
+// laes-og-skriv kunne ellers tabe hinandens poster. Hver post faar sin egen tid (et millisekund senere end den forrige, hvis to
+// kald kommer i samme millisekund), saa etiketten finder netop sit kalds post. logAction svarer med den tid.
+let logKoe = Promise.resolve();
+let sidsteLogTid = 0;
+function iLogKoe(fn) {
+  const p = logKoe.then(fn);
+  logKoe = p.catch(() => {});
+  return p;
+}
+
 async function logAction(port, method) {
   const category = SENSITIVE.has(method) ? 'sensitive' : 'safe';
   const session = sessions.get(port);
+  sidsteLogTid = Math.max(Date.now(), sidsteLogTid + 1);
   const entry = {
-    time: Date.now(),
+    time: sidsteLogTid,
     method,
     category,
     session: session?.label || `Port ${port}`,
     color: session?.color || 'grey',
   };
+  await iLogKoe(async () => {
+    try {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
+      // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
+      const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
+      renset.unshift(entry);
+      if (renset.length > 50) renset.length = 50;
+      await chrome.storage.local.set({ actionLog: renset });
+    } catch (e) {
+      console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    }
+  });
+  return entry.time;
+}
+
+// #106 (1.36): designets trin-log - popuppens log faar maalets synlige navn (fx en knaps tekst, hoejst seks ord), naar kontakten
+// «Show what the agent touches» er slaaet til. omridsVis finder det; her skrives det ind i kaldets egen post, naar kaldet er slut.
+// Aldrig det, der er skrevet i et felt, og intet for et kodeordsfelt (omridsMaal). Kaster aldrig.
+async function logEtiket(kald) {
   try {
-    const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
-    // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
-    // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
-    const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
-    renset.unshift(entry);
-    if (renset.length > 50) renset.length = 50;
-    await chrome.storage.local.set({ actionLog: renset });
-  } catch (e) {
-    console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    if (!kald || typeof kald.etiket !== 'string' || !kald.etiket || !kald.logTid) return;
+    const tid = await kald.logTid;
+    if (typeof tid !== 'number') return;
+    const etiket = kald.etiket;
+    await iLogKoe(async () => {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      if (!Array.isArray(actionLog)) return;
+      const post = actionLog.find((x) => x && x.time === tid);
+      if (!post || typeof post.label === 'string') return;   // posten er ryddet vaek, eller har allerede sit navn
+      post.label = etiket;
+      await chrome.storage.local.set({ actionLog: actionLog.filter(Boolean).map(({ params, ...resten }) => resten) });
+    });
+  } catch {
+    /* loggen fejler aldrig vaerktoejet */
   }
 }
 
@@ -6105,6 +6142,63 @@ function omridsForfader(rekt) {
     n = n.parentElement || (n.parentNode && n.parentNode.host) || null;   // op gennem en shadow root til dens vaert
   }
   return undefined;
+}
+
+// ETIKETTEN til handlingsloggen (#106, privatlivssiden linje 37). Koerer i udvidelsens ISOLATED-verden (chrome.scripting): siden ser den
+// ikke koere, og den aendrer intet i siden - den ruller ikke. Selvstaendig, fordi chrome.scripting sender den som tekst. Elementet findes
+// ved CSS-vaelgeren eller ved punktet (det element, et klik paa punktet rammer). Ud kommer boksen og etiketten til loggen: elementets synlige navn - aria-label, en knaps tekst, et felts
+// label eller pladsholder - hoejst seks ord og 40 tegn. Aldrig det, der staar i et felt (value, et tekstfelts eller en redigerbar
+// flades tekst, et valgt punkt), og intet for et kodeordsfelt eller dets label.
+function omridsMaal(css, punkt) {
+  let el = null;
+  try { el = css != null ? document.querySelector(css) : document.elementFromPoint(punkt.x, punkt.y); } catch (e) { return null; }
+  if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+  const r = el.getBoundingClientRect();
+  let etiket = null;
+  try {
+    const kort = (s) => {
+      const hel = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+      if (!hel) return null;
+      let ud = hel.split(' ').slice(0, 6).join(' ');
+      if (ud.length > 40) ud = ud.slice(0, 40).trim();
+      return ud.length < hel.length ? ud + '\u2026' : ud;
+    };
+    const kodeord = (x) => !!x && x.tagName === 'INPUT' && String(x.type).toLowerCase() === 'password';
+    // Tekstnoderne, uden felters indhold: et tekstfelts tekst, et selects punkter og en redigerbar flade springes over.
+    const tekst = (rod) => {
+      const dele = [];
+      const gaa = document.createTreeWalker(rod, NodeFilter.SHOW_TEXT);
+      let n; let i = 0;
+      while ((n = gaa.nextNode()) && i++ < 200) {
+        const p = n.parentElement;
+        if (!p || p.isContentEditable || p.closest('script,style,noscript,template,textarea,select,[aria-hidden="true"]')) continue;
+        dele.push(n.nodeValue);
+        if (dele.join(' ').length > 120) break;
+      }
+      return dele.join(' ');
+    };
+    const m = el.closest('a,button,input,select,textarea,label,summary,[role="button"],[role="link"],[role="menuitem"],[role="option"],'
+      + '[role="tab"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"]') || el;
+    const tag = m.tagName;
+    const type = tag === 'INPUT' ? String(m.type).toLowerCase() : '';
+    const felt = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (!kodeord(m) && !(tag === 'LABEL' && kodeord(m.control)) && tag !== 'IFRAME') {
+      const billede = m.querySelector && m.querySelector('img[alt]');
+      etiket = kort(m.getAttribute('aria-label'))
+        || (['submit', 'button', 'reset'].includes(type) ? kort(m.value) : null)   // knappens egen tekst, ikke noget skrevet
+        || (type === 'image' ? kort(m.getAttribute('alt')) : null)
+        || (felt ? kort(m.labels && m.labels[0] ? tekst(m.labels[0]) : '') || kort(m.getAttribute('placeholder'))
+          : m.isContentEditable ? null
+          : kort(tekst(m)) || kort(m.getAttribute('title')) || kort(billede && billede.getAttribute('alt')));
+    }
+  } catch (e) {
+    etiket = null;
+  }
+  return { rekt: { x: r.left, y: r.top, w: r.width, h: r.height }, etiket };
+}
+async function omridsFind(tabId, { css = null, punkt = null } = {}) {
+  const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: omridsMaal, args: [css, punkt] });
+  return (r && r.result) || null;
 }
 
 // Koerer i sidens verden (Runtime.evaluate) og giver elementet tilbage som en reference. Selvstaendig, fordi den sendes som tekst; en
@@ -6193,12 +6287,27 @@ async function omridsVis(kald, tabId, port, maal) {
     if (optagelse && !optagelse.slutter && optagelse.tabId === tabId) return false;
     if (maal.tilslut && !debuggerAttached.has(tabId)) await debuggerAttach(tabId);
     if (!debuggerAttached.has(tabId)) return false;
+    await vagtEgenSide(tabId);   // ogsaa etikettens maaling (chrome.scripting) holdes ude af udvidelsens egne sider (#188, F3)
     const s = sessions.get(port);
     const rgb = OMRIDS_FARVER[s && s.color] || OMRIDS_FARVER.grey;
     const tegning = omridsTegn(tabId, maal, rgb);
+    // Etiketten til loggen: én pr. kald, fra det foerste maal (et select med egen liste faar udloeserens), maalt i udvidelsens egen
+    // verden ved det samme element som tegningen: css-vaelgeren, boksens midte eller punktet. Den skrives kun, naar noget blev fremhaevet.
+    const vilEtiket = kald.etiket === undefined;
+    const punkt = maal.punkt || (maal.rekt ? { x: maal.rekt.x + maal.rekt.w / 2, y: maal.rekt.y + maal.rekt.h / 2 } : null);
+    const maaling = !vilEtiket ? Promise.resolve(null)
+      : maal.css != null ? omridsFind(tabId, { css: maal.css }) : punkt ? omridsFind(tabId, { punkt }) : Promise.resolve(null);
+    maaling.catch(() => {});
     tegning.catch(() => {});
+    const etiketP = Promise.all([maaling, tegning])
+      .then(([f, t]) => (t === true && f && typeof f.etiket === 'string' && f.etiket ? f.etiket : null), () => null);
     kald.omrids.push({ tabId, tegning });   // fjernes ved kaldets slutning, ogsaa naar tegningen kommer efter fristen
+    const frist = Date.now() + OMRIDS.tegnMs;   // tegning og etiket deler den samme frist
     const tegnet = await venteMedFrist(tegning.catch(() => false), OMRIDS.tegnMs);
+    if (vilEtiket) {
+      const etiket = await venteMedFrist(etiketP, frist - Date.now());
+      kald.etiket = typeof etiket === 'string' ? etiket : null;
+    }
     if (tegnet === true && ind.pause > 0 && !maal.udenPause && !pausetNu && await omridsFaneSynlig(tabId)) {
       await new Promise((ok) => setTimeout(ok, ind.pause));
     }
@@ -6312,9 +6421,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // R133 (Astra): kaldets ur starter HER, naar udvidelsen modtager det - foer sessionsgendannelse og adoption.
     const modtaget = Date.now();
     kommandoFraDokument(msg.gen);   // R138: en kommando fra et nyt bro-dokument goer det gamle dokuments forbindelser lukkede
-    logAction(port, msg.method);
-    // #106: kaldets omrids (omridsVis) fjernes, foer svaret sendes.
-    const kald = { omrids: [] };
+    // #106: kaldets omrids (omridsVis) fjernes, foer svaret sendes; maalets navn skrives bagefter i kaldets post i loggen (logEtiket).
+    const kald = { omrids: [], logTid: logAction(port, msg.method) };
     // R134: agentkodens to vaerktoejer svarer altid inden for budgettet (se AGENTKODE_FRIST). Kun det foerste svar sendes.
     const vagt = AGENTKODE_METODER.has(msg.method) ? { sendt: false, lukket: false } : null;
     let svaret = false;
@@ -6339,7 +6447,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
         // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
         getSession(port, msg.pid, msg.gen, msg.keepTabs === true, msg.klient);
-        return dispatch(port, msg.method, msg.params, modtaget, vagt, kald).finally(() => omridsSkjul(kald));
+        return dispatch(port, msg.method, msg.params, modtaget, vagt, kald).finally(() => { logEtiket(kald); return omridsSkjul(kald); });
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
     kommandoStart();   // 28/11: en ventende butiksopdatering genindlaeser kun udvidelsen, naar ingen kommando koerer

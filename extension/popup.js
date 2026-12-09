@@ -111,7 +111,9 @@ function renderLog() {
       const time = new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const cat = entry.category || 'safe';
       const cls = cat === 'sensitive' ? 'log-sensitive' : 'log-safe';
-      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${esc(entry.method)}</span><span class="log-session">${esc(entry.session)}</span></div>`;
+      // #106 (1.36): maalets synlige navn, naar «Show what the agent touches» er slaaet til - som tekst, aldrig som HTML.
+      const navn = typeof entry.label === 'string' && entry.label ? `<span class="log-label">${esc(entry.label)}</span>` : '';
+      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${esc(entry.method)}</span>${navn}<span class="log-session">${esc(entry.session)}</span></div>`;
     }).join('');
   });
 }
