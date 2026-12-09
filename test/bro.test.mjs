@@ -59,6 +59,8 @@ async function koerSkan({ levende = [], fremmede = [], allerede = new Map() } = 
     'const iLuften = new Set();',
     // Ejeren af skannings-laasen (Astra A#16) - samme mekanik som i produktet, se offscreen.js.
     'let skanEjer = 0;',
+    // 1.35 (#188): porte, der netop har afvist et bevis, springes over; i denne proeve har ingen gjort det.
+    'const afvisteIndtil = new Map();',
     'function tryConnect(p) { new WebSocket(`ws://127.0.0.1:${p}`); }',
     udklip('harServer'),
     udklip('scanPorts'),
@@ -124,36 +126,52 @@ test('afbryderen ligger OVER Chromes 5-sekunders bremse', () => {
 // ── Mutations-verificeret: erstattet sendMessage-kaldet med en konstant gav roed.
 //    Det er praecis den mutation der slap igennem den gamle suite.
 test('broen videresender faktisk kommandoer til background', () => {
-  const i = kilde.indexOf('ws.onmessage');
-  assert.ok(i > 0, 'onmessage-handleren skal findes');
-  const blok = kilde.slice(i, kilde.indexOf('ws.onclose', i));
-  assert.match(blok, /chrome\.runtime\.sendMessage\(/,
+  // 1.35 (#188): kommandoen udfoeres af udfoerKommando, som behandl kalder, naar forbindelsen er bevist.
+  const blok = udklip('udfoerKommando');
+  // 30/11: kaldet gaar nu gennem sendTilBaggrund (et nyt forsoeg, naar baggrundsdelen ikke lytter), og den skal selv sende det.
+  assert.match(blok, /await sendTilBaggrund\(/,
     'uden det her kald er udvidelsen fuldstaendig stum - den modtager kommandoer og goer intet');
+  const hjaelper = kilde.slice(kilde.indexOf('async function sendTilBaggrund'), kilde.indexOf('function updateStatus'));
+  assert.match(hjaelper, /return await chrome\.runtime\.sendMessage\(besked\)/, 'sendTilBaggrund skal faktisk sende beskeden til background');
   assert.match(blok, /port/, 'porten skal med, ellers ved background ikke hvilken session der ejer fanen');
+  assert.match(blok, /type: 'mcp_command'/);
+  assert.match(udklip('behandl'), /udfoerKommando\(ws, st, msg\)/, 'en bevist forbindelses kommando naar aldrig udfoerKommando');
+  assert.ok(kilde.indexOf('ws.onmessage') > 0, 'onmessage-handleren skal findes');
 });
 
 // ── Mutations-verificeret: fjernet hello-blokken gav roed.
-test('identitets-haandtrykket sendes naar forbindelsen aabner', () => {
+test('den foerste hilsen sendes naar forbindelsen aabner, og den fulde foerst efter beviset', () => {
   // Grænsen er den naeste handler, ikke et fast antal tegn - ellers braekker testen
   // naar en kommentar vokser, og det er ikke det den skal maale.
   const i = kilde.indexOf('ws.onopen');
   const blok = kilde.slice(i, kilde.indexOf('ws.onmessage', i));
   assert.ok(blok.length > 0, 'onopen-blokken skal kunne afgraenses');
-  assert.match(blok, /type: 'hello'/, 'uden hello kan serveren ikke se at to udvidelser slaas om den');
-  assert.match(blok, /extensionId/);
-  assert.match(blok, /version/);
-  // At beskeden BYGGES er ikke nok - den skal sendes. Foerste udgave af denne test
-  // greppede kun efter objektet, saa en mutation der droppede selve ws.send() slap
-  // igennem. MAALT 22/8 i en mutations-gennemgang.
-  assert.match(blok, /ws\.send\(JSON\.stringify\(hilsen\)\)/,
-    'haandtrykket skal faktisk sendes over forbindelsen');
+  assert.match(blok, /sendFoersteHilsen\(ws, st\)/, 'onopen sender ikke den foerste hilsen');
+  const foerste = udklip('sendFoersteHilsen');
+  assert.match(foerste, /type: 'hello'/, 'uden hello kan serveren ikke se at to udvidelser slaas om den');
+  assert.match(foerste, /pairing/);
+  assert.match(foerste, /nonce_e/);
+  // At beskeden BYGGES er ikke nok - den skal sendes. MAALT 22/8 i en mutations-gennemgang.
+  assert.match(foerste, /sendJson\(ws, \{ type: 'hello'/, 'haandtrykket skal faktisk sendes over forbindelsen');
+  // Den foerste hilsen har INTET af det, der foerst maa sendes efter beviset.
+  const hilsenen = foerste.slice(foerste.indexOf("sendJson(ws, { type: 'hello'"));
+  for (const ord of ['extensionId', 'version', 'profile', 'kode', 'batch_safe', 'dialog_leave_page', 'name']) {
+    assert.ok(!hilsenen.slice(0, hilsenen.indexOf(');')).includes(ord), `den foerste hilsen baerer «${ord}»`);
+  }
+  // Den fulde hilsen bygges ét sted, og sendes kun fra sendFuldHilsen, som kun bevisFaerdig kalder.
+  const fuld = udklip('byggFuldHilsen');
+  assert.match(fuld, /type: 'hello'/); assert.match(fuld, /extensionId/); assert.match(fuld, /version/);
+  assert.equal((kilde.match(/sendFuldHilsen\(ws\)/g) || []).length, 2, 'sendFuldHilsen skal kaldes ét sted (og defineres ét)');
+  assert.match(udklip('bevisFaerdig'), /sendFuldHilsen\(ws\)/);
   // Og det maa ikke ligge i en tom fangst - det var praecis derfor det forsvandt
   // usynligt i en aegte Chrome, mens fetch-probet i samme fil virkede.
   // Kommentarer strippes foerst - ellers matcher tjekket den kommentar der FORKLARER
   // fejlen, i stedet for fejlen selv. (Det gjorde det, foerste gang jeg skrev den.)
-  const udenKommentar = blok.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-  assert.ok(!/catch\s*\{\s*\}/.test(udenKommentar),
-    'en tom catch her sluger aarsagen og goer fejlen usynlig for baade server og udvikler');
+  for (const tekst of [blok, foerste]) {
+    const udenKommentar = tekst.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+    assert.ok(!/catch\s*\{\s*\}/.test(udenKommentar),
+      'en tom catch her sluger aarsagen og goer fejlen usynlig for baade server og udvikler');
+  }
 });
 
 // ── Mutations-verificeret: flyttet connections.set ned i onopen gav roed.

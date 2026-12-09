@@ -141,6 +141,7 @@ test('flader-ens: hele scriptet med simulerede HTTP-svar', () => {
   const kode = `
 import io, json, re, runpy, sys, time, urllib.request, urllib.error, datetime as d, email.message
 S = json.loads(sys.argv[1]); forside = open(sys.argv[2], encoding='utf-8').read()
+TAL = re.findall(r'\\b(\\d+) tools\\b', forside)[0]   # forsidens eget tal; npm-README'en har samme, medmindre scenariet siger andet
 nu = d.datetime.now(d.timezone.utc); iso = lambda t: (nu - d.timedelta(hours=t)).isoformat().replace('+00:00', 'Z')
 npm_kald = [0]; sov = []
 class Svar(io.BytesIO):
@@ -154,9 +155,18 @@ def falsk(req, timeout=None):
     u = req.full_url
     if 'npmjs' in u:
         n = S['npm'][min(npm_kald[0], len(S['npm']) - 1)]; npm_kald[0] += 1
-        return Svar(json.dumps({'dist-tags': n['tags'], 'time': {k: iso(v) for k, v in n['tid'].items()}}).encode())
+        return Svar(json.dumps({'dist-tags': n['tags'], 'time': {k: iso(v) for k, v in n['tid'].items()},
+                                'readme': n.get('readme', TAL + ' tools, MIT, runs on your machine. ' + TAL + ' tools')}).encode())
     if 'modelcontextprotocol' in u:
-        return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register']]}).encode())
+        # 29/11 (review D): som registret selv - kun raekker, hvis navn indeholder soegeordet (uden forskel paa store og smaa
+        # bogstaver), og kun naar vagten beder om version=latest. Foer svarede attrappen alt paa enhver adresse, saa en vagt,
+        # der spurgte efter det forkerte navn, bestod.
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)
+        soeg = (q.get('search') or [''])[0]
+        if S.get('register_fejl', {}).get(soeg): fejl(u, S['register_fejl'][soeg])
+        if soeg in S.get('register_raa', {}): return Svar(json.dumps(S['register_raa'][soeg]).encode())
+        if q.get('version') != ['latest']: return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': '0.0.1'}} for a, v in S['register']] * 2}).encode())
+        return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register'] if soeg.lower() in a.lower()]}).encode())
     if 'api.github.com' in u:
         if S.get('github_fejl'): fejl(u, S['github_fejl'], S.get('vent'))
         return Svar(json.dumps({'tag_name': 'v' + S['github'], 'name': 'Browser MCP ' + S['github']}).encode())
@@ -200,6 +210,66 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
   assert.match(s4.tekst, /browsermcp\.dev kunne ikke laeses\s*\n\s*aarsag: HTTP 503/);
   assert.match(s4.tekst, /GitHub release kunne ikke laeses\s*\n\s*aarsag: HTTP 429/);
   assert.ok(s4.sov.includes(7), 'Retry-After skal respekteres: ' + JSON.stringify(s4.sov));
+  // 5 (26/11): forsiden lover sit tal, npm latest's README (udgivet for 20 dage siden) har et andet - alle versioner ens
+  const s5 = koer({ npm: [{ ...gammel, readme: '3 tools, MIT' }], register: [[VOR, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s5.exit, 1, s5.tekst);
+  assert.match(s5.tekst, /✗ vaerktoejstal paa browsermcp\.dev viser \d+ tools \(npm latest har 3\)/);
+  // 6-9 (29/11): organisationen skiftede navn; registret kender os under det gamle, til en version er udgivet under det nye.
+  // Maalt 29/11 15.51 UTC: vagten ledte kun efter det nye navn og blev roed med «MCP-registret kunne ikke laeses» (#140).
+  const FOER = 'io.github.Agent360dk/browser-mcp';
+  // 6: kun det gamle navn staar i registret -> dets version taeller
+  const s6 = koer({ npm: [gammel], register: [['io.github.someone/browser-mcp-fork', '9.9.9'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s6.exit, 0, s6.tekst);
+  assert.match(s6.tekst, /✓ MCP-registret 1\.31\.0/);
+  // 7: begge navne staar der -> det nye vinder (det gamle bliver staaende paa den sidste version foer navneskiftet)
+  const s7 = koer({ npm: [{ tags: { latest: '1.34.0' }, tid: { '1.34.0': 480, modified: 480 } }], register: [[FOER, '1.33.0'], [VOR, '1.34.0']], github: '1.34.0', side: '1.34.0' });
+  assert.equal(s7.exit, 0, s7.tekst);
+  assert.match(s7.tekst, /✓ MCP-registret 1\.34\.0/);
+  // 7b: det nye navn findes, men er bagud -> roed paa det nye navns version, ikke groen paa det gamles
+  const s7b = koer({ npm: [gammel], register: [[FOER, '1.31.0'], [VOR, '1.30.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s7b.exit, 1, s7b.tekst);
+  assert.match(s7b.tekst, /✗ MCP-registret viser 1\.30\.0/);
+  // 8: ingen af navnene -> UMAALT med aarsagen (aldrig groen)
+  const s8 = koer({ npm: [gammel], register: [['io.github.someone/browser-mcp-fork', '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s8.exit, 1, s8.tekst);
+  assert.match(s8.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: hverken io\.github\.agent360dev\/browser-mcp eller io\.github\.Agent360dk\/browser-mcp/);
+  // 9: to latest-raekker for det gamle navn -> UMAALT
+  const s9 = koer({ npm: [gammel], register: [[FOER, '1.31.0'], [FOER, '1.30.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s9.exit, 1, s9.tekst);
+  assert.match(s9.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: 2 latest-raekker/);
+  // 10-14 (review D 29/11): reglerne, de foerste proever ikke kunne vaelte
+  // 10: registret fejler paa det NYE navn, det gamle ville have svaret -> UMAALT, ikke groen paa reserven
+  const s10 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_fejl: { [VOR]: 503 }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s10.exit, 1, s10.tekst);
+  assert.match(s10.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: HTTP 503/);
+  // 11: to latest-raekker for det NYE navn -> UMAALT, ikke reserve
+  const s11 = koer({ npm: [gammel], register: [[VOR, '1.31.0'], [VOR, '1.30.0'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s11.exit, 1, s11.tekst);
+  assert.match(s11.tekst, /aarsag: 2 latest-raekker for io\.github\.agent360dev\/browser-mcp/);
+  // 12: en anden server, hvis navn BEGYNDER med vores nye navn, taeller ikke som os (reserven bruges, og dens version taeller)
+  const s12 = koer({ npm: [gammel], register: [[VOR + '-other', '9.9.9'], ['io.github.AGENT360DEV/browser-mcp', '9.9.9'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s12.exit, 0, s12.tekst);
+  assert.match(s12.tekst, /✓ MCP-registret 1\.31\.0/);
+  // 13: et 200-svar uden servers-liste paa det nye navn er ikke «navnet findes ikke»
+  const s13 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { error: 'overloaded' } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s13.exit, 1, s13.tekst);
+  assert.match(s13.tekst, /aarsag: uventet svar uden servers-liste/);
+  // 14: flere sider uden vores raekke paa det nye navn -> UMAALT (raekken kan staa paa naeste side)
+  const s14 = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { servers: [], metadata: { nextCursor: 'x' } } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s14.exit, 1, s14.tekst);
+  assert.match(s14.tekst, /aarsag: registrets svar for io\.github\.agent360dev\/browser-mcp har flere sider/);
+  // 15-17 (genreview D): en raekke uden gyldig version eller med en uventet form er UMAALT med aarsag - ikke reserve, ikke et crash
+  const s15 = koer({ npm: [gammel], register: [[VOR, 'latest'], [FOER, '1.31.0']], github: '1.31.0', side: '1.31.0' });
+  assert.equal(s15.exit, 1, s15.tekst);
+  assert.match(s15.tekst, /aarsag: io\.github\.agent360dev\/browser-mcp har ingen gyldig version \('latest'\)/);
+  const s15b = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: { servers: [{ server: { name: VOR, version: 133 } }] } }, github: '1.31.0', side: '1.31.0' });
+  assert.equal(s15b.exit, 1, s15b.tekst);
+  assert.match(s15b.tekst, /aarsag: io\.github\.agent360dev\/browser-mcp har ingen gyldig version \(133\)/);
+  for (const raa of [{ servers: [{ server: 'x' }] }, { servers: [null, 7, 'x'] }, { servers: [], metadata: 'x' }]) {
+    const s = koer({ npm: [gammel], register: [[FOER, '1.31.0']], register_raa: { [VOR]: raa }, github: '1.31.0', side: '1.31.0' });
+    assert.equal(s.exit, 1, JSON.stringify(raa) + '\n' + s.tekst);
+    assert.match(s.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: uventet form paa registrets raekker/, JSON.stringify(raa));
+  }
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {
@@ -212,4 +282,18 @@ test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny b
   assert.notEqual(a, b, 'aarsagen skal staa i koerslens tekst (ellers maaler proeven intet)');
   assert.match(a, /aarsag: HTTP 503/);
   assert.equal(filter(a), filter(b), 'fundet efter arbejdsgangens filter skal vaere ens, ellers kommer en ny besked hver morgen');
+});
+
+// 26/11-2026: siden lovede 41 tools (1.33), npm og butikken havde 40 (1.31.0), og vagten var groen, fordi sidens
+// softwareVersion stadig sagde 1.31.0. Vaerktoejstallet paa siden holdes nu op mod tallet i npm latest's README.
+test('flader-ens: sidens vaerktoejstal skal vaere npm latest\'s, ellers roed efter 1 dag', () => {
+  assert.equal(py(`print(f.vaerktoejstal('41 tools, MIT. ... 41 tools'))`), '41');
+  assert.equal(py(`print(f.vaerktoejstal('40 tools og 41 tools'))`), 'None', 'to forskellige tal er ukendt, ikke et valg');
+  assert.equal(py(`print(f.tal_flade(41, 41, '1.33.0'))`), '1.33.0');
+  const siden41 = `{**${alle("'1.31.0'")}, f.TAL_NAVN: f.tal_flade(41, 40, '1.31.0')}`;
+  assert.equal(py(`print(f.dom('1.31.0', ${tid('2026-10-29T12:00:00+00:00')}, ${siden41}, ${NU})[0])`), 'True');
+  assert.equal(py(`print(f.dom('1.33.0', ${tid('2026-11-20T09:00:00+00:00')}, {**${alle("'1.33.0'")}, f.TAL_NAVN: f.tal_flade(41, 40, '1.33.0')}, ${NU})[0])`), 'False', 'under udgivelsen (3 timer)');
+  assert.equal(py(`print(f.dom('1.31.0', ${tid('2026-10-29T12:00:00+00:00')}, {**${alle("'1.31.0'")}, f.TAL_NAVN: f.tal_flade(None, 40, '1.31.0')}, ${NU})[0])`), 'True', 'ukendt tal er roedt');
+  const kilde = readFileSync(SKRIPT, 'utf8');
+  assert.match(kilde, /def hent_flader\(\):[\s\S]*?TAL_NAVN: tal\}/, 'hent_flader skal maale vaerktoejstallet');
 });

@@ -17,6 +17,10 @@ function paintStatus(connected, count, sessionCount) {
   document.getElementById('try').classList.toggle('show', connected && sessionCount === 0);
 }
 
+// #95 (30/11): en session beholdt af BROWSER_MCP_KEEP_TABS - paa sin egen port eller parkeret under en negativ noegle - har
+// ingen forbindelse. Den taeller ikke som aktiv, og den vises som beholdt, ikke som «port -9876».
+const levende = ([port, s]) => Number(port) > 0 && !(s && s.beholdt === true);
+
 // Shown after the first successful connection until the user dismisses it.
 // chrome.storage.local only. Nothing is fetched.
 function paintStarHint(connected, dismissed) {
@@ -26,7 +30,7 @@ function paintStarHint(connected, dismissed) {
 function refreshStatus() {
   chrome.storage.local.get({ mcpConnected: false, mcpCount: 0, sessions: {}, starHintDismissed: false }, (result) => {
     paintStatus(result.mcpConnected === true, result.mcpCount || 0,
-                Object.keys(result.sessions || {}).length);
+                Object.entries(result.sessions || {}).filter(levende).length);
     paintStarHint(result.mcpConnected === true, result.starHintDismissed === true);
   });
 }
@@ -34,6 +38,10 @@ function refreshStatus() {
 refreshStatus();
 
 // ── Sessions with tabs ─────────────────────────────────────────────────────
+
+// R186: sessionens navn er agentens tekst (browser_set_group_label, #91), og fanernes adresser kommer fra websider - intet af det
+// maa tolkes som HTML i popuppen.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function renderSessions() {
   chrome.storage.local.get({ sessions: {} }, ({ sessions }) => {
@@ -63,11 +71,11 @@ function renderSessions() {
       container.innerHTML = results.map(({ port, session, tabInfos }) => {
         const color = session.color || 'blue';
         const tabHtml = tabInfos.length
-          ? tabInfos.map(u => `<div>• ${u}</div>`).join('')
+          ? tabInfos.map(u => `<div>• ${esc(u)}</div>`).join('')
           : '<div>No tabs</div>';
         return `
-          <div class="session-card color-${color}">
-            <div class="session-header">${session.label} <span style="font-weight:normal;font-size:10px;color:#64748b">port ${port}</span></div>
+          <div class="session-card color-${esc(color)}">
+            <div class="session-header">${esc(session.label)} <span style="font-weight:normal;font-size:10px;color:#64748b">${levende([port, session]) ? `port ${esc(port)}` : 'kept for its client'}</span></div>
             <div class="session-tabs">${tabHtml}</div>
           </div>`;
       }).join('');
@@ -76,6 +84,26 @@ function renderSessions() {
 }
 
 renderSessions();
+
+// ── #133 (S8): a recording in progress ──────────────────────────────────────
+// The service worker keeps one entry in chrome.storage.session while an agent records a tab. It shows here also for a tab in its
+// own window, which has no group to carry the mark. Plain text only: the label is the agent's and the address the page's.
+function renderRecording() {
+  const el = document.getElementById('recording');
+  if (!el || !chrome.storage || !chrome.storage.session) return;
+  try {
+    chrome.storage.session.get({ bmcpOptagelse: null }, (r) => {
+      const o = r && r.bmcpOptagelse;
+      if (!o || typeof o !== 'object') { el.hidden = true; el.textContent = ''; return; }
+      const url = String(o.url || '');
+      const since = Number.isFinite(o.since) ? new Date(o.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      el.textContent = `● Recording: ${String(o.label || 'an agent')} · ${url.length > 40 ? url.slice(0, 40) + '…' : url}` +
+        `${since ? ` (since ${since})` : ''}. Stop all agents ends it; the video keeps what was recorded.`;
+      el.hidden = false;
+    });
+  } catch (e) { /* no session storage in this context */ }
+}
+renderRecording();
 
 // ── Action Log ──────────────────────────────────────────────────────────────
 
@@ -90,7 +118,7 @@ function renderLog() {
       const time = new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const cat = entry.category || 'safe';
       const cls = cat === 'sensitive' ? 'log-sensitive' : 'log-safe';
-      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${entry.method}</span><span class="log-session">${entry.session || ''}</span></div>`;
+      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${esc(entry.method)}</span><span class="log-session">${esc(entry.session)}</span></div>`;
     }).join('');
   });
 }
@@ -134,13 +162,199 @@ document.getElementById('saveProfile').addEventListener('click', async () => {
   }
 });
 
+// ── Pairing (1.35, #188) ────────────────────────────────────────────────────
+// A program that wants to pair shows up here; the user pastes the code the agent gave them. What this card shows is built from the extension's own
+// state only: a port number, the first 8 characters of a server id, and the texts in this file. Nothing a server sent as text is ever shown, and
+// the code goes through the background to the one bridge page (popup -> background -> bridge), never straight to a server.
+const PAIR_TEXT = {
+  'venter': 'Waiting for a code.',
+  'sendt': 'Checking the code...',
+  'forkert-kode': 'That code did not match. Check that you copied all of it from your agent, then paste it again.',
+  'no-code': 'That program has no code ready right now. Ask your agent to use the browser again, then paste the new code.',
+  'code-expired': 'That code has expired (codes last 10 minutes). Ask your agent for a new one.',
+  'code-used': 'That code is used up. If you did not use it yourself, ask your agent for a new one.',
+  'store-failed': 'The program could not save the pairing on this computer, so nothing was paired. Check that your home folder can be written to, then try again.',
+  'kvittering-forkert': 'The program\'s answer to the pairing did not hold, so nothing was paired.',
+  'gem-fejlede': 'Chrome could not save the pairing key in this browser, so nothing was paired. Try again.',
+  'afvist': 'The program refused the pairing. Ask your agent for a new code and try again.',
+};
+const PAIR_FEJL = {
+  'not-a-code': 'That does not look like a code. It has 12 letters and digits, like K7QX-3MWA-PZ9R.',
+  'nothing-waiting': 'No program is waiting for a code right now. Ask your agent to use the browser, and it will give you one.',
+  'refused': 'The extension did not accept that request.',
+  'no-bridge': 'The Browser MCP bridge is not running. Press Reconnect below and try again.',
+};
+
+function pairingSend(besked) {
+  try { return Promise.resolve(chrome.runtime.sendMessage({ type: 'bmcp_parring', ...besked })).catch(() => null); } catch { return Promise.resolve(null); }
+}
+const daysAgo = (ms) => {
+  const d = Math.floor((Date.now() - Number(ms)) / 86400000);
+  return !Number(ms) ? 'never' : d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+};
+
+function renderPairing(r) {
+  const venter = Array.isArray(r.venter) ? r.venter : [];
+  const afviste = Array.isArray(r.afviste) ? r.afviste : [];
+  const alarmer = Array.isArray(r.alarmer) ? r.alarmer : [];
+  const udfald = Array.isArray(r.udfald) ? r.udfald : [];
+  const servere = Array.isArray(r.servere) ? r.servere : [];
+  const port = (x) => esc(Number.isInteger(x.port) ? x.port : '?');
+  const id = (x) => esc(String(x.server || '').slice(0, 8));
+  const rows = [];
+  if (r.parret) rows.push(`<p class="ok">Paired. Browser MCP on port ${port(r.parret)} is connected.</p>`);
+  // The key store cannot be read: say so, instead of "nothing on ports" and the install help (the extension closes every connection then).
+  if (r.lagerfejl === true) {
+    rows.push('<p class="warn">Chrome cannot read the pairing keys stored in this browser (its storage may be full or blocked), so Browser MCP cannot connect. ' +
+      'Free some disk space, restart Chrome, then press Reconnect below.</p>');
+  }
+  for (const a of alarmer) rows.push(`<p class="warn">A program on port ${port(a)} claimed to be the Browser MCP server and was refused. Nothing was run.</p>`);
+  for (const a of afviste) {
+    // A connection with that very server id is proved right now: the offer comes from another program, so never advise «Remove» (it would let the
+    // offer in on the next try). Only when the real server is not connected is «remove it first» the way after a reset.
+    const bevistPaa = Number.isInteger(a.bevistPaa) ? a.bevistPaa : null;
+    rows.push(`<p class="warn">A program on port ${port(a)} offered to pair as server ${id(a)}, but this Chrome is already paired with that server` +
+      (bevistPaa !== null
+        ? ` and Browser MCP with that id is connected on port ${esc(bevistPaa)} right now. Nothing was paired; do not remove it unless you reset Browser MCP yourself.</p>`
+        : ', so nothing was paired. If you reset Browser MCP on purpose, remove that server below first.</p>'));
+  }
+  // A pairing that ended and closed its connection (the receipt did not hold, or the key could not be saved) keeps its row for a minute.
+  for (const u of udfald) rows.push(`<p class="warn"><b>Port ${port(u)}</b>: ${esc(PAIR_TEXT[u.art] || PAIR_TEXT.afvist)}</p>`);
+  if (venter.length && r.nylig) {
+    // 4.3 (T6): already paired and proved within 30 days: a new request is a warning, with the port.
+    rows.push('<p class="warn">This Chrome is already paired with Browser MCP on this computer. ' +
+      venter.map((v) => `A program on port ${port(v)} asks to pair.`).join(' ') +
+      ' Only paste a code if you just started Browser MCP in a container, a VM or as another user.</p>');
+  }
+  for (const v of venter) {
+    rows.push(`<div class="waitrow"><b>Port ${port(v)}</b>${v.server ? ` · server ${id(v)}` : ''}: ${esc(PAIR_TEXT[v.art] || PAIR_TEXT.afvist)}</div>`);
+  }
+  document.getElementById('pairNotices').innerHTML = rows.join('');
+  document.getElementById('pairForm').hidden = venter.length === 0;
+  const note = document.getElementById('pairNote');
+  if (pairNoteUntil && Date.now() > pairNoteUntil) { pairNoteUntil = 0; note.textContent = ''; }
+  document.getElementById('pair').hidden = !(rows.length || note.textContent);
+  if (venter.length) {
+    // A connection that waits for a code is not "nothing on ports 9876-9895": the install help would only confuse here.
+    document.getElementById('label').textContent = 'Waiting for a pairing code';
+    document.getElementById('setup').classList.toggle('show', false);
+  }
+  if (r.lagerfejl === true) {
+    document.getElementById('label').textContent = 'Cannot read the pairing keys';
+    document.getElementById('setup').classList.toggle('show', false);
+  }
+  // Nothing waits and the keys can be read: the status line goes back to what the bridge reports. Without this the line kept saying
+  // «Waiting for a pairing code» (red dot) under a green «Paired» until the popup was opened again (seen 5/12-2026 in the 1.35 popup).
+  if (!venter.length && r.lagerfejl !== true) refreshStatus();
+
+  document.getElementById('pairedBox').hidden = servere.length === 0;
+  document.getElementById('pairedList').innerHTML = servere.map((s) => (
+    `<div class="paired-card"><span>Server <b>${id(s)}</b><br>${s.port ? `connected on port ${port(s)}` : 'not connected now'} · proved ${esc(daysAgo(s.senest))}</span>` +
+    `<button data-fjern="${id(s)}">Remove</button></div>`)).join('');
+  // Nothing is said about Chrome clearing the pairing on a full disk: navigator.storage.persist() answers false in a fresh profile even with unlimitedStorage (measured in
+  // Chrome for Testing 153), so a fixed warning would go to every user. A pairing that is really lost needs no text: the extension has no key, the server offers a
+  // pairing (no_key), and the row «Waiting for a code» with the code field is there.
+}
+
+let pairNoteUntil = 0;
+function pairNote(tekst) {
+  document.getElementById('pairNote').textContent = tekst;
+  pairNoteUntil = Date.now() + 8000;
+  document.getElementById('pair').hidden = false;
+}
+
+// The card is refreshed when the popup opens, when the bridge reports a change (chrome.storage), and every 1.5 s while a program waits for a
+// code or a code was just sent. When nothing waits, nothing polls: the popup does not keep a timer running for nobody.
+// At most one refresh is planned at a time: a newer plan turns every older timer into a no-op, so a change from the bridge, a sent code,
+// Remove or Reconnect never starts a second 1.5 s chain beside the running one (review 5/12-2026: three Reconnects gave four chains).
+let pairWaiting = false;
+let pairPlan = 0;
+async function refreshPairing() {
+  const r = await pairingSend({ op: 'status' });
+  if (r && r.ok) { pairWaiting = Array.isArray(r.venter) && r.venter.length > 0; renderPairing(r); }
+  return r;
+}
+
+function planPairing() {
+  const denne = ++pairPlan;
+  setTimeout(() => { if (denne === pairPlan) pairingLoop(); }, 1500);
+}
+
+function pairingLoop() {
+  refreshPairing().then(() => { if (pairWaiting || Date.now() < pairNoteUntil) planPairing(); }, () => {});
+}
+
+async function submitPairingCode() {
+  const field = document.getElementById('pairCode');
+  const r = await pairingSend({ op: 'kode', kode: field.value });
+  if (r && r.ok) { field.value = ''; pairNote('Code sent. Checking it...'); }
+  else pairNote(PAIR_FEJL[r && r.fejl] || PAIR_FEJL['no-bridge']);
+  pairingLoop();
+}
+
+document.getElementById('pairGo').addEventListener('click', submitPairingCode);
+document.getElementById('pairCode').addEventListener('keydown', (e) => (e && e.key === 'Enter' ? submitPairingCode() : undefined));
+document.getElementById('pairedList').addEventListener('click', async (e) => {
+  const knap = e && e.target && e.target.closest ? e.target.closest('button[data-fjern]') : null;
+  if (!knap) return;
+  const r = await pairingSend({ op: 'fjern', server: knap.dataset ? knap.dataset.fjern : '' });
+  pairNote(r && r.ok ? 'Removed. The next time a program asks to pair, you will get a new code from your agent.' : 'Could not remove that server.');
+  pairingLoop();
+});
+// The bridge writes how many connections wait for a code (mcpVenter), how many are proved (mcpCount) and whether one is up (mcpConnected)
+// into chrome.storage.local.
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes && ('mcpVenter' in changes || 'mcpCount' in changes || 'mcpConnected' in changes)) pairingLoop();
+    if (area === 'session' && changes && 'bmcpOptagelse' in changes) renderRecording();   // #133
+  });
+} catch (e) { /* no change events in this context */ }
+pairingLoop();
+
 // ── Buttons ─────────────────────────────────────────────────────────────────
+
+// ── Stop all agents (1.35) ──────────────────────────────────────────────────
+// One switch for every agent: while it is set, the extension answers every command with paused-by-user and sends nothing
+// to the browser. It lives in chrome.storage.local, so it holds across a restart of the extension's service worker.
+const PAUSE_KEY = 'bmcpPauset';
+// Stop and Resume are two buttons in two places, so a double click on Stop cannot land on Resume; Resume also ignores
+// clicks for a moment after a stop. The popup always paints what storage says, never what it meant to write: if the
+// write failed, it must not say "stopped" while agents still run.
+let stoppedAt = 0;
+function paintStop(paused) {
+  document.getElementById('stopbar').className = paused ? 'stopbar paused' : 'stopbar';
+  document.getElementById('stopNote').hidden = !paused;
+  document.getElementById('stopAll').hidden = paused;
+  document.getElementById('resumeAll').hidden = !paused;
+}
+function readStop(then) {
+  chrome.storage.local.get({ [PAUSE_KEY]: null }, (r) => {
+    const failed = Boolean(chrome.runtime && chrome.runtime.lastError) || !r;
+    then(Boolean(!failed && r[PAUSE_KEY] && typeof r[PAUSE_KEY].siden === 'number'), failed);
+  });
+}
+function writeStop(value) {
+  document.getElementById('stopError').hidden = true;
+  chrome.storage.local.set({ [PAUSE_KEY]: value }, () => {
+    const failed = Boolean(chrome.runtime && chrome.runtime.lastError);
+    readStop((paused, readFailed) => {
+      paintStop(paused);
+      document.getElementById('stopError').hidden = !(failed || readFailed || paused !== Boolean(value));
+    });
+  });
+}
+readStop((paused) => paintStop(paused));
+document.getElementById('stopAll').addEventListener('click', () => { stoppedAt = Date.now(); writeStop({ siden: Date.now() }); });
+document.getElementById('resumeAll').addEventListener('click', () => { if (Date.now() - stoppedAt < 700) return; writeStop(null); });
 
 document.getElementById('reconnect').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'reconnect' });
   document.getElementById('label').textContent = 'Reconnecting…';
   setTimeout(() => {
-    refreshStatus();
+    // Through the pairing status, not straight to the stored count: «Cannot read the pairing keys» and «Waiting for a pairing code» are what
+    // the card asks the user to act on, and painting «nothing on ports» over them sent the user to the install help (review 5/12-2026).
+    // Only when the bridge does not answer is the stored status shown.
+    refreshPairing().then((r) => { if (!(r && r.ok)) refreshStatus(); else if (pairWaiting) planPairing(); }, () => refreshStatus());
     renderSessions();
   }, 3000);
 });

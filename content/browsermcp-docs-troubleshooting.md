@@ -6,7 +6,7 @@
 
 ---
 
-**Short answer:** the five issues you are most likely to hit, with the fastest fix for each: **(0)** brand-new install that never connects → you are missing the MCP server half; register it with your agent (`claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` for Claude Code); **(1)** "Chrome extension not connected" on a setup that used to work → kill stale server processes and reload the extension; **(2)** debugger detaches after 2-3 actions on one tab → continue in a fresh tab, or lean on `navigate`/`screenshot` which survive it; **(3)** text *appends* instead of replacing in React/Angular forms on macOS → **fixed in v1.29.1** - upgrade and reload the extension; **(4)** `execute_script` blocked on strict-CSP sites → **fixed in 1.31.0**: scripts run only through the Chrome debugger, which the page's CSP does not stop; the dedicated tools (`fill`, `click`, `set_combobox`) are still the better first choice. Details, causes and fix status below - we found every one of these using the tool on our own work, and we would rather publish them than have you discover them.
+**Short answer:** the five issues you are most likely to hit, with the fastest fix for each: **(0)** brand-new install that never connects → you are missing the MCP server half; register it with your agent (`claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` for Claude Code); **(1)** "Chrome extension not connected" on a setup that used to work → kill stale server processes, then reload the extension if calls still fail; **(2)** debugger detaches after 2-3 actions on one tab → continue in a fresh tab, or lean on `navigate`/`screenshot` which survive it; **(3)** text *appends* instead of replacing in React/Angular forms on macOS → **fixed in v1.29.1** - [update both the server and extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated); **(4)** `execute_script` blocked on strict-CSP sites → **fixed in 1.31.0**: scripts run only through the Chrome debugger, which the page's CSP does not stop; the dedicated tools (`fill`, `click`, `set_combobox`) are still the better first choice. Details, causes and fix status below - we found every one of these using the tool on our own work, and we would rather publish them than have you discover them.
 
 ## First: is it actually installed?
 
@@ -21,6 +21,10 @@ Claude:  [browser_navigate, then browser_screenshot]
 
 **An image back** - you are running; whatever you are chasing is a specific
 problem below, not a broken install.
+
+**A one-time code** (the first time with extension 1.35 or newer) - paste it in the extension, press **Pair**, then say it
+again. With an older extension from the store there is no code yet: the call works, with a warning, until Chrome has
+updated the extension to 1.35. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
 
 **"I don't have browser access"** - the client never loaded the server. Restart the
 client, then check the config file for your client on its install page.
@@ -122,15 +126,25 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 **Symptom:** a tool call answers one of these, with `sent: false`.
 
-**Cause:** the client has `BROWSER_MCP_PROFILE` set, or the chat was already driving one Chrome profile. Nothing was sent to Chrome:
+**Cause:** the client has `BROWSER_MCP_PROFILE` set, the chat was already driving one Chrome profile, or (from 1.35) several named profiles are connected and none is set. Nothing was sent to Chrome:
 
 - `profile-not-connected`: no connected profile has that name. Check that Chrome is open in that profile and that the name in the extension popup ("This Chrome profile") is exactly the same. `connected` in the answer lists what the server can see.
-- `profile-routing-unsupported`: every connected extension is older than 1.31 and reports no name. Update the extension (from the Chrome Web Store it can take 1-3 days after a release), or remove `BROWSER_MCP_PROFILE`.
+- `profile-routing-unsupported`: every connected extension is older than 1.31 and reports no name. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated), or remove `BROWSER_MCP_PROFILE`. Store approval, Chrome download and activation are separate steps; reloading cannot fetch an unapproved version.
 - `profile-ambiguous`: two profiles carry the same name - give each its own name - or one profile is connected twice (a copied Chrome profile). A copy keeps the same installation id, so renaming it does not help: close the copy, or reinstall the extension in it. When a copy and another profile both carry the name, the answer gives both pieces of advice: close or reinstall the copy, and give the profiles their own names. The answer's note says which case it is, and `browser_provide_feedback` says the same.
-- `profile-disconnected`: the profile the chat was driving closed, or its extension reloaded. The server does not move to another profile on its own. Call again: that call picks a profile anew.
+- `profile-disconnected`: the profile the chat was driving closed, or its extension reloaded. The server does not move to another profile on its own. Call again: that call picks a profile anew (or answers `profile-not-chosen` when more than one connected profile has a name). In a partition that follows the chat's profile, it looks for that same profile again and does not pick another one.
 - `profile-invalid`: `BROWSER_MCP_PROFILE` is not a valid name (letters, digits, dot, dash and underscore, up to 32). Fix it and restart the client.
+- `profile-not-chosen` (1.35): `BROWSER_MCP_PROFILE` is not set, and more than one connected profile has a name, so the server does not pick one for the chat. `profiles` lists the names. Set `BROWSER_MCP_PROFILE` to the one this client should drive and restart the client; without a restart, `browser_partition` with action `new` and that `profile` gives the agent a partition in it. With one profile, or none named, nothing changes. With exactly one named and others unnamed, the server still picks as before (the newest extension version, then the one that connected last), and that can be an unnamed one: name every profile to be asked instead.
 
 `browser_about` lists the connected installations.
+
+## `pairing-needed`, `extension-too-old-to-pair` or `server-too-old` (1.35)
+
+**Symptom:** a browser call answers one of these, and nothing is run in Chrome.
+
+- `pairing-needed`: the extension has to be paired with this computer once for this Chrome profile. The answer carries a one-time `code`: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
+- `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and either this computer has already completed a pairing or a newer extension (likely in another Chrome profile) is waiting to pair on the same port, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
+- `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server; if your client's MCP config pins an older version (such as `@1.34.0`), change it to `@latest` first. If this message stays, the new server is not on npm yet.
+- `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.
 
 ## The debugger detaches after 2-3 actions on one tab
 
@@ -154,6 +168,14 @@ So v1.25.0 does both: `fill` now sends one `Input.insertText`, verifies the fiel
 
 **Verified on MUI (React-controlled inputs):** an email with `@` and `.` lands exactly and floats the Material label - which only happens when React's own state registers the input, not merely the DOM value; a pre-filled field is replaced cleanly with no leftover text; and a 55-character value now produces **one** `input` event instead of 55.
 
+## I left a chat running overnight and the browser tools were gone
+
+**Symptom:** the chat is still open the next morning, but every browser call fails, and typing `/mcp` (or restarting the client) brings the tools back. One user found this behind roughly 85% of their disconnects (#99).
+
+**Cause:** the server exits on its own after 4 hours without a browser call. That exit is a backstop, not the real watchdog: the server also leaves when its stdin closes or a process in its parent chain exits, which is how it notices that the chat that owns it is gone. Only a browser call resets the 4 hours, so a chat that spends the night on builds or tests counts as idle.
+
+**Status: a setting in 1.35.** `BROWSER_MCP_IDLE_TIMEOUT_HOURS=24` in the server's environment gives it 24 hours; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does. A value under 2 hours, or one that is not a number, is refused with a line on stderr, and the default 4 is used. The port is still released when the last tab closes. The exit stays on by default because on Windows there is no process list to walk: there, besides stdin, only the nearest parent and this limit are left. On 1.34 and earlier, any browser call resets the clock: an agent busy with other work can call `browser_about` more often than every 4 hours.
+
 ## `execute_script` fails on strict-CSP sites
 
 **Symptom:** raw script execution returns errors (or nothing) on hardened sites - Google properties, Stripe-class dashboards.
@@ -161,6 +183,25 @@ So v1.25.0 does both: `fill` now sends one `Input.insertText`, verifies the fiel
 **Cause (up to 1.30.3):** the first two attempts went through script injection, where the isolated-world path is constrained by the extension's own CSP and the main-world path by the site's, before the debugger was tried.
 
 **Status: fixed in 1.31.0.** `browser_execute_script` and `browser_select_frame` run your agent's JavaScript only through the Chrome debugger (`Runtime.evaluate`), in the page's or frame's own context, and a page's CSP does not stop that. What is left: when Chrome refuses the debugger (an enterprise policy, or the debugging notice was cancelled), the call fails with an error that says the code was not run. The purpose-built tools - `fill`, `click`, `set_date`, `set_combobox`, `get_page_content` - are still the better first choice, because they check what happened on the page.
+
+## My tabs close every time the chat finishes a reply
+
+**Symptom:** the agent works, you get your answer, and a second later its tabs disappear. Next reply it opens
+new ones and starts over, so nothing you were logged into or scrolled to survives from one reply to the next.
+Reported with LM Studio (#95).
+
+**Cause.** Some clients stop the MCP server when a reply is finished and start it again for the next one. The
+extension cannot tell that apart from "the chat is gone": an unexpectedly dropped connection is exactly the case
+where its tabs must be closed, or every abandoned chat would leave tabs behind in a coloured group with no owner.
+So every reply ended a session, and the session's tabs went with it.
+
+**Status: a switch in 1.35.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
+The tabs then stay open when the connection ends and the session is kept, so the next reply picks the same tabs
+back up instead of opening new ones, also when the client starts the server through `npx` (on macOS and Linux; on
+Windows through `npx` the client cannot be found, so the switch is off for that server and it says so). If another program starts in between and gets the same
+port, it gets tabs of its own; yours wait for your client. Chats inside the same client share the kept tabs. It is off by default, because a
+chat that is really over should not leave tabs behind. One thing to know: if you close or restart the client, the tabs stay open and are not picked up again -
+closing them yourself ends the session.
 
 ## Why publish our own bug list?
 

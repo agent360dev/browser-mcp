@@ -9,6 +9,8 @@
 // ── Session Tab Management ─────────────────────────────────────────────────
 
 const SESSION_COLORS = ['blue', 'green', 'yellow', 'red', 'pink', 'purple', 'cyan', 'orange'];
+// #91 (1.35): de farver chrome.tabGroups kender - browser_set_group_label afviser alt andet.
+const GRUPPE_FARVER = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
 // Select-all modifier is platform-dependent: Cmd (meta=4) on macOS, Ctrl (2) elsewhere.
 // Get this wrong and the field isn't selected — Backspace no-ops and new text concatenates onto the old.
 const SELECT_ALL_MODS = /Mac/i.test(navigator.userAgent) ? 4 : 2;
@@ -55,7 +57,10 @@ function restoreSessions() {
           color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
           label: `Claude ${nummer}`,
           pid: typeof data.pid === 'number' ? data.pid : null,
+          keepTabs: data.keepTabs === true,   // #95
+          beholdt: data.beholdt === true,   // #95 review: en beholdt session maa ikke glemme, at den venter paa sin egen klient
           ...generationFraLager(data),
+          ...egetNavnFraLager(data),   // #91 (1.35): kun et navn agenten selv har sat, overskriver standardnavnet
         });
       }
     }
@@ -70,13 +75,20 @@ function restoreSessions() {
 // Derfor: broen (offscreen.js) giver hver forbindelse en generation, som foelger med hver kommando og hver frigivelse.
 // Sessionen husker den generation, der ejer den nu (`gen`), og hver fane den generation, der aabnede den (`faneGen`).
 // En frigivelse for en anden generation end sessionens roerer kun sin egen generations faner (se releaseSession).
+// #91 (1.35): et navn agenten selv har sat med browser_set_group_label, gendannes som det er. Standardnavne foelger fortsat
+// nummeret (22/8: ellers kunne to gendannede sessioner hedde «Claude 1» i samme farve).
+function egetNavnFraLager(d) {
+  if (d?.egetNavn !== true || typeof d.label !== 'string' || !d.label) return {};
+  return { label: d.label, egetNavn: true, ...(GRUPPE_FARVER.includes(d.color) ? { color: d.color } : {}) };
+}
+
 function generationFraLager(d) {
   const faneGen = new Map();
   for (const [t, g] of Object.entries(d?.faneGen || {})) if (typeof g === 'string') faneGen.set(Number(t), g);
   return { gen: typeof d?.gen === 'string' ? d.gen : null, faneGen };
 }
 
-function getSession(port, pid, gen = null) {
+function getSession(port, pid, gen = null, keepTabs = undefined) {
   if (!sessions.has(port)) {
     // ── Hvorfor det laveste LEDIGE nummer, og ikke sessions.size + 1 (MAALT 22/8) ──
     // Med `size + 1` genbruges et nummer der allerede er i brug, saa snart en chat
@@ -112,10 +124,15 @@ function getSession(port, pid, gen = null) {
       label: `Claude ${nummer}`,
       pid: typeof pid === 'number' ? pid : null,
       gen: typeof gen === 'string' ? gen : null,
+      keepTabs: keepTabs === true,   // #95: serverens kontakt, stemplet samme sted som pid'en
       faneGen: new Map(),
     });
   }
   const s = sessions.get(port);
+  // #95: kontakten foelger hver kommando, saa den kan slaas baade til og fra midt i en sessions levetid (en genstartet
+  // server uden variablen skal lukke faner igen, ikke arve et «behold» fra den forrige). KUN naar den er oplyst: de fem
+  // nedstroems `getSession(port)`-kald naevner den ikke, og de maa ikke nulstille den - samme grund som for pid'en.
+  if (typeof keepTabs === 'boolean') s.keepTabs = keepTabs;
   // Foerste kald fra en genstartet server kan baere pid'en foer sessionen har den.
   if (s.pid == null && typeof pid === 'number') { s.pid = pid; husketPlads(pid, s.nummer); }
   // 1.32 (S4): en kommando fra en ny forbindelse paa porten overtager sessionen (samme chat efter et genskabt offscreen-
@@ -289,7 +306,7 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
       const groupId = await chrome.tabs.group({ tabIds: samme.length ? samme : [tabId] });
       session.groupId = groupId;
       await chrome.tabGroups.update(groupId, {
-        title: session.label,
+        title: gruppeTitel(session),   // #133 (S8): med optagelsens maerke, hvis sessionen optager
         color: session.color,
         collapsed: false,
       });
@@ -301,6 +318,20 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   persistSessions();
 }
 
+// #95 review (30/11): en beholdt session paa porten gives aldrig til en anden klient. Den flyttes til en negativ noegle (ingen
+// forbindelse bruger den), hvor adoptOrphanedSession stadig kan give den tilbage til sin egen pid; fanerne roeres ikke.
+function parkerBeholdtVedFremmed(port, pid) {
+  const s = sessions.get(port);
+  if (!s || s.beholdt !== true) return false;
+  if (typeof pid === 'number' && s.pid === pid) { s.beholdt = false; persistSessions(); return false; }   // sin egen klient
+  let noegle = -Math.abs(Number(port)) || -1;
+  while (sessions.has(noegle)) noegle -= 100000;
+  sessions.delete(port);
+  sessions.set(noegle, s);
+  persistSessions();
+  return true;
+}
+
 async function releaseSession(port, gen = null) {
   const session = sessions.get(port);
   if (!session) return;
@@ -308,8 +339,16 @@ async function releaseSession(port, gen = null) {
   // faner, den gamle forbindelse aabnede - aldrig sessionen, dens frist eller den nye forbindelses faner (Astra, MAALT).
   // Uden generation (en bro fra foer 1.32) som foer.
   const bestiltFor = typeof gen === 'string' ? gen : null;
+  // #95 (1.35): BROWSER_MCP_KEEP_TABS. En klient som LM Studio stopper serveren, naar et svar er faerdigt, og starter den
+  // igen ved naeste svar - saa hvert svar ender en forbindelse, og fanerne blev lukket et oejeblik efter. Med kontakten taget
+  // gaar en UVENTET afbrydelse ud ad den FRIVILLIGE vej, der allerede findes: fanerne bliver, sessionen beholdes, og naeste
+  // start adopterer den (adoptOrphanedSession matcher paa klientens pid, som er den samme saa laenge klienten koerer).
+  // Gaelder BEGGE veje ud - ogsaa en frigivelse fra en TIDLIGERE forbindelse, som ellers lukker netop de faner, den
+  // forrige tur aabnede, hvis den nye forbindelse naaede at melde sig foerst.
+  const behold = session.keepTabs === true;
   if (bestiltFor && session.gen && session.gen !== bestiltFor) {
     if (frivilligtFrigivet.get(port) === bestiltFor) { frivilligtFrigivet.delete(port); return; }
+    if (behold) return;
     for (const tabId of [...session.tabIds]) {
       if (session.faneGen.get(tabId) !== bestiltFor) continue;
       debuggerForceDetach(tabId);
@@ -323,9 +362,15 @@ async function releaseSession(port, gen = null) {
     persistSessions();
     return;
   }
+  // #134 review: forbindelsen er slut, saa sessionens optagelser slutter ogsaa - ellers blev brugerens egne klik optaget videre.
+  netRydSession(session);
+  // #132: det samme gaelder emuleringen - fanen skal ikke staa i telefonbredde, naar agenten er vaek.
+  emuRydSession(session);
+  // #133: og en optagelse af sessionens fane (ogsaa med BROWSER_MCP_KEEP_TABS: forbindelsen er slut, filen lukkes hos serveren).
+  optRydSession(session);
   // Frigivelsen gaelder sessionen. En frivillig bestilling taeller kun, hvis den blev bestilt for netop denne forbindelse.
-  const frivillig = frivilligtFrigivet.has(port)
-    && (!bestiltFor || frivilligtFrigivet.get(port) === null || frivilligtFrigivet.get(port) === bestiltFor);
+  const frivillig = behold || (frivilligtFrigivet.has(port)
+    && (!bestiltFor || frivilligtFrigivet.get(port) === null || frivilligtFrigivet.get(port) === bestiltFor));
 
   // ── Bad vi selv om frigivelsen? (FUNDET AF REVIEW 7/9) ────────────────────
   //
@@ -346,6 +391,9 @@ async function releaseSession(port, gen = null) {
     if (session.tabIds.size) {
       // Sessionen arbejder igen. Behold den, saa naeste binding kan adoptere den
       // (adoptOrphanedSession finder donorer med samme pid OG faner).
+      // #95 review (30/11): beholdt AF KONTAKTEN betyder «forbindelsen er vaek, fanerne venter paa samme klient». En anden
+      // klient, der faar porten imens, maa ikke arve dem (se parkerBeholdt).
+      if (behold) session.beholdt = true;
       persistSessions();
       return;
     }
@@ -407,8 +455,11 @@ function persistSessions() {
       groupId: session.groupId,
       color: session.color,
       label: session.label,
+      egetNavn: session.egetNavn === true,   // #91: uden maerket skriver gendannelsen navnet om til Claude N
       nummer: session.nummer ?? null,   // uden denne mister en gendannet session sin plads og kan kollidere
       pid: session.pid ?? null,   // uden denne adopterer en genstartet service worker paa tvaers af chats igen
+      keepTabs: session.keepTabs === true,   // #95: uden denne lukker en frigivelse efter en genstart af service workeren fanerne alligevel
+      beholdt: session.beholdt === true,   // #95 review
       // 1.32 (S4): uden disse kan en frigivelse fra en gammel forbindelse efter en genstart ikke kende sine egne faner
       gen: session.gen ?? null,
       faneGen: Object.fromEntries([...(session.faneGen || [])].filter(([t]) => session.tabIds.has(t))),
@@ -548,6 +599,67 @@ async function getSessionTab(port, activate = false, opretMed = null) {
 
 // ── Chrome Debugger API Helpers (CSP-bypass for Google, Stripe, Slack) ─────
 
+// ── 1.34 (#188, F3): agenten naar aldrig udvidelsens egne sider ──────────────────────────────────────────────────────────
+// En udvidelsesside (popup.html, offscreen.html) har udvidelsens rettigheder og dens IndexedDB. Et script dér kunne laese alle
+// faner og alle cookies (chrome.tabs, chrome.cookies) og udvidelsens lager, og det kunne laese parringens noegle eller skrive en ny.
+// Vagten afgoer paa adressens OPRINDELSE, ikke paa dens tekst: `popup.html` (relativ) loeses af tabs-API'et op til udvidelsens egen
+// side, og `chrome-extension:/<id>/popup.html` (én skraastreg) har ingen vaert i JavaScript. Er protokollen chrome-extension: - uanset
+// vaert og bogstavstoerrelse - er det en udvidelsesside, ogsaa en anden udvidelses. view-source:, blob: og filesystem: baerer
+// oprindelsen i selve stien og foelges ind.
+function egenSideAdresse(adresse, dybde = 0) {
+  if (adresse == null) return false;
+  let u;
+  try { u = new URL(String(adresse)); } catch { return false; }
+  const p = u.protocol.toLowerCase();
+  if (p === 'chrome-extension:') return true;
+  if (dybde < 3 && (p === 'view-source:' || p === 'blob:' || p === 'filesystem:')) return egenSideAdresse(u.pathname, dybde + 1);
+  return false;
+}
+// En fane, hvis adresse ELLER ventende adresse er en udvidelsesside. En navigation, der venter, staar kun i pendingUrl, og
+// `url || pendingUrl` ville vaelge den GAMLE adresse - derfor tjekkes begge.
+function egenSideIFane(tab) {
+  return !!tab && (egenSideAdresse(tab.url) || egenSideAdresse(tab.pendingUrl));
+}
+const EGEN_SIDE_NOTE = 'Browser MCP does not open or act on its own extension pages. Nothing was sent.';
+function egenSideFejl() {
+  const e = new Error(`The tab shows an extension page (chrome-extension:). ${EGEN_SIDE_NOTE} Use another tab.`);
+  e.ikkeSendt = true;   // koerAgentKode og cdpSend proever ikke igen en fejl, der kom foer afsendelsen
+  e.egenSide = true;
+  return e;
+}
+// Foer hver tilkobling af debuggeren og foer hver indsproejtning paa en fane. Findes fanen ikke, faar selve kaldet sin egen fejl.
+// Vagten slaar fanen op ved HVERT kald, undtagen i CAPTCHA-kontrollen lige efter et navigationsbevis (captchaEfterBevis): dér laeses
+// den fane, som beviset saa, saa svaret ikke venter paa et nyt, ubegraenset faneopslag efter beviset (R109/R112).
+async function vagtEgenSide(tabId) {
+  let tab = null;
+  const bevist = egenSideBevist.get(tabId);
+  if (bevist && Date.now() < bevist.indtil) tab = bevist.fane;
+  else {
+    try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  }
+  if (egenSideIFane(tab)) throw egenSideFejl();
+}
+const EGEN_SIDE_BEVIS_MS = 2000;
+const egenSideBevist = new Map();   // tabId -> { fane, indtil }: fanen, som et navigationsbevis lige har set
+// CAPTCHA-kontrollen efter et navigationsbevis. Vagten laeser beviset (adresse og ventende adresse) i stedet for et nyt opslag, og
+// kun i et kort vindue; er beviset en udvidelsesside, afviser vagten stadig.
+function captchaEfterBevis(tabId, bevisFane) {
+  if (!bevisFane) return detectCaptcha(tabId);
+  const mit = { fane: bevisFane, indtil: Date.now() + EGEN_SIDE_BEVIS_MS };
+  egenSideBevist.set(tabId, mit);
+  const loefte = detectCaptcha(tabId);   // selve loeftet gives videre, uaendret: kalderen saetter sin frist paa det
+  const ryd = () => { if (egenSideBevist.get(tabId) === mit) egenSideBevist.delete(tabId); };
+  loefte.then(ryd, ryd);
+  return loefte;
+}
+// Den ENESTE vej til chrome.scripting.executeScript: hver indsproejtning gaar forbi vagten.
+// foerSend (valgfri): koerer synkront LIGE foer afsendelsen; svarer den false, sendes intet og svaret er en tom liste.
+async function indsproejt(options, foerSend = null) {
+  await vagtEgenSide(options.target.tabId);
+  if (foerSend && foerSend() === false) return [];
+  return chrome.scripting.executeScript(options);
+}
+
 // Track which tabs have debugger attached to avoid repeated attach/detach
 const debuggerAttached = new Set();
 
@@ -565,10 +677,17 @@ async function verifyAttachedWithChrome(tabId) {
 }
 
 async function debuggerAttach(tabId) {
+  // 1.34 (#188, F3): foerst, ogsaa foer hurtigstien - en fane, der allerede er tilsluttet, kan have navigeret til en udvidelsesside.
+  await vagtEgenSide(tabId);
   // First check local cache — fast path
   if (debuggerAttached.has(tabId)) {
     // Verify with Chrome before trusting cache (cheap, ~1ms)
-    if (await verifyAttachedWithChrome(tabId)) return;
+    if (await verifyAttachedWithChrome(tabId)) {
+      // #132: lykkedes det ikke at saette emuleringen paa igen ved tilkoblingen, proeves det her (hoejst tre gange i alt).
+      const emu = emulering.get(tabId);
+      if (emu && emu.applied === false && (emu.forsoeg || 0) < 3) await emuGenanvend(tabId);
+      return;
+    }
     // Cache was stale — Chrome doesn't actually have us attached
     debuggerAttached.delete(tabId);
   }
@@ -590,11 +709,16 @@ async function debuggerAttach(tabId) {
         // foer det naeste kald. Ventede vi, laante vi tid fra kaldets egen frist - og en side, der er
         // travl laengere end porten, ville se fri ud, naar porten endelig maalte (dialog-1303 S7+T4).
         slaaSideDomaeneTil(tabId).catch(() => {});
+        // #132: Chrome glemmer emuleringen ved frakobling. Den saettes paa igen her og VENTES paa (kun naar fanen har en),
+        // saa det kald, der udloeste tilkoblingen, ikke ser siden i fuld bredde.
+        await emuleringKlar;   // en frisk service worker har maaske ikke laest den gemte tilstand endnu
+        if (emulering.has(tabId)) await emuGenanvend(tabId);
         return;
       }
       // Ghost — detach cleanly so the next attempt starts fresh, then retry.
       lastMsg = 'attach resolved but Chrome shows tab not attached (ghost — page likely mid-reload)';
       try { await chrome.debugger.detach({ tabId }); } catch {}
+      netAfbryd(tabId, 'the debugger connection was lost');   // #134: en ny forbindelse har ikke Network taendt
     } catch (e) {
       // MAALT 31/8 af den nye udvidelses-test: her stod `includes('Already attached')`
       // med stort A. Chromes faktiske besked er "Another debugger is already attached
@@ -627,6 +751,10 @@ async function debuggerDetach(tabId) {
 }
 
 function debuggerForceDetach(tabId) {
+  // #134 review: vores EGEN frakobling fyrer ikke onDetach (R108), saa optagelsen maerkes afbrudt her.
+  netAfbryd(tabId, 'the debugger was detached');
+  emuFrakoblet(tabId);   // #132
+  optFrakoblet(tabId);   // #133 (B3): vores egen frakobling fyrer ikke onDetach; optagelsen slutter og tilsluttes ikke igen
   if (!debuggerAttached.has(tabId)) return;
   debuggerAttached.delete(tabId);
   try {
@@ -638,6 +766,19 @@ function debuggerForceDetach(tabId) {
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId) {
     debuggerAttached.delete(source.tabId);
+    // #134: optagelsen lever af debugger-forbindelsen. Det, der blev set, bliver staaende, og naeste laesning siger det.
+    emuFrakoblet(source.tabId);   // #132: Chrome har glemt emuleringen; den saettes paa igen ved naeste tilkobling
+    netAfbryd(source.tabId, reason === 'target_closed' ? 'the tab closed or left the web' : 'the debugger was detached' + (reason ? ` (${reason})` : ''));
+    // #133 (B3, T2): optagelsen slutter og tilsluttes ikke igen. target_closed kommer ogsaa, naar fanen gaar til chrome:// og lever (R108).
+    if (optagelse && optagelse.tabId === source.tabId) {
+      if (reason === 'target_closed') {
+        const id0 = source.tabId;
+        Promise.resolve().then(() => chrome.tabs.get(id0))
+          .then((t) => optFrakoblet(id0, t ? 'page-not-recordable' : 'tab-closed'), () => optFrakoblet(id0, 'tab-closed'));
+      } else {
+        optFrakoblet(source.tabId, 'debugger-detached');
+      }
+    }
     // #69 (1.30.3): en boks, koordinatoren kendte, er nu ukendt - ingen Closed kommer herfra.
     // R108 (Opus, maalt i Chrome): target_closed kommer OGSAA, naar fanen navigerer til chrome:// eller Chrome-butikken,
     // og fanen lever. Chrome spoerges, foer fanen regnes som lukket.
@@ -679,6 +820,7 @@ const RETRYABLE_CDP_METHODS = new Set([
   'DOM.describeNode',
   'Runtime.enable',
   'Page.captureScreenshot',
+  'Page.printToPDF',   // 1.35: laeser kun siden
   'Page.enable',
   'Network.enable',
   'Network.disable',
@@ -718,6 +860,7 @@ function cdpFrist(method, params) {
   // serverens standardfrist minus hjemrejsen - samme udledning som skaermbilledets budget. Kun koerAgentKode bruger awaitPromise.
   // R137: for agentkodens to vaerktoejer venter serveren selv laengere end det (se AGENTKODE_FRIST); budgettet her er uaendret.
   if (m === 'Runtime.evaluate' && params && params.awaitPromise) return SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS;
+  if (m === 'Page.printToPDF') return PDF_LOFT.fristMs;   // 1.35: én frist for PDF'en, den samme som vaerktoejets egen
   if (m === 'Page.captureScreenshot' || m === 'Network.getResponseBody') return CDP_FRIST_TUNG_MS;
   return m.startsWith('Input.') ? CDP_FRIST_INPUT_MS : CDP_FRIST_MS;
 }
@@ -757,6 +900,1343 @@ function netvaerkFrister() {
   return { budgetMs: SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS, bodyMinMs: CDP_FRIST_MS, bodyMaxMs: CDP_FRIST_TUNG_MS };
 }
 
+// ── #132 (1.35): browser_emulate - se siden som en telefon ser den ────────────────────────────────────────────────
+// Oensket af arasmileska (27/11-2026): der var ingen vej til at se en side i telefonbredde. Vaerktoejet saetter
+// DevTools' egne tilsidesaettelser (Emulation-domaenet) paa SESSIONENS fane: visningens stoerrelse, pixeltaethed,
+// mobil-tilstand, beroering, user agent og lyst/moerkt tema.
+// Reglerne:
+//  - Kun sessionens egen fane. Brugerens faner roeres aldrig.
+//  - Et kald ERSTATTER fanens emulering (det, der ikke naevnes, nulstilles), saa svaret altid viser hele tilstanden.
+//  - Chrome glemmer tilsidesaettelserne, naar debuggeren kobles fra. Tilstanden huskes her og saettes paa igen ved
+//    naeste tilkobling, saa den ikke forsvinder midt i et arbejde.
+//  - Den slutter med reset, naar fanen lukkes, naar chattens forbindelse slutter, og naar brugeren trykker «Stop all agents».
+const EMU_FORVALG = {
+  phone: { width: 390, height: 844, device_scale_factor: 3, mobile: true, touch: true },
+  tablet: { width: 820, height: 1180, device_scale_factor: 2, mobile: true, touch: true },
+  desktop: { width: 1280, height: 800, device_scale_factor: 1, mobile: false, touch: false },
+};
+// sendMs: ét kald til Chrome · genMs: ALT, hvad en ny tilkobling maa bruge paa at saette emuleringen paa igen (det er andre
+// vaerktoejers tid) · pixels: stoerste side i enhedspixels (bredde x taethed), saa et skaermbillede ikke bliver paa 1 GB.
+const EMU_LOFT = { sendMs: 3000, genMs: 1500, uaTegn: 400, pixels: 8192 };
+const EMU_NOEGLE = 'bmcpEmulering';
+const emulering = new Map();   // tabId -> { width?, height?, device_scale_factor?, mobile?, touch?, user_agent?, color_scheme?, applied }
+// Tilstanden overlever en genstart af service workeren (tilsidesaettelserne bliver i fanen, saa laenge debuggeren er
+// koblet til), men ikke en genstart af browseren - praecis som storage.session.
+const emuleringKlar = Promise.resolve().then(() => chrome.storage.session.get({ [EMU_NOEGLE]: {} })).then((d) => {
+  for (const [id, ind] of Object.entries((d && d[EMU_NOEGLE]) || {})) if (ind && typeof ind === 'object') emulering.set(Number(id), ind);
+}).catch(() => {});
+function emuGem() {
+  try { Promise.resolve(chrome.storage.session.set({ [EMU_NOEGLE]: Object.fromEntries(emulering) })).catch(() => {}); } catch { /* intet lager i proever */ }
+}
+// Laeser og tjekker parametrene. Svarer { fejl } eller { ind } (ind = null: kaldet beder kun om status).
+function emuLaes(params) {
+  const p = params || {};
+  let ind = {};
+  if (p.preset != null) {
+    const navn = String(p.preset).toLowerCase();
+    const f = Object.hasOwn(EMU_FORVALG, navn) ? EMU_FORVALG[navn] : null;
+    if (!f) return { fejl: { ok: false, error: 'invalid-preset', preset: String(p.preset).slice(0, 20), note: 'preset is "phone" (390x844), "tablet" (820x1180) or "desktop" (1280x800).' } };
+    ind = { ...f };
+  }
+  const tal = (navn, min, max, hel) => {
+    if (p[navn] == null) return null;
+    const v = Number(p[navn]);
+    if (!Number.isFinite(v) || v < min || v > max || (hel && !Number.isInteger(v))) return { fejl: navn };
+    return { v };
+  };
+  for (const [navn, min, max, hel] of [['width', 200, 3840, true], ['height', 200, 4320, true], ['device_scale_factor', 0.5, 4, false]]) {
+    const r = tal(navn, min, max, hel);
+    if (r && r.fejl) return { fejl: { ok: false, error: 'invalid-size', field: navn, note: 'width is a whole number from 200 to 3840, height from 200 to 4320, device_scale_factor from 0.5 to 4.' } };
+    if (r) ind[navn] = r.v;
+  }
+  if ((ind.width == null) !== (ind.height == null)) {
+    return { fejl: { ok: false, error: 'invalid-size', field: ind.width == null ? 'width' : 'height', note: 'width and height go together: pass both, or a preset.' } };
+  }
+  for (const navn of ['mobile', 'touch']) {
+    if (p[navn] == null) continue;
+    if (typeof p[navn] !== 'boolean') return { fejl: { ok: false, error: 'invalid-value', field: navn, note: `${navn} is true or false.` } };
+    ind[navn] = p[navn];
+  }
+  if (ind.width != null) {
+    if (ind.device_scale_factor == null) ind.device_scale_factor = 1;
+    if (ind.mobile == null) ind.mobile = false;
+    if (ind.touch == null) ind.touch = ind.mobile;
+    if (ind.width * ind.device_scale_factor > EMU_LOFT.pixels || ind.height * ind.device_scale_factor > EMU_LOFT.pixels) {
+      return { fejl: { ok: false, error: 'invalid-size', field: 'device_scale_factor', note: `width and height times device_scale_factor may be at most ${EMU_LOFT.pixels} device pixels each.` } };
+    }
+  } else if (ind.mobile != null || ind.device_scale_factor != null || ind.touch != null) {
+    return { fejl: { ok: false, error: 'invalid-size', field: 'width', note: 'mobile, touch and device_scale_factor need a size: pass width and height, or a preset.' } };
+  }
+  if (p.user_agent != null) {
+    const ua = String(p.user_agent);
+    // En user agent rejser som en HTTP-header: ingen linjeskift eller styretegn, og ikke laengere end en rigtig.
+    if (!ua.trim() || ua.length > EMU_LOFT.uaTegn || /[^\x20-\x7e]/.test(ua)) {
+      return { fejl: { ok: false, error: 'invalid-user-agent', note: `user_agent is 1 to ${EMU_LOFT.uaTegn} printable ASCII characters, on one line.` } };
+    }
+    ind.user_agent = ua;
+  }
+  if (p.color_scheme != null) {
+    if (p.color_scheme !== 'light' && p.color_scheme !== 'dark') return { fejl: { ok: false, error: 'invalid-value', field: 'color_scheme', note: 'color_scheme is "light" or "dark".' } };
+    ind.color_scheme = p.color_scheme;
+  }
+  return { ind: Object.keys(ind).length ? ind : null };
+}
+// Sender direkte til Chrome med en kort frist: kaldes ogsaa INDE fra tilkoblingen, hvor cdpSend ville kalde tilkoblingen igen.
+function emuSend(tabId, method, params, ms = EMU_LOFT.sendMs) {
+  if (ms <= 0) return Promise.reject(new Error(`no time left for ${method}`));
+  let ur;
+  return Promise.race([
+    medOptPlads(tabId, method, () => chrome.debugger.sendCommand({ tabId }, method, params), ms),   // #133 (review F11)
+    new Promise((_ok, fejl) => { ur = setTimeout(() => fejl(new Error(`Chrome did not answer ${method} within ${ms / 1000} s`)), ms); }),
+  ]).finally(() => clearTimeout(ur));
+}
+// Saetter HELE tilstanden: det, der ikke staar i ind, nulstilles. ind = {} nulstiller alt.
+// budgetMs: et samlet loft for alle fire kald (bruges ved en ny tilkobling); uden det har hvert kald sin egen frist.
+async function emuAnvend(tabId, ind, budgetMs = null) {
+  const slut = budgetMs == null ? null : Date.now() + budgetMs;
+  const ms = () => (slut == null ? EMU_LOFT.sendMs : Math.min(EMU_LOFT.sendMs, slut - Date.now()));
+  if (ind.width != null) {
+    await emuSend(tabId, 'Emulation.setDeviceMetricsOverride', { width: ind.width, height: ind.height, deviceScaleFactor: ind.device_scale_factor, mobile: ind.mobile === true }, ms());
+  } else {
+    await emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {}, ms());
+  }
+  await emuSend(tabId, 'Emulation.setTouchEmulationEnabled', ind.touch === true ? { enabled: true, maxTouchPoints: 5 } : { enabled: false }, ms());
+  await emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: ind.user_agent || '' }, ms());   // tom = Chromes egen
+  await emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: ind.color_scheme || '' }] }, ms());
+}
+// Nulstil alt i Chrome - hvert kald for sig, saa ét, der fejler, ikke lader de andre staa.
+function emuNulstil(tabId, ms = EMU_LOFT.sendMs) {
+  return Promise.allSettled([
+    emuSend(tabId, 'Emulation.clearDeviceMetricsOverride', {}, ms),
+    emuSend(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: false }, ms),
+    emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }, ms),
+    emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }, ms),
+  ]);
+}
+// Alt, der skriver til en fanes emulering (et kald, en nulstilling, at saette den paa igen), koerer i én raekkefoelge pr. fane.
+// Review 30/11: to samtidige kald kunne ellers efterlade Chrome i en blanding, som hverken svarene eller tilstanden viste.
+const emuKaeder = new Map();   // tabId -> den seneste skrivning
+function emuKoe(tabId, fn) {
+  const nu = (emuKaeder.get(tabId) || Promise.resolve()).then(fn, fn);
+  const hale = nu.catch(() => {});
+  emuKaeder.set(tabId, hale);
+  hale.then(() => { if (emuKaeder.get(tabId) === hale) emuKaeder.delete(tabId); });
+  return nu;
+}
+// Taelles op, hver gang brugeren standser alle agenter (emuRydAlle) - og pr. session, naar dens forbindelse slutter. Et kald,
+// der ser taellingen skifte, mens det venter paa fanen eller debuggeren, saetter intet.
+let emuRydGen = 0;
+// Efter en NY tilkobling har Chrome glemt alt. Kaldes fra debuggerAttach og ventes paa, saa det naeste kald ser den rigtige side.
+async function emuGenanvend(tabId) {
+  return emuKoe(tabId, async () => {
+    const ind = emulering.get(tabId);
+    if (!ind) return;
+    const slut = Date.now() + EMU_LOFT.genMs;
+    try {
+      await emuAnvend(tabId, ind, EMU_LOFT.genMs);
+      if (emulering.get(tabId) === ind) { ind.applied = true; ind.forsoeg = 0; }
+    } catch {
+      // Halvt paa er vaerre end af: nulstil i resten af budgettet, og sig applied: false (naeste vaerktoej proever igen).
+      ind.applied = false; ind.forsoeg = (ind.forsoeg || 0) + 1;
+      await emuNulstil(tabId, Math.max(200, slut - Date.now()));
+    }
+    emuGem();
+  });
+}
+// Debuggeren er koblet fra: Chrome har glemt tilsidesaettelserne. Tilstanden huskes, men er ikke paa lige nu.
+function emuFrakoblet(tabId) {
+  emuleringKlar.then(() => {   // ogsaa naar den gemte tilstand endnu ikke er laest
+    const ind = emulering.get(tabId);
+    if (ind && ind.applied !== false) { ind.applied = false; ind.forsoeg = 0; emuGem(); }
+  });
+}
+// Nulstil en fanes emulering. send = false, naar fanen er lukket, eller debuggeren allerede er vaek (Chrome har selv ryddet).
+// altid: send nulstillingen, ogsaa naar intet huskes (reset - en nulstilling, der engang loeb tør for tid, kan have ladet noget staa).
+async function emuRyd(tabId, send = true, altid = false) {
+  await emuleringKlar;   // en frisk service worker har maaske ikke laest den gemte tilstand endnu
+  const havde = emulering.delete(tabId);
+  if (havde) emuGem();
+  if (send && (havde || altid)) await emuKoe(tabId, () => emuNulstil(tabId));   // er fanen vaek eller debuggeren koblet fra, fejler kaldene uden skade
+  return havde;
+}
+function emuRydSession(session) {
+  session.emuRydGen = (session.emuRydGen || 0) + 1;   // et kald i gang for denne session saetter intet bagefter
+  const egne = [...session.tabIds];   // som de er NU: sessionen kan vaere vaek, naar den gemte tilstand er laest
+  emuleringKlar.then(() => { for (const tabId of egne) if (emulering.has(tabId)) emuRyd(tabId).catch(() => {}); });
+}
+function emuRydAlle() {
+  emuRydGen++;   // et kald i gang saetter intet bagefter
+  emuleringKlar.then(() => { for (const tabId of [...emulering.keys()]) emuRyd(tabId).catch(() => {}); });
+}
+function emuUd(ind) {
+  if (!ind) return null;
+  const ud = {};
+  for (const k of ['width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme']) if (ind[k] != null) ud[k] = ind[k];
+  if (ind.applied === false) ud.applied = false;
+  return ud;
+}
+
+// ── 1.35: browser_pdf ───────────────────────────────────────────────────────────────────────────────────────────────
+// Papirstoerrelser i tommer (bredde, hoejde), som Page.printToPDF vil have dem.
+const PDF_PAPIR = { a4: [8.27, 11.69], letter: [8.5, 11], legal: [8.5, 14], a3: [11.69, 16.54] };
+// fristMs ligger under serverens 30 s, saa svaret naar hjem. maksBase64 (ca. 24 MB PDF): hele filen rejser som ÉT svar
+// gennem udvidelsens interne beskeder (Chromes loft er 64 MB) og videre til serveren. Et objekt, saa proeverne kan stille det.
+const PDF_LOFT = { fristMs: 25000, maksBase64: 32 * 1024 * 1024 };
+
+// ── #134 (1.35): browser_network - hvad bad siden om, og hvad kom tilbage ───────────────────────────────────────────────
+// Oensket af arasmileska (27/11-2026): naar et klik «ikke goer noget», staar grunden som regel i et svar (en 4xx med en
+// fejltekst, en valideringsfejl i JSON), der aldrig naar DOM'en. Vaerktoejet optager fanens kald i en ringbuffer og lader
+// agenten laese dem med filtre.
+//
+// Rensningen, 3. udgave (to sikkerhedsreviews 30/11):
+//  - KALDETS egen krop optages slet ikke. Det er dér, adgangskoder rejser, og agenten ved, hvad den selv sendte.
+//  - Adresser og headere renses, NAAR DE OPTAGES - intet raat ligger i hukommelsen - og alt afkortes, FOER det renses.
+//    Hvert moenster er lineaert: en side maa ikke kunne fryse udvidelsen med en lang adresse (maalt 30/11: 25 s foer).
+//  - Navne deles i ord (camelCase, _ - .): sessionToken, newPassword, PHPSESSID, x-functions-key, verification_code.
+//  - En vaerdi under et hemmeligt navn skjules. Eneste undtagelse: i et FEJLSVAR (status 400 og op, eller under error,
+//    errors, detail …) vises en vaerdi, der laeses som en BESKED (flere ord), saa en valideringsfejl kan laeses
+//    («password»: [«is too short»]). En vaerdi i ét ord skjules ogsaa dér.
+//  - Et ekko af det indtastede skjules altid: et «value»/«input»/«rejectedValue» ved siden af et «name»/«field»/«loc»,
+//    der naevner et hemmeligt navn - ogsaa naar det er flere ord (en adgangsfrase).
+//  - Vaerdier med kendt form (JWT, Bearer/Basic/Token, kendte noegle-praefikser) skjules uanset navn, ogsaa inde i adresser.
+//  - 4. udgave (tredje review): et ekko kan vaere et helt objekt (FastAPI's «input» med hele formularen, axios' «config»).
+//    Under value/input/body/config/headers/request … vises derfor ingen besked, heller ikke i et fejlsvar; og en streng
+//    med navn=vaerdi-par (en cookie-linje, Digest-felter) er aldrig en besked.
+//  - Det, der gemmes, KOPIERES: V8 lader ellers et udsnit paa 500 tegn holde hele den raa streng i live (maalt: 205 MB).
+// Rensningen gaar paa NAVN og FORM. En hemmelighed under et andet navn fanges ikke, og svaret siger det. Den er et net mod
+// uheld, ikke en mur: browser_get_cookies, browser_get_local_storage og browser_execute_script svarer det, de bliver bedt om.
+//  - 5. udgave (fjerde review): en besked direkte under et hemmeligt navn vises kun under et fejl-navn; efter status alene
+//    kun som element i en liste. Et objekt under session/auth/authorization viser kun det, der beskriver. Og
+//    browser_wait_for_network renser sit svar efter de samme regler.
+const NET_LOFT = { poster: 500, urlRaa: 8000, urlTegn: 2000, bodyTegn: 20000, bodyRaaMaks: 400000, bodyIds: 5, headerNavn: 100, headerRaa: 4000,
+  headerVaerdi: 500, headere: 60, headereIAlt: 6000, headereRaaIAlt: 16000, laes: 100, laesStandard: 50, laesMedHeadere: 25, bodyVentMs: 4000, prSession: 2, iAlt: 8, tomgangMs: 10 * 60 * 1000 };
+const NET_SKJULT = 'REDACTED';
+// Lookbehind i stedet for \b: «eyJaaaa-eyJaaaa-…» gav ellers et forsoeg pr. bindestreg (kvadratisk).
+const NET_JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
+const NET_BEARER = /\b(Bearer|Basic|Negotiate|NTLM)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const NET_TOKEN_SKEMA = /\bToken\s+[A-Za-z0-9._~+/=-]{8,}/g;
+const NET_KENDT_NOEGLE = /(?<![A-Za-z0-9_-])(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|rk_(?:live|test)_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{15,}|hf_[A-Za-z0-9]{20,}|ya29\.[A-Za-z0-9_-]{20,})/g;
+// (Citationstegn i moenstrene her skrives \x22 og \x27: husets streng-vagt laeser ellers resten af filen som én streng.)
+const NET_ADRESSE_I_TEKST = /[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\x22\x27<>\\]{1,4000}/g;
+const NET_ORD_STAERKE = new Set(['token', 'secret', 'password', 'passwd', 'passphrase', 'passcode', 'cookie', 'credential', 'signature', 'jwt',
+  'bearer', 'authorization', 'csrf', 'xsrf', 'mnemonic', 'verifier', 'iban', 'ssn', 'cpr']);
+// Navne, hvor et OBJEKT som vaerdi er almindeligt og uskyldigt ({"authorization":{"status":"declined"}}, {"session":{"user":…}}):
+// vaerdien skjules, naar den er en tekst eller et tal, men et objekt gennemgaas navn for navn.
+const NET_OBJEKT_OK = new Set(['authorization', 'auth', 'session']);
+// Inde i saadan et objekt vises kun det, der BESKRIVER; alt andet (code, ticket, nonce, state, id, value, header …) skjules.
+const NET_GAAET_VIS = new Set(['status', 'reason', 'type', 'scheme', 'method', 'provider', 'message', 'error', 'description', 'name', 'valid', 'active',
+  'enabled', 'role', 'scope', 'email', 'username', 'login', 'strategy', 'kind', 'mode']);
+const NET_GAAET_NORMALT = new Set(['user', 'profile', 'account', 'customer', 'organization', 'team', 'cart', 'order', 'item', 'basket', 'preference', 'setting']);
+// Ord, der ogsaa beskriver i et gennemgaaet objekt: betalingssvar (decline_code, amount), fejl (error_description, attempts_left),
+// sessioners indstillinger (locale, idle_minutes) og kortets synlige dele (brand, bank, bin, exp_month, last4).
+const NET_GAAET_EKSTRA = new Set(['description', 'reason', 'decline', 'amount', 'currency', 'attempt', 'left', 'remaining', 'locale', 'minute', 'second', 'hour',
+  'day', 'timeout', 'brand', 'bank', 'bin', 'exp', 'month', 'year', 'last', 'country', 'network', 'outcome', 'risk', 'price', 'sku', 'quantity', 'redirect']);
+// Sammenskrevne navne: authtoken, phpsessid, jsessionid, apikey …
+const NET_ENDELSER = ['token', 'secret', 'password', 'passwd', 'apikey', 'sessid', 'sessionid', 'privatekey', 'accesskey', 'secretkey', 'authkey', 'cookie', 'cardnumber',
+  'otpcode', 'smscode', 'authcode', 'mfacode', 'pincode', 'totpcode', 'passcode'];
+const NET_ORD_SVAGE = new Set(['auth', 'sid', 'sig', 'pwd', 'pass', 'pin', 'otp', 'session', 'assertion', 'samlresponse', 'samlrequest', 'cvc', 'cvv']);
+// Et navn, der BESKRIVER en hemmelighed, er ikke en: passwordPolicy, tokenType, cookieConsent, signatureAlgorithm.
+const NET_BESKRIVER = new Set(['algorithm', 'type', 'policy', 'count', 'expiry', 'expire', 'expiration', 'url', 'uri', 'endpoint', 'name', 'length', 'format',
+  'version', 'enabled', 'required', 'ttl', 'lifetime', 'hint', 'strength', 'rule', 'error', 'message', 'status', 'valid', 'invalid', 'consent', 'prefix',
+  'header', 'limit', 'usage', 'total', 'max', 'min']);
+const NET_NOEGLE_UFARLIG = new Set(['public', 'primary', 'sort', 'partition', 'cache', 'foreign', 'row', 'order', 'group', 'lookup', 'object', 'idempotency',
+  'storage', 'translation', 'error', 'message', 'websocket']);
+const NET_KODE_FORAN = new Set(['verification', 'verify', 'otp', 'mfa', 'recovery', 'backup', 'auth', 'authorization', 'security', 'sms', 'pin', 'access',
+  'reset', 'confirmation', 'confirm', 'activation', 'login', 'totp', 'invite', 'magic', '2fa', 'one', 'onetime', 'email', 'device', 'factor', 'pairing']);
+const NET_TALNAVN = /(pin|otp|passcode|password|pwd|cvc|cvv|code|cardnumber|ssn|cpr|iban|secret|token)$/;
+// Flertal af kode-ord er stadig koder (backup_codes, otps, pins) - men ikke af token (total_tokens er et antal).
+const NET_TALNAVN_FLERTAL = /(pin|otp|passcode|code)s$/;
+const NET_KODE_BESKRIVER = new Set(['status', 'error', 'country', 'response', 'level', 'template', 'reason', 'type', 'result', 'exit', 'http', 'return',
+  'language', 'currency', 'region', 'area', 'postal', 'zip', 'product', 'color', 'colour', 'format', 'category', 'class', 'tax']);
+const NET_FELTNOEGLER = new Set(['name', 'key', 'field', 'fieldname', 'param', 'parameter', 'loc', 'path', 'property', 'propertypath', 'pointer', 'source', 'attribute', 'label', 'instancepath', 'datapath']);
+const NET_VAERDINOEGLER = new Set(['value', 'input', 'rejectedvalue', 'rejected', 'given', 'received', 'actual', 'val', 'originalvalue', 'oldvalue', 'newvalue']);
+// Under disse navne ligger det, der blev SENDT (et ekko af hele formularen, en fejl med kaldets egne headere): dér er en
+// vaerdi under et hemmeligt navn aldrig en besked. «data» er med vilje ikke med: {"data":{"errors":{"password":["…"]}}}.
+const NET_EKKO_UNDER = new Set(['input', 'value', 'rejectedvalue', 'originalvalue', 'target', 'body', 'config', 'header', 'request', 'param',
+  'payload', 'form', 'cookie', 'variable', 'original', 'instance', 'submitted', 'old', 'formdata', 'requestbody', 'credential', 'arg', 'record', 'meta']);
+// Under disse navne staar fejlbeskeder, ogsaa i et svar med status 200 (GraphQL, «200 med errors»).
+// (Navnene i de fire saet herunder staar, som netNavnDele goer dem: smaa bogstaver, sat sammen, flertals-s fjernet.)
+const NET_FEJLNAVNE = new Set(['error', 'detail', 'violation', 'fielderror', 'validationerror', 'validation', 'problem', 'issue',
+  'failure', 'invalidparam', 'nonfielderror']);
+// navn=vaerdi uden citationstegn i en header eller en tekstlinje: «X-Debug: token=abc; user=1».
+const NET_PAR_I_TEKST = /(?<![\w.\-])([A-Za-z_.][\w.\-]{1,60})=(\x22[^\x22\r\n]{0,500}\x22|[^\s;,&\x22\x27<>\x60]{1,500})/g;
+// «cookie: a=1; b=2» midt i en fejlside: hele resten af linjen er cookies, uanset hvad de hedder.
+// (Kun naar der staar et navn=vaerdi: «Fortune Cookie: chocolate chip» og «Cookie: we use small text files» er tekst.)
+const NET_COOKIE_LINJE = /\b((?:set-)?cookie\s*[:=]\s*)([^\r\n<=]{1,200}=[^\r\n<]{0,4000})/gi;
+const NET_STI_NOEGLEORD = /^(reset|reset-password|password-reset|verify|verification|confirm|confirmation|activate|activation|invite|invitation|magic|magic-link|token|unsubscribe|recover|recovery)$/i;
+
+function netNavnDele(navn) {
+  const dele = String(navn == null ? '' : navn).slice(0, 200)
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')    // OTPCode -> OTP Code, APIKey -> API Key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')       // sessionToken -> session Token
+    .replace(/([A-Za-z])([0-9])/g, '$1 $2')       // password1 -> password 1, token2 -> token 2
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    // tokens -> token, codes -> code - men ikke status, alias, analysis, address (et s efter s, u, o, i eller a er sjaeldent et flertal)
+    .map((d) => (d.length >= 4 && /[^suoia]s$/.test(d) ? d.slice(0, -1) : d));
+  // Et nummer eller versionsled til sidst (password1, apiKey2, x-api-key-v2) aendrer ikke, hvad navnet er.
+  while (dele.length > 1 && /^(v?\d+|v)$/.test(dele[dele.length - 1])) dele.pop();
+  return dele;
+}
+// iAdresse: i en adresse eller en formular er ogsaa ?code=… og ?key=… hemmelige; i et JSON-svar er «code» en fejlkode.
+function netHemmeligtNavn(navn, iAdresse = false) {
+  const dele = netNavnDele(navn);
+  if (!dele.length) return false;
+  const sidst = dele[dele.length - 1], samlet = dele.join('');
+  if (dele.length >= 2 && NET_BESKRIVER.has(sidst)) return false;
+  // Hele navnet sat sammen: SAMLResponse deles i saml + response, men er ét ord i listen (5. udgave: regression i 4.).
+  if (NET_ORD_SVAGE.has(samlet) || NET_ORD_STAERKE.has(samlet)) return true;
+  if (dele.some((d) => NET_ORD_STAERKE.has(d) || NET_ENDELSER.some((e) => d.length > e.length && d.endsWith(e)) || NET_ENDELSER.includes(d))) return true;
+  if (NET_ORD_SVAGE.has(sidst)) return true;
+  const foer = dele.length >= 2 ? dele[dele.length - 2] : null;
+  if (sidst === 'key' && foer && !NET_NOEGLE_UFARLIG.has(foer)) return true;          // api_key, x-functions-key, masterKey
+  if (sidst === 'id' && foer === 'session') return true;
+  if (sidst === 'number' && foer === 'card') return true;
+  if (sidst === 'phrase' && dele.includes('seed')) return true;
+  // verification_code, mfa_code, oneTimeCode - kodeordet skal staa LIGE foran: email_status_code og device_error_code er fejlkoder.
+  // magic_link_code og mfa_setup_code tæller (et kodeord tidligere i navnet); email_status_code og device_error_code er fejlkoder.
+  if (sidst === 'code' && foer && !NET_KODE_BESKRIVER.has(foer) && dele.slice(0, -1).some((d) => NET_KODE_FORAN.has(d))) return true;
+  return iAdresse && (samlet === 'key' || samlet === 'code');
+}
+// V8 gemmer et udsnit som en henvisning til HELE den oprindelige streng. Uden en kopi holder en gemt vaerdi paa 500 tegn
+// en raa header paa 200.000 i live (maalt i tredje review: 500 kald = 205 MB) - og med den alt det, der skulle vaere skaaret vaek.
+function netKopi(s) { return typeof s === 'string' && s.length ? (' ' + s).slice(1) : s; }
+// Kun form: JWT, Bearer/Basic/Token og kendte noegle-praefikser.
+function netRensForm(tekst) {
+  return String(tekst).replace(NET_JWT, NET_SKJULT).replace(NET_BEARER, (_m, type) => type + ' ' + NET_SKJULT)
+    .replace(NET_TOKEN_SKEMA, 'Token ' + NET_SKJULT).replace(NET_KENDT_NOEGLE, NET_SKJULT);
+}
+// Form OG adresser, der staar inde i teksten («next»: "https://…?access_token=…", postgres://bruger:kode@…).
+function netRensVaerdi(tekst, dybde = 0) {
+  const s = String(tekst);
+  return netRensForm(dybde < 2 && s.includes('://') ? s.replace(NET_ADRESSE_I_TEKST, (u) => netRensUrl(u, dybde + 1)) : s);
+}
+// En besked til et menneske: flere ord. «is too short» ja; «hunter2» nej. Den vises aldrig raat: se netSkjulAlt.
+function netBeskedAgtig(s) {
+  if (typeof s !== 'string' || s.length > 2000) return false;
+  const t = s.trim();
+  // En cookie-linje («sid=abc; csrftoken=xyz») og Digest-felter («username="bo", response="…"») har ogsaa flere ord.
+  // Et navn=vaerdi-par goer derfor teksten til data, ikke en besked. («must be >= 8» har et mellemrum efter tegnet.)
+  if (/[^\s=<>!]=[^\s=]/.test(t)) return false;
+  return /\s/.test(t) && (t.match(/\p{L}{2,}/gu) || []).length >= 2;
+}
+function netRensPar(tekst) {
+  return String(tekst).replace(NET_PAR_I_TEKST, (m, navn, vaerdi, ved, hele) => (netHemmeligtNavn(navn, ved > 0 && (hele[ved - 1] === '?' || hele[ved - 1] === '&')) ? navn + '=' + (vaerdi[0] === '\x22' ? '\x22' + NET_SKJULT + '\x22' : NET_SKJULT) : m));
+}
+// «a=1&token=x» eller «a=1;token=x»: navnene bliver staaende, saa agenten kan se, HVAD der blev skjult.
+function netRensParametre(raa, dybde = 0) {
+  return String(raa).split(/([&;])/).map((par) => {
+    if (par === '&' || par === ';') return par;
+    const i = par.indexOf('=');
+    if (i < 0) return netRensForm(par);
+    let navn = par.slice(0, i);
+    try { navn = decodeURIComponent(navn.replace(/\+/g, ' ')); } catch { /* raat navn */ }
+    if (netHemmeligtNavn(navn, true)) return par.slice(0, i + 1) + NET_SKJULT;
+    let vaerdi = par.slice(i + 1);
+    try { vaerdi = decodeURIComponent(vaerdi.replace(/\+/g, ' ')); } catch { /* raa vaerdi */ }
+    if (netRensVaerdi(vaerdi, dybde) !== vaerdi) return par.slice(0, i + 1) + NET_SKJULT;
+    // ?filter={"token":"…"}: JSON i en parameter renses som JSON; aendrer det noget, skjules hele vaerdien.
+    const t = vaerdi.trim();
+    if (dybde < 2 && /^[\[{]/.test(t) && /[\]}]$/.test(t)) { try { if (JSON.stringify(netRensJson(JSON.parse(t), 1)) !== JSON.stringify(JSON.parse(t))) return par.slice(0, i + 1) + NET_SKJULT; } catch { /* ikke JSON */ } }
+    // ?next=/cb?code=… · #returnTo=dashboard?invite_token=… · ?next=%3Fcode%3D…: en adresse med egne parametre.
+    if (dybde < 2 && /[?#][^\s]*=/.test(t) && netRensUrl(t, dybde + 1) !== t) return par.slice(0, i + 1) + NET_SKJULT;
+    return par;
+  }).join('');
+}
+// loft: false for en adresse inde i en krop (den skal ikke afkortes; kroppen har sit eget loft).
+function netRensUrl(url, dybde = 0, loft = true) {
+  let s = String(url == null ? '' : url);
+  if (/^data:/i.test(s)) return netKopi(s.slice(0, 80) + (s.length > 80 ? '…' : ''));
+  const forLang = loft && s.length > NET_LOFT.urlRaa;
+  if (forLang) s = s.slice(0, NET_LOFT.urlRaa);   // afkortes FOER rensningen
+  s = s.replace(/^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i, (_m, skema) => skema + NET_SKJULT + '@');   // bruger:kode@vaert - til det SIDSTE @ (koden kan selv rumme et)
+  const h = s.indexOf('#');
+  const hale = h >= 0 ? s.slice(h + 1) : null;
+  if (h >= 0) s = s.slice(0, h);
+  const q = s.indexOf('?');
+  const stiDel = (sti) => {
+    // «;jsessionid=…», et led efter /reset/ eller /verify/ (et engangslink), og vaerdier med kendt form.
+    const led = sti.split('/');
+    for (let i = 1; i < led.length; i++) if (NET_STI_NOEGLEORD.test(led[i - 1]) && led[i].length >= 12 && !/[.]/.test(led[i])) led[i] = NET_SKJULT;
+    return netRensForm(led.join('/').replace(/;([^=;/?#]+)=([^;/?#]*)/g, (m, navn) => (netHemmeligtNavn(navn, true) ? `;${navn}=${NET_SKJULT}` : m)));
+  };
+  s = q >= 0 ? stiDel(s.slice(0, q)) + '?' + netRensParametre(s.slice(q + 1), dybde) : stiDel(s);
+  if (hale != null) {   // #access_token=… · #/reset/<link> · #/callback?code=… (en rute med sine egne parametre)
+    const hq = hale.indexOf('?');
+    // (#access_token=…&state=/dash?tab=2 er parametre hele vejen: et = foer ?-tegnet afgoer det.)
+    s += '#' + (hq >= 0 && !hale.slice(0, hq).includes('=') ? stiDel(hale.slice(0, hq)) + '?' + netRensParametre(hale.slice(hq + 1), dybde)
+      : hale.includes('=') ? netRensParametre(hale, dybde) : stiDel(hale));
+  }
+  return netKopi(loft && (s.length > NET_LOFT.urlTegn || forLang) ? s.slice(0, NET_LOFT.urlTegn) + '…' : s);
+}
+const NET_ADRESSE_HEADER = /^(location|referer|referrer|content-location|origin|link)$/i;
+function netRensHeaders(headers) {
+  const ud = {};
+  let n = 0, gemt = 0, raat = 0;
+  for (const [raaNavn, raa] of Object.entries(headers || {})) {
+    // Tre lofter: antal, raa tegn (arbejdet med at rense dem) og gemte tegn (hukommelsen) - 500 kald med 60 lange headere
+    // hver maa hverken optage service workeren eller fylde dens hukommelse.
+    if (++n > NET_LOFT.headere || gemt > NET_LOFT.headereIAlt || raat > NET_LOFT.headereRaaIAlt) { ud['(more headers)'] = `${Object.keys(headers).length - n + 1} not shown`; break; }
+    const navn = netKopi(String(raaNavn).slice(0, NET_LOFT.headerNavn));
+    gemt += navn.length;
+    // CORS-headere er ikke hemmelige, selv om «credentials» staar i navnet - og de er, hvad en CORS-fejl skal laeses paa.
+    if (!/^access-control-/i.test(navn) && (/^(authorization|proxy-authorization|cookie|set-cookie)$/i.test(navn) || netHemmeligtNavn(navn))) { ud[navn] = NET_SKJULT; continue; }
+    let v = String(raa == null ? '' : raa).slice(0, NET_LOFT.headerRaa);   // afkortes FOER rensningen
+    raat += v.length;
+    // Location og Referer baerer hele adresser, ogsaa relative: ?code=…, #access_token=…. Refresh: «0; URL=/cb?token=…».
+    if (NET_ADRESSE_HEADER.test(navn) && !/\s/.test(v.trim()) && !v.includes('://')) v = netRensUrl(v);
+    else if (/^refresh$/i.test(navn)) v = v.replace(/(url\s*=\s*)(\S+)/i, (_m, foran, u) => foran + netRensUrl(u));
+    // Link: </cb?code=…>; rel="next" - hver adresse i vinkler renses som en adresse, ogsaa en relativ.
+    else if (/^link$/i.test(navn)) v = netRensPar(netRensForm(v.replace(/<([^<>\s]{1,4000})>/g, (_m, u) => '<' + netRensUrl(u) + '>')));
+    else v = netRensPar(netRensVaerdi(v));
+    ud[navn] = netKopi(v.length > NET_LOFT.headerVaerdi ? v.slice(0, NET_LOFT.headerVaerdi) + '…' : v);
+    gemt += ud[navn].length;
+  }
+  return ud;
+}
+// Navnet, som tal-reglen ser det: smaa bogstaver uden tegn og uden et nummer til sidst (cvv2, pin1, token2) - men MED
+// flertals-s, saa et antal (total_tokens) ikke skjules.
+function netTalNavn(k) {
+  const r = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return [r.replace(/\d+$/, ''), r.replace(/v\d+$/, '')].some((n) => NET_TALNAVN.test(n) || NET_TALNAVN_FLERTAL.test(n));   // cvv2, ssn_v2
+}
+// Et navn, der BESKRIVER (expires_in, created_at, count, total …): et tal under det er ikke en hemmelighed.
+function netBeskrivendeNavn(k) {
+  const dele = netNavnDele(k);
+  return dele.some((d) => NET_BESKRIVER.has(d) || NET_FEJLNAVNE.has(d) || NET_GAAET_VIS.has(d) || NET_GAAET_EKSTRA.has(d)) || /^(expir|created|updated|issued|last)/.test(dele.join(''));
+}
+// Under et hemmeligt navn: alt skjules i dybden. tal gaelder vaerdien selv og dens liste; inde i et objekt afgoer hvert
+// barns eget navn, om dets tal skjules ({"token":{"expires_in":3600}} beholder 3600).
+// besked: false = ingen besked vises · true = en vaerdi, der laeses som en besked, vises · 'liste' = kun som element i en liste.
+function netSkjulAlt(v, tal, besked = false, dybde = 0, iListe = false) {
+  if (dybde > 60) return NET_SKJULT;
+  if (typeof v === 'string') return v === '' ? v : (besked === true || (besked === 'liste' && iListe)) && netBeskedAgtig(v) ? netRensVaerdi(v) : NET_SKJULT;   // en adresse i beskeden renses stadig
+  if (typeof v === 'number') return tal ? NET_SKJULT : v;
+  if (Array.isArray(v)) return v.map((e) => netSkjulAlt(e, tal, besked, dybde + 1, true));
+  if (v && typeof v === 'object') {
+    const ud = {};
+    for (const [k, e] of Object.entries(v)) {
+      const l = netNavnDele(k).join('');
+      // Et ekko af det indtastede er aldrig en besked, ogsaa inde i en fejl (Mongoose: errors.password.value).
+      const sendt = NET_VAERDINOEGLER.has(l) || NET_EKKO_UNDER.has(l);
+      // Tal: barnet arver forælderens regel ({"pin":{"new":482910}}), medmindre dets navn beskriver ({"token":{"expires_in":3600}}).
+      const barnTal = (tal && !netBeskrivendeNavn(k)) || netTalNavn(k) || NET_VAERDINOEGLER.has(l);
+      // Et objekt i en liste er stadig «i en liste»: Djangos {"password":[{"message":"…","code":"…"}]}.
+      ud[k] = netSkjulAlt(e, barnTal, sendt ? false : besked, dybde + 1, iListe && !sendt);
+    }
+    return ud;
+  }
+  return v;
+}
+// Naevner et felt-navn ved siden af («name», «field», «loc», «path», «source» …) noget hemmeligt?
+// (En overskrift som «Tokens used» eller «Sessions» i et diagram er ikke et felt: et felt-navn har ingen mellemrum, og det
+// skal staa under et felt-noegleord. Objekter i en liste - valibot's path: [{ key }] - taeller kun under «path».)
+function netNaevnerHemmeligt(x, objOk = false) {
+  const tekst = (t) => typeof t === 'string' && t.length <= 300 && !/\s/.test(t) && netHemmeligtNavn(t, true);
+  if (typeof x === 'string') return tekst(x);
+  if (Array.isArray(x)) return x.length <= 20 && x.some((e) => tekst(e) || (objOk && e && typeof e === 'object' && !Array.isArray(e) && (tekst(e.key) || tekst(e.name))));
+  return Boolean(x && typeof x === 'object' && (tekst(x.pointer) || tekst(x.parameter) || tekst(x.field) || tekst(x.path)));   // JSON:API: source: { pointer }
+}
+// En tekst i et svar: cookie-linjer, "navn": "vaerdi" inde i teksten (graphql-js skriver det indtastede ind i sin besked),
+// adresser, former og navn=vaerdi uden anfoerselstegn.
+function netRensStreng(x, beskederOk = false) {
+  let s = String(x);
+  if (s.length < 4) return s;
+  if (/cookie/i.test(s)) s = s.replace(NET_COOKIE_LINJE, (_m, foran) => foran + NET_SKJULT);
+  if (/[\x22\x27]/.test(s) || s.includes('&quot;')) s = netRensNavnPar(s, beskederOk);
+  return netRensPar(netRensVaerdi(s));
+}
+// fejl: hvor staar vi? false = et almindeligt svar · 'status' = et fejlsvar efter sin status (400 og op) · 'navn' = under et
+// fejl-navn (error, errors, detail …) · 'ekko' = i det, der blev SENDT (input, body, config, headers …), og det klaeber i dybden.
+// En besked under et hemmeligt navn vises kun i 'navn' - og i 'status' kun som element i en liste ("password": ["is too
+// short"]): en tekst direkte under navnet kan lige saa godt vaere en adgangsfrase.
+// gaaet: vi staar inde i et objekt under «session»/«auth»/«authorization», som gennemgaas navn for navn.
+// Naevner beskeden navnets eget hemmelige ord som et ord («Password fields didn't match.» under «password»)?
+function netNaevnerSitNavn(tekst, navn) {
+  const ord = netNavnDele(navn).filter((d) => NET_ORD_STAERKE.has(d) || NET_ORD_SVAGE.has(d) || NET_ENDELSER.some((e) => d.endsWith(e)));
+  const smaa = String(tekst).toLowerCase();
+  return ord.some((d) => new RegExp('(?:^|[^a-z0-9])' + d + 's?(?:[^a-z0-9]|$)').test(smaa));
+}
+function netRensJson(x, dybde = 0, fejl = false, gaaet = false) {
+  if (fejl === true) fejl = 'navn';
+  if (dybde > 60) return NET_SKJULT;   // dybere end noget aerligt svar
+  if (Array.isArray(x)) {
+    // ["Authorization", "…"] og ["token", "…"]: et navn og dets vaerdi som par. (Kun et rent navn: Springs
+    // ["Size.userDto.password","Size"] er to fejlkoder.)
+    if (x.length === 2 && typeof x[0] === 'string' && /^[A-Za-z][\w-]{0,60}$/.test(x[0]) && (typeof x[1] === 'string' || typeof x[1] === 'number') && netNaevnerHemmeligt(x[0])) {
+      return [x[0], x[1] === '' ? '' : NET_SKJULT];
+    }
+    return x.map((v) => netRensJson(v, dybde + 1, fejl, gaaet));
+  }
+  if (x && typeof x === 'object') {
+    const noegler = Object.keys(x);
+    const lavt = noegler.map((k) => netNavnDele(k).join(''));
+    // Et ekko: {"field":"password","rejectedValue":"hunter2"}, {"loc":["body","password"],"input":"…"}, {"name":"Cookie","value":"…"}.
+    const ekko = noegler.some((k, i) => NET_FELTNOEGLER.has(lavt[i]) && netNaevnerHemmeligt(x[k], lavt[i] === 'path'));
+    // ajv: {"instancePath":"/password","data":"…"} - «data» er kun et ekko ved siden af ajv's egen sti.
+    const ekkoData = noegler.some((k, i) => (lavt[i] === 'instancepath' || lavt[i] === 'datapath') && netNaevnerHemmeligt(x[k]));
+    // {"access":"…","refresh":"…"} er et token-par, selv om ingen af navnene siger det.
+    const tokenPar = lavt.includes('access') && lavt.includes('refresh');
+    const ud = {};
+    noegler.forEach((k, i) => {
+      const v = x[k], l = lavt[i];
+      const erObjekt = v && typeof v === 'object';
+      const videre = fejl === 'ekko' || NET_EKKO_UNDER.has(l) ? 'ekko' : NET_FEJLNAVNE.has(l) ? 'navn' : fejl;
+      // Et ekko er aldrig en besked - heller ikke naar vaerdien ligger et lag nede (Yup: path ved siden af params.originalValue).
+      if ((ekko && NET_VAERDINOEGLER.has(l)) || (ekkoData && l === 'data')) ud[k] = netSkjulAlt(v, true, false);
+      // (Felt-navnet selv - Stripe's {"param":"cvc"} - skjules ikke: det er det, agenten skal se.)
+      else if (ekko && NET_EKKO_UNDER.has(l) && !NET_FELTNOEGLER.has(String(k).toLowerCase())) ud[k] = netSkjulAlt(v, false, false);   // «param» staar, «params» (Yup) er ekko
+      else if (tokenPar && (l === 'access' || l === 'refresh')) ud[k] = netSkjulAlt(v, false, false);
+      else if (gaaet && !netHemmeligtNavn(k)) {
+        // Inde i et gennemgaaet objekt vises kun det, der BESKRIVER (status, reason, error_description, amount, expires …);
+        // alt andet skjules - ogsaa i lister ({"auth":{"keys":["…"]}}).
+        const vis = netBeskrivendeNavn(k) && l !== 'header';
+        const gaaVidere = !NET_GAAET_NORMALT.has(l);
+        if (erObjekt && !Array.isArray(v)) ud[k] = netRensJson(v, dybde + 1, videre, gaaVidere);   // user, profile, cart … laeses som altid
+        else if (Array.isArray(v)) ud[k] = v.map((e) => (e && typeof e === 'object' && !Array.isArray(e) ? netRensJson(e, dybde + 2, videre, gaaVidere) : vis ? netRensJson(e, dybde + 2, videre) : netSkjulAlt(e, true, false)));
+        else if (vis || typeof v === 'boolean' || v == null) ud[k] = netRensJson(v, dybde + 1, videre);
+        else ud[k] = netSkjulAlt(v, true, false);
+      } else if (netHemmeligtNavn(k)) {
+        const dele = netNavnDele(k);
+        // {"authorization":{"status":"declined"}}, {"session":{"user":…}}: objektet gennemgaas navn for navn - men kun naar
+        // «session»/«auth» er det ENESTE hemmelige i navnet (tokenAuth og secretSession skjules helt).
+        if (erObjekt && !Array.isArray(v) && NET_OBJEKT_OK.has(dele[dele.length - 1]) && !netHemmeligtNavn(dele.slice(0, -1).join('_'))) ud[k] = netRensJson(v, dybde + 1, videre, true);
+        // Efter status alene: en tekst direkte under navnet vises, naar den laeses som en besked OG naevner navnets eget
+        // hemmelige ord - DRF's {"password":"Password fields didn't match."}, {"token":"Token has expired"}. En adgangsfrase
+        // naevner sjaeldent sit eget feltnavn; det er den rest, vi godtager.
+        else if (fejl === 'status' && typeof v === 'string' && !NET_EKKO_UNDER.has(l) && netBeskedAgtig(v) && netNaevnerSitNavn(v, k)) ud[k] = netRensVaerdi(v);
+        else ud[k] = netSkjulAlt(v, netTalNavn(k), NET_EKKO_UNDER.has(l) ? false : fejl === 'navn' ? true : fejl === 'status' ? 'liste' : false);
+      } else ud[k] = netRensJson(v, dybde + 1, videre);
+    });
+    return ud;
+  }
+  if (typeof x === 'string') {
+    // JSON i en streng («d»: "{\"access_token\":…}", axios' config.data) renses som JSON.
+    const t = x.trim();
+    if (dybde < 8 && t.length > 1 && t.length <= NET_LOFT.bodyRaaMaks && /^[\[{]/.test(t) && /[\]}]$/.test(t)) { try { return JSON.stringify(netRensJson(JSON.parse(t), dybde + 1, fejl)); } catch { /* ikke JSON */ } }
+    // En relativ adresse med parametre: "/auth/callback?code=…", "cb?code=…", "?code=…" (uden loft: det er ikke et kalds adresse).
+    if (!/\s/.test(t) && /[?#][^\s]*=/.test(t) && t.length <= NET_LOFT.urlRaa) { const ren = netRensUrl(t, 0, false); return ren === t ? x : ren; }
+    return netRensStreng(x);
+  }
+  return x;
+}
+// Fri tekst, HTML, XML, YAML og JSON, der ikke kan laeses: renses paa navn, hvor et navn kan ses, og ellers paa form.
+// "navn": "vaerdi" i en tekst - i de staveformer, den findes i.
+function netRensNavnPar(tekst, beskederOk = false) {
+  let s = String(tekst);
+  const skjul = (navn, vaerdi) => netHemmeligtNavn(navn) && vaerdi !== '' && !(beskederOk && netBeskedAgtig(vaerdi));
+  // "navn": "vaerdi" · navn = 'vaerdi' · 'navn' => 'vaerdi' (PHP, Ruby)
+  s = s.replace(/([\x22\x27]?)([A-Za-z_][\w.\-\[\]]{1,60})\1(\s*(?:=>|[:=])\s*)([\x22\x27])((?:\\.|(?!\4)[^\\]){0,4000})\4/g,
+    (m, q1, navn, skille, q2, vaerdi) => (skjul(navn, vaerdi) ? `${q1}${navn}${q1}${skille}${q2}${NET_SKJULT}${q2}` : m));
+  // \"navn\":\"vaerdi\" - JSON, der er skrevet ind i en side som tekst (fx Next.js' data til server-komponenter)
+  s = s.replace(/\\\x22([A-Za-z_][\w.\-]{1,60})\\\x22(\s*:\s*)\\\x22([^\x22\\]{0,4000})\\\x22/g,
+    (m, navn, skille, vaerdi) => (skjul(navn, vaerdi) ? `\\\x22${navn}\\\x22${skille}\\\x22${NET_SKJULT}\\\x22` : m));
+  // &quot;navn&quot;:&quot;vaerdi&quot; - JSON i en HTML-attribut (Inertia's data-page)
+  s = s.replace(/&quot;([A-Za-z_][\w.\-]{1,60})&quot;(\s*:\s*)&quot;((?:(?!&quot;)[^\x22<>]){0,4000})&quot;/g,
+    (m, navn, skille, vaerdi) => (skjul(navn, vaerdi) ? `&quot;${navn}&quot;${skille}&quot;${NET_SKJULT}&quot;` : m));
+  return s;
+}
+function netRensFritekst(tekst, beskederOk = false) {
+  let s = String(tekst);
+  const skjul = (navn, vaerdi) => netHemmeligtNavn(navn) && vaerdi !== '' && !(beskederOk && netBeskedAgtig(vaerdi));
+  // «cookie: a=1; b=2» i en fejlside: resten af linjen er cookies, uanset hvad de hedder.
+  s = s.replace(NET_COOKIE_LINJE, (_m, foran) => foran + NET_SKJULT);
+  s = netRensNavnPar(s, beskederOk);
+  // <password>vaerdi</password> · <AccessToken expires="3600">vaerdi</AccessToken> · <wsse:Password Type="…">vaerdi</wsse:Password>
+  s = s.replace(/<([A-Za-z_][\w.\-:]{1,60})(\s[^<>]{0,500})?>([^<>]{1,4000})<\/\1>/g,
+    (m, navn, attr, vaerdi) => (skjul(navn, vaerdi) ? `<${navn}${attr || ''}>${NET_SKJULT}</${navn}>` : m));
+  // <input name="csrf_token" value="…"> · <meta name="csrf-token" content="…"> · ogsaa uden anfoerselstegn (minificeret HTML)
+  s = s.replace(/<(?:input|meta)\b[^<>]{0,2000}>/gi, (tag) => {
+    const navn = /\bname\s*=\s*[\x22\x27]?([^\x22\x27\s>]{1,100})/i.exec(tag);
+    return navn && netHemmeligtNavn(navn[1])
+      ? tag.replace(/\b(value|content)(\s*=\s*)(?:([\x22\x27])[^\x22\x27]{0,4000}\3|[^\s\x22\x27<>]{1,4000})/i, (_m, a, lig, q) => `${a}${lig}${q || ''}${NET_SKJULT}${q || ''}`)
+      : tag;
+  });
+  // navn: vaerdi (YAML, .properties) og [navn] => vaerdi (PHP's print_r) - kun hele linjer
+  s = s.replace(/^([ \t]*)([A-Za-z_][\w.\-]{1,60})([ \t]*[:=][ \t]*)([^\s\x22\x27#<>{}\[\]][^\r\n]{0,2000})$/gm,
+    (m, ind, navn, skille, vaerdi) => (skjul(navn, vaerdi.trim()) ? `${ind}${navn}${skille}${NET_SKJULT}` : m));
+  s = s.replace(/^([ \t]*\[)([A-Za-z_][\w.\-]{1,60})(\][ \t]*=>[ \t]*)([^\r\n]{1,2000})$/gm,
+    (m, ind, navn, skille, vaerdi) => (skjul(navn, vaerdi.trim()) ? `${ind}${navn}${skille}${NET_SKJULT}` : m));
+  return netRensPar(netRensVaerdi(s));
+}
+// SVARETS krop. Kaldets egen krop optages ikke. status: svarets kode - 400 og op er et fejlsvar.
+function netRensTekst(tekst, mime = '', status = null) {
+  const fejl = typeof status === 'number' && status >= 400;
+  let s = String(tekst == null ? '' : tekst);
+  if (s.length > NET_LOFT.bodyRaaMaks) return { tekst: null, afkortet: 0, forStor: s.length };
+  const m = String(mime || '').toLowerCase();
+  let forrest = '';
+  const xssi = /^\)\]\}\x27[^\n]{0,20}\n?/.exec(s);   // «)]}'» foran JSON (Angular, Google)
+  if (xssi) { forrest = xssi[0]; s = s.slice(forrest.length); }
+  const trimmet = s.trim();
+  if (m.includes('json') || /^[\[{]/.test(trimmet)) {
+    let laest = false;
+    const lignerJson = (t) => /^[\[{]/.test(t) && /[\]}]$/.test(t);
+    // Blev intet skjult, gives den oprindelige tekst: ellers mistede store tal cifre (1234567890123456789), og formatering
+    // og dobbelte noegler forsvandt - ogsaa naar der intet var at skjule.
+    const renJson = (t) => { const raa = JSON.parse(t); const ren = JSON.stringify(netRensJson(raa, 0, fejl ? 'status' : false)); return ren === JSON.stringify(raa) ? t : ren; };
+    if (lignerJson(trimmet)) { try { s = renJson(trimmet); laest = true; } catch { /* maaske linjer af JSON */ } }
+    if (!laest) {
+      // Linjer af JSON - men kun hvis HVER linje ligner JSON: ellers kostede en krop paa 400.000 tegn 79.000 fejlede forsoeg (maalt).
+      const linjer = trimmet.split(/\r?\n/);
+      if (linjer.length > 1 && linjer.every((l) => !l.trim() || lignerJson(l.trim()))) {
+        try { s = linjer.map((l) => (l.trim() ? renJson(l) : l)).join('\n'); laest = true; } catch { /* ikke NDJSON */ }
+      }
+    }
+    if (!laest) s = netRensFritekst(s, fejl);
+  } else if (m.includes('x-www-form-urlencoded') || /^[^\s<>{}=&]+=[^\s<>{}&]*(&[^\s<>{}=&]+=[^\s<>{}&]*)*$/.test(trimmet)) {
+    s = netRensParametre(trimmet);
+  } else {
+    s = netRensFritekst(s, fejl);
+  }
+  s = forrest + s;
+  return s.length > NET_LOFT.bodyTegn ? { tekst: s.slice(0, NET_LOFT.bodyTegn), afkortet: s.length - NET_LOFT.bodyTegn } : { tekst: s, afkortet: 0 };
+}
+
+// ── «Stop all agents» (1.35) ────────────────────────────────────────────────────────────────────────────────────────
+// Popuppens knap saetter et maerke i chrome.storage.local. Saa laenge det staar, koerer INGEN kommando fra nogen agent:
+// svaret er paused-by-user, og intet sendes til browseren. Maerket laeses fra lageret ved HVER kommando, saa det ogsaa holder
+// efter en genstart af service workeren, og kun brugeren fjerner det (Resume i popuppen). En kommando, der allerede var i
+// gang, da der blev trykket, koerer faerdig - den kan ikke kaldes tilbage.
+const PAUSE_NOEGLE = 'bmcpPauset';
+let pausetNu = false;   // kun til maerket paa ikonet; afgoerelsen laeser altid lageret
+async function pauseTilstand() {
+  try {
+    const p = (await chrome.storage.local.get({ [PAUSE_NOEGLE]: null }))[PAUSE_NOEGLE];
+    return p && typeof p.siden === 'number' ? p : null;
+  } catch {
+    // Review 30/11: kan maerket ikke laeses, vides det ikke, om brugeren har standset - saa koeres der ikke.
+    return { ulaeselig: true };
+  }
+}
+function pauseSvar(p) {
+  if (p.ulaeselig) {
+    return { ok: false, error: 'stop-state-unreadable', sent: false,
+      note: 'The extension could not read whether the user has stopped all agents, so nothing was sent to the browser. ' +
+        'Try again in a moment; if it keeps happening, ask the user to reload the extension on chrome://extensions.' };
+  }
+  return { ok: false, error: 'paused-by-user', sent: false, paused_since: new Date(p.siden).toISOString(),
+    note: 'The user stopped all agents in the Browser MCP popup. Nothing was sent to the browser. Do not call again on your ' +
+      'own and do not work around it: tell the user in the chat that Browser MCP is stopped, and carry on only after they ' +
+      'click Resume in the popup.' };
+}
+function malPauseMaerke() {
+  if (!pausetNu) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'II' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - all agents stopped by you' });
+  } catch { /* intet ikon i proever */ }
+  return true;
+}
+// Review 30/11: Stop standser ogsaa det, en agent har sat i gang paa forhaand - en armeret dialog-besvarelse (ellers blev
+// brugerens EGET «Slet?» accepteret i agentens navn), en netvaerksoptagelse (ellers blev brugerens egne kald optaget) og et
+// ventende spoergsmaal (ellers gik et svar, fx en kode, til agenten efter Stop).
+function standsForhaandsarbejde() {
+  for (const tabId of [...armeredeDialoger.keys()]) afvaebnDialog(tabId, 'the user stopped all agents');
+  for (const [tabId] of [...netOptagelser]) { netAfbryd(tabId, 'the user stopped all agents'); netSluk(tabId); }   // og Network slukkes (#134 r4)
+  emuRydAlle();   // #132: brugeren tager over - fanerne skal se ud, som de plejer
+  for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
+  // #133: en optagelse slutter; filen beholder det optagne (offscreen skubber resten og grunden, foer forbindelsen bruges til andet).
+  if (optagelse) optagelseSlut('stopped-by-user');
+}
+pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
+chrome.storage.onChanged.addListener((aendringer, omraade) => {
+  if (omraade !== 'local' || !(PAUSE_NOEGLE in aendringer)) return;
+  const ny = aendringer[PAUSE_NOEGLE].newValue;
+  pausetNu = Boolean(ny && typeof ny.siden === 'number');
+  if (pausetNu) { standsForhaandsarbejde(); malPauseMaerke(); return; }
+  // Resume: ikonet faar sit antal forbundne agenter tilbage (broen melder det kun, naar det aendrer sig).
+  try {
+    chrome.action.setTitle({ title: '' });
+    chrome.action.setBadgeText({ text: '' });
+    Promise.resolve(chrome.storage.local.get({ mcpCount: 0 })).then((r) => {
+      const antal = Number(r && r.mcpCount) || 0;
+      if (antal > 0 && !pausetNu) { chrome.action.setBadgeText({ text: String(antal) }); chrome.action.setBadgeBackgroundColor({ color: '#22c55e' }); }
+    }).catch(() => {});
+  } catch { /* intet ikon i proever */ }
+});
+
+// ── #133 optagelse: optageren (start) ────────────────────────────────────────────────────────────────────────────────
+// browser_recording: service workeren fanger billeder af SESSIONENS fane og giver dem til offscreen-dokumentet, der koder dem
+// (H.264) og skubber fragmenterne til serveren paa den forbindelse, start kom fra. Designet: DESIGN-OPTAGELSE-133.md §7 og
+// REVIEW-DESIGN-133-EFTER-MAALINGER-0212.md (B1, B3, B4, S8, S9, S10, S14).
+//  - Fangsten gaar DIREKTE til chrome.debugger.sendCommand, aldrig gennem cdpSend (B3): cdpSend tilslutter debuggeren igen. Loesnes
+//    debuggeren (brugerens Annullér, fanen lukkes), slutter optagelsen med debugger-detached og tilsluttes ikke igen.
+//  - Hoejst ÉN fangst i gang i hele browseren, frigivet foerst naar Chrome har svaret - ikke ved tidsgraensen (B1, T6).
+//  - Tempo: naeste fangst tidligst max(sidste start + 1/max_fps, sidste slut + OPT_K x sidste fangsttid). Efter en tidsgraense eller
+//    fejl fordobles ventetiden op til 10 s. Fangsten sker i den faerdige stoerrelse (clip + scale), aldrig i fuld stoerrelse (M3).
+//  - Én optagelse i browseren (v1). Fanen er sessionens aktive fane ved start; switch_tab flytter den ikke.
+//  - Ingen billeder, mens ask_user venter paa den optagne fane (B4): videoen holder sidste billede, og tiden taelles.
+//  - Et tik hvert sekund til offscreen, ogsaa uden billede (S10). Svarer offscreen, at den ikke kender optagelsen, stopper loekken.
+const OPT_K = 3;                       // tempo-reglen (B1): fangsten optager hoejst ca. 25 % af tiden
+// Tiderne i ét objekt (som NAV_FRISTER), saa proeverne kan korte dem ned uden at vente sekunder.
+const OPT_FRISTER = {
+  fangst: 10000,        // en fangst, der ikke har svaret efter dette, regnes som en tidsgraense (vinduet tegnes ikke)
+  backoffStart: 500,    // foerste tidsgraense venter 1 s, saa 2, 4, 8 og hoejst 10 s
+  backoffLoft: 10000,
+  maal: 2000,           // sidens maal (Page.getLayoutMetrics) hentes hoejst hvert 2. sekund
+  tik: 1000,
+  slut: 10000,          // saa laenge ventes paa, at offscreen har skubbet resten
+  tavs: 10000,          // review F5: saa laenge uden et svar fra offscreen, foer optagelsen slutter (samme vindue som offscreens S10)
+  askFjern: 5000,       // review F2: saa laenge holdes pausen efter et spoergsmaal, mens prompten fjernes fra siden
+  start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
+};
+const OPT_JPEG_KVALITET = 80;
+const OPT_MAERKE = '● REC';       // maerket i fanegruppens navn, mens den optager (S8)
+const OPT_GRUNDE_FRA_SERVER = new Set(['stop', 'disk-full', 'write-error', 'size-cap', 'invalid-data', 'disk-too-slow', 'start-failed',
+  'start-refused', 'server-shutdown', 'ended']);
+let optagelse = null;     // den ene optagelse i browseren (v1)
+let optSlot = null;       // den ene CDP-kommando fra optageren i hele browseren; frigives foerst, naar Chrome har svaret
+let optIFlugt = 0;        // til proeverne: kommandoer i luften nu, og det hoejeste nogensinde
+let optIFlugtMaks = 0;
+
+// Én kommando ad gangen. Svaret gives senest ved fristen; pladsen holdes, til Chrome har svaret (B1, T6). Fristen gaelder ogsaa
+// ventetiden paa pladsen (review F4: en fangst, Chrome aldrig svarede paa, holdt ellers en ny start, til serverens 30 s var gaaet).
+async function optKald(tabId, metode, p, fristMs = OPT_FRISTER.fangst) {
+  const fristVed = Date.now() + fristMs;
+  while (optSlot) {
+    const rest = fristVed - Date.now();
+    if (rest <= 0) {
+      throw Object.assign(new Error(`${metode} was not sent: the previous capture had not answered within ${fristMs} ms`), { optFrist: true });
+    }
+    let ventUr;
+    await Promise.race([optSlot, new Promise((ok) => { ventUr = setTimeout(ok, rest); })]);
+    clearTimeout(ventUr);
+  }
+  const raa = Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId }, metode, p));
+  const afgjort = raa.then(() => {}, () => {});
+  optSlot = afgjort;
+  optIFlugt++;
+  optIFlugtMaks = Math.max(optIFlugtMaks, optIFlugt);
+  afgjort.then(() => { optIFlugt--; if (optSlot === afgjort) optSlot = null; });
+  let ur;
+  const frist = new Promise((_, afvis) => {
+    ur = setTimeout(() => afvis(Object.assign(new Error(`${metode} did not answer within ${fristMs} ms`), { optFrist: true })),
+      Math.max(1, fristVed - Date.now()));
+  });
+  try { return await Promise.race([raa, frist]); } finally { clearTimeout(ur); }
+}
+
+// Review F2: et spoergsmaal, der er afsluttet, men hvis prompt endnu ikke er fjernet fra siden (fane -> antal). Pausen holder, til den er
+// vaek: ellers kunne naeste billede vise prompten med det, brugeren havde skrevet. Og en taeller pr. fane, der skifter, hver gang et
+// spoergsmaal kommer frem eller afsluttes: en fangst, der var i luften imens, kasseres, ogsaa naar spoergsmaalet er slut, foer den svarer.
+const optAskLukker = new Map();
+const optAskSkift = new Map();
+function optAskSkiftede(tabId) { optAskSkift.set(tabId, (optAskSkift.get(tabId) || 0) + 1); }
+function optAskLukket(tabId, fjernet) {
+  optAskLukker.set(tabId, (optAskLukker.get(tabId) || 0) + 1);
+  optAskSkiftede(tabId);
+  let ur;
+  Promise.race([Promise.resolve(fjernet).catch(() => {}), new Promise((ok) => { ur = setTimeout(ok, OPT_FRISTER.askFjern); })]).then(() => {
+    clearTimeout(ur);
+    const n = (optAskLukker.get(tabId) || 1) - 1;
+    if (n > 0) optAskLukker.set(tabId, n); else optAskLukker.delete(tabId);
+    optAskSkiftede(tabId);
+  });
+}
+// #133 (review F11, S6/T16): produktets eget skaermbillede, PDF og emulering paa den optagne fane deler optagerens ene plads, saa de
+// aldrig er i luften samtidig med en fangst (B1: GPU-tiden), og optageren henter sidens maal igen efter en emulering. Pladsen holdes,
+// til Chrome har svaret, som optagerens egne kald. Ventetiden har kaldets egen frist. Uden en optagelse paa fanen gaar kaldet direkte.
+const OPT_DELT_PLADS = new Set(['Page.captureScreenshot', 'Page.printToPDF']);
+async function medOptPlads(tabId, metode, fn, fristMs = OPT_FRISTER.fangst) {
+  const r = optagelse;
+  if (!r || r.slutter || r.tabId !== tabId) return fn();
+  const fristVed = Date.now() + Math.max(1, fristMs);
+  while (optSlot) {
+    const rest = fristVed - Date.now();
+    if (rest <= 0) throw new Error(`${metode} was not sent: the recording's capture of this tab had not answered within ${Math.round(fristMs / 100) / 10} s`);
+    let ventUr;
+    await Promise.race([optSlot, new Promise((ok) => { ventUr = setTimeout(ok, rest); })]);
+    clearTimeout(ventUr);
+  }
+  let frigiv;
+  const afgjort = new Promise((ok) => { frigiv = ok; });
+  optSlot = afgjort;
+  try {
+    return await fn();
+  } finally {
+    if (optSlot === afgjort) optSlot = null;
+    frigiv();
+    if (String(metode).startsWith('Emulation.') && optagelse === r) r.maal = null;
+  }
+}
+
+const optAskPaaFanen = (r) => [...pendingAsks.values()].some((a) => a && a.tabId === r.tabId) || optAskLukker.has(r.tabId);
+const optDialogPaaFanen = (r) => Boolean(dialogFaner.get(r.tabId)?.boks);
+const optLige = (n) => Math.max(16, Math.round(n / 2) * 2);
+
+// Billedets kasse (S5): sidens stoerrelse i enhedspixel, passet ind i max_width x max_width med formen bevaret. Fast for hele optagelsen.
+function optKasse(maal, maxBredde) {
+  const css = maal?.cssVisualViewport;
+  if (!css?.clientWidth || !css?.clientHeight) return null;
+  const dpr = maal?.visualViewport?.clientWidth ? maal.visualViewport.clientWidth / css.clientWidth : 1;
+  const w = css.clientWidth * dpr;
+  const h = css.clientHeight * dpr;
+  const f = Math.min(1, maxBredde / w, maxBredde / h);
+  return { bredde: optLige(w * f), hoejde: optLige(h * f) };
+}
+// Fangstens clip: det synlige udsnit i CSS-pixel, skaleret saa billedet passer i kassen (M3: fang i den faerdige stoerrelse).
+// Chrome tegner clip x scale x DPR enhedspixel (M3: 1440 x 0,4444 x 2 = 1280), saa skalaen er kassen delt med enhedspixlerne -
+// ikke ganget med DPR igen (review F1: det gav 2560 px paa en Retina-skaerm i en kasse paa 1280).
+function optClip(maal, kasse) {
+  const css = maal?.cssVisualViewport;
+  if (!css?.clientWidth || !css?.clientHeight) return null;
+  const dpr = maal?.visualViewport?.clientWidth ? maal.visualViewport.clientWidth / css.clientWidth : 1;
+  const skala = Math.min(1, kasse.bredde / (css.clientWidth * dpr), kasse.hoejde / (css.clientHeight * dpr));
+  return { x: css.pageX || 0, y: css.pageY || 0, width: css.clientWidth, height: css.clientHeight, scale: Math.round(skala * 10000) / 10000 };
+}
+
+function optVenter(r, nu = Date.now()) {
+  if (optAskPaaFanen(r)) return 'paused-for-user';
+  if (optDialogPaaFanen(r)) return 'dialog';
+  if (r.sidsteFejl && nu - (r.sidsteBillede || r.startet) > 2000) return 'covered';
+  return null;
+}
+// Venter ask_user paa fanen? Pausen regnes fra spoergsmaalets start (ask.startet), ikke fra naar loekken opdager det: loekken kan
+// sove i flere sekunder efter en langsom fangst. Kaldes af loekken, tikket og tallene.
+function optPauseTjek(r, nu = Date.now()) {
+  const asks = [...pendingAsks.values()].filter((a) => a && a.tabId === r.tabId);
+  if (asks.length || optAskLukker.has(r.tabId)) {
+    if (!r.pauseFra) r.pauseFra = Math.max(r.startet, Math.min(nu, ...asks.map((a) => (Number.isFinite(a.startet) ? a.startet : nu))));
+    return true;
+  }
+  if (r.pauseFra) { r.pauseMs += Math.max(0, nu - r.pauseFra); r.pauseFra = 0; }
+  return false;
+}
+function optStats(r, nu = Date.now()) {
+  if (!r.slutter) optPauseTjek(r, nu);
+  const sek = (ms) => Math.round(ms / 100) / 10;
+  const gaaet = Math.max(1, nu - r.startet);
+  return {
+    tab_id: r.tabId, width: r.bredde, height: r.hoejde, frames: r.billeder, capture_timeouts: r.tidsgraenser, skipped_frames: r.oversprunget,
+    paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
+    seconds_without_frames: sek(nu - (r.sidsteBillede || r.startet)),
+    fps_reached: Math.round((r.billeder / (gaaet / 1000)) * 100) / 100,
+    ...(r.foersteBillede ? { first_frame_after_s: sek(r.foersteBillede - r.startet) } : {}),
+    waiting: optVenter(r, nu),
+  };
+}
+
+// De billeder, max_fps ville have givet mellem denne fangst og den naeste, men som tempo-reglen (eller ventetiden efter en fejl)
+// springer over. status melder dem som skipped_frames: paa en tung side kan optagelsen falde til ca. ét billede hvert 4-5 s (maalt 2/12).
+function optTaelOversprungne(r, start) {
+  const plads = 1000 / r.fps;
+  r.oversprunget += Math.max(0, Math.floor((r.naeste - start) / plads + 1e-6) - 1);
+}
+
+// Sover, men vaagner, naar optagelsen slutter. Vaekkeren fjernes igen, naar turen er sovet (review F6: ellers voksede saettet hver tur).
+function optSov(r, ms) {
+  return new Promise((ok) => {
+    const vaek = () => { clearTimeout(ur); r.vaekkere.delete(vaek); ok(); };
+    const ur = setTimeout(() => { r.vaekkere.delete(vaek); ok(); }, Math.max(0, ms));
+    r.vaekkere.add(vaek);
+  });
+}
+
+async function optLoekke(r) {
+  while (!r.slutter) {
+    const vent = r.naeste - Date.now();
+    if (vent > 0) { await optSov(r, vent); continue; }
+    if (pausetNu) { await optSov(r, 250); continue; }   // «Stop all agents»: standsForhaandsarbejde afslutter optagelsen
+    // B4: mens ask_user venter paa fanen, tages intet billede. Videoen holder sidste billede; tiden taelles.
+    if (optPauseTjek(r)) { r.naeste = Date.now() + 250; continue; }
+    // M6: med en aaben JavaScript-dialog haenger fangsten. Der ventes, til dialogen er lukket; optagelsen slutter ikke af den grund.
+    if (optDialogPaaFanen(r)) { r.naeste = Date.now() + 500; continue; }
+    const start = Date.now();
+    const askFoer = optAskSkift.get(r.tabId) || 0;
+    let shot = null;
+    try {
+      if (!r.maal || start - r.maalTid > OPT_FRISTER.maal) {
+        r.maal = await optKald(r.tabId, 'Page.getLayoutMetrics', {});
+        r.maalTid = Date.now();
+      }
+      if (r.slutter) break;
+      const clip = optClip(r.maal, r);
+      if (!clip) throw new Error('the page reported no size');
+      shot = await optKald(r.tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: OPT_JPEG_KVALITET, clip });
+    } catch (e) {
+      if (e && e.optFrist) r.tidsgraenser++;
+      r.sidsteFejl = String(e?.message || e).slice(0, 200);
+      r.maal = null;   // maalene hentes igen efter en fejl (vinduet kan have skiftet stoerrelse)
+      r.backoff = Math.min(OPT_FRISTER.backoffLoft, (r.backoff || OPT_FRISTER.backoffStart) * 2);
+      r.naeste = Math.max(start + 1000 / r.fps, Date.now() + r.backoff);
+      optTaelOversprungne(r, start);
+      continue;
+    }
+    const slut = Date.now();
+    r.backoff = 0;
+    r.sidsteFejl = null;
+    r.naeste = Math.max(start + 1000 / r.fps, slut + OPT_K * (slut - start));
+    optTaelOversprungne(r, start);
+    // Et billede, der blev taget, mens et spoergsmaal kom frem paa fanen, kan vise det (B4): det kasseres. Det samme efter slut og Stop.
+    if (r.slutter || pausetNu || optPauseTjek(r) || (optAskSkift.get(r.tabId) || 0) !== askFoer || typeof shot?.data !== 'string' || !shot.data) continue;
+    let svar = null;
+    try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
+    if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
+    if (!optOffscreenSvarede(r, svar)) continue;
+    // Review F9: et billede, offscreen smider (koeen er fuld, billedet kan ikke laeses), taeller offscreen som dropped_frames - ikke her.
+    if (svar && svar.ok && !svar.dropped) {
+      r.billeder++;
+      r.sidsteBillede = Date.now();
+      if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
+    }
+  }
+}
+
+// Review F5: er offscreen-dokumentet vaek (det gik ned, eller Chrome lukkede det), fejler hver besked. Tre fejl i traek (billede eller
+// tik), eller 10 s uden et svar, afslutter optagelsen - ellers blev siden ved med at blive fanget, og REC stod, uden at noget blev skrevet.
+const OPT_SEND_FEJL = 3;
+function optOffscreenSvarede(r, svar) {
+  if (svar && typeof svar === 'object') { r.sendFejl = 0; r.sidsteSvar = Date.now(); return true; }
+  r.sendFejl = (r.sendFejl || 0) + 1;
+  if (r.sendFejl >= OPT_SEND_FEJL || Date.now() - (r.sidsteSvar || r.startet) > OPT_FRISTER.tavs) optagelseSlut('ended', { r });
+  return false;
+}
+
+async function optTik(r) {
+  if (r.slutter) return;
+  const stats = optStats(r);
+  let svar = null;
+  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_tick', id: r.id, stats }); } catch { svar = null; }
+  if (r.slutter) return;
+  if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); return; }
+  optOffscreenSvarede(r, svar);
+}
+
+// ── Synligheden (S8): gruppens navn, en notifikation, ikonets maerke og en raekke i popuppen ──
+// ÉN funktion bygger gruppens navn; alle steder, der saetter det, bruger den (ny gruppe, set_group_label, optagelsens start og slut).
+function gruppeTitel(session) {
+  const optager = optagelse && !optagelse.slutter && optagelse.session === session;
+  return optager ? `${session.label} ${OPT_MAERKE}` : session.label;
+}
+function optOpdaterGruppe(session) {
+  if (!session || session.groupId === null || session.groupId === undefined) return;
+  Promise.resolve().then(() => chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session) })).catch(() => {});
+}
+// REC paa ikonet, mens der optages - medmindre «Stop all agents» (II) eller et spoergsmaal (!) har forrang.
+function malOptagelsesMaerke() {
+  if (!optagelse || optagelse.slutter || !optagelse.koerer || pausetNu || pendingAsks.size > 0) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'REC' }); chrome.action.setBadgeBackgroundColor({ color: '#dc2626' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - an agent is recording a tab (Stop all agents ends it)' });
+  } catch { /* intet ikon i proever */ }
+  return true;
+}
+function malMaerkeEfterOptagelse() {
+  if (pendingAsks.size > 0) return;   // spoergsmaalets ! staar; det rydder selv op
+  try {
+    chrome.action.setTitle({ title: '' });
+    const antal = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;
+    chrome.action.setBadgeText({ text: antal > 0 ? String(antal) : '' });
+    chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+  } catch { /* intet ikon i proever */ }
+  malPauseMaerke();
+}
+function optSynligStart(r, tab) {
+  optOpdaterGruppe(r.session);
+  malOptagelsesMaerke();
+  Promise.resolve(chrome.notifications.create(`bmcp-rec-${r.id}`, {
+    type: 'basic', iconUrl: 'icons/icon-128.png', title: `${r.session.label} is recording a tab`,
+    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to a video file on this computer. ` +
+      'It ends when the agent stops it, or when you click Stop all agents in the Browser MCP popup.',
+    priority: 0, silent: true,
+  })).catch(() => {});
+  Promise.resolve(chrome.storage.session.set({ bmcpOptagelse: { label: r.session.label, tab_id: r.tabId,
+    url: String(tab.url || '').slice(0, 200), since: r.startet } })).catch(() => {});
+}
+function optSynligSlut(r) {
+  optOpdaterGruppe(r.session);
+  malMaerkeEfterOptagelse();
+  Promise.resolve(chrome.notifications.clear(`bmcp-rec-${r.id}`)).catch(() => {});
+  Promise.resolve(chrome.storage.session.set({ bmcpOptagelse: null })).catch(() => {});
+}
+
+// Afslutter optagelsen (foerste grund vinder). Offscreen faar grunden og skubber resten, foer svaret kommer - medmindre det var
+// offscreen selv, der sluttede (fraOffscreen). Pladsen i browseren frigives, naar offscreen har svaret (eller efter 10 s).
+function optagelseSlut(grund, { fraOffscreen = false, r = optagelse } = {}) {
+  if (!r) return Promise.resolve(null);
+  if (r.slutter) return r.slutLoefte;
+  r.slutter = true;
+  r.grund = grund;
+  clearInterval(r.tik);
+  clearTimeout(r.varighedsUr);
+  try { chrome.debugger.onEvent.removeListener(optSidenFaldt); } catch { /* ingen lytter */ }
+  for (const v of r.vaekkere) { try { v(); } catch { /* sovet faerdig */ } }
+  r.vaekkere.clear();
+  if (r.pauseFra) { r.pauseMs += Date.now() - r.pauseFra; r.pauseFra = 0; }
+  r.slutLoefte = (async () => {
+    let svar = null;
+    if (!fraOffscreen && r.koerer) {
+      let ur;
+      try {
+        svar = await Promise.race([
+          chrome.runtime.sendMessage({ type: 'bmcp_rec_end', id: r.id, reason: grund, stats: optStats(r) }),
+          new Promise((ok) => { ur = setTimeout(() => ok(null), OPT_FRISTER.slut); }),
+        ]);
+      } catch { svar = null; } finally { clearTimeout(ur); }
+    }
+    if (optagelse === r) optagelse = null;
+    if (r.koerer) optSynligSlut(r);
+    // S9: en ventende opdatering ventede paa optagelsen.
+    if (opdateringVenter && kommandoerIGang === 0) planlaegOpdatering(OPDATERING_STILLE_MS);
+    return svar;
+  })();
+  return r.slutLoefte;
+}
+
+// Slutvejene, der ikke er et kald: fanen lukkes, debuggeren loesnes, siden gaar ned, sessionen frigives, «Stop all agents».
+function optFaneLukket(tabId) { if (optagelse && optagelse.tabId === tabId) optagelseSlut('tab-closed'); }
+function optFrakoblet(tabId, grund = 'debugger-detached') { if (optagelse && optagelse.tabId === tabId) optagelseSlut(grund); }
+function optRydSession(session) { if (optagelse && optagelse.session === session) optagelseSlut('session-released'); }
+function optSidenFaldt(kilde, metode) {
+  if (metode === 'Inspector.targetCrashed' && optagelse && kilde && kilde.tabId === optagelse.tabId) optagelseSlut('tab-crashed');
+}
+// En genstartet service worker har ingen optagelse i hukommelsen: popuppens raekke ryddes (offscreen afslutter selv efter 10 s uden tik).
+Promise.resolve().then(() => chrome.storage.session.set({ bmcpOptagelse: null })).catch(() => {});
+// Review F12: ogsaa «● REC» i gruppernes navne og optagelsens notifikation - ellers sagde de «optager», til sessionen sluttede.
+Promise.resolve().then(() => chrome.tabGroups.query({})).then((grupper) => {
+  for (const g of Array.isArray(grupper) ? grupper : []) {
+    if (typeof g?.title === 'string' && g.title.endsWith(` ${OPT_MAERKE}`)) {
+      Promise.resolve(chrome.tabGroups.update(g.id, { title: g.title.slice(0, -(OPT_MAERKE.length + 1)) })).catch(() => {});
+    }
+  }
+}).catch(() => {});
+Promise.resolve().then(() => chrome.notifications.getAll()).then((alle) => {
+  for (const id of Object.keys(alle || {})) if (id.startsWith('bmcp-rec-')) Promise.resolve(chrome.notifications.clear(id)).catch(() => {});
+}).catch(() => {});
+
+const OPT_IKKE_OPTAGBAR = /^(about|chrome|chrome-extension|chrome-search|chrome-untrusted|devtools|edge|view-source):/i;
+
+async function optagelseStart(port, params) {
+  const id = typeof params.id === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(params.id) ? params.id : null;
+  if (!id) return { ok: false, error: 'invalid-argument', sent: false, note: 'The recording has no valid id. Nothing was recorded.' };
+  if (optagelse) {
+    return { ok: false, error: 'recording-running', sent: false,
+      note: `A recording is already running in this browser (${optagelse.session?.label || 'another session'}). One recording at a time: ` +
+        'stop it first. Nothing was recorded.' };
+  }
+  const tal = (v, standard, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : standard);
+  const session = getSession(port);
+  // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
+  const r = { id, port, session, gen: session.gen ?? null, tabId: null, fps: tal(params.max_fps, 2, 0.1, 2),
+    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1280)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
+    bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
+    sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,
+    koerer: false, grund: null, tik: null, varighedsUr: null, slutLoefte: null };
+  optagelse = r;
+  const afvis = (svar) => { if (optagelse === r) optagelse = null; return { sent: false, ...svar }; };
+  // S14: kun sessionens aktive fane, og der oprettes ingen fane (getSessionTab ville lave en tom about:blank).
+  const tabId = session.activeTabId;
+  const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  if (!tab) {
+    return afvis({ ok: false, error: 'no-active-tab', note: 'This session has no active tab to record. Open the page with ' +
+      'browser_navigate (or pick a tab with browser_switch_tab) first. Nothing was recorded, and no tab was opened.' });
+  }
+  const adresse = String(tab.url || tab.pendingUrl || '');
+  if (!adresse || OPT_IKKE_OPTAGBAR.test(adresse)) {
+    const art = adresse ? adresse.split(':')[0] : 'an empty';
+    return afvis({ ok: false, error: 'page-not-recordable', tab_id: tab.id,
+      note: `Cannot record ${art}: pages — navigate to a real page first. Nothing was recorded.` });
+  }
+  r.tabId = tab.id;
+  try {
+    await debuggerAttach(tab.id);
+    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);
+    const kasse = optKasse(maal, r.maxBredde);
+    if (!kasse) throw new Error('the page reported no size');
+    r.bredde = kasse.bredde; r.hoejde = kasse.hoejde; r.maal = maal; r.maalTid = Date.now();
+  } catch (e) {
+    return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id,
+      note: `The extension could not start recording the tab (${String(e?.message || e).slice(0, 200)}). Nothing was recorded.` });
+  }
+  if (r.slutter) return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id, note: `The recording ended before it started (${r.grund}).` });
+  // Offscreen-dokumentet koder og skubber paa den forbindelse, start kom fra (port + generation). Det tjekker selv, at den er bevist.
+  let klar = null;
+  try {
+    klar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
+  } catch (e) { klar = { ok: false, error: 'recording-failed', note: `The extension's bridge did not answer (${String(e?.message || e).slice(0, 160)}).` }; }
+  if (!klar || klar.ok !== true) {
+    return afvis({ ok: false, error: typeof klar?.error === 'string' ? klar.error : 'recording-failed', tab_id: tab.id,
+      note: typeof klar?.note === 'string' ? klar.note : 'The extension could not start the video encoder. Nothing was recorded.' });
+  }
+  if (r.slutter) return afvis({ ok: false, error: 'recording-failed', tab_id: tab.id, note: `The recording ended before it started (${r.grund}).` });
+  // Inspector.targetCrashed kommer kun med domaenet slaaet til (fanen gaar ned: tab-crashed). Ingen fare, hvis det fejler.
+  optKald(tab.id, 'Inspector.enable', {}, 5000).catch(() => {});
+  // Lytteren findes kun, mens der optages (ellers ville hver haendelse fra hver fane gaa gennem den).
+  if (!chrome.debugger.onEvent.hasListener(optSidenFaldt)) chrome.debugger.onEvent.addListener(optSidenFaldt);
+  r.koerer = true;
+  r.startet = Date.now();
+  r.tik = setInterval(() => { optTik(r).catch(() => {}); }, OPT_FRISTER.tik);
+  r.varighedsUr = setTimeout(() => optagelseSlut('max-duration', { r }), r.varighedS * 1000);
+  optSynligStart(r, tab);
+  optLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
+  return { ok: true, recording: true, id, tab_id: tab.id, width: r.bredde, height: r.hoejde };
+}
+
+async function optagelseStop(params) {
+  const r = optagelse;
+  if (!r || (typeof params.id === 'string' && params.id !== r.id)) {
+    return { ok: false, error: 'not-recording', sent: false, note: 'No recording with this id is running in the extension.' };
+  }
+  const grund = typeof params.reason === 'string' && OPT_GRUNDE_FRA_SERVER.has(params.reason) ? params.reason : 'stop';
+  await optagelseSlut(grund, { r });
+  return { ok: true, recording: false, id: r.id, reason: r.grund, ...optStats(r) };
+}
+// ── #133 optagelse: optageren (slut) ─────────────────────────────────────────────────────────────────────────────────
+
+// tabId -> { aktiv, ejer (sessionens objekt), startet, brugt, naeste, poster: [], vedRid: Map, droppet, afbrudt, afbrudtVed }
+// Posterne rummer KUN rensede adresser og headere. Ingen kroppe.
+const netOptagelser = new Map();
+function netAktiv(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && o.aktiv); }
+// I brug: aktiv, eller ved at starte (pladsen er taget, Chrome har ikke svaret endnu) - saa slukker ingen Network under den.
+function netIBrug(tabId) { const o = netOptagelser.get(tabId); return Boolean(o && (o.aktiv || !o.afbrudt)); }
+// Network-domaenet slukkes, naar ingen bruger det: ellers bliver Chrome ved med at sende brugerens senere trafik til
+// service workeren og gemme svarenes kroppe. tabId -> antal wait_for_network i gang (de taender og slukker selv).
+const netVenter = new Map();
+function netSluk(tabId) {
+  if (netIBrug(tabId) || netVenter.has(tabId)) return;
+  // Direkte til Chrome, uden om cdpSend: den ville koble debuggeren til igen, og er den vaek, er Network allerede slukket.
+  try { Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Network.disable', {})).catch(() => {}); } catch { /* intet at slukke */ }
+}
+// Optagelsen lever af debugger-forbindelsen. Mister fanen den - ogsaa naar vi selv kobler fra (reattach_debugger, en
+// frigivet session) - er optagelsen afbrudt: det sete bliver staaende, og naeste laesning siger det.
+function netAfbryd(tabId, grund) {
+  const o = netOptagelser.get(tabId);
+  if (o && o.aktiv) { o.aktiv = false; o.afbrudt = grund; o.afbrudtVed = Date.now(); }
+}
+// En session, hvis forbindelse er slut, optager ikke videre: ellers blev brugerens egne klik i fanen optaget, efter at
+// agenten var vaek, og den naeste, der fik fanen, kunne laese dem.
+function netRydSession(session) {
+  for (const [tabId, o] of [...netOptagelser]) if (o.ejer === session) { netOptagelser.delete(tabId); netSluk(tabId); }
+}
+// En optagelse, ingen har laest i 10 minutter, standser sig selv, og en standset optagelse smides vaek 10 minutter senere.
+// Det lukker de veje, hvor en forbindelse ender, uden at nogen siger det (en erstattet bro, en parkeret session).
+// Network slukkes med netSluk, som lader det vaere, mens et wait_for_network paa samme fane er i gang.
+function netRydGamle(nu = Date.now()) {
+  for (const [tabId, o] of [...netOptagelser]) {
+    if (o.aktiv && nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(tabId, 'it was not read for 10 minutes'); netSluk(tabId); }
+    else if (!o.aktiv && nu - (o.afbrudtVed || 0) > NET_LOFT.tomgangMs) netOptagelser.delete(tabId);
+  }
+}
+
+function netLytter(source, method, p) {
+  const o = source && source.tabId != null ? netOptagelser.get(source.tabId) : null;
+  if (!o || !o.aktiv || !p || typeof method !== 'string' || !method.startsWith('Network.')) return;
+  const nu = Date.now();
+  if (nu - o.brugt > NET_LOFT.tomgangMs) { netAfbryd(source.tabId, 'it was not read for 10 minutes'); netSluk(source.tabId); return; }
+  if (method === 'Network.requestWillBeSent') {
+    const foer = o.vedRid.get(String(p.requestId).slice(0, 100));
+    if (foer && p.redirectResponse) {   // en omdirigering: samme requestId, nyt kald
+      foer.status = p.redirectResponse.status ?? null;
+      foer.resHeaders = netRensHeaders(p.redirectResponse.headers);
+      foer.omdirigeretTil = netRensUrl(p.request?.url || '');
+      foer.faerdig = true;
+      foer.ms = nu - foer.startMs;
+    }
+    const url = netRensUrl(p.request?.url || '');
+    const post = { id: o.naeste++, rid: netKopi(String(p.requestId).slice(0, 100)), session: source.sessionId || null, url, urlSoeg: url.toLowerCase(), method: netKopi(String(p.request?.method || 'GET').slice(0, 20)),
+      type: p.type ? netKopi(String(p.type).slice(0, 30)) : null, startMs: nu, status: null, mime: null, size: null, ms: null, fejl: null, afbrudtKald: false, faerdig: false,
+      reqHeaders: netRensHeaders(p.request?.headers), resHeaders: null, harKrop: typeof p.request?.postData === 'string' || p.request?.hasPostData === true,
+      fraCache: false, omdirigeretTil: null };
+    o.poster.push(post);
+    o.vedRid.set(post.rid, post);
+    while (o.poster.length > NET_LOFT.poster) {
+      const ud = o.poster.shift();
+      if (o.vedRid.get(ud.rid) === ud) o.vedRid.delete(ud.rid);
+      o.droppet++;
+    }
+    return;
+  }
+  const post = o.vedRid.get(String(p.requestId).slice(0, 100));
+  if (!post) return;
+  if (method === 'Network.responseReceived') {
+    post.status = p.response?.status ?? null;
+    post.mime = p.response?.mimeType ? netKopi(String(p.response.mimeType).slice(0, 100)) : null;
+    post.resHeaders = netRensHeaders(p.response?.headers);
+    post.fraCache = p.response?.fromDiskCache === true || p.response?.fromPrefetchCache === true;
+    if (!post.type && p.type) post.type = netKopi(String(p.type).slice(0, 30));
+  } else if (method === 'Network.loadingFinished') {
+    post.size = typeof p.encodedDataLength === 'number' ? p.encodedDataLength : null;
+    post.faerdig = true;
+    post.ms = nu - post.startMs;
+  } else if (method === 'Network.loadingFailed') {
+    post.fejl = netKopi(String(p.errorText || 'failed').slice(0, 200));
+    post.afbrudtKald = p.canceled === true;
+    post.faerdig = true;
+    post.ms = nu - post.startMs;
+  }
+}
+// Lytteren saettes foerst paa, naar den foerste optagelse starter: uden en optagelse koster vaerktoejet intet, og
+// dialog-vagtens «praecis én lytter» (udvidelse-klik) gaelder stadig.
+let netLytterPaa = false;
+
+// status-filtret: 404 · "404" · ">=400" · "<300" · "4xx" · "failed" (kaldet fik aldrig et svar)
+function netStatusPasser(post, filter) {
+  if (filter == null || filter === '') return true;
+  const f = String(filter).trim().toLowerCase();
+  if (f === 'failed') return Boolean(post.fejl);
+  const s = post.status;
+  let m = /^([1-5])xx$/.exec(f);
+  if (m) return typeof s === 'number' && Math.floor(s / 100) === Number(m[1]);
+  m = /^(>=|<=|>|<|=)?\s*(\d{3})$/.exec(f);
+  if (!m) return null;   // ukendt filter - kalderen svarer invalid-filter
+  if (typeof s !== 'number') return false;
+  const n = Number(m[2]);
+  return m[1] === '>=' ? s >= n : m[1] === '<=' ? s <= n : m[1] === '>' ? s > n : m[1] === '<' ? s < n : s === n;
+}
+function netUdPost(post, medHeaders) {
+  const ud = { id: post.id, method: post.method, url: post.url, type: post.type ? String(post.type).toLowerCase() : null,
+    status: post.status, mime: post.mime, size: post.size, ms: post.ms, finished: post.faerdig };
+  if (post.fejl) { ud.failed = post.fejl; if (post.afbrudtKald) ud.canceled = true; }
+  if (post.fraCache) ud.from_cache = true;
+  if (post.omdirigeretTil) ud.redirected_to = post.omdirigeretTil;
+  if (post.harKrop) ud.has_request_body = true;
+  if (medHeaders) { ud.request_headers = post.reqHeaders || {}; ud.response_headers = post.resHeaders || {}; }
+  return ud;
+}
+const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
+  'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
+  'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
+  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +
+  'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.';
+const NET_NOTE_DAEKNING = 'Requests made by frames from another site and by workers may not be captured.';
+
+// Sessionens optagelse til read og stop: den paa tab_id, ellers den paa den aktive fane, ellers sessionens eneste.
+function netFind(ejer, aktivTabId, tabId) {
+  const egne = [...netOptagelser].filter(([, o]) => o.ejer === ejer);
+  if (tabId != null) return { fundet: egne.find(([id]) => id === Number(tabId)) || null, egne };
+  return { fundet: egne.find(([id]) => id === aktivTabId) || (egne.length === 1 ? egne[0] : null), egne };
+}
+
+async function netStart(tabId, ejer) {
+  netRydGamle();
+  const foer = netOptagelser.get(tabId);
+  if (foer && foer.aktiv && foer.ejer === ejer) {
+    foer.brugt = Date.now();
+    return { ok: true, capturing: true, already_capturing: true, tab_id: tabId, requests: foer.poster.length, last_id: foer.naeste - 1,
+      note: 'This tab was already being captured; the buffer was kept. Call action "stop" first for an empty one.' };
+  }
+  const andre = [...netOptagelser].filter(([id]) => id !== tabId);
+  const egne = andre.filter(([, x]) => x.ejer === ejer).map(([id]) => id);
+  if (egne.length >= NET_LOFT.prSession || andre.length >= NET_LOFT.iAlt) {
+    return { ok: false, error: 'too-many-captures', capturing_tabs: egne,
+      note: `A chat can capture at most ${NET_LOFT.prSession} tabs at a time (${NET_LOFT.iAlt} in the whole browser). ` +
+        (egne.length ? `Stop one first: action "stop" with tab_id ${egne.join(' or ')}.` : 'Other chats hold them all right now; try again later.') };
+  }
+  if (!netLytterPaa) { chrome.debugger.onEvent.addListener(netLytter); netLytterPaa = true; }
+  // Pladsen tages, FOER vi venter paa Chrome: to samtidige start maa ikke begge komme under loftet.
+  const nu = Date.now();
+  const o = { aktiv: false, ejer, startet: nu, brugt: nu, naeste: 1, poster: [], vedRid: new Map(), droppet: 0, afbrudt: null, afbrudtVed: nu };
+  netOptagelser.set(tabId, o);
+  try {
+    await debuggerAttach(tabId);
+    await cdpSend(tabId, 'Network.enable', {});
+  } catch (e) {
+    if (netOptagelser.get(tabId) === o) netOptagelser.delete(tabId);
+    throw e;
+  }
+  if (netOptagelser.get(tabId) !== o) { netSluk(tabId); return { ok: false, error: 'not-capturing', tab_id: tabId, note: 'The capture was stopped while it was starting. Call action "start" again.' }; }
+  // «Stop all agents» trykket, mens vi ventede paa Chrome: optagelsen maa ikke begynde - den ville optage brugerens egne klik
+  // under pausen, og agenten kunne laese dem bagefter. (Network slukkes ogsaa her.)
+  if (pausetNu) {
+    netOptagelser.delete(tabId);
+    netSluk(tabId);
+    return { ok: false, error: 'paused-by-user', capturing: false, tab_id: tabId,
+      note: 'The user stopped all agents in the Browser MCP popup while the capture was starting, so nothing is being captured. ' +
+        'Do not call again on your own: tell the user in the chat that Browser MCP is stopped, and carry on only after they resume it.' };
+  }
+  o.aktiv = true;
+  o.brugt = Date.now();
+  return { ok: true, capturing: true, tab_id: tabId, max_requests: NET_LOFT.poster,
+    note: 'Capturing this tab\'s requests from now on (what was sent before is not seen). Do the action, then call action "read" - ' +
+      'with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with ' +
+      'action "stop", when the tab closes, when the debugger is detached, when this chat\'s connection ends, when the extension ' +
+      'restarts, or when it has not been read for 10 minutes. ' + NET_NOTE_DAEKNING + ' ' + NET_NOTE_RENSET };
+}
+
+async function netLaes(tabId, params = {}, ejer = undefined) {
+  netRydGamle();
+  const o = netOptagelser.get(tabId);
+  if (!o || (ejer !== undefined && o.ejer !== ejer)) {
+    const egne = [...netOptagelser].filter(([, x]) => ejer !== undefined && x.ejer === ejer).map(([id]) => id);
+    return { ok: false, error: 'not-capturing', tab_id: tabId,
+      note: 'Nothing is being captured on this tab. Call action "start" before the action whose requests you want to see' +
+        ' (a capture also ends when the extension restarts, or when it has not been read for 10 minutes).' +
+        (egne.length ? ` Your captures are on tab ${egne.join(' and ')}: pass tab_id to read one.` : '') };
+  }
+  o.brugt = Date.now();
+  const medHeaders = params.include_headers === true;
+  const loft = medHeaders ? NET_LOFT.laesMedHeadere : NET_LOFT.laes;
+  const maksLaes = Math.max(1, Math.min(loft, Number(params.limit) > 0 ? Math.floor(Number(params.limit)) : Math.min(loft, NET_LOFT.laesStandard)));
+  const urlDel = typeof params.url_contains === 'string' ? params.url_contains.slice(0, 500).toLowerCase() : null;
+  const metode = typeof params.method === 'string' ? params.method.toUpperCase() : null;
+  const type = typeof params.resource_type === 'string' ? params.resource_type.toLowerCase() : null;
+  const siden = Number(params.since_id) > 0 ? Number(params.since_id) : 0;
+  if (params.status != null && params.status !== '' && netStatusPasser({ status: 200 }, params.status) === null) {
+    return { ok: false, error: 'invalid-filter', filter: 'status', value: String(params.status).slice(0, 40),
+      note: 'status takes a code (404), a comparison (">=400", "<300"), a class ("4xx") or "failed" (the request never got a response).' };
+  }
+  // Filtret ser den RENSEDE adresse: en soegning kan ikke bruges til at gaette en skjult vaerdi.
+  const passer = o.poster.filter((p) => p.id > siden
+    && (!urlDel || p.urlSoeg.includes(urlDel))
+    && (!metode || p.method.toUpperCase() === metode)
+    && (!type || String(p.type || '').toLowerCase() === type)
+    && netStatusPasser(p, params.status) === true);
+  const valgt = passer.slice(-maksLaes);
+  const svar = { ok: true, capturing: o.aktiv, tab_id: tabId, requests: valgt.map((p) => netUdPost(p, medHeaders)),
+    matched: passer.length, last_id: o.naeste - 1 };
+  if (passer.length > valgt.length) svar.not_shown = passer.length - valgt.length;
+  if (o.droppet) svar.dropped_oldest = o.droppet;
+  if (o.afbrudt) svar.interrupted = o.afbrudt;
+  const noter = [];
+  if (svar.not_shown) noter.push(`${svar.not_shown} older matching requests are not shown: narrow the filters, or read them with a lower since_id and a limit` +
+    (medHeaders ? ` (with include_headers at most ${NET_LOFT.laesMedHeadere} per read).` : '.'));
+  if (o.droppet) noter.push(`The buffer holds the newest ${NET_LOFT.poster} requests; ${o.droppet} older ones were dropped.`);
+  if (o.afbrudt) noter.push(`The capture stopped (${o.afbrudt}); what was seen until then is still here. Call action "start" to capture again.`);
+
+  // Svarets krop, kun for de kald agenten peger paa - renset, FOER den afkortes.
+  const oensket = params.include_body == null ? [] : [].concat(params.include_body).slice(0, 50).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (oensket.length) {
+    svar.bodies = [];
+    for (const id of oensket.slice(0, NET_LOFT.bodyIds)) {
+      const p = o.poster.find((x) => x.id === id);
+      if (!p) { svar.bodies.push({ id, body: null, body_note: 'No request with this id in the buffer.' }); continue; }
+      const b = { id, status: p.status, mime: p.mime };
+      if (!p.faerdig || p.fejl) { b.body = null; b.body_note = p.fejl ? `The request failed (${p.fejl}); there is no body.` : 'The request has not finished yet; read again in a moment.'; svar.bodies.push(b); continue; }
+      if (!o.aktiv) { b.body = null; b.body_note = 'The capture has stopped, so Chrome no longer has this body.'; svar.bodies.push(b); continue; }
+      let ur;
+      const hentet = await Promise.race([
+        cdpSend(tabId, 'Network.getResponseBody', { requestId: p.rid }, p.session).then((r) => ({ r }), (e) => ({ e })),
+        new Promise((ok) => { ur = setTimeout(() => ok({ e: new Error('Chrome did not answer in time') }), NET_LOFT.bodyVentMs); }),
+      ]).finally(() => clearTimeout(ur));
+      if (hentet.e || !hentet.r) {
+        b.body = null;
+        b.body_note = 'Chrome no longer has this body (' + String(hentet.e?.message || 'no answer').slice(0, 120) + '). Bodies are gone after the page navigates; read them before that.';
+      } else if (hentet.r.base64Encoded) {
+        b.body = null;
+        b.body_note = `Binary content (${String(hentet.r.body || '').length} base64 characters), not shown.`;
+      } else {
+        const r = netRensTekst(hentet.r.body, p.mime || '', p.status);
+        if (r.forStor) { b.body = null; b.body_note = `The body is ${r.forStor} characters, more than this tool reads (${NET_LOFT.bodyRaaMaks}); it is not shown.`; }
+        else { b.body = r.tekst; if (r.afkortet) { b.body_cut = r.afkortet; b.body_note = `The body was cut: ${r.afkortet} more characters are not shown.`; } }
+      }
+      svar.bodies.push(b);
+    }
+    if (oensket.length > NET_LOFT.bodyIds) noter.push(`include_body takes at most ${NET_LOFT.bodyIds} ids per call; the rest were skipped.`);
+  }
+  noter.push(NET_NOTE_RENSET);
+  svar.note = noter.join(' ');
+  return svar;
+}
+
+async function netStop(tabId, ejer = undefined) {
+  const o = netOptagelser.get(tabId);
+  if (!o || (ejer !== undefined && o.ejer !== ejer)) return { ok: true, capturing: false, tab_id: tabId, was_capturing: false, note: 'Nothing was being captured on this tab.' };
+  netOptagelser.delete(tabId);
+  netSluk(tabId);   // ogsaa efter en optagelse, der var standset af tomgang: Network stod stadig taendt
+  return { ok: true, capturing: false, tab_id: tabId, was_capturing: o.aktiv, requests_seen: o.naeste - 1,
+    note: 'The capture ended and its buffer was discarded.' };
+}
+
 
 // ── CDP-fristen er et SIGNAL, ikke en saetning ──────────────────────────────
 // FUNDET 19/9 af Astra, efterproevet: fire steder afgjorde de, at en handling var
@@ -785,8 +2265,9 @@ function erCdpFrist(e) {
 function cdpMedFrist(tabId, method, params, sessionId = null, fristMs = null) {
   let ur;
   const frist = fristMs != null ? fristMs : cdpFrist(method, params);
+  const send = () => chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params);
   return Promise.race([
-    chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params),
+    OPT_DELT_PLADS.has(method) && !sessionId ? medOptPlads(tabId, method, send, frist) : send(),   // #133 (review F11)
     new Promise((_, afvis) => {
       // MAALT 11/9 (raa CDP-proeve i Chrome for Testing): Chrome leverer ikke Input.* til en fane i baggrunden.
       // Kaldet haenger, og efter aktivering svarer det paa millisekunder. Fejlen siger det, saa agenten ved hvad den goer.
@@ -1054,7 +2535,7 @@ function dialogKoordinator(source, method, p) {
     let ejer = null;
     for (const [, sess] of sessions) if (sess.tabIds.has(tabId)) { ejer = sess; break; }
     const flyttet = !!a && !!ejer && ejer.activeTabId !== tabId;
-    const gyldig = !!a && !udloebet && !forbeholdt && !flyttet;
+    const gyldig = !!a && !udloebet && !forbeholdt && !flyttet && !pausetNu;   // Stop: intet besvares i agentens navn
     if (gyldig) {
       afvaebnDialog(tabId);   // forbruges - uden grund, for vi svarer selv lige her
       boks.armering = a;
@@ -1435,7 +2916,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
   const updated = bevisFane;
   // R108 (Astra 3): CAPTCHA-kontrollen ligger inden for loftet. Naar den ikke naar frem, siger svaret det - ellers ville
   // en oversprunget kontrol ligne «ingen CAPTCHA».
-  const captcha = await venteMedFrist(detectCaptcha(tab.id), tilbage(slut));
+  const captcha = await venteMedFrist(captchaEfterBevis(tab.id, updated), tilbage(slut));
   const result = { ok: true, title: updated.title, url: updated.url, tab_id: tab.id, session: session.label };
   if (captcha === FRIST_UDLOEB) result.captcha_checked = false;
   if (minBoks) { result.answered_by = minBoks.besvaretAf; result.dialog_type = minBoks.type; }
@@ -1474,18 +2955,24 @@ async function hydrerSessionerRaat() {
       groupId: d.groupId ?? null,
       color: d.color,
       label: d.label,
+      egetNavn: d.egetNavn === true,   // #91 (R186): uden den skriver naeste persistSessions maerket som false
       nummer: d.nummer ?? null,
       pid: d.pid ?? null,
+      keepTabs: d.keepTabs === true,   // #95: samme faelde som egetNavn - uden den skriver naeste persistSessions kontakten som false
+      beholdt: d.beholdt === true,   // #95 review: samme faelde
       ...generationFraLager(d),
     });
   }
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  optFaneLukket(tabId);   // #133: den optagne fane er lukket
+  emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
   dialogFaneMistet(tabId, true);
   const lukketAfAgenten = agentLukkedeFaner.delete(tabId);
   debuggerAttached.delete(tabId);
+  netOptagelser.delete(tabId);   // #134: en lukket fanes optagelse (med dens adresser og headere) gemmes ikke
   // MAALT 8/9 (#15): loekken herunder loeb SYNKRONT paa `sessions`. Vaekker eventet en
   // suspenderet service-worker, er kortet tomt, loekken koerer nul gange, og hverken
   // nedlukningen eller fristen bliver sat — porten holdes saa til 4-timers-tomgangen.
@@ -1503,6 +2990,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
       const aabner = session.tilbageTil.aabner;
       session.tilbageTil = null;
       if (!lukketAfAgenten && session.activeTabId === tabId && session.tabIds.has(aabner)) { skiftAktiv(session, aabner); persistSessions(); }
+    }
+    if (session.tabIds.size === 0 && session.beholdt === true) {   // ogsaa en parkeret: den beholder maerket
+      // #95 review: en parkeret eller beholdt session (ingen forbindelse) er slut, naar mennesket lukker dens sidste fane.
+      sessions.delete(port);
+      persistSessions();
+      continue;
     }
     if (session.tabIds.size === 0 && !lukketAfAgenten) {
       // Last tab closed — tell offscreen to terminate the MCP server.
@@ -2684,7 +4177,7 @@ async function debuggerEval(tabId, expression) {
  */
 async function laesVedhaeftedeFiler(tabId, selector) {
   try {
-    const [r] = await chrome.scripting.executeScript({
+    const [r] = await indsproejt({
       target: { tabId },
       func: (sel) => {
         const el = document.querySelector(sel);
@@ -2979,7 +4472,7 @@ async function armerHaendelsesBevis(tabId, type) {
   // hovedramme der ikke kunne armeres, mens én iframe svarede "ingen haendelse", blev doemt
   // `landed:false` - og et falsk NEJ er dyrere end det falske ja vi lige fjernede: agenten
   // gentager handlingen, og en Enter der allerede sendte formularen sender den én gang til.
-  const armet = await chrome.scripting.executeScript({
+  const armet = await indsproejt({
     target: { tabId, allFrames: true },
     injectImmediately: true,
     func: (nyId, haendelser) => {
@@ -2998,7 +4491,7 @@ async function laesHaendelsesBevis(tabId, bevis) {
   const { id, rammer } = bevis;
   let svar;
   try {
-    svar = await chrome.scripting.executeScript({
+    svar = await indsproejt({
       target: { tabId, allFrames: true },
       // Uden den her venter Chrome paa at hver ramme bliver idle. En annonce-ramme der
       // long-poller bliver det aldrig, og saa haenger dommen paa noget der intet har med
@@ -3066,7 +4559,7 @@ async function armerTastBevis(tabId, forventet) {
   // Lytteren sidder paa window i capture for hele fanen, saa skriver brugeren selv mens
   // agenten trykker, overskrives `sidst` og en tast der LANDEDE meldes som ikke-leveret.
   // Nu saettes et flag naar den ventede tast ses, og det kan ikke overskrives igen.
-  const armet = await chrome.scripting.executeScript({
+  const armet = await indsproejt({
     target: { tabId, allFrames: true },   // fokus kan staa i en iframe
     injectImmediately: true,
     func: (nyId, vent) => {
@@ -3089,7 +4582,7 @@ async function laesTastBevis(tabId, bevis, { enhverTast = false } = {}) {
   const { id, rammer } = bevis;
   let svar;
   try {
-    svar = await chrome.scripting.executeScript({
+    svar = await indsproejt({
       target: { tabId, allFrames: true },
       injectImmediately: true,
       func: (minId) => {
@@ -3162,11 +4655,15 @@ function scriptingClickMedDialog(tabId, selector, slut) {
       // Efter elementopslaget, uden await mellem sidste kontrol og den faktiske afsendelse.
       // Et afsluttet kald maa aldrig sende klikket, heller ikke naar opslaget svarer sent.
       if (tjek()) return [];
-      // Historikken foer selve afsendelsen tilhoerer ikke klikket, heller ikke en boks besvaret under opslaget.
-      senesteFoer = dialogTilstand.senesteUbesvaredeBoks;
-      const kald = chrome.scripting.executeScript(options);
-      sendt = true;
-      return kald;
+      // 1.34 (#188): vagten mod udvidelsens egne sider venter paa fanens adresse, saa kontrollen og markeringen flyttes ind i
+      // indsproejt: den koerer LIGE foer selve afsendelsen, stadig uden await imellem.
+      return indsproejt(options, () => {
+        if (tjek()) return false;
+        // Historikken foer selve afsendelsen tilhoerer ikke klikket, heller ikke en boks besvaret under opslaget.
+        senesteFoer = dialogTilstand.senesteUbesvaredeBoks;
+        sendt = true;
+        return true;
+      });
     }).then(
       (svar) => { if (!tjek()) afslut({ svar }); },
       (fejl) => { if (!tjek()) afslut({ afvist: true, fejl }); },
@@ -3174,13 +4671,13 @@ function scriptingClickMedDialog(tabId, selector, slut) {
   });
 }
 
-async function scriptingClick(tabId, selector, sendKlik = (options) => chrome.scripting.executeScript(options)) {
+async function scriptingClick(tabId, selector, sendKlik = (options) => indsproejt(options)) {
   try {
     // R57 (Opus, maalt i Chrome): reserven havde sin egen soegning (foerste eksakte match i en fast liste) og klikkede
     // med el.click(), som ikke rammer-tester - saa den klikkede sidens knap gennem en modal dialogs overlay. Maalet findes
     // nu af klikMaal, samme funktion som debugger-vejen, og et daekket maal klikkes ikke.
     const p = parseSelector(selector);
-    const [maal] = await chrome.scripting.executeScript({
+    const [maal] = await indsproejt({
       target: { tabId }, world: 'MAIN', func: klikMaal,
       args: p.type === 'css' ? [p.selector, null, null, true, false] : [null, p.text, p.tag, true, false],
     });
@@ -3241,7 +4738,7 @@ async function scriptingClick(tabId, selector, sendKlik = (options) => chrome.sc
 // Try executeScript first, fall back to debugger on CSP error
 async function safeExecuteScript(tabId, func, args = [], world = 'MAIN') {
   try {
-    const [result] = await chrome.scripting.executeScript({
+    const [result] = await indsproejt({
       target: { tabId },
       func,
       args,
@@ -3408,8 +4905,13 @@ function ventMaal(sel, tekst, wantTag) {
   // afgoer den SYNLIGE tekst: tekstnoder, hvis eget element kan ses, i dokumentets raekkefoelge.
   const kendt = new Map();
   const vises = (el) => { if (!kendt.has(el)) kendt.set(el, synligt(el)); return kendt.get(el); };
-  const synligTekst = (rod) => {
+  // 1.34-review F3 (19/11): `spor` (valgfrit) er et kort, hvis noegler er de elementer, hvis EGEN synlige tekst skal bruges
+  // bagefter. Gaas en rod igennem med det, faar hvert af dem sin plads i rodens tekst ({ hold, fra, til }). Et elements bidrag
+  // til rodens tekst er det, synligTekst(element) giver alene: samme gennemgang, samme cache (vises), og intet afhaenger af
+  // teksten foer det. Saa er udsnittet den samme tekst, uden at elementets undertrae gaas igennem igen.
+  const synligTekst = (rod, spor) => {
     let ud = '';
+    const hold = spor ? { tekst: '' } : null;
     // R175 (Astra, MAALT i modellen): en TreeWalker over tekst lagde en <select>s etiket EFTER al den oevrige tekst, saa
     // «Sa<select>…</select>ved» blev til «Saved». Traeet gaas nu igennem i tegnet raekkefoelge, og en lukket <select>
     // bidrager paa sin egen plads med det, den viser - adskilt fra naboerne.
@@ -3423,21 +4925,24 @@ function ventMaal(sel, tekst, wantTag) {
     };
     // Et element bidrager efter samme regler, hvad enten det er roden eller et barn. R176 (Astra, MAALT i modellen): en
     // <option label> som SOEGEROD (option:text(...)) fik sin tekst talt - kun et barn fik label-reglen.
+    // 1.34-review F3, Astra 21/11 (MAALT i modellen): et separat bidrag-kald gav ét funktionsniveau mere pr. DOM-niveau, saa et
+    // traee 2.000 bokse dybt sprængte stakken (RangeError), hvor 0f3a248 svarede found:true. Derfor ét niveau: element -> gaa.
     const element = (c) => {
-      if (IKKE_VIST.has(c.nodeName)) return;
-      if (c.nodeName === 'SELECT' && !c.multiple && !(c.size > 1)) {
+      const fra = ud.length;
+      if (IKKE_VIST.has(c.nodeName)) {
+        // intet bidrag
+      } else if (c.nodeName === 'SELECT' && !c.multiple && !(c.size > 1)) {
         // En lukket <select> viser den valgte options etiket - en ikke-tom label, ellers optionens tekst (HTML-standarden).
         const o = c.options && c.options[c.selectedIndex];
         const vist = o ? ((o.getAttribute && o.getAttribute('label')) || o.textContent || '') : '';
         if (vist && vises(c)) ud += '\n' + vist + '\n';
-        return;
-      }
-      if (c.nodeName === 'OPTION' && c.getAttribute && c.getAttribute('label')) {
+      } else if (c.nodeName === 'OPTION' && c.getAttribute && c.getAttribute('label')) {
         // R174 (Astra): i en aaben liste viser en option med label sin label, ikke sin tekst.
         if (vises(c)) ud += '\n' + c.getAttribute('label') + '\n';
-        return;
+      } else {
+        gaa(c, c);
       }
-      gaa(c, c);
+      if (spor && spor.has(c)) spor.set(c, { hold, fra, til: ud.length });
     };
     const gaa = (n, ejer) => {
       for (const c of n.childNodes || []) {
@@ -3448,20 +4953,42 @@ function ventMaal(sel, tekst, wantTag) {
     // Tekst direkte i en shadow root tegnes i vaertens boks.
     if (rod.nodeType === 1) element(rod);
     else gaa(rod, rod.host || null);
+    if (hold) hold.tekst = ud;
     return ud;
   };
   if (tekst != null) {
+    // #84 (review 30/10): a no-break space, a tab or a double space counts as one space, in the page's text and in the
+    // selector - the rule text= follows when it clicks. Like text=, there are two matches. Partial: a line break is not a
+    // space, so a phrase split across two blocks is not found. Exact (18/11, «the same rule there»): an element whose
+    // whole text, with every run of whitespace as one space, is the phrase - so a label broken over two source lines
+    // inside one control is found, as text= finds it when it clicks.
+    const enLinje = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, (m) => (/[\n\r\u2028\u2029]/.test(m) ? '\n' : ' ')) : s);
+    const enRum = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, ' ') : s);
+    const soeg = enLinje(String(tekst));
+    const soegHel = enRum(String(tekst).trim());
+    const hel = (s) => enRum(s.trim()) === soegHel;
+    const harTekst = (s) => enLinje(s).includes(soeg) || hel(s);
     const tag = wantTag ? String(wantTag).toUpperCase() : null;
     const alle = collectAll(document, []);
     const m = alle.filter((el) => (!tag || el.tagName === tag) && !IKKE_VIST.has(el.tagName)
-      && (el.textContent || '').includes(tekst) && vistTekst(el).includes(tekst));
+      && harTekst(el.textContent || '') && harTekst(vistTekst(el)));
     // Uden tag: den synlige tekst i dokumentet og i hver shadow root (tekst over en skyggegraense laeses ikke som én).
     // Med tag: den synlige tekst i hvert element af den slags. R174 (Astra): her filtreredes foerst paa den raa textContent,
     // saa «Sa<span skjult>X</span>ved» blev fundet som text=Saved, men overset som button:text(Saved).
     const roedder = [document, ...alle.filter((el) => el.shadowRoot).map((el) => el.shadowRoot)];
+    // 1.34-review F3 (19/11): den eksakte match gik hver kandidats undertrae igennem igen. Er frasen paa siden men skjult - det
+    // typiske, mens der ventes - er html, body og hver omsluttende boks kandidater, og prisen pr. poll var dybde x side i stedet
+    // for 1 x side. Nu laeses kandidaternes egen synlige tekst ud af roedderne, som alligevel gaas igennem foerst (naar m.some
+    // naas, er de alle gaaet igennem). Et element, rodgennemgangen ikke gaar ind i (optionerne i en lukket <select>, indhold i et
+    // IKKE_VIST-element), gaas igennem alene som foer.
+    const spor = new Map(tag ? [] : m.map((el) => [el, null]));
+    const egenSynligTekst = (el) => {
+      const s = spor.get(el);
+      return s ? s.hold.tekst.slice(s.fra, s.til) : synligTekst(el);
+    };
     const synlig = tag
-      ? alle.some((el) => el.tagName === tag && synligTekst(el).includes(tekst))
-      : roedder.some((rod) => synligTekst(rod).includes(tekst));
+      ? alle.some((el) => el.tagName === tag && harTekst(synligTekst(el)))
+      : roedder.some((rod) => harTekst(synligTekst(rod, spor))) || m.some((el) => hel(egenSynligTekst(el)));
     // Det, der kan ses, findes ogsaa paa siden (R174, Astra: tekst direkte i en shadow root gav synlig:true, paaSiden:false).
     return { synlig, paaSiden: m.length > 0 || synlig };
   }
@@ -3564,6 +5091,39 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
     const all = collectAll(document, []);
     const tag = wantTag ? String(wantTag).toUpperCase() : null;
     const tagOk = (el) => !tag || el.tagName === tag;
+    // MEASURED 2026-10-22 (login.yahoo.com, English UI; demo/text-selector-whitespace): Yahoo writes its labels with a
+    // no-break space before the last word ("Create app password"), so `text=Create app password` found nothing.
+    // Any run of whitespace - no-break spaces, tabs, line breaks, double spaces - now counts as one space, on both
+    // sides. The test before the replace keeps the common case (plain single spaces) from copying every element's text.
+    const enRum = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, ' ') : s);
+    // #84 review (30/10): in the PARTIAL match a line break is not a space. In textContent, a line break from the source
+    // nearly always stands between two blocks (<h3>Delete</h3>\n<p>account settings are kept</p>), and a phrase that only
+    // exists across it would make the block around both a confident click. The exact match still counts it as a space,
+    // so a label broken over two source lines inside one control is found.
+    const enLinje = (s) => (/[^\S ]| {2}/.test(s) ? s.replace(/\s+/g, (m) => (/[\n\r\u2028\u2029]/.test(m) ? '\n' : ' ')) : s);
+    const soeg = enRum(String(tekst).trim());
+    const soegDelvis = enLinje(String(tekst).trim());
+    // MEASURED 2026-10-22 (demo/text-selector-script): the source of a <script> - or <style>, <noscript>, <template> - is
+    // no text on the page, but textContent includes it. A <script> that mentioned a label was picked, and the answer was
+    // "Element found but not visible (0x0)" with tag SCRIPT, when the honest answer was "not found". Such an element is
+    // no candidate, and its source does not count in the text of the elements around it either.
+    const IKKE_TEKST = 'script,style,noscript,template';
+    // #87 review (30/10): and the HTML <title> - the tab's name, never drawn on the page - which browser_wait skips too. By
+    // nodeName, as wait does: an SVG <title> (nodeName "title") names an icon and stays text. An HTML <title> holds only text.
+    const ikkeTekst = (el) => el.nodeName === 'TITLE' || !!(el.matches && el.matches(IKKE_TEKST));
+    // #87 review: the cheap textContent pre-check browser_wait uses. An element whose textContent does not hold the label
+    // cannot show it, so the walk over its text nodes below runs only where the label can be.
+    const kanHolde = (el) => enRum(el.textContent || '').includes(soeg);
+    const tekstAf = (el) => {
+      if (!el.querySelector || !el.querySelector(IKKE_TEKST + ',title')) return el.textContent || '';
+      let ud = '';
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const p = n.parentElement;
+        if (!p || !(p.closest(IKKE_TEKST) || p.nodeName === 'TITLE')) ud += n.data;
+      }
+      return ud;
+    };
     // Map a matched element to the ACTIONABLE control: itself if clickable, else the
     // nearest clickable ancestor (only if its own text isn't much larger than the match,
     // so we don't grab a whole toolbar), else a clickable descendant.
@@ -3575,7 +5135,7 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       // Slet-knap - og slettede med ok:true. Et barn vaelges nu kun, naar teksten staar i det; ellers er maalet elementet
       // med teksten, og en handling inde i det er en daekning.
       const desc = el.querySelector && el.querySelector(CLICKABLE);
-      if (desc && (desc.textContent || '').includes(tekst)) return desc;
+      if (desc && enRum(tekstAf(desc)).includes(soeg)) return desc;
       return el;
     }
     // #70 (sider med skjulte kopier af knapper): `text=Send` stoppede ved en skjult foerste «Send» og meldte
@@ -3587,7 +5147,7 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
     };
     function pick(kandidater, test, kunSynlige) {
-      const matches = kandidater.filter((el) => tagOk(el) && test((el.textContent || '').trim()));
+      const matches = kandidater.filter((el) => tagOk(el) && !ikkeTekst(el) && kanHolde(el) && test(tekstAf(el).trim()));
       if (!matches.length) return null;
       // Prefer the INNERMOST matches (an element that is not an ancestor of another match).
       const inner = matches.filter((el) => !matches.some((o) => o !== el && el.contains && el.contains(o)));
@@ -3601,8 +5161,8 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       // overskriften med ok:true. Foerste gennemgang tager derfor kun synlige KLIKBARE maal; ellers som foer.
       return kunSynlige ? null : toClickable(pool[0]);
     }
-    const eksakt = (t) => t === tekst;
-    const delvis = (t) => t && t.includes(tekst);
+    const eksakt = (t) => enRum(t) === soeg;
+    const delvis = (t) => t && enLinje(t).includes(soegDelvis);
     const dlg = aabenDialog(all);
     const iDlg = dlg ? all.filter((el) => inde(el, dlg)) : null;
     const kaede = (s) => dlg
@@ -4055,6 +5615,45 @@ function parseSelector(selector) {
   return { type: 'css', selector };
 }
 
+// MEASURED 2026-10-22 (login.yahoo.com; demo/invalid-selector): an agent wrote
+// `input[name="appName"], input[placeholder="App name"], text=App name`. That is no CSS selector - the browser throws
+// on it - and no text selector either, since text= is one only as the whole string. fill answered a bare null, click
+// "Element not found" and wait waited out its timeout with found:false: three answers that send the agent looking for
+// an element that is there. The page is asked whether the selector is valid only after a lookup came back empty, so
+// a valid selector costs nothing extra.
+// #85 review (30/10): the check runs in the extension's ISOLATED world through chrome.scripting, not through the
+// debugger in the page's world. It needs no debugger, and the page cannot shape the message: in its own world a page
+// that replaced querySelector could have made its own text the `detail` of our answer.
+function selectorFejl(sel) {
+  try { document.createDocumentFragment().querySelector(sel); return null; } catch (e) { return String((e && e.message) || e); }
+}
+async function ugyldigSelector(tabId, selector) {
+  if (typeof selector !== 'string' || parseSelector(selector).type !== 'css') return null;
+  try {
+    const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: selectorFejl, args: [selector] });
+    return typeof r?.result === 'string' ? r.result : null;
+  } catch {
+    return null;   // the check itself failed: answer as before rather than guess
+  }
+}
+
+function ugyldigSvar(selector, detalje) {
+  const tekstDel = /(^|,)\s*text=|:text\(/.test(selector);
+  return {
+    ok: false, error: 'invalid-selector', selector, detail: detalje,
+    note: tekstDel
+      ? 'text= and tag:text(...) work only as the whole selector, not as one entry in a comma-separated list. ' +
+        'Nothing was looked up. Try each alternative in its own call.'
+      : 'This is not a valid CSS selector, so nothing on the page was looked up.',
+  };
+}
+
+// The answer for a lookup that came back empty: invalid-selector when that is the reason, the caller's answer otherwise.
+async function ikkeFundet(tabId, selector, svar = { ok: false, error: 'Element not found: ' + selector }) {
+  const fejl = await ugyldigSelector(tabId, selector);
+  return fejl ? ugyldigSvar(selector, fejl) : svar;
+}
+
 // R64 (Opus' hop.html, maalt i Chrome 9/10): en header, der bliver position:fixed, naar siden rulles, flyttede alt 140 px op
 // EFTER at maalet var maalt. Koden foer klikkede saa raekken nedenunder med ok:true; maalvagten afviser det sikkert. Er maalet
 // blevet rullet frem, maales det derfor igen, til to maalinger med 100 ms imellem er ens (hoejst tre gange).
@@ -4412,9 +6011,84 @@ async function rensHandlingslog() {
 
 // ── Message Handler — receives commands from offscreen.js ──────────────────
 
+// 1.35 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
+// udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script
+// og resten uden om broen. sender.url baerer dokumentets forespoergsel (offscreen.html?v=...&i=..., se ensureOffscreen), saa
+// der sammenlignes paa protokol, vaert og sti - ikke med ===.
+function erFraEgetOffscreen(sender) {
+  if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false;
+  try {
+    const dok = new URL(String(sender.url));
+    const egen = new URL(chrome.runtime.getURL('offscreen.html'));
+    return dok.protocol === egen.protocol && dok.host === egen.host && dok.pathname === egen.pathname;
+  } catch { return false; }
+}
+
+// 1.35 (#188, del 2b): parringens beskeder (koden, «Remove», statussen) kommer KUN fra popuppen: id'et er udvidelsens eget, der er ingen fane, og
+// adressen er popup.html - sammenlignet paa protokol, vaert og sti, ikke med ===. Hver anden side i udvidelsen og hver indsproejtet funktion
+// i en fane (altid med en fane) afvises, saa en kode aldrig kan komme andetsteds fra end fra det, brugeren selv har indsat.
+function erFraPopup(sender) {
+  if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false;
+  try {
+    const dok = new URL(String(sender.url));
+    const egen = new URL(chrome.runtime.getURL('popup.html'));
+    return dok.protocol === egen.protocol && dok.host === egen.host && dok.pathname === egen.pathname;
+  } catch { return false; }
+}
+
+// Baggrunden sender kun de tre operationer videre, og kun med felter af den rigtige form; broen (offscreen.js) tjekker dem igen.
+function parringsBesked(msg) {
+  if (msg.op === 'status') return { type: 'bmcp_bro_parring', op: 'status' };
+  if (msg.op === 'kode') {
+    if (typeof msg.kode !== 'string' || msg.kode.length > 64) return null;
+    return { type: 'bmcp_bro_parring', op: 'kode', kode: msg.kode, port: Number.isInteger(msg.port) ? msg.port : null };
+  }
+  if (msg.op === 'fjern') {
+    if (typeof msg.server !== 'string' || !/^[0-9a-f]{8}$/.test(msg.server)) return null;
+    return { type: 'bmcp_bro_parring', op: 'fjern', server: msg.server };
+  }
+  return null;
+}
+
+// Parringens maerke paa ikonet: mens en forbindelse venter paa en kode, staar der PAIR. Stop-maerket gaar foer, og antallet vender tilbage, naar
+// ingen venter laengere (ws_status). Review R1c: er en forbindelse BEVIST (antalBevist > 0), vises ingen opfordring paa ikonet - en falsk server
+// kan tilbyde en parring under den aegte servers id, og et PAIR med «paste it» ville goere ham arbejdet; advarslen staar i popuppen.
+let parringVenter = 0;
+let parringsTitelSat = false;
+function malParringsMaerke(antalBevist = 0) {
+  if (parringVenter <= 0 || antalBevist > 0 || pausetNu) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'PAIR' }); chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+    chrome.action.setTitle({ title: 'Agent360 Browser MCP - waiting for a pairing code. Open this popup and paste it.' });
+    parringsTitelSat = true;
+  } catch { /* intet ikon i proever */ }
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'bmcp_parring') {
+    if (!erFraPopup(sender)) {
+      sendResponse({ ok: false, fejl: 'refused' });
+      return;
+    }
+    const ud = parringsBesked(msg);
+    if (!ud) { sendResponse({ ok: false, fejl: 'bad-request' }); return; }
+    (async () => {
+      // Broens dokument skal findes, for at nogen kan svare; er en opbygning i gang, ventes den ud (som ved omdoebning).
+      try { await ensureOffscreen(); } catch (e) { console.warn('[BG] broen kunne ikke bygges for parringen:', e?.message || e); }
+      let svar = null;
+      try { svar = await chrome.runtime.sendMessage(ud); } catch { /* intet dokument lytter */ }
+      sendResponse(svar && typeof svar === 'object' ? svar : { ok: false, fejl: 'no-bridge' });
+    })().catch(() => sendResponse({ ok: false, fejl: 'no-bridge' }));
+    return true;
+  }
+
   // 26/9: parringen er trukket tilbage i 1.30.1 - baggrunden udleverer ingen noegle.
   if (msg.type === 'mcp_command') {
+    if (!erFraEgetOffscreen(sender)) {
+      sendResponse({ __error: 'The command was refused: it did not come from the extension\'s own bridge page.' });
+      return;
+    }
     const port = msg.port;
     // R133 (Astra): kaldets ur starter HER, naar udvidelsen modtager det - foer sessionsgendannelse og adoption.
     const modtaget = Date.now();
@@ -4427,16 +6101,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // Restore sessions from storage (service worker may have restarted), then take over any
     // session orphaned by an unclean disconnect so navigate→click keeps hitting the same tab.
     // R138: et kald fra en lukket forbindelse koerer intet - tjekket efter hver ventetid (gendannelse, adoption), foer sessionen roeres.
+    // «Stop all agents»: staar maerket, roeres hverken sessioner eller faner - heller ikke en adoption.
+    let pause = null;
     const arbejde = restoreSessions()
-      .then(() => adoptOrphanedSession(port, msg.pid, msg.gen).catch(() => null)) // adoption is best-effort, never fatal; R139: it checks the connection itself
+      .then(() => pauseTilstand()).then((p) => { pause = p; })
+      .then(() => (pause ? null : adoptOrphanedSession(port, msg.pid, msg.gen).catch(() => null))) // adoption is best-effort, never fatal; R139: it checks the connection itself
       .then(() => {
         if (fraLukketForbindelse(port, msg.gen)) return { ...LUKKET_SVAR };
+        if (pause) return pauseSvar(pause);
+        // #95 review (30/11, Opus): en session beholdt af BROWSER_MCP_KEEP_TABS ventede paa porten, og den naeste server, der
+        // fik porten - ogsaa en ANDEN chat eller en partition - fik dens faner og logins. Nu: kommer kommandoen fra en anden
+        // klient (anden pid, eller ingen), parkeres den beholdte session uden for porten, urort; den rette klient kan stadig
+        // adoptere den (samme pid, porten ikke levende), og den nye klient faar en frisk session. Samme klient: genoptaget.
+        parkerBeholdtVedFremmed(port, msg.pid);
         // Stempl pid'en ÉT sted, foer dispatch. De fem nedstroems getSession(port)-kald
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
-        getSession(port, msg.pid, msg.gen);
+        // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
+        getSession(port, msg.pid, msg.gen, msg.keepTabs === true);
         return dispatch(port, msg.method, msg.params, modtaget, vagt);
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
+    kommandoStart();   // 28/11: en ventende butiksopdatering genindlaeser kun udvidelsen, naar ingen kommando koerer
+    arbejde.then(kommandoSlut, kommandoSlut);
     if (vagt) {
       const ur = setTimeout(() => {
         vagt.lukket = true;
@@ -4493,14 +6179,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'ws_status') {
     const count = msg.count || (msg.connected ? 1 : 0);
+    parringVenter = Number(msg.venter) || 0;
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+    if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
+    if (malOptagelsesMaerke()) { /* #133: en optagelse koerer: REC, medmindre et spoergsmaal (!) staar */ } else
+    if (malParringsMaerke(count)) { /* en parring venter paa en kode og ingen forbindelse er bevist: PAIR i stedet for antallet */ } else
     if (count > 0) {
       chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+    }
+    if ((parringVenter <= 0 || count > 0) && parringsTitelSat) {
+      parringsTitelSat = false;
+      try { if (!pausetNu) chrome.action.setTitle({ title: '' }); } catch { /* intet ikon i proever */ }
     }
     broensPorte = new Set((msg.ports || []).map(Number));   // R141: synkront, foer lagret skrives
     chrome.storage.local.set({
       mcpConnected: msg.connected,
       mcpCount: count,
+      mcpVenter: parringVenter,   // 1.35 (#188): hvor mange forbindelser venter paa en parringskode (popuppen opdaterer sig paa den)
       mcpPorts: msg.ports || [],
     });
     return;
@@ -4579,7 +6274,24 @@ function renderAskPrompt(spec, replay) {
   const host = document.createElement('div');
   host.id = 'a360-overlay';
   host.dataset.askId = spec.askId;
-  host.style.cssText = 'all:initial';
+  // A zero-size box at the viewport's corner: the card and the dialog inside are position:fixed,
+  // so the host only has to exist. Spelled out, because as a popover (below) the browser's own
+  // [popover] style would otherwise centre it, give it a border and padding, and clip it.
+  host.style.cssText = 'all:initial;display:block;position:fixed;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;overflow:visible';
+  const hostStyle = host.style.cssText;
+  // MEASURED 2026-10-22 (login.yahoo.com, app passwords; test page in temp/ask-user-repro): the
+  // card sat on the page, but Done could not be clicked, and the call ran to its timeout. Three
+  // ways a page shuts the prompt out without touching it, all three measured in Chrome:
+  //  - a modal that marks the rest of the page inert. Yahoo's Ariakit dialog sets
+  //    element.inert = true on every <body> child that is there when it opens - the prompt
+  //    was drawn first, on DOMContentLoaded, and got it too. A click went to the backdrop.
+  //  - a native <dialog> opened with showModal(): everything outside it is inert, with no
+  //    attribute to take off.
+  //  - an element in the top layer (a popover, a modal dialog) is drawn over any z-index.
+  // So the prompt lives in the top layer itself, moves inside the page's open modal dialog (the
+  // only part of the page a modal leaves alive), and takes inert off its own host.
+  const topLayer = typeof host.showPopover === 'function';
+  if (topLayer) host.popover = 'manual';
   const root = host.attachShadow({ mode: 'closed' });
   // Keystrokes in the prompt would still bubble out of the shadow root to the
   // page's document listeners. Stop them at the host.
@@ -4590,6 +6302,10 @@ function renderAskPrompt(spec, replay) {
   style.textContent = `
     @keyframes a360-fade-in { from { opacity: 0; } to { opacity: 1; } }
     @keyframes a360-slide-up { from { opacity: 0; transform: translateY(30px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    /* MEASURED 2026-10-22: a page rule "::backdrop { background: ... }" (sites style their dialogs
+       that way) also tints the backdrop of the prompt's popover, over the whole page. An !important
+       declaration from the shadow tree beats the page's, even the page's own !important. */
+    :host::backdrop { background: transparent !important; }
   `;
   root.appendChild(style);
 
@@ -4647,9 +6363,16 @@ function renderAskPrompt(spec, replay) {
   doneBtn.style.cssText = 'flex:1;padding:10px;background:#3b82f6;color:white;border:none;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500';
   let closed = false;
   let observer = null;
+  let guard = null;
+  let onTopLayerChange = null;
   const close = () => {
     closed = true;
     if (observer) observer.disconnect();
+    if (guard) guard.disconnect();
+    if (onTopLayerChange) {
+      window.removeEventListener('toggle', onTopLayerChange, true);
+      window.removeEventListener('close', onTopLayerChange, true);
+    }
     host.remove();
     reg.delete(spec.askId);
   };
@@ -4672,7 +6395,82 @@ function renderAskPrompt(spec, replay) {
   btnRow.appendChild(skipBtn);
   card.appendChild(btnRow);
   card.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter') answer('done'); });
-  (document.body || document.documentElement).appendChild(host);
+  // The last modal dialog the page has open, in document order. Nested modals are nearly always
+  // opened later and placed later; when they are not, the prompt lands in one that is blocked.
+  // :modal is Chrome 105+. Where the selector is unknown it throws, and an unguarded query would stop the
+  // prompt from being drawn at all - so no page modal is the answer there.
+  const blockingModal = () => {
+    let open;
+    try { open = document.querySelectorAll('dialog:modal'); } catch { return null; }
+    return open.length ? open[open.length - 1] : null;
+  };
+  // Showing the popover again puts it last in the top layer, above whatever the page opened since.
+  // Hiding it moves focus out of a field the user is typing in, so put focus back.
+  const raise = () => {
+    if (!topLayer || closed || !host.isConnected) return;
+    const typing = root.activeElement;
+    try {
+      if (host.matches(':popover-open')) host.hidePopover();
+      host.showPopover();
+    } catch {}
+    if (typing && typing.isConnected && root.activeElement !== typing) typing.focus();
+  };
+  const mount = () => {
+    const parent = blockingModal() || document.body || document.documentElement;
+    if (host.parentNode !== parent) parent.appendChild(host);
+    raise();
+  };
+  mount();
+  // A page that answers every raise by raising its own element again (or a second script doing what this one
+  // does) would make the two loop. Like the two guards below: after 20 re-raises in 2 s the prompt gives up,
+  // and the background is told.
+  let raises = [];
+  const reraise = () => {
+    if (closed) return;
+    const nu = Date.now();
+    raises = raises.filter((t) => nu - t < 2000);
+    raises.push(nu);
+    if (raises.length > 20) {
+      close();
+      send({ type: 'ask_user_lost' });
+      return;
+    }
+    mount();
+  };
+  // The page opened or closed a dialog or a popover. Our own toggles (raise) are not news. Neither is a <details> opening or
+  // closing (it fires toggle too, and never covers the card), nor a popover closing: it uncovers the card. Only a popover
+  // that opens can cover it, and a dialog that opens or closes moves the card in or out. Counting the rest ended the
+  // question with removed_by_page on pages with tooltip popovers or an "Expand all" (1.34 review, 19/11).
+  onTopLayerChange = (e) => {
+    if (closed || e.target === host) return;
+    const t = e.target;
+    if (t && t.nodeName === 'DETAILS') return;
+    if (e.type === 'toggle' && !(t && t.nodeName === 'DIALOG') && e.newState !== 'open') return;
+    reraise();
+  };
+  window.addEventListener('toggle', onTopLayerChange, true);
+  window.addEventListener('close', onTopLayerChange, true);
+  // Take back what a modal does to the rest of the page: inert, and - where inert is missing -
+  // aria-hidden and a style with pointer-events:none. A page that puts it back every time (or a
+  // second script fighting this one) would make the two loop; after 20 in 2 s the prompt gives
+  // up the same way as when the page keeps removing it.
+  let unblocks = [];
+  guard = new MutationObserver(() => {
+    if (closed) return;
+    if (!host.inert && !host.hasAttribute('aria-hidden') && host.style.cssText === hostStyle) return;
+    const nu = Date.now();
+    unblocks = unblocks.filter((t) => nu - t < 2000);
+    unblocks.push(nu);
+    if (unblocks.length > 20) {
+      close();
+      send({ type: 'ask_user_lost' });
+      return;
+    }
+    host.inert = false;
+    host.removeAttribute('aria-hidden');
+    host.style.cssText = hostStyle;
+  });
+  guard.observe(host, { attributes: true, attributeFilter: ['inert', 'aria-hidden', 'style'] });
   // MEASURED 2026-10-08: Chrome's JSON viewer rebuilds <body> by script after
   // DOMContentLoaded, and the prompt went with it - the form had posted to a JSON endpoint.
   // Pages that re-render their whole body do the same. Put the prompt back until it is
@@ -4682,8 +6480,14 @@ function renderAskPrompt(spec, replay) {
   // life of the prompt also stopped a page that only rewrites its body every 300 ms. After the
   // 21st put-back within 2 s the prompt stays gone, and the background is told.
   let reinserts = [];
-  observer = new MutationObserver(() => {
-    if (closed || host.isConnected) return;
+  observer = new MutationObserver((records) => {
+    if (closed) return;
+    if (host.isConnected) {
+      // A dialog's open attribute changed. Chrome before 132 fires no toggle event for a dialog. A <details> has an open
+      // attribute too, and does not count (see onTopLayerChange).
+      if (records.some((r) => r.type === 'attributes' && r.target && r.target.nodeName === 'DIALOG')) reraise();
+      return;
+    }
     const nu = Date.now();
     reinserts = reinserts.filter((t) => nu - t < 2000);
     reinserts.push(nu);
@@ -4692,9 +6496,9 @@ function renderAskPrompt(spec, replay) {
       send({ type: 'ask_user_lost' });
       return;
     }
-    (document.body || document.documentElement).appendChild(host);
+    mount();
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   if (Number.isFinite(spec.deadline)) setTimeout(close, Math.max(0, spec.deadline - Date.now()));
 
   if (!spec.hasFields) {
@@ -4751,7 +6555,7 @@ function renderAskPrompt(spec, replay) {
 }
 
 function drawAskPrompt(ask, replay) {
-  return chrome.scripting.executeScript({
+  return indsproejt({
     target: { tabId: ask.tabId },
     func: renderAskPrompt,
     args: [{ ...ask.spec, position: lastAskPosition }, Boolean(replay)],
@@ -4760,7 +6564,7 @@ function drawAskPrompt(ask, replay) {
 }
 
 function eraseAskPrompt(tabId, askId) {
-  return chrome.scripting.executeScript({
+  return indsproejt({
     target: { tabId },
     func: (id) => {
       const reg = globalThis.__a360Asks;
@@ -4850,26 +6654,32 @@ const OAUTH_DOMAINS = ['accounts.google.com', 'login.microsoftonline.com', 'gith
 // En ny fane hoerer til en session naar den er aabnet FRA en af dens faner (klik paa et
 // link med target=_blank, en OAuth-popup). Det staar i openerTabId. Er der ingen opener,
 // var det brugeren, og saa er den ikke vores.
-let lastCreatedTabId = null;
-// Aabneren huskes PR. FANE. En global "seneste aabner" blev 10/9 (Astra, reproduceret) laant af
-// den forkerte fane, naar to faner blev aabnet mens get_new_tab ventede paa tabs.get.
-const openerForFane = new Map();
-// MAALT 11/9 af Astra (R5 F9), reproduceret: fane 1 aabner en popup og lukkes derefter (typisk
-// "log ind i nyt vindue"). get_new_tab slog aabneren op i sessionens faner NU, hvor 1 var vaek,
-// og svarede not-ours paa sessionens egen popup. Ejeren huskes derfor i det oejeblik fanen
-// oprettes, hvor aabneren stadig staar i sin session.
-const ejerForFane = new Map();
+// 1.35 (#89): `lastCreatedTabId` var den SENESTE fane i hele Chrome, uden forbindelse til agentens klik. Kom sidens fane et oejeblik
+// efter klikket, fik agenten en gammel fane (med ok-lignende felter) eller «Tab no longer exists». Nu huskes nye faner pr. session
+// med det input-nummer, sessionen havde, da fanen blev aabnet; get_new_tab svarer kun med en fane fra sessionens egne faner siden
+// dens sidste input, venter ellers kort og siger no-new-tab-yet. Ejeren afgoeres, mens aabneren stadig staar i sin session
+// (11/9, Astra R5 F9: en popup hvis aabner lukkes bagefter, er stadig sessionens).
+// R184 (Opus, MAALT i selen): noeglet paa sessions-OBJEKTET, ikke porten. Porten overlever sessionen - en anden chat eller partition
+// kan faa den efter en frigivelse og ville saa arve de ikke-afhentede faner, og en adoption flytter sessionen til en ny port, saa
+// chatten mistede sin egen popup. Input-taelleren ligger paa sessionen af samme grund.
+const nyeFaner = new Map();   // fane-id -> { session, input }
+const INPUT_METODER = new Set(['click', 'click_xy', 'double_click', 'press_key', 'execute_script', 'select_option', 'select_frame', 'set_combobox']);
+function erInput(metode) { return INPUT_METODER.has(metode); }
+function noterInput(port) { const s = sessions.get(port); if (s) s.inputNr = (s.inputNr || 0) + 1; }
+// R184 (Opus, LAEST i Chromium tab_strip_model.cc): Cmd+T og plus-knappen arver den AKTIVE fane som aabner. Er agentens fane aktiv,
+// blev brugerens nye fane ellers sessionens. En side kan ikke selv aabne chrome://newtab.
+const erNyFaneSide = (url) => /^(chrome|edge|brave):\/\/(newtab|new-tab-page)\b/i.test(String(url || ''));
 
 chrome.tabs.onCreated.addListener(async (tab) => {
-  lastCreatedTabId = tab.id;
-  openerForFane.set(tab.id, tab.openerTabId ?? null);
-  if (openerForFane.size > 500) openerForFane.delete(openerForFane.keys().next().value);
   let ejer = null;
   if (tab.openerTabId != null) {
     for (const [p, s] of sessions) { if (s.tabIds.has(tab.openerTabId)) { ejer = p; break; } }
   }
-  ejerForFane.set(tab.id, ejer);
-  if (ejerForFane.size > 500) ejerForFane.delete(ejerForFane.keys().next().value);
+  if (ejer != null && !erNyFaneSide(tab.pendingUrl || tab.url)) {
+    const s = sessions.get(ejer);
+    nyeFaner.set(tab.id, { session: s, input: s.inputNr || 0 });
+    if (nyeFaner.size > 500) nyeFaner.delete(nyeFaner.keys().next().value);
+  }
 
   // Auto-claim OAuth popups for the session that opened them
   if (tab.pendingUrl || tab.url) {
@@ -4890,6 +6700,9 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     }
   }
 });
+
+// 1.35 (#89): en lukket ny fane er ikke laengere et svar.
+chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
 // querySelectorDeep: finds elements inside shadow DOMs (Shopify, Salesforce, etc.)
@@ -5676,6 +7489,8 @@ async function setCombobox(tabId, selector, values, opts = {}) {
   }
 
   for (const val of valueList) {
+    // Review 30/11: «Stop all agents» midt i en raekke vaerdier - resten vaelges ikke.
+    if (pausetNu) { results.push({ value: val, ok: false, error: 'paused-by-user', sent: false }); continue; }
     try {
       const inputEl = await resolveElement(tabId, selector);
       if (!inputEl) {
@@ -5824,6 +7639,29 @@ async function setCombobox(tabId, selector, values, opts = {}) {
 }
 
 // ── File Drop Helper (for drop-zones without <input type="file">) ───────────
+
+// #131 (arasmileska, 27/11-2026, 2 af 2 koersler): drop_file og upload_file lagde vaelgeren direkte i document.querySelector.
+// En tekstvaelger («text=Add photo», «button:text(Add photo)») kastede en SyntaxError i siden, og agenten fik kun «Error:
+// Uncaught». Nu findes et tekstmaal med samme finder som browser_click (klikMaal) og maerkes midlertidigt, saa resten af vejen
+// bruger en CSS-vaelger; en ugyldig CSS-vaelger svarer invalid-selector som de andre vaerktoejer.
+// Svar: { css, merke } at bruge, eller { svar } at give agenten (intet er sendt til siden).
+async function filVaelger(tabId, selector, ikkeFundetFejl) {
+  const p = parseSelector(selector);
+  if (p.type === 'text') {
+    const merke = '__bmcp_fil_sel_' + Math.random().toString(36).slice(2, 10);
+    const fundet = await debuggerEval(tabId, `(() => { const el = (${klikMaal})(null, ${JSON.stringify(p.text)}, ${JSON.stringify(p.tag)}, false, true, true);
+      if (!el || typeof el.setAttribute !== 'function') return false; el.setAttribute('data-bmcp-fil-sel', ${JSON.stringify(merke)}); return true; })()`);
+    if (fundet !== true) return { svar: { ok: false, error: ikkeFundetFejl, detail: selector } };
+    return { css: `[data-bmcp-fil-sel="${merke}"]`, merke };
+  }
+  const fejl = await ugyldigSelector(tabId, selector);
+  if (fejl) return { svar: ugyldigSvar(selector, fejl) };
+  return { css: selector, merke: null };
+}
+async function fjernFilMaerke(tabId, v) {
+  if (!v || !v.merke) return;
+  await debuggerEval(tabId, `(() => { const el = document.querySelector(${JSON.stringify(v.css)}); if (el) el.removeAttribute('data-bmcp-fil-sel'); })()`).catch(() => {});
+}
 
 async function dropFileOnTarget(tabId, selector, files) {
   const fileList = Array.isArray(files) ? files : [files];
@@ -6180,7 +8018,7 @@ function inden(loefte, slut, hvad) {
 
 async function maerkFramen(tabId, frameId, maerke, handling, slut = null) {
   try {
-    const [r] = await inden(chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: frameMaerke, args: [handling, maerke] }),
+    const [r] = await inden(indsproejt({ target: { tabId, frameIds: [frameId] }, world: 'ISOLATED', func: frameMaerke, args: [handling, maerke] }),
       slut, 'marking the frame');
     if (!r || (handling === 0 ? typeof r.result !== 'string' : r.result !== true)) throw new Error('no answer from the frame');
     return r.result;
@@ -6308,8 +8146,25 @@ async function findFrameKontekst(tabId, frames, valgt, slut = null) {
 }
 
 async function dispatch(port, method, params, modtaget = Date.now(), vagt = null) {
+  if (erInput(method)) noterInput(port);   // 1.35 (#89): foer kaldet koerer - en fane, det aabner, er «ny» for get_new_tab
   switch (method) {
     case 'navigate': {
+      // Review 30/11: et script paa udvidelsens EGEN side koerer med adgang til dens lager og kunne fjerne «Stop all agents».
+      // 1.34 (#188, F3): kun en ABSOLUT adresse. Teksttjekket herfra (begynder adressen med chrome-extension://<id>) slap en
+      // relativ adresse igennem: `popup.html` loeses af tabs-API'et op til udvidelsens egen side, og `chrome-extension:/<id>/...`
+      // (én skraastreg) begynder ikke med de to skraastreger. Nu afgoer adressens protokol, ikke dens tekst.
+      {
+        let adresse = null;
+        try { adresse = new URL(String(params.url)); } catch { /* ingen basis: en relativ adresse kaster */ }
+        if (!adresse) {
+          return { ok: false, error: 'relative-url', sent: false, requested_url: String(params.url),
+            note: 'browser_navigate takes an absolute address with a scheme, for example https://example.com/page. A relative ' +
+              'address such as popup.html would be resolved against the extension itself. Nothing was sent.' };
+        }
+        if (egenSideAdresse(adresse.href)) {
+          return { ok: false, error: 'own-extension-page', sent: false, requested_url: String(params.url), note: EGEN_SIDE_NOTE };
+        }
+      }
       const session = getSession(port);
       // R73 (Astra, maalt i model): med new_tab og eget_vindue oprettede getSessionTab() stadig en tom about:blank, foer vinduet
       // blev aabnet med adressen - to faner i sessionen. Et eget vindue bruger ikke sessionens fane, saa der hentes ingen.
@@ -6546,7 +8401,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const updated = somSendt ? bevisFane : await chrome.tabs.get(tab.id);
 
       // Check for CAPTCHA after navigation (for a tab created with the address: inside the limit, like the current tab)
-      const captcha = somSendt ? await venteMedFrist(detectCaptcha(tab.id), Math.max(0, navSlut - Date.now())) : await detectCaptcha(tab.id);
+      const captcha = somSendt ? await venteMedFrist(captchaEfterBevis(tab.id, updated), Math.max(0, navSlut - Date.now())) : await detectCaptcha(tab.id);
       const result = { ...(somSendt ? { ok: true } : {}), title: updated.title, url: updated.url, tab_id: tab.id, session: session.label };
       if (captcha === FRIST_UDLOEB) result.captcha_checked = false;
       if (captcha && captcha.found) {
@@ -6650,7 +8505,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       let lastHeight = null, lastPos = null;
       const MAX_ROUNDS = 300; // backstop: a list that never stabilises must not spin forever
 
+      let stoppetAfBruger = false;
       while (seen.size < maxRows && rounds < MAX_ROUNDS) {
+        // Review 30/11: listen blev rullet i op til to minutter efter «Stop all agents». Maerket ses mellem runderne.
+        if (pausetNu) { stoppetAfBruger = true; break; }
         rounds++;
         const r = await safeExecuteScript(tab.id, (rs, cs, keep, medScript) => {
           const rows = Array.from(document.querySelectorAll(rs));
@@ -6769,6 +8627,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         truncated: seen.size >= maxRows,
         scroll_method: metoder.size > 1 ? 'wheel, then script' : [...metoder][0] || (hjul ? 'wheel' : 'script'),
         ...(varSkjult ? { note: SKJULT } : note ? { note } : {}),
+        ...(stoppetAfBruger ? { reached_end: false, stopped_by_user: true,
+          note: 'The user stopped all agents while the list was being read. These are the rows read until then; the list was not read to its end. Do not call again until the user resumes.' } : {}),
       };
     }
 
@@ -6955,7 +8815,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // leaving text-selector clicks unrecoverable when debugger was user-blocked.
       try {
         let el = await resolveElement(tab.id, params.selector);
-        if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+        if (!el) return await ikkeFundet(tab.id, params.selector);
         // Elementet findes, men har ingen udstraekning — at klikke ville ramme (0,0),
         // altsaa et HELT andet element end det der blev bedt om. Sig det i stedet.
         if (el.hidden) {
@@ -7097,11 +8957,19 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
                 note: 'The tab was in the background, so mouse events did not arrive. The click was performed with a script instead.',
               };
             }
+            // MEASURED 2026-10-22 (developer.apple.com expedite-review form; demo/click-background-submit): the script
+            // click submitted the form, but the page showed its spinner a moment after the click, and the fingerprint is
+            // taken in the same instant as the click. The answer was ok:false with an error saying "try again", and the
+            // agent's reflex is to click again - on a form without double-submit protection that sends it twice
+            // (reproduced: two requests). No change at the moment of the click is no proof that nothing happened: it is
+            // the third outcome, as in the debugger-blocked branch above (⛔ not ok:false).
             return {
-              ok: false, method: 'scripting-fallback', tag: r.tag, landed: false, maybe_landed: true, error: e.message,
-              note: 'The tab was in the background, so mouse events did not arrive. A script click was sent, but the click itself ' +
-                    'produced no visible effect: either the page requires a real click, or the click worked without a visible change. Check the page, ' +
-                    'and call browser_switch_tab and click again only if nothing happened.',
+              ok: true, method: 'scripting-fallback', tag: r.tag, landed: null, maybe_landed: true,
+              note: 'The tab was in the background, so mouse events did not arrive and the click was sent with a script. ' +
+                    'The page showed no change at the moment of the click - which is also what a page that reacts a moment ' +
+                    'later looks like (a form that starts a request, a framework that renders after the event), so it is ' +
+                    'unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing ' +
+                    'happened, the page may need a real click - call browser_switch_tab and click once more.',
             };
           }
         }
@@ -7171,6 +9039,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // svarede ok:true. To regler: er vaerdien der allerede efter en frist, er vi faerdige;
         // og efter reserveloesningen laeses feltet igen, saa en fordobling ses i stedet for
         // at blive meldt som succes.
+        // An invalid selector made both paths throw, and the answer was a bare null (2026-10-22, see ugyldigSelector).
+        if (!erCdpFrist(e)) {
+          const fejl = await ugyldigSelector(tab.id, parsed.selector);
+          if (fejl) return ugyldigSvar(parsed.selector, fejl);
+        }
         const laesFelt = async () => {
           const r = await safeExecuteScript(tab.id, (sel) => {
             const el = document.querySelector(sel);
@@ -7205,7 +9078,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         }, [parsed.selector, params.value]);
         if (scriptResult.cspBlocked) return { ok: false, error: e.message, method: 'debugger' };
         if (scriptResult.result?.blocked) return fieldBlockedAnswer(scriptResult.result.blocked, 'fallback');
-        if (!scriptResult.result?.ok) return scriptResult.result;
+        // Never a bare null: a fallback that threw has no result at all.
+        if (!scriptResult.result?.ok) {
+          return scriptResult.result || { ok: false, error: 'fill failed on both paths: ' + (e?.message || e), method: 'fallback' };
+        }
         await new Promise((r) => setTimeout(r, 300));
         const endelig = await laesFelt();
         // Kun to sluttilstande er fejl. FORDOBLET: et forsinket Input.insertText landede efter
@@ -7267,8 +9143,16 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, error: 'date must be ISO format YYYY-MM-DD, got: ' + params.date };
       }
 
-      const info = await getDateInputInfo(tab.id, params.selector);
-      if (!info.found) return { ok: false, error: 'Element not found: ' + params.selector };
+      // An invalid selector made the lookup itself throw, and the answer was a bare "Uncaught" (2026-10-22).
+      let info;
+      try {
+        info = await getDateInputInfo(tab.id, params.selector);
+      } catch (e) {
+        const fejl = await ugyldigSelector(tab.id, params.selector);
+        if (fejl) return ugyldigSvar(params.selector, fejl);
+        throw e;
+      }
+      if (!info.found) return await ikkeFundet(tab.id, params.selector);
 
       const tried = [];
       const iso = params.date;
@@ -7412,7 +9296,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const files = Array.isArray(params.files) ? params.files
                   : [params.files || params.file || params.file_path].filter(Boolean);
       if (!files[0]) return { ok: false, error: 'files or file required' };
-      return await dropFileOnTarget(tab.id, params.selector || 'body', files);
+      const v = await filVaelger(tab.id, params.selector || 'body', 'trigger-not-found');   // #131
+      if (v.svar) return v.svar;
+      try { return await dropFileOnTarget(tab.id, v.css, files); } finally { await fjernFilMaerke(tab.id, v); }
     }
 
     case 'wait': {
@@ -7432,6 +9318,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const p = parseSelector(sel);
       const start = Date.now();
       let sidst = null;
+      // #85 (review 30/10, redone on the 1.33 loop): a selector that is not valid CSS made every poll throw, and wait ran
+      // its whole timeout to found:false. ventMaal answers every valid selector, so only a poll with no answer is checked,
+      // and only once.
+      let geprueft = false;
       while (Date.now() - start < timeout) {
         // Text-based selectors use debugger directly
         let r, method;
@@ -7441,9 +9331,20 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         } else {
           const scriptResult = await safeExecuteScript(tab.id, ventMaal, [p.selector, null, null]);
           if (scriptResult.cspBlocked) {
-            r = await debuggerEval(tab.id, `(${ventMaal})(${JSON.stringify(p.selector)}, null, null)`);
+            try {
+              r = await debuggerEval(tab.id, `(${ventMaal})(${JSON.stringify(p.selector)}, null, null)`);
+            } catch (e) {
+              const fejl = await ugyldigSelector(tab.id, p.selector);
+              if (fejl) return { found: false, ...ugyldigSvar(p.selector, fejl) };
+              throw e;
+            }
             method = 'debugger';
           } else r = scriptResult.result;
+          if (!r && !geprueft) {
+            geprueft = true;
+            const fejl = await ugyldigSelector(tab.id, p.selector);
+            if (fejl) return { found: false, ...ugyldigSvar(p.selector, fejl) };
+          }
         }
         if (r) sidst = r;
         if (r && (kunPaaSiden ? r.paaSiden : r.synlig)) {
@@ -7564,7 +9465,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // Scroll to element
       if (params.selector) {
         const el = await resolveElement(tab.id, params.selector);
-        if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+        if (!el) return await ikkeFundet(tab.id, params.selector);
         return { ok: true, scrolled_to: params.selector };
       }
       // Scroll by pixels using CDP mouseWheel — split into smaller steps so IntersectionObservers fire.
@@ -7716,7 +9617,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       let el = await resolveElement(tab.id, params.selector);
-      if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+      if (!el) return await ikkeFundet(tab.id, params.selector);
       if (el.covered) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
       await debuggerAttach(tab.id);
       const { x, y } = el;
@@ -7749,7 +9650,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       let el = await resolveElement(tab.id, params.selector);
-      if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+      if (!el) return await ikkeFundet(tab.id, params.selector);
       // R66 (Opus, maalt i Chrome): et hoejreklik klikker ikke en kontrol inde i maalet - contextmenu bobler gennem maalet.
       if (el.covered && !el.covered.inside) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
       await debuggerAttach(tab.id);
@@ -7818,9 +9719,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R109 (Opus 2e): en kendt, aaben boks kan ikke besvares af vaerktoejerne efter frakoblingen (Chrome viser den ikke
       // til en ny debugger, maalt F7) - svaret siger det.
       const kendtBoks = dialogFaner.get(tab.id)?.boks || null;
+      optFrakoblet(tab.id);   // #133 (review F3): en optagelse af fanen slutter (debugger-detached), som beskrivelsen siger
       try { await chrome.debugger.detach({ tabId: tab.id }); } catch {}
       // R108 (Astra 4): Chrome sender intet onDetach for vores egen frakobling, saa dialogtilstanden ugyldiggoeres her.
       debuggerAttached.delete(tab.id);
+      netAfbryd(tab.id, 'the debugger was reattached');   // #134: Network er slukket med den gamle forbindelse
+      emuFrakoblet(tab.id);   // #132: saettes paa igen af tilkoblingen lige herunder
       dialogFaneMistet(tab.id, false);
       await new Promise(r => setTimeout(r, 150));
       await debuggerAttach(tab.id);
@@ -7834,7 +9738,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       let el = await resolveElement(tab.id, params.selector);
-      if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+      if (!el) return await ikkeFundet(tab.id, params.selector);
       // R66 (Opus, maalt i Chrome): hover klikker ikke en kontrol inde i maalet (en menu-li med sit link, et kort med et
       // billedlink) - mouseover og :hover gaelder ogsaa maalet. Kun noget foran maalet er en daekning.
       if (el.covered && !el.covered.inside) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
@@ -8211,6 +10115,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const budgetSlut = Date.now() + netFrister.budgetMs;
 
       await debuggerAttach(tab.id);
+      netVenter.set(tab.id, (netVenter.get(tab.id) || 0) + 1);   // #134: en optagelse, der udloeber imens, slukker ikke Network under os
       try {
         await cdpSend(tab.id, 'Network.enable', {});
 
@@ -8242,17 +10147,31 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
                     bodyUr = setTimeout(() => ok(null), bodyFrist);
                   }),
                 ]).finally(() => clearTimeout(bodyUr)).then(bodyResult => {
+                  // 1.35 (#134, to reviews): svaret renses som i browser_network. Det er dette vaerktoej, der kaldes efter hvert
+                  // klik, saa det er her, en token i et svar ellers havner i samtalen ved et uheld.
+                  let body = null, bodyNote;
+                  if (typeof bodyResult?.body === 'string' && bodyResult.body) {
+                    // Binaert indhold vises ikke (det kan ikke renses: base64 af {"access_token":…} ville komme raat ud), som i browser_network.
+                    if (bodyResult.base64Encoded) bodyNote = `Binary content (${bodyResult.body.length} base64 characters), not shown.`;
+                    else {
+                      const renset = netRensTekst(bodyResult.body, eventParams.response?.mimeType || '', status);
+                      if (renset.forStor) bodyNote = `The body is ${renset.forStor} characters, more than this tool reads (${NET_LOFT.bodyRaaMaks}); it is not shown.`;
+                      else body = renset.tekst.substring(0, 5000) || null;
+                    }
+                  }
                   resolve({
                     ok: true,
-                    url,
+                    url: netRensUrl(url),
                     status,
                     method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
-                    body: bodyResult?.body?.substring(0, 5000) || null,
+                    body,
+                    ...(bodyNote ? { body_note: bodyNote } : {}),
+                    note: 'Secret-looking values in the URL and the body are shown as REDACTED (the same rules as browser_network: by name and shape).',
                   });
                 }).catch(() => {
                   resolve({
                     ok: true,
-                    url,
+                    url: netRensUrl(url),
                     status,
                     method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
                     body: null,
@@ -8264,11 +10183,183 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           chrome.debugger.onEvent.addListener(listener);
         });
 
-        await cdpSend(tab.id, 'Network.disable', {});
+        // #134: koerer browser_network paa fanen, lever dens optagelse af Network-domaenet - det slukkes ikke her.
+        if (!netIBrug(tab.id) && netVenter.get(tab.id) === 1) await cdpSend(tab.id, 'Network.disable', {});
         return result;
       } finally {
+        const tilbage = (netVenter.get(tab.id) || 1) - 1;
+        if (tilbage > 0) netVenter.set(tab.id, tilbage); else netVenter.delete(tab.id);
         await debuggerDetach(tab.id);
       }
+    }
+
+    case 'emulate': {
+      // #132 (1.35): se emuleringsblokken ved EMU_FORVALG. Kun sessionens egen fane.
+      await emuleringKlar;
+      const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
+      const session = getSession(port);
+      const ingenParametre = !['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'].some((k) => params[k] != null);
+      if (params.reset != null && typeof params.reset !== 'boolean') return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset is true or false.' };
+      if (params.reset === true || ingenParametre) {
+        // Status og nulstilling slaar ikke fanen op (det kan oprette en tom fane): de gaelder sessionens aktive fane, som den er
+        // - og er der ingen aktiv fane, alle sessionens faner med en emulering.
+        const tabId = session.activeTabId != null && session.tabIds.has(session.activeTabId) ? session.activeTabId : null;
+        const andre = tabId != null ? [] : [...session.tabIds].filter((id) => emulering.has(id));
+        if (params.reset === true) {
+          if (!ingenParametre) return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset: true stands alone: call once to clear, then again with the new emulation.' };
+          if (tabId == null) {
+            for (const id of andre) await emuRyd(id, true, true);
+            return { ok: true, tab_id: null, emulating: null, was_emulating: andre.length > 0, ...(andre.length ? { cleared_tabs: andre } : {}),
+              note: andre.length ? `No tab is active; the emulation was cleared on tab ${andre.join(' and ')}.` : 'This session has no active tab, and none of its tabs was being emulated.' };
+          }
+          const havde = await emuRyd(tabId, true, true);
+          return { ok: true, tab_id: tabId, emulating: null, was_emulating: havde,
+            note: havde ? 'The emulation was cleared: the tab shows the page at its own size again.' : 'Nothing was being emulated on this tab.' };
+        }
+        if (tabId == null) {
+          return { ok: true, tab_id: null, emulating: null, ...(andre.length ? { emulating_tabs: andre.map((id) => ({ tab_id: id, emulating: emuUd(emulering.get(id)) })) } : {}),
+            note: andre.length ? `No tab is active; tab ${andre.join(' and ')} of this session ${andre.length > 1 ? 'are' : 'is'} emulated (emulating_tabs).` : 'This session has no active tab, and none of its tabs is being emulated.' };
+        }
+        const nu = emuUd(emulering.get(tabId));
+        return { ok: true, tab_id: tabId, emulating: nu, note: !nu ? 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.'
+          : nu.applied === false ? 'This tab has an emulation, but it is not on right now (Chrome detached the debugger, or putting it back did not finish). It is put back by the next tool that uses the debugger on this tab (browser_navigate, browser_screenshot, browser_click …). ' + SLUT
+            : 'This tab is being emulated. ' + SLUT };
+      }
+      const laest = emuLaes(params);
+      if (laest.fejl) return laest.fejl;
+      // Taellingerne laeses FOER fanen og debuggeren: trykkes Stop, eller slutter forbindelsen, mens vi venter paa dem, saettes intet.
+      const genFoer = emuRydGen, sessGenFoer = session.emuRydGen || 0;
+      const tab = await getSessionTab(port, false);
+      if (dialogFaner.get(tab.id)?.boks) {
+        return { ok: false, error: 'dialog-open', tab_id: tab.id, note: 'A JavaScript dialog is open on this tab, and the emulation was not changed. Answer it with browser_handle_dialog first.' };
+      }
+      await debuggerAttach(tab.id);
+      const ind = { ...laest.ind, applied: true };
+      const RYDDET = { ok: false, error: 'emulation-cleared', tab_id: tab.id,
+        note: 'The emulation was cleared while this call was running (the user stopped all agents, or the connection ended), so this one was not kept and nothing is being emulated by it.' };
+      const udfald = await emuKoe(tab.id, async () => {
+        if (pausetNu || emuRydGen !== genFoer || (session.emuRydGen || 0) !== sessGenFoer) return { ryddet: true };
+        // Tilstanden saettes FOER kaldene til Chrome: rydder Stop eller forbindelsens slut den imens, ser vi det bagefter - og
+        // deres nulstilling staar i koeen efter os, saa den vinder i Chrome.
+        emulering.set(tab.id, ind);
+        emuGem();
+        try {
+          await emuAnvend(tab.id, ind);
+        } catch (e) {
+          // Halvt sat er vaerre end ikke sat: er tilstanden stadig vores, nulstilles den (et nyere kald kan ikke vaere kommet imellem).
+          if (emulering.get(tab.id) === ind) { emulering.delete(tab.id); emuGem(); await emuNulstil(tab.id); }
+          return { fejl: e };
+        }
+        return { beholdt: emulering.get(tab.id) === ind };
+      });
+      if (udfald.ryddet) return { ...RYDDET, emulating: null };
+      if (udfald.fejl) {
+        return { ok: false, error: 'emulation-failed', tab_id: tab.id, emulating: null, detail: String(udfald.fejl?.message || udfald.fejl).slice(0, 200),
+          note: 'Chrome did not accept the emulation, and it was cleared again. Nothing is being emulated on this tab.' };
+      }
+      if (!udfald.beholdt) return { ...RYDDET, emulating: emuUd(emulering.get(tab.id)) };
+      return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
+        note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
+          (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
+          ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
+    }
+
+    case 'recording': {
+      // #133 browser_recording. Serveren svarer selv paa status; her kommer start og stop (ogsaa et stop, serveren sender, naar den
+      // selv har afsluttet: disk, loft, data).
+      if (params.action === 'start') return await optagelseStart(port, params);
+      if (params.action === 'stop') return await optagelseStop(params);
+      return { ok: false, error: 'invalid-action', sent: false, note: 'action must be "start" or "stop".' };
+    }
+
+    case 'pdf': {
+      // 1.35: gem siden som PDF - det, «Print → Save as PDF» giver, uden dialogen. Udvidelsen kan ikke skrive filer; den
+      // sender dataene, og SERVEREN skriver dem, efter samme regler som skaermbilledets sti (arbejdsmappen, ingen links,
+      // intet overskrives uden overwrite). Stien er tjekket, foer kaldet naar hertil.
+      // P5 (delta-review 30/11): staar den aktive fane paa chrome://, afvises det med dens egen adresse - uden om fane-opslaget,
+      // som ellers ville oprette en tom fane og svare om den.
+      const sess = getSession(port);
+      if (sess.activeTabId != null && sess.tabIds.has(sess.activeTabId)) {
+        const aktiv = await chrome.tabs.get(sess.activeTabId).catch(() => null);
+        if (aktiv && !/^(https?|file|data|blob):/i.test(aktiv.url || '')) throw new Error(`Cannot save ${String(aktiv.url || '').split(':')[0] || 'this'}: pages as PDF — navigate to a real page first`);
+      }
+      const tab = await getSessionTab(port, false);
+      // Kun rigtige sider: ikke Chromes egne, ikke udvidelsers (heller ikke vores egen), ikke kildevisning.
+      if (!/^(https?|file|data|blob):/i.test(tab.url)) {
+        throw new Error(`Cannot save ${tab.url.split(':')[0]}: pages as PDF — navigate to a real page first`);
+      }
+      // En aaben JavaScript-boks holder siden fast: Chrome ville lade udskriften vente, til fristen loeb ud.
+      if (dialogFaner.get(tab.id)?.boks) {
+        return { ok: false, error: 'dialog-open', tab_id: tab.id, note: 'A JavaScript dialog is open on this tab, and no PDF was made. Answer it with browser_handle_dialog first.' };
+      }
+      const formatNavn = typeof params.format === 'string' ? params.format.toLowerCase() : params.format == null ? 'a4' : null;
+      const papir = formatNavn != null && Object.hasOwn(PDF_PAPIR, formatNavn) ? PDF_PAPIR[formatNavn] : null;
+      if (!papir) return { ok: false, error: 'invalid-format', format: String(params.format).slice(0, 20), note: 'format is "A4", "Letter", "Legal" or "A3".' };
+      const skala = params.scale == null ? 1 : params.scale;
+      if (typeof skala !== 'number' || !(skala >= 0.1 && skala <= 2)) return { ok: false, error: 'invalid-scale', note: 'scale is a number from 0.1 to 2 (default 1).' };
+      const sider = params.page_ranges == null ? '' : String(params.page_ranges).trim();
+      // Det, Chrome selv tager: 3 · 1-3 · 2- (til sidste side) · -4 (fra foerste) - adskilt af komma, hoejst 20 omraader.
+      const OMRAADE = '(?:\\d{1,4}\\s*-\\s*\\d{0,4}|-\\s*\\d{1,4}|\\d{1,4})';
+      if (sider && !new RegExp(`^${OMRAADE}(?:\\s*,\\s*${OMRAADE}){0,19}$`).test(sider)) {
+        return { ok: false, error: 'invalid-page-ranges', note: 'page_ranges looks like "1-3", "2-" or "1, 4-6" (at most 20 ranges).' };
+      }
+      const liggende = params.landscape === true;
+      const cdp = { printBackground: params.print_background !== false, landscape: liggende, scale: skala,
+        paperWidth: papir[0], paperHeight: papir[1], preferCSSPageSize: params.prefer_css_page_size === true, transferMode: 'ReturnAsBase64' };
+      if (sider) cdp.pageRanges = sider.replace(/\s+/g, '');
+      const FOR_SENT = { ok: false, error: 'pdf-timeout', note: `Chrome did not finish the PDF within ${PDF_LOFT.fristMs / 1000} s, and nothing was saved. A very long page can take longer: try page_ranges.` };
+      let ur;
+      const svar = await Promise.race([
+        cdpSend(tab.id, 'Page.printToPDF', cdp).then((r) => ({ r }), (e) => ({ e })),
+        new Promise((ok) => { ur = setTimeout(() => ok({ frist: true }), PDF_LOFT.fristMs + 500); }),   // reserven, hvis kaldets egen frist ikke faldt
+      ]).finally(() => clearTimeout(ur));
+      if (svar.frist || (svar.e && erCdpFrist(svar.e))) return FOR_SENT;
+      if (svar.e) {
+        const besked = String(svar.e?.message || svar.e).slice(0, 300);
+        // Chrome svarer «Page range exceeds page count», naar siderne ikke findes - det er agentens input, ikke en fejl i Chrome.
+        if (/page range/i.test(besked)) return { ok: false, error: 'invalid-page-ranges', note: `Chrome refused the page ranges (${besked}), and nothing was saved.` };
+        return { ok: false, error: 'pdf-failed', detail: besked, note: 'Chrome could not make a PDF of this page, and nothing was saved.' };
+      }
+      const data = typeof svar.r?.data === 'string' ? svar.r.data : '';
+      if (!data) return { ok: false, error: 'pdf-failed', detail: 'Chrome answered without data', note: 'Chrome could not make a PDF of this page, and nothing was saved.' };
+      if (data.length > PDF_LOFT.maksBase64) {
+        return { ok: false, error: 'pdf-too-large', bytes: Math.floor(data.length * 3 / 4),
+          note: `The PDF is about ${Math.round(data.length * 3 / 4 / 1048576)} MB, more than this tool carries (${Math.round(PDF_LOFT.maksBase64 * 3 / 4 / 1048576)} MB), and nothing was saved. Save fewer pages with page_ranges, or pass print_background: false.` };
+      }
+      return { ok: true, pdf: data, bytes: Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0),
+        url: tab.url, title: String(tab.title || '').slice(0, 200), format: formatNavn === 'a4' ? 'A4' : formatNavn === 'a3' ? 'A3' : formatNavn[0].toUpperCase() + formatNavn.slice(1), landscape: liggende };
+    }
+
+    case 'network': {
+      // #134 (1.35): se netvaerksblokken ved netvaerkFrister.
+      const ejer = getSession(port);   // sessionens objekt foelger med ved en adoption; porten goer ikke
+      const handling = params.action;
+      if (handling === 'start') {
+        const tab = await getSessionTab(port);   // sessionens egen, aktive fane - som de andre vaerktoejer
+        if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+        return await netStart(tab.id, ejer);
+      }
+      if (handling !== 'read' && handling !== 'stop') {
+        return { ok: false, error: 'invalid-action', action: handling == null ? null : String(handling).slice(0, 40), note: 'action is "start", "read" or "stop".' };
+      }
+      // read og stop slaar optagelsen op, ikke fanen: det sete skal kunne laeses, ogsaa naar fanen er lukket eller endt paa
+      // en chrome://-side - og et opslag maa ikke oprette en tom fane (getSessionTab goer det, naar den aktive er chrome://).
+      const tabIdOensket = params.tab_id == null || params.tab_id === '' ? null : Number(params.tab_id);
+      if (tabIdOensket != null && !Number.isInteger(tabIdOensket)) {
+        return { ok: false, error: 'invalid-tab-id', note: 'tab_id is the number that action "start" answered with.' };
+      }
+      netRydGamle();
+      const { fundet, egne } = netFind(ejer, ejer.activeTabId, tabIdOensket);
+      if (fundet) return handling === 'read' ? await netLaes(fundet[0], params, ejer) : await netStop(fundet[0], ejer);
+      const egneIds = egne.map(([id]) => id);
+      if (handling === 'stop') {
+        return { ok: true, capturing: false, tab_id: tabIdOensket ?? ejer.activeTabId ?? null, was_capturing: false,
+          note: 'Nothing was being captured on this tab.' + (egneIds.length ? ` Your captures are on tab ${egneIds.join(' and ')}: pass tab_id to stop one.` : '') };
+      }
+      return { ok: false, error: 'not-capturing', tab_id: tabIdOensket ?? ejer.activeTabId ?? null,
+        note: 'Nothing is being captured on this tab. Call action "start" before the action whose requests you want to see' +
+          ' (a capture also ends when the extension restarts, or when it has not been read for 10 minutes).' +
+          (egneIds.length ? ` Your captures are on tab ${egneIds.join(' and ')}: pass tab_id to read one.` : '') };
     }
 
     case 'fetch': {
@@ -8296,11 +10387,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'list_tabs': {
       // Return only this session's tabs
       const session = getSession(port);
+      await emuleringKlar;
       const tabs = [];
       for (const tabId of session.tabIds) {
         try {
           const tab = await chrome.tabs.get(tabId);
-          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active });
+          const emu = emuUd(emulering.get(tab.id));   // #132: saa agenten kan se, at fanen stadig vises som en telefon
+          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(emu ? { emulating: emu } : {}) });
         } catch {
           session.tabIds.delete(tabId);
         }
@@ -8640,20 +10733,23 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         let timer;
         finish = (result) => {
           if (!pendingAsks.has(askId)) return;
+          // #133 (review F2): en optagelse af fanen holder pause, til prompten er fjernet (done og skip fjerner den selv paa siden).
+          optAskLukket(tab.id, result.action !== 'done' && result.action !== 'skip' ? eraseAskPrompt(tab.id, askId) : null);
           pendingAsks.delete(askId);
           clearTimeout(timer);
-          if (result.action !== 'done' && result.action !== 'skip') eraseAskPrompt(tab.id, askId);
           // Restore badge
-          const count = sessions.size;
+          const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
           chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+          malPauseMaerke() || malOptagelsesMaerke();   // #133: REC vender tilbage, naar spoergsmaalet er besvaret
           notifKlar.then(() => chrome.notifications.clear(notifId)).catch(() => {});
           resolve(result);
         };
         timer = setTimeout(() => finish({ acknowledged: false, action: 'timeout', values: {} }), timeout);
       });
-      const ask = { tabId: tab.id, spec, finish, origin };
+      const ask = { tabId: tab.id, spec, finish, origin, startet: Date.now() };   // #133: startet - optagelsens pause regnes herfra
       pendingAsks.set(askId, ask);
+      optAskSkiftede(tab.id);   // #133 (review F2): en fangst i luften nu kasseres
 
       try {
         await drawAskPrompt(ask, false);
@@ -8726,31 +10822,93 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     }
 
     case 'get_new_tab': {
-      if (!lastCreatedTabId) return { error: 'No new tab detected' };
-      try {
-        const tab = await chrome.tabs.get(lastCreatedTabId);
-        // Kun faner der er aabnet FRA en af sessionens egne faner. Uden det her overtog
-        // agenten enhver fane brugeren selv havde aabnet — se kommentaren ved onCreated.
-        const session = getSession(port);
-        const opener = tab.openerTabId ?? openerForFane.get(tab.id) ?? null;
-        // Aabneren i sessionen NU, eller sessionen der ejede aabneren da fanen blev oprettet
-        // (aabneren kan vaere lukket siden - se ejerForFane ved onCreated).
-        const voresNu = opener != null && session.tabIds.has(opener);
-        const voresDaDenBlevAabnet = opener != null && ejerForFane.get(tab.id) === port;
-        if (!voresNu && !voresDaDenBlevAabnet) {
-          return {
-            error: 'not-ours',
-            hint: 'The most recent new tab was not opened from one of your own tabs, so it ' +
-                  'belongs to the user. Use browser_navigate(new_tab: true) if you need to ' +
-                  'open a new tab.',
-            tab_id: tab.id,
-          };
-        }
-        await addTabToSession(port, tab.id);
+      // 1.35 (#89): se nyeFaner ved onCreated. Kun faner aabnet fra sessionens egne faner, og - uden tab_id - kun siden dens sidste
+      // input. Brugerens faner og andre sessioners kommer aldrig i betragtning, saa der er intet not-ours-svar med et fremmed fane-id.
+      const vent = Math.min(Math.max(Number(params.wait_ms ?? 3000) || 0, 0), 10000);
+      const session = getSession(port);
+      const giv = async (id) => {
+        let tab;
+        try { tab = await chrome.tabs.get(id); } catch { nyeFaner.delete(id); return null; }
+        await addTabToSession(port, id);
+        nyeFaner.delete(id);
         return { id: tab.id, url: tab.url, title: tab.title };
-      } catch {
-        return { error: 'Tab no longer exists' };
+      };
+      if (params.tab_id != null) {
+        const e = nyeFaner.get(params.tab_id);
+        if (!e || e.session !== session) {
+          return { error: 'not-a-new-tab-of-yours', note: 'Only a tab that one of your own tabs opened, that is still open and has not been ' +
+            'handed to you yet, can be chosen here. A tab the user opened is theirs. Use browser_navigate(new_tab: true) to open one.' };
+        }
+        const svar = await giv(params.tab_id);
+        if (svar) return svar;
+        return { error: 'tab-closed', tab_id: params.tab_id, note: 'That tab closed before it could be handed to you. ' +
+          'Call browser_get_new_tab without tab_id to see the tabs that are still open.' };
       }
+      const sidenInput = () => {
+        const nr = session.inputNr || 0;
+        let id = null;
+        for (const [t, e] of nyeFaner) if (e.session === session && e.input === nr) id = t;   // den nyeste
+        return id;
+      };
+      const slut = Date.now() + vent;
+      for (;;) {
+        const id = sidenInput();
+        if (id != null) { const svar = await giv(id); if (svar) return svar; continue; }
+        if (Date.now() >= slut) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const tidligere = [];
+      for (const [t, e] of [...nyeFaner]) {
+        if (e.session !== session) continue;
+        try { const tab = await chrome.tabs.get(t); tidligere.push({ id: tab.id, url: tab.url, title: tab.title }); }
+        catch { nyeFaner.delete(t); }
+      }
+      return {
+        error: 'no-new-tab-yet', waited_ms: vent, earlier_new_tabs: tidligere.slice(-5),
+        note: 'No tab has opened from your tabs since your last click, key press, script or list choice. If the page opens ' +
+          'it a moment later, call again (wait_ms waits up to 10 s). A popup blocker can stop a tab when the click went ' +
+          'through a script. earlier_new_tabs are tabs your tabs opened before that; pass one as tab_id if it is the one you meant.',
+      };
+    }
+
+    case 'set_group_label': {
+      // #91 (1.35): agenten navngiver sin fanegruppe, saa brugeren kan se hvilken gruppe der hoerer til hvilken opgave. Navnet staar
+      // paa sessionen (som gruppen tegnes ud fra), og maerket egetNavn faar gendannelsen til at beholde det. Tomt navn = standard.
+      const session = getSession(port);
+      const farve = params.color == null || params.color === '' ? null : String(params.color).toLowerCase();
+      if (farve != null && !GRUPPE_FARVER.includes(farve)) {
+        return { ok: false, error: 'bad-color', colors: GRUPPE_FARVER, note: 'Chrome tab groups only have these colours. Nothing was changed.' };
+      }
+      // R186: formattegn (retningsskift, nulbredde) fjernes, styretegn og blanktegn bliver ét mellemrum, og der klippes efter 30 TEGN -
+      // ikke 30 UTF-16-enheder, saa en emoji aldrig deles midt over.
+      const renset = Array.from(String(params.label ?? '').replace(/[\p{Cf}\p{Cs}]+/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, 30).join('').trim();
+      const standardform = /^claude\s*\d+$/i.test(renset);
+      // R186: «Claude N» er standardnavnene, brugeren skelner sessionerne paa - et eget navn maa ikke ligne en anden sessions.
+      if (standardform && renset.replace(/\s+/g, '').toLowerCase() !== `claude${session.nummer}`) {
+        return { ok: false, error: 'reserved-label', note: '"Claude N" is how the user tells sessions apart. Name the group after the task, ' +
+          'or send an empty label to get your own default back. Nothing was changed.' };
+      }
+      // R187: sessionens eget «Claude N» er standardnavnet, ikke et eget navn. Gemt som eget navn gendannes det ordret, ogsaa naar
+      // gendannelsen giver sessionen et andet nummer - og saa hedder to grupper «Claude 1» i samme farve igen (22/8).
+      const navn = standardform ? '' : renset;
+      if (navn) {
+        session.label = navn;
+        session.egetNavn = true;
+        if (farve) session.color = farve;
+      } else {
+        session.label = `Claude ${session.nummer}`;
+        session.egetNavn = false;
+        session.color = SESSION_COLORS[((session.nummer || 1) - 1) % SESSION_COLORS.length];
+      }
+      let anvendt = false;
+      if (session.groupId != null) {
+        try { await chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session), color: session.color }); anvendt = true; }
+        catch { /* gruppen er vaek; naeste gruppe tegnes med navnet */ }
+      }
+      persistSessions();
+      return { ok: true, label: session.label, color: session.color, applied: anvendt,
+        ...(anvendt ? {} : { note: 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
+          '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.' }) };
     }
 
     case 'switch_tab': {
@@ -8783,7 +10941,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       persistSessions();
       let synlighed = null;
       try {
-        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.visibilityState });
+        const [r] = await indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState });
         synlighed = r?.result ?? null;
       } catch { /* en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt */ }
       const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed };
@@ -8911,7 +11069,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
 
     case 'upload_file': {
       const tab = await getSessionTab(port);
-      const selector = params.selector || 'input[type="file"]';
+      const raaVaelger = params.selector || 'input[type="file"]';
+      const fv = await filVaelger(tab.id, raaVaelger, 'trigger-not-found');   // #131: samme vej som drop_file
+      if (fv.svar) return fv.svar;
+      const selector = fv.css;
       try {
         await debuggerAttach(tab.id);
         // Find the file input element
@@ -8981,11 +11142,15 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         const filAdgang = await filAdgangsSvar(e.message);
         if (filAdgang) return { ok: false, ...filAdgang };
         return { ok: false, error: e.message };
+      } finally {
+        await fjernFilMaerke(tab.id, fv);   // #131
       }
     }
 
     case 'reload_extension': {
       // MCP server signals that extension files were updated via npx
+      // #133 (S9): en koerende optagelse afsluttes foerst med extension-update, saa filen har det optagne.
+      if (optagelse) await optagelseSlut('extension-update');
       // Reload after a short delay to allow response to be sent
       setTimeout(() => chrome.runtime.reload(), 500);
       return { ok: true, message: 'Extension reloading in 500ms' };
@@ -9261,6 +11426,62 @@ chrome.runtime.onInstalled.addListener(async (detaljer) => {
   genbygOffscreen().catch(console.error);
 });
 
+// #133 (browser_recording): staar efter hovedlytteren - test/beskeder.test.mjs laeser den FOERSTE onMessage-lytter som mcp_command-lytteren.
+// #133: offscreen sluttede selv (koderen, forbindelsen, serveren holdt ikke trit): loekken stopper, og synligheden ryddes.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type !== 'bmcp_rec_ended' || !erFraEgetOffscreen(sender)) return;
+  if (optagelse && optagelse.id === msg.id) optagelseSlut(typeof msg.reason === 'string' ? msg.reason : 'ended', { fraOffscreen: true });
+});
+
+// ── Butiksopdatering, der venter paa tomgang ────────────────────────────────
+// MAALT 28/11-2026 i en rigtig Chrome: butikken udleverede 1.33.0 fra 06.15, Chrome hentede den 07.18.35 og lagde den i
+// «idle_install_info» med delay_install_reason 2 (vent paa tomgang) - og koerte stadig 1.31.0 over fire timer senere. Broen
+// (offscreen-dokumentets WebSocket og hjerteslaget hvert minut) lader aldrig udvidelsen blive tom, og uden en lytter paa
+// runtime.onUpdateAvailable venter Chrome saa til naeste genstart af browseren. Butikken var paa 1.33, brugeren ikke.
+// Nu genindlaeser udvidelsen sig selv, naar ingen kommando koerer og ingen har koert i OPDATERING_STILLE_MS. Det er samme
+// handling som reload_extension (npx-opdateringen), og onInstalled ('update') bygger broen paa ny bagefter. Den ventende
+// version gemmes i storage.session, fordi service workeren kan blive suspenderet mellem haendelsen og tomgangen; hjerteslaget
+// proever igen hvert minut. storage.session toemmes af Chrome ved genindlaesning, saa en opdatering udloeser én genindlaesning.
+const OPDATERING_STILLE_MS = 30_000;
+let kommandoerIGang = 0;
+let sidsteKommandoSlut = 0;
+let opdateringVenter = false;
+let opdateringsUr = null;
+
+function planlaegOpdatering(ms) {
+  clearTimeout(opdateringsUr);
+  opdateringsUr = setTimeout(() => { opdaterVedTomgang().catch(console.error); }, Math.max(1000, ms));
+}
+function kommandoStart() { kommandoerIGang++; }
+function kommandoSlut() {
+  kommandoerIGang = Math.max(0, kommandoerIGang - 1);
+  sidsteKommandoSlut = Date.now();
+  if (opdateringVenter && kommandoerIGang === 0) planlaegOpdatering(OPDATERING_STILLE_MS);
+}
+
+async function opdaterVedTomgang() {
+  if (!opdateringVenter) {
+    let gemt = null;
+    try { ({ bmcpOpdateringVenter: gemt } = await chrome.storage.session.get({ bmcpOpdateringVenter: null })); } catch { return false; }
+    if (!gemt) return false;
+    opdateringVenter = true;
+  }
+  if (kommandoerIGang > 0) return false;   // kommandoSlut planlaegger naeste forsoeg
+  // #133 (S9): en koerende optagelse taeller som arbejde (hoejst en time). optagelseSlut planlaegger naeste forsoeg.
+  if (optagelse) return false;
+  const stille = Date.now() - sidsteKommandoSlut;
+  if (stille < OPDATERING_STILLE_MS) { planlaegOpdatering(OPDATERING_STILLE_MS - stille); return false; }
+  clearTimeout(opdateringsUr);
+  chrome.runtime.reload();
+  return true;
+}
+
+chrome.runtime.onUpdateAvailable.addListener((detaljer) => {
+  opdateringVenter = true;
+  chrome.storage.session.set({ bmcpOpdateringVenter: String(detaljer?.version || '?') }).catch(console.error);
+  opdaterVedTomgang().catch(console.error);
+});
+
 // Hjerteslag der genskaber offscreen-dokumentet hvis Chrome har ryddet det.
 //
 // FEJL RETTET 19/8: alarmen blev oprettet paa oeverste niveau ved HVER
@@ -9285,6 +11506,7 @@ chrome.alarms.get('ensure-offscreen', (eksisterende) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'ensure-offscreen') {
     ensureOffscreen().catch(console.error);
+    opdaterVedTomgang().catch(console.error);
   }
   if (alarm.name.startsWith('frigiv-')) {
     const port = Number(alarm.name.slice('frigiv-'.length));

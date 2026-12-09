@@ -16,6 +16,7 @@
  *  (d) serverens egne tal uden proevemiljoet: 30 s for alle, 45 s for de to (broen koert i en VM, se hjaelp/bro-model).
  */
 import { describe, test } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -38,7 +39,7 @@ const vent = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function startServer() {
   const spaend = await ledigtSpaend();
   const p = spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
       BROWSER_MCP_BASE_PORT: String(spaend), BROWSER_MCP_MAX_PORT: String(spaend + 4),
       BROWSER_MCP_TEST_CALL_TIMEOUT_MS: String(STANDARD_MS), BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS: String(MARGEN_MS) },
     stdio: ['pipe', 'pipe', 'pipe'],

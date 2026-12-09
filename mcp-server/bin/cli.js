@@ -259,7 +259,8 @@ function install({ skipExtension = false } = {}) {
   1. Make sure the Agent360 Browser MCP extension is enabled at chrome://extensions
   2. Restart your AI client so it picks up the server
   3. Ask your agent to use the browser once - a green badge appears on the extension icon the first
-     time it is actually used, not on restart. Grey before that is normal.`);
+     time it is actually used, not on restart. Grey before that is normal. With extension 1.35 or
+     newer it shows PAIR first: paste the code your agent gives you and press Pair.`);
   } else {
     console.log(`
 📋 Load the extension in Chrome (one time only):
@@ -271,6 +272,8 @@ function install({ skipExtension = false } = {}) {
      ${extensionDir}
   6. The extension "Agent360 Browser MCP" appears with a puzzle icon
   7. Restart your AI client - the browser tools are now available
+  8. The first time your agent uses the browser, it gives you a one-time code: click the
+     extension's icon, paste the code within 10 minutes, press Pair, then ask again
 
   Prefer a one-click, auto-updating extension instead of loading unpacked?
   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
@@ -279,11 +282,17 @@ function install({ skipExtension = false } = {}) {
 
   console.log(`
 🔄 Auto-updates:
-   - MCP server: always fetches latest from npm (npx @latest)
-   - Chrome Web Store extension: Chrome updates it after Google approves each
-     version (usually 1-3 days). Nothing here can speed that up.
-   - Unpacked extension in ~/.browser-mcp/extension/: files are refreshed when the
-     npm version is newer, and the bridge reloads itself
+   - MCP server: requests the latest npm release at startup with npx @latest.
+   - Chrome Web Store extension: Google must approve the version, then Chrome
+     decides when to download it. A running version 1.34 or newer activates a
+     downloaded update when idle; unfinished commands can postpone activation.
+     Older installed versions must first reach 1.34. A reload or Chrome restart
+     can activate an already downloaded update, but cannot speed up store review.
+   - Unpacked extension in ~/.browser-mcp/extension/: a newer npm package refreshes
+     the files at server startup and requests a reload on a usable connection.
+     Chrome must be loading that folder. For a manual zip or another folder, put
+     new files in the loaded folder, then reload on chrome://extensions.
+   - Update conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated
 
 💡 Help shape Browser MCP:
    - Public wishlist:  https://github.com/agent360dev/browser-mcp/blob/main/WISHLIST.md
@@ -329,8 +338,8 @@ function autoUpdateExtension() {
     // ogsaa forklaringen paa at ~/.browser-mcp/extension stod paa juli-kode i ugevis.
     if (cmpSemver(source.version, installed.version) > 0) {
       cpSync(sourceExtension, extensionDir, { recursive: true });
-      process.stderr.write(`[MCP] Extension auto-updated: ${installed.version} → ${source.version}\n`);
-      process.stderr.write('[MCP] Extension will auto-reload when connected\n');
+      process.stderr.write(`[MCP] Extension files copied: ${installed.version} → ${source.version}\n`);
+      process.stderr.write('[MCP] Reload will be requested on a usable connection; Chrome must load ~/.browser-mcp/extension for the new files to take effect\n');
       // Signal to index.js that extension needs reload
       process.env.BROWSER_MCP_EXTENSION_UPDATED = '1';
     } else if (installed.version !== source.version) {

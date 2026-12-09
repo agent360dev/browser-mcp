@@ -38,11 +38,22 @@ on:
         description: 'Commit/tag der testes (tom = den der udloeste koerslen). Genoptagelse sender tagget.'
         type: string
         default: ''
+      # 3/12-2026 (1.35-undtagelsen, raekke 44 - fjernes i 1.36): udgivelsens job «spaerre-butik» koerer den nye server mod
+      # butikkens udvidelse, foer serveren gaar paa npm foer butikken. Tom = repoets udvidelse, som ved PR og almindelig udgivelse.
+      udvidelse_fra_butik:
+        description: 'Version fra Chrome Web Store, fx 1.34.0 (tom = repoets udvidelse)'
+        type: string
+        default: ''
     # Astra runde 6 (1/10): udgivelsen skal vide HVILKEN commit spaerren faktisk testede, saa kandidaten kan afvise en anden (et flyttet tag).
     outputs:
       sha:
         description: 'Den commit spaerren faktisk testede (git rev-parse HEAD efter checkout)'
         value: ${{ jobs.spaerre.outputs.sha }}
+      # 3/12 (1.35-undtagelsen): saettes KUN som spaerretrinnets sidste linje - flowet groent, daekningen hel og MAALT-UDVIDELSE
+      # beviser butikkens pakke. Udgivelsens trin 3b kraever, at den er netop --butik-har.
+      maalt_butiksudvidelse:
+        description: 'Butiksversionen spaerren beviseligt maalte groent (tom, hvis repoets udvidelse blev maalt)'
+        value: ${{ jobs.spaerre.outputs.maalt_butiksudvidelse }}
   # 25/9: INGEN stifilter. Spaerren skal kunne vaere et paakraevet tjek paa main, og et paakraevet
   # tjek der aldrig starter, staar som «Expected» for evigt - saa kan en PR der kun roerer docs
   # aldrig merges. Et filter der springer den over er en port der aldrig kan passere.
@@ -57,6 +68,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
+      maalt_butiksudvidelse: ${{ steps.flow.outputs.maalt_butiksudvidelse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,16 +88,28 @@ jobs:
       - name: installer serveren
         run: npm install --prefix mcp-server --no-audit --no-fund
 
-      # Chrome for Testing er ~150 MB. Uden cache hentes den ved hver koersel.
+      # Chrome for Testing er ~150 MB. Uden cache hentes den ved hver koersel. Noeglen baerer den aktuelle stabile version:
+      # med den faste noegle «…-stable» blev en Chrome fra 24/9 genbrugt ved hver koersel i to maaneder (maalt 25/11-2026),
+      # mens brugerne og udgivelseslinjen koerer den nyeste. Kommer der en ny stabil, hentes den ved foerste koersel.
+      - name: aktuel stabil Chrome for Testing
+        id: cft
+        run: |
+          v=$(curl -fsS --retry 3 --max-time 20 https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json | jq -r '.channels.Stable.version') || v=''
+          case "$v" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; (*) v=ukendt ;; esac
+          echo "Chrome for Testing, stabil: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
       - name: cache Chrome for Testing
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: chrome
-          key: cft-${{ runner.os }}-${{ runner.arch }}-stable
+          key: cft-${{ runner.os }}-${{ runner.arch }}-${{ steps.cft.outputs.version }}
 
-      - name: hent det udgivne (kun ved haandkoersel med version)
+      # 3/12 (1.35-undtagelsen): ogsaa naar udgivelsen kalder med udvidelse_fra_butik (workflow_call). Inputtene afgoer det, ikke
+      # github.event_name: i et kaldt workflow er det KALDERENS haendelse. Ved PR, den daglige og en almindelig udgivelse er de tomme.
+      - name: hent det udgivne (kun naar en version er bestilt)
         id: hent
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.udvidelse_fra_butik != '' || inputs.server_fra_npm != '') }}
+        if: ${{ inputs.udvidelse_fra_butik != '' || inputs.server_fra_npm != '' }}
         env:
           UDVIDELSE: ${{ inputs.udvidelse_fra_butik }}
           SERVER: ${{ inputs.server_fra_npm }}
@@ -95,6 +119,7 @@ jobs:
           python3 scripts/hent-udgivet.py --udvidelse "$UDVIDELSE" --server "$SERVER" --ud "$RUNNER_TEMP/udgivet" >> "$GITHUB_OUTPUT"
 
       - name: spaerren, isoleret
+        id: flow
         # ⛔ 27/9 (Astra, PR #32 R2): uden `shell:` koerer GitHub `bash -e` UDEN pipefail, saa
         # `node ... | tee` fik tee's exitkode. Et flow med 1 FEJL og fuld daekning blev groent,
         # fordi flow_daekning_ok kun ser daekning, oversprungne og ugyldige maalinger.
@@ -105,12 +130,18 @@ jobs:
           # UDGIVET_* i miljoeet kan derfor ikke genaktivere en fremmed kandidat (Astra 27/9).
           UDGIVET_UDVIDELSE: ${{ steps.hent.outputs.UDGIVET_UDVIDELSE }}
           UDGIVET_SERVER: ${{ steps.hent.outputs.UDGIVET_SERVER }}
+          # 3/12 (1.35-undtagelsen): den butiksversion, der blev BESTILT. En bestilt udvidelse, som hent-trinnet ikke leverede,
+          # maa aldrig blive til en groen maaling af repoets udvidelse.
+          BESTILT_UDVIDELSE: ${{ inputs.udvidelse_fra_butik }}
         run: |
           . scripts/flow-daekning.sh
           flow_nulstil_arv
           # Det udgivne saettes EFTER nulstillingen og kun fra hent-trinnets egne, beviste stier.
           [[ -n "${UDGIVET_UDVIDELSE:-}" ]] && export BMCP_UDVIDELSE_KILDE="$UDGIVET_UDVIDELSE"
           [[ -n "${UDGIVET_SERVER:-}" ]] && export BMCP_SERVER_INDEX="$UDGIVET_SERVER"
+          if [[ -n "${BESTILT_UDVIDELSE:-}" && -z "${UDGIVET_UDVIDELSE:-}" ]]; then
+            echo "::error::butikkens udvidelse ${BESTILT_UDVIDELSE} blev bestilt, men hent-trinnet leverede den ikke - repoets udvidelse maales ikke i stedet"; exit 1
+          fi
           echo "udvidelse: ${BMCP_UDVIDELSE_KILDE:-repoets} · server: ${BMCP_SERVER_INDEX:-repoets}"
           # Exitkoden fanges (ikke -e's straks-stop), saa daekningsdommen stadig skrives foer roedt.
           if node scripts/flow-isoleret.mjs --spaerre 2>&1 | tee spaerre.log; then FLOW_KODE=0; else FLOW_KODE=$?; fi
@@ -134,6 +165,9 @@ jobs:
               grep -qxF "$maerke: $UDGIVET_SERVER" spaerre.log || { echo "::error::$maerke er ikke npm-serveren ($UDGIVET_SERVER)"; exit 1; }
             done
           fi
+          # 3/12 (1.35-undtagelsen, fjernes i 1.36): SIDSTE linje. Den naas kun, naar flowet er groent, daekningen hel og loggen
+          # beviser butikkens pakke; workflow_call-outputtet maalt_butiksudvidelse er tomt i alle andre tilfaelde.
+          if [[ -n "${UDGIVET_UDVIDELSE:-}" ]]; then echo "maalt_butiksudvidelse=${BESTILT_UDVIDELSE}" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
 
       - name: aerligheds-maalingen (kun ved haandkoersel med aerlighed)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.aerlighed }}
@@ -153,7 +187,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spaerre-log
+          # 8/12 (panelet, kandidat-10): i npm foerst kalder udgivelsen spaerren to gange i SAMME koersel («spaerre» og
+          # «spaerre-butik»). Et artefaktnavn findes kun én gang pr. koersel, saa den sidste upload fejlede og tog sit job
+          # med - og «udgiv» kraever begge groenne. Butikskoerslen faar derfor sit eget navn. Fjernes med undtagelsen i 1.36.
+          name: spaerre-log${{ inputs.udvidelse_fra_butik != '' && '-butik' || '' }}
           path: |
             spaerre.log
             aerlighed.log

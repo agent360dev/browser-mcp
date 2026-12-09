@@ -31,9 +31,9 @@
  *   node scripts/flow-isoleret.mjs --behold   # lad browseren koere bagefter (fejlsoegning)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, cpSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, cpSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -129,6 +129,15 @@ async function vorosServiceWorker() {
   return null;
 }
 
+// pkill uses an unanchored POSIX ERE over the command line. Match the literal
+// directory followed by '/', never a sibling with the same prefix. Chrome only ever gets paths
+// UNDER it (d/profil, d/ext, d/profil/Crashpad), so the slash is required: a sibling that starts
+// with a space ("d backup/profil") must not match either (Codex R2, 22/11).
+function profilProcesMonster(sti) {
+  const bogstavelig = sti.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return '(^|[=[:space:]])' + bogstavelig + '/';
+}
+
 async function main() {
   const browser = findBrowser();
   const d = mkdtempSync(join(tmpdir(), 'bmcp-isoleret-'));
@@ -168,6 +177,14 @@ async function main() {
     '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${join(d, 'profil')}`, `--load-extension=${join(d, 'ext')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
+    // MAALT 24/11-2026: uden dette flag spoerger test-Chrome Mac'ens noeglering om noeglen til cookie-lageret.
+    // Paa en Mac, hvor det opslag haenger, bliver cookie-lageret aldrig klar, og hvert kald fra offscreen-dokumentet
+    // til 127.0.0.1 staar stille (de baerer cookies, fordi udvidelsen har adgang til vaerten): harServer() svarer
+    // «false» efter sine 400 ms, og broen finder aldrig serveren - «Udvidelsen forbandt ikke», set lokalt fra 21/11.
+    // Maalt begge veje i samme browser: fetch med credentials:'omit' svarede 426 paa 2 ms, mens standardkaldet hang
+    // i 6 s; med flaget svarede harServer() true paa 2 ms. GitHubs Mac har en frisk noeglering og maerker intet.
+    // Flaget aendrer kun test-browseren, ikke udvidelsen, og er det samme, Puppeteer og Playwright altid saetter.
+    '--use-mock-keychain',
     // ⛔ HER STOD tre flag mod Chromes lokalnetvaerks-tilladelse. De var et GAET, og de gjorde
     // det VAERRE: koerslen foer dem var groen, og 0 af 6 efter. Fjernet igen.
     // Laeren staar i MISSION-filen: en aendring der ikke er maalt til at hjaelpe, skal ud igen -
@@ -176,14 +193,22 @@ async function main() {
   ], { stdio: 'ignore' });
 
   let server = null;
+  // ⛔ MAALT 21/11-2026: en koersel, der fik SIGTERM (jobportens noedbremse sender den via killpg), efterlod Chrome og dens
+  // crashpad-handlere i timer med en hel kerne i brug. 'exit' koerer ikke ved SIGTERM, og crashpad ligger i egne procesgrupper,
+  // saa hverken chrome.kill() eller killpg rammer dem. Nu: SIGTERM/SIGHUP rydder ogsaa op, og alt, hvis kommandolinje rummer
+  // den unikke profilmappe (browser og crashpad), draebes, FOER mappen slettes. Gengivet med samme spawn: foer 4 tilbage, nu 0.
   const ryd = () => {
     if (server) { try { server.kill(); } catch {} }
     if (!BEHOLD) {
       try { chrome.kill(); } catch {}
-      try { rmSync(d, { recursive: true, force: true }); } catch {}
+      if (process.platform !== 'win32') { try { spawnSync('pkill', ['-KILL', '-f', profilProcesMonster(d)]); } catch {} }
+      // Oprydning: KUN den mappe, dette script selv lavede med mkdtemp, og kun efter et tjek af dens eget praefiks (aldrig tmpdir() selv).
+      try { if (basename(d).startsWith('bmcp-isoleret-') && dirname(d) === tmpdir()) rmSync(d, { recursive: true, force: true }); } catch {}
     }
   };
   process.on('exit', ryd);
+  process.on('SIGTERM', () => { ryd(); process.exit(143); });
+  process.on('SIGHUP', () => { ryd(); process.exit(129); });
 
   // ⛔ MAALT 24/9 inde i udgivelses-scriptets proevekoersel: browserens fejlfindings-port svarede
   // ikke paa 10 s, fordi hele proevesuiten lige havde koert og maskinen var presset. Den fejl
@@ -237,11 +262,15 @@ async function main() {
 
   // 3 · serveren, bundet til netop denne udvidelse
   const [fra, til] = PORTE.split('-');
+  // #188: kontrol-serveren faar et eget hjem i den isolerede mappe (sletter med den), saa den ikke skriver sin server-id eller noegler i
+  // brugerens ~/.browser-mcp. Flowet (run.mjs) giver sin egen server et andet hjem.
+  const kontrolHjem = join(d, 'hjem-kontrol');
+  mkdirSync(kontrolHjem, { mode: 0o700 });
   // BMCP_SERVER_INDEX: maal en ANDEN server end repoets - den udgivne fra npm (scripts/hent-udgivet.py).
   // Nulstilles af flow_nulstil_arv, saa kandidatens spaerre aldrig maaler en anden server end sin egen.
   console.log(`MAALT-SERVER: ${process.env.BMCP_SERVER_INDEX || 'repoets'}`);
   server = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(ROD, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
+    env: { ...process.env, HOME: kontrolHjem, USERPROFILE: kontrolHjem, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
       BROWSER_MCP_EXTENSION_ID: sw.id, BROWSER_MCP_TOKEN: '' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -330,6 +359,33 @@ async function main() {
     return;
   }
 
+  // #188: et proeveinstrument (alt der koeres med --koer, undtagen selve spaerren) starter sine EGNE servere og kan ikke selv taste en
+  // parringskode. Her parres den friske installation derfor, FOER instrumentet starter, gennem den ægte popup (samme kode som spaerrens egne
+  // parringsproever, test/flow/parring-chrome.mjs): kontrol-serveren faar koden, popuppen faar den indsat, og noeglen ligger i kontrol-
+  // serverens HOME. Instrumentet koeres med DET HOME, saa de servere det starter er den samme maskine, som udvidelsen allerede er parret
+  // med (ti sessioner i sessions.mjs er ti chats paa én maskine, ikke ti parringer). Selve spaerren parrer sig selv i sine egne proever.
+  // FLOW_PLANTET_FEJL=ingen-parring springer parringen over: instrumentet SKAL saa blive roedt (exit 8), aldrig bestaa tavst.
+  const ER_SPAERREN = SPAERRE || Boolean(KOER && /(^|[\\/])test[\\/]flow[\\/]run\.mjs$/.test(KOER[0]));
+  const PARRER_FOER = Boolean(KOER) && !ER_SPAERREN;
+  if (PARRER_FOER) {
+    if (process.env.FLOW_PLANTET_FEJL === 'ingen-parring') {
+      console.log('⚠️  PLANTET FEJL: ingen-parring - instrumentet startes UDEN parring og SKAL blive roedt\n');
+    } else {
+      console.log('── Parring foer instrumentet (som en bruger: popuppen) ──');
+      try {
+        const m = await import(new URL('../test/flow/parring-chrome.mjs', import.meta.url));
+        const sele = m.lavChromeSele({ cdpPort: CDP_PORT, udvidelsesId: sw.id, WebSocket });
+        const r = await m.parSomBruger({ raaKald: m.lavRaaKald(server), sele, log: (t) => console.log(`  ${t}`) });
+        console.log(r.allerede ? '  (installationen var allerede parret)\n' : '  ✓ parret\n');
+      } catch (e) {
+        console.error(`⛔ parringen foer instrumentet lykkedes ikke: ${e.message}`);
+        process.exitCode = 3;
+        ryd();
+        process.exit(3);
+      }
+    }
+  }
+
   // ⛔ MAALT 22/9: kontrol-serveren skal VAEK foer spaerren starter. run.mjs starter sin EGEN
   // server i samme portomraade, og udvidelsen forbinder til alle servere den finder - saa to
   // servere konkurrerede om den, og den ene var en zombie ingen laeste fra. Det var én af
@@ -345,9 +401,13 @@ async function main() {
   const miljoe = { ...process.env, BROWSER_MCP_BASE_PORT: fra, BROWSER_MCP_MAX_PORT: til,
     BROWSER_MCP_EXTENSION_ID: sw.id };
   delete miljoe.FLOW_KUN_BAGGRUND;
+  // Instrumentet koeres med kontrol-serverens HOME (se ovenfor), saa de servere det starter kender noeglen. Aldrig brugerens eget HOME.
+  if (PARRER_FOER) { miljoe.HOME = kontrolHjem; miljoe.USERPROFILE = kontrolHjem; }
   // Aftrykket skal tages af den kopi Chrome faktisk koerer, ikke af repoet - de afviger i
   // PRAECIS ét tal, standard-portomraadet. Det siges hoejt her, saa ingen tror det er repoet.
   miljoe.BMCP_UDVIDELSE_MAPPE = join(d, 'ext');
+  // BM23 (30/11-2026): flowet spoerger browserens egen faneliste (close_tab skal lukke fanen i Chrome, ikke kun i sessionen).
+  miljoe.FLOW_CDP_PORT = String(CDP_PORT);
   console.log('⚠️  Maales paa repoets extension/ med ÉN linje aendret: standard-portomraadet.');
   delete miljoe.FLOW_VINDUE_X;
   console.log('── ' + (KOER ? KOER.join(' ') : 'Flow-spaerren') + ', isoleret ' + '─'.repeat(30) + '\n');

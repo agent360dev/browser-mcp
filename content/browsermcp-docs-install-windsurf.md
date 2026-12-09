@@ -35,17 +35,19 @@ The file is `~/.codeium/windsurf/mcp_config.json`. The `codeium` in that path is
 
 > Open example.com and take a screenshot.
 
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
+
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.**
 
 ## The thing that will actually bite you: 100 tools
 
 Windsurf's own wording: *"Cascade has a limit of 100 total tools that it has access to at any given time."*
 
-Browser MCP is 41 of them. That is a large share of the budget, and it is a real trade-off rather than something to hide:
+Browser MCP is 47 of them. That is a large share of the budget, and it is a real trade-off rather than something to hide:
 
 - Running Browser MCP plus two or three other large servers will push you over, and tools start disappearing from Cascade's view rather than announcing themselves.
 - If you are near the limit, turn off servers you are not using in that session instead of trying to guess which tools got dropped.
-- If you only ever use Browser MCP for logged-in pages and screenshots, you are still paying for all 41 definitions. Browser MCP always offers all 41. Whether you can switch single tools off depends on the client, and we have not found that switch in Windsurf.
+- If you only ever use Browser MCP for logged-in pages and screenshots, you are still paying for all 47 tool definitions. Browser MCP always offers all 47 tools. Whether you can switch single tools off depends on the client, and we have not found that switch in Windsurf.
 
 We would rather you knew that before installing than found it as a mystery three servers later.
 

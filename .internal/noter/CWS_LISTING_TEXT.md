@@ -137,7 +137,8 @@ is no server for it to talk to. The other half takes one paste.
    ----------------------------------------------------------------
 
 3. Restart your AI client when it tells you to. A green badge appears on the extension's icon
-   the first time the browser is actually used - no badge before that is normal.
+   the first time the browser is actually used (from 1.35, after the one-time pairing code;
+   until then it shows PAIR) - no badge before that is normal.
 
 Rather do it by hand? Pick your client:
 
@@ -266,6 +267,8 @@ Google's rule for screenshots is that they must *"demonstrate the actual user ex
 on the core features and content."* So four of the five below are the product's own interface -
 the popup, the session cards, the action log and the in-page dialog are rendered from
 `extension/popup.html` and the overlay code in `extension/background.js`, not drawn freehand.
+
+> 24/11-2026: de fire mapper `docs/store-2026-09-08`, `-09-11`, `-10-02` og `-10-12` er fjernet fra browsermcp.dev (de blev serveret offentligt uden henvisninger, og 09-08-saettet har kendte fejl, se nedenfor). Filerne ligger i git-historikken, fx `git show e6a0aa9:docs/store-2026-09-08/01.png` (main 24/11, før fjernelsen).
 
 New set: `docs/store-2026-09-08/`, upload in this order.
 

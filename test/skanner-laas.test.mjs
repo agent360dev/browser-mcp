@@ -23,14 +23,14 @@ function byg({ ventil }) {
   const m = kilde.match(/const SCAN_MAX_MS = \d+;[\s\S]*?\nasync function scanPorts\(\) \{[\s\S]*?\n\}/);
   assert.ok(m, 'scanPorts blev ikke fundet - proeven kan ikke maale noget');
   const src = m[0].replace(/const SCAN_MAX_MS = \d+;/, `const SCAN_MAX_MS = ${ventil};`);
-  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', `
+  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
     ${src}
     return { scanPorts, laast: () => skanner };`);
   let kaldt = 0;
   return fabrik(
     () => { kaldt += 1; return new Promise(() => {}); },   // svarer ALDRIG
-    () => {}, new Map(), 19900, 19904, { OPEN: 1, CONNECTING: 0 },
+    () => {}, new Map(), 19900, 19904, { OPEN: 1, CONNECTING: 0 }, new Map(),   // afvisteIndtil (1.35, #188): ingen port er afvist i disse proever
   );
 }
 
@@ -67,13 +67,13 @@ function bygMedTaeller() {
   assert.ok(m, 'scanPorts blev ikke fundet');
   const src = m[0].replace(/const SCAN_MAX_MS = \d+;/, 'const SCAN_MAX_MS = 100;');
   const kald = [];
-  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', `
+  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
     ${src}
     return { scanPorts };`);
   const b = fabrik(
     (port) => { kald.push(port); return new Promise(() => {}); },   // svarer ALDRIG
-    () => {}, new Map(), 19900, 19901, { OPEN: 1, CONNECTING: 0 },
+    () => {}, new Map(), 19900, 19901, { OPEN: 1, CONNECTING: 0 }, new Map(),   // afvisteIndtil (1.35, #188): ingen port er afvist i disse proever
   );
   return { ...b, kald };
 }
@@ -100,14 +100,14 @@ test('en gammel skanning maa ikke slippe en nyere skannings laas (Astra A#16)', 
   const m = kilde.match(/const SCAN_MAX_MS = \d+;[\s\S]*?\nasync function scanPorts\(\) \{[\s\S]*?\n\}/);
   assert.ok(m, 'scanPorts blev ikke fundet');
   const src = m[0].replace(/const SCAN_MAX_MS = \d+;/, 'const SCAN_MAX_MS = 200;');
-  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', `
+  const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
     ${src}
     return { scanPorts, laast: () => skanner };`);
   const forbindelser = new Map([[19902, { readyState: 1 }]]);   // porten er optaget under skanning 1
   const b = fabrik(
     (port) => (port === 19902 ? new Promise(() => {}) : new Promise((ok) => setTimeout(() => ok(false), 350))),
-    () => {}, forbindelser, 19900, 19902, { OPEN: 1, CONNECTING: 0 },
+    () => {}, forbindelser, 19900, 19902, { OPEN: 1, CONNECTING: 0 }, new Map(),   // afvisteIndtil (1.35, #188): ingen port er afvist i disse proever
   );
   b.scanPorts();
   await vent(250);

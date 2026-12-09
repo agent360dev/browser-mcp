@@ -3,7 +3,9 @@
 
 Findes fordi (maalt 18-20/11-2026): da butikken var 22 dage bagud, var der intet, der sammenlignede npm med de
 andre flader. Butikken mod npm vogtes af butik-npm.py (#112). Denne vagt holder resten op mod npm latest:
-MCP-registret, GitHubs seneste udgivelse og browsermcp.dev (softwareVersion i sidens ld+json). Gustav 19/11:
+MCP-registret, GitHubs seneste udgivelse, browsermcp.dev (softwareVersion i sidens ld+json) og sidens værktøjstal
+(«N tools») mod tallet i npm latest's README. Det sidste fandtes ikke 26/11: siden lovede 41 tools (1.33), npm og
+butikken havde 40 (1.31.0), og vagten var groen, fordi sidens softwareVersion stadig sagde 1.31.0. Gustav 19/11:
 «chrome extension er samme version som npm og alt andet er ens e2e».
 
   python3 scripts/flader-ens.py            maal og doem (exit 1 = roed)
@@ -27,6 +29,9 @@ import datetime, json, os, re, sys, time, urllib.error, urllib.request
 
 PAKKE = '@agent360/browser-mcp'
 REGISTER_NAVN = 'io.github.agent360dev/browser-mcp'
+# 29/11-2026: organisationen skiftede navn (Agent360dk -> agent360dev), men registrets post foelger foerst med, naar en
+# version udgives under det nye navn. Indtil da staar vi der under det gamle. Det nye navn vinder, saa snart det findes.
+REGISTER_NAVN_FOER = 'io.github.Agent360dk/browser-mcp'
 REPO = 'agent360dev/browser-mcp'
 SIDE = 'https://browsermcp.dev/'
 GRAENSE_DAGE = 1
@@ -34,6 +39,8 @@ UA = {'User-Agent': 'browsermcp-flader-ens'}
 SIDE_NAVN = 'browser mcp'   # navnet paa SoftwareApplication-objektet i sidens ld+json (sammenlignet uden store bogstaver)
 LDJSON = re.compile(r'<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script\s*>', re.S | re.I)
 FREMTID = datetime.timedelta(hours=1)
+VAERKTOEJ = re.compile(r'\b(\d+) tools\b')
+TAL_NAVN = 'vaerktoejstal paa browsermcp.dev'
 GRUND = {}                  # navn -> hvorfor kilden ikke kunne laeses (fx «HTTP 403»), saa en roed besked siger aarsagen
 
 
@@ -67,6 +74,21 @@ def side_version(html):
                     fundet.add(ren(v) if isinstance(v, str) else None)
                 stak.extend(o.values())
     return fundet.pop() if len(fundet) == 1 else None
+
+
+def vaerktoejstal(tekst):
+    """Det ene «N tools»-tal i en tekst (siden eller npm-README'en). Intet tal eller flere forskellige -> None (UMAALT).
+    Udgivelsens egen fejning (runbrowsermcpupdate.sh, TOOLCOUNT_FILES) bygger paa samme antagelse: hvert «N tools» er produktets tal."""
+    tal = set(VAERKTOEJ.findall(tekst or ''))
+    return int(tal.pop()) if len(tal) == 1 else None
+
+
+def tal_flade(side_tal, npm_tal, npm):
+    """Vaerktoejstallet som en flade for dom(): samme tal som npm latest's README -> npm-versionen (= ens); et andet tal ->
+    en tekst, som dom() doemmer som en afvigelse (med samme frist paa 1 dag under en udgivelse). Ukendt -> None (UMAALT)."""
+    if side_tal is None or npm_tal is None or ren(npm) is None:
+        return None
+    return ren(npm) if side_tal == npm_tal else f'{side_tal} tools (npm latest har {npm_tal})'
 
 
 def dom(npm, npm_tid, flader, nu, grunde=None):
@@ -119,6 +141,16 @@ def selvtest():
     for ind, ud in [('v1.33.0', '1.33.0'), ('1.33.0', '1.33.0'), ('1.34.0-beta.1', '1.34.0-beta.1'), ('', None), ('latest', None)]:
         if ren(ind) != ud:
             fejl.append(f'ren({ind!r}) = {ren(ind)!r}, forventet {ud!r}')
+    for ind, ud in [('41 tools, MIT ... 41 tools', 41), ('40 tools · 41 tools', None), ('ingen tal', None), ('', None)]:
+        if vaerktoejstal(ind) != ud:
+            fejl.append(f'vaerktoejstal({ind!r}) = {vaerktoejstal(ind)!r}, forventet {ud!r}')
+    for ind, ud in [((41, 41, '1.33.0'), '1.33.0'), ((41, 40, '1.31.0'), '41 tools (npm latest har 40)'),
+                    ((None, 40, '1.31.0'), None), ((41, None, '1.31.0'), None), ((41, 41, 'latest'), None)]:
+        if tal_flade(*ind) != ud:
+            fejl.append(f'tal_flade{ind!r} = {tal_flade(*ind)!r}, forventet {ud!r}')
+    # 26/11: siden lover 41, npm 1.31.0 (29/10) har 40 -> roed
+    if not dom('1.31.0', t(1), {**alle('1.31.0'), TAL_NAVN: tal_flade(41, 40, '1.31.0')}, nu)[0]:
+        fejl.append('siden med 41 tools mod npm 1.31.0 med 40 blev ikke roed')
     return fejl
 
 
@@ -156,12 +188,31 @@ def hent_npm():
 
 
 def hent_register():
-    d = hent(f'https://registry.modelcontextprotocol.io/v0/servers?search={REGISTER_NAVN}&version=latest', 'MCP-registret')
-    try:
-        v = [s.get('server', s).get('version') for s in d.get('servers', []) if s.get('server', s).get('name') == REGISTER_NAVN]
-        return ren(v[0]) if len(v) == 1 else None
-    except Exception:
+    """Versionen under det nye navn; findes det navn ikke i registret endnu, saa versionen under det gamle. UMAALT - ogsaa
+    selv om det andet navn svarede - naar et svar ikke kunne laeses, ikke har formen {servers: [...]}, har flere sider
+    uden vores raekke, eller har flere latest-raekker for samme navn."""
+    def umaalt(grund):
+        GRUND['MCP-registret'] = grund
         return None
+    for navn in (REGISTER_NAVN, REGISTER_NAVN_FOER):
+        d = hent(f'https://registry.modelcontextprotocol.io/v0/servers?search={navn}&version=latest', 'MCP-registret')
+        if d is None:
+            return None                                    # hent() har gemt aarsagen
+        if not isinstance(d, dict) or not isinstance(d.get('servers'), list):
+            return umaalt('uventet svar uden servers-liste')
+        try:                                               # en raekke, der ikke har formen {server: {name, version}}, er et
+            raekker = [s.get('server', s) for s in d['servers']]       # uventet svar - ikke «navnet findes ikke»
+            v = [r.get('version') for r in raekker if r.get('name') == navn]
+            flere_sider = bool((d.get('metadata') or {}).get('nextCursor'))
+        except AttributeError:
+            return umaalt('uventet form paa registrets raekker')
+        if len(v) == 1:
+            return (ren(v[0]) if isinstance(v[0], str) else None) or umaalt(f'{navn} har ingen gyldig version ({v[0]!r})')
+        if v:
+            return umaalt(f'{len(v)} latest-raekker for {navn}')
+        if flere_sider:
+            return umaalt(f'registrets svar for {navn} har flere sider')
+    return umaalt(f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret')
 
 
 def hent_github():
@@ -173,17 +224,32 @@ def hent_github():
 
 
 def hent_side():
+    """(version, vaerktoejstal) fra browsermcp.dev."""
     t = hent(SIDE, 'browsermcp.dev', json_svar=False)
     if t is None:
-        return None
+        return None, None
     v = side_version(t)
     if v is None:
         GRUND['browsermcp.dev'] = 'ingen gyldig ld+json med Browser MCP\'s version'
-    return v
+    return v, vaerktoejstal(t)
+
+
+def hent_npm_readme():
+    """(vaerktoejstal i npm latest's README, npm latest). npm-dokumentets readme er den seneste udgaves."""
+    d = hent('https://registry.npmjs.org/' + PAKKE.replace('/', '%2f'), 'npm README')
+    try:
+        return vaerktoejstal(d.get('readme') or ''), d['dist-tags']['latest']
+    except Exception:
+        return None, None
 
 
 def hent_flader():
-    return {'MCP-registret': hent_register(), 'GitHub release': hent_github(), 'browsermcp.dev': hent_side()}
+    side_v, side_tal = hent_side()
+    npm_tal, npm_v = hent_npm_readme()
+    tal = tal_flade(side_tal, npm_tal, npm_v)
+    if tal is None:
+        GRUND.setdefault(TAL_NAVN, f'siden: {side_tal}, npm README: {npm_tal} (et entydigt «N tools» hvert sted kraeves)')
+    return {'MCP-registret': hent_register(), 'GitHub release': hent_github(), 'browsermcp.dev': side_v, TAL_NAVN: tal}
 
 
 def maal(hent_npm_f, hent_flader_f, nu_f):

@@ -115,6 +115,7 @@ test('nobody answers: it gives up on time, says so and removes the prompt', asyn
   const u = browser();
   const a = await ask(u, { timeout: 60 });
   assert.deepEqual(plain(await a.pending), { acknowledged: false, action: 'timeout', values: {} });
+  await tick(5);   // 1.34 (#188): the erase passes the extension-page guard first, so it reaches Chrome a moment after the answer
   assert.equal(erases(u).length, 1, 'the timed-out prompt was left on the page');
   assert.deepEqual(plain(erases(u)[0].args), [a.askId]);
   assert.equal(u.hent('pendingAsks').size, 0);

@@ -11,7 +11,7 @@ Your agent in the Chrome you're already signed into. It can stop and ask you for
 
 ## Install
 
-1. Add the [Chrome extension](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl). Chrome keeps it updated.
+1. Add the [Chrome extension](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl). Updates follow [store approval, Chrome download and idle activation](#keeping-it-updated).
 2. Register the server. The extension does nothing on its own:
 
 ```bash
@@ -19,6 +19,8 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
 Restart Claude Code, then say: "Open example.com and take a screenshot." An image back means both halves are talking.
+
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
 
 <details>
 <summary>Cursor, VS Code, Codex, and other clients</summary>
@@ -30,7 +32,7 @@ Same server, that client's own config.
 
 Or paste this to your assistant (Claude Code, Cursor, Codex, VS Code, Windsurf, Cline) and it sets itself up:
 
-> Set up Browser MCP for me. Read https://browsermcp.dev/llms-install.md and follow it for whichever AI client you are running in. One step only I can do - tell me which one, and wait for me. When I confirm, call `browser_list_tabs` to prove both halves are talking.
+> Set up Browser MCP for me. Read https://browsermcp.dev/llms-install.md and follow it for whichever AI client you are running in. Some steps only I can do - tell me which, and wait for me. When I confirm, call `browser_list_tabs` to prove both halves are talking.
 >
 > If you cannot open URLs: `npx @agent360/browser-mcp install`
 
@@ -66,7 +68,7 @@ Playwright's ask-you row is the count on [Playwright MCP vs Browser MCP](https:/
 
 If this saved you a login, a [star](https://github.com/agent360dev/browser-mcp) helps others find it.
 
-The extension alone sits on "Not connected" until the server is registered. What it can and cannot get past: [capability matrix](https://browsermcp.dev/docs/capability-matrix/). Fifteen-second film: [film.mp4](https://browsermcp.dev/film.mp4). The sister project for the rest of a Mac is [Computer MCP](https://github.com/agent360dev/computerMCP).
+The extension alone sits on "Not connected" until the server is registered. What it can and cannot get past: [capability matrix](https://browsermcp.dev/docs/capability-matrix/). The film, 1 min 53 s with sound: [browsermcp.dev/#full-film](https://browsermcp.dev/#full-film). The sister project for the rest of a Mac is [Computer MCP](https://github.com/agent360dev/computerMCP).
 
 
 ## You're in. Now what?
@@ -75,12 +77,14 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 
 | Say this | What it shows |
 |---|---|
-| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. |
+| *"Open example.com and take a screenshot."* | **Start here.** An image back instead of *"I don't have browser access"* means both halves are talking. That is the whole install test. The first time with extension 1.35 or newer you get a one-time code to paste in the extension instead; then say it again. |
 | *"Open Gmail and tell me who sent my last 3 emails."* | The one that shows the difference - it works because it is *your* browser, already signed in. A fresh headless browser would hit a login wall here. |
 | *"Go to my analytics dashboard, pull this month's numbers, and put them in a table."* | A dashboard you are signed into in this Chrome. No API key, no export, no integration to build first. |
 | *"Fill in the signup form at example.com/signup with my details. Stop and ask me before anything sensitive."* | You stay in the loop - the agent can pause and ask you before passwords, payment details, or anything it should not decide alone. |
 | *"Log me in at app.example.com. If it emails a code, open Gmail, read the code and continue."* | The move that needs no email-API setup: it opens your Gmail, reads the one-time code and finishes the sign-in. |
 | *"Walk through my app's signup flow as a real user and tell me where it breaks."* | End-to-end QA of your own product, in the same browser your users have. |
+
+**Want everything to stop?** From 1.35 the extension popup has one button, **Stop all agents**. While it is set, every agent's browser call in this Chrome profile answers `paused-by-user` and nothing is sent to the browser - until you click **Resume agents**. A step that was already running may still finish; a long list read stops at its next round, and an armed dialog answer, a running network capture and a waiting question to you are ended.
 
 The pattern: **many of the browser tasks you would do yourself, on sites you are already signed into.** It is strongest where there is no API - internal dashboards, admin panels, portals, LinkedIn. Built something good? [Add it to the gallery](USE_CASES.md).
 
@@ -89,13 +93,13 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
 | **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension | Your real Chrome |
-| **Maintained** | Actively - latest release v1.33.0 (2026-11-27) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
+| **Maintained** | Actively - latest release v1.35.0 (2026-12-03) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |
 | **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | 72 documented tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | A pairing click at setup; no mid-task prompt documented |
 | **Token-finding guides** | 9 built-in (Stripe, HubSpot, Slack...) | None | Not documented |
 | **CORS bypass** | `browser_fetch` from extension background | N/A | Not documented |
-| **Network monitoring** | `browser_wait_for_network` via CDP | Built-in | `requests` lists a tab's last 500 requests |
+| **Network monitoring** | `browser_network` lists a tab's last 500 requests, redacted; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
 | **CSP-strict sites** | Chrome Debugger API throughout | Works | Chrome Debugger API, via Playwright over CDP |
 | **Custom dropdowns** | Angular Material, React Select support | Works | Not measured |
 | **Install** | `claude mcp add` + extension from the Chrome Web Store | `npx @playwright/mcp` | `npx @browsermcp/mcp` + Chrome Web Store |
@@ -107,7 +111,7 @@ there is nothing to slip past: it is your Chrome, your session, your consent. Wh
 is the hard part - pages that fight *any* automation because of how they are built.
 
 Every release is gated on a flow test against a real Chrome that has to survive exactly
-those: all 41 tools are exercised, and the gate also checks that the extension Chrome is
+those: all 47 tools are exercised, and the gate also checks that the extension Chrome is
 running is the one being released - not another copy with the same version number. The
 failures that do show up are honest ones: mouse events are not delivered to a tab that is
 not in front, and the tools say so instead of reporting success. What the test covers
@@ -159,21 +163,23 @@ down: see [#19](https://github.com/agent360dev/browser-mcp/issues/19).
 > human-in-the-loop, and it is the one we measured: the Playwright MCP README lists 72 documented tools (counted 2026-11-22)
 > and no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22).
 
-> **On the name:** the similarly-named `browsermcp.io` (`@browsermcp/mcp`) is a different, unaffiliated project - larger than this one (100,000 Chrome Web Store users to our 2,000) and, after eighteen months without a commit in its public GitHub repo (24 April 2025 to 27 October 2026), shipping again: six npm versions, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Their `2.0.0` replaced the thirteen named tools with a single `browser` tool that takes command lines, so a config written for `0.1.3` no longer matches. This is Agent360 Browser MCP (`@agent360/browser-mcp`). The BrowserMCP.io column in the table above was read from their published `2.5.0` package; all figures measured 13 November 2026. [Full side-by-side →](https://browsermcp.dev/compare/browsermcp-io/)
+> **On the name:** the similarly-named `browsermcp.io` (`@browsermcp/mcp`) is a different, unaffiliated project - larger than this one (100,000 Chrome Web Store users to our 2,000, measured 13 November 2026) and, after eighteen months without a commit in its public GitHub repo (24 April 2025 to 27 October 2026), shipping again: six npm versions, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Their `2.0.0` replaced the thirteen named tools with a single `browser` tool that takes command lines, so a config written for `0.1.3` no longer matches. This is Agent360 Browser MCP (`@agent360/browser-mcp`). The BrowserMCP.io column in the table above was read from their published `2.5.0` package; all figures measured 13 November 2026. [Full side-by-side →](https://browsermcp.dev/compare/browsermcp-io/)
 
 ### Environment variables
 
-All five are optional. None is needed for normal use.
+All seven are optional. None is needed for normal use.
 
 | Variable | Effect |
 |---|---|
 | `BROWSER_MCP_CHECK_NPM=1` | Makes `browser_provide_feedback` also compare this server against the latest version published on npm. Off by default, so the call stays fast and works offline. |
 | `BROWSER_MCP_EXTENSION_ID=<32-char id>` | Pins the server to one specific Chrome extension. Use it when more than one copy of Browser MCP is loaded and you want a given session to always talk to the same one. It cannot tell Chrome profiles apart: the Chrome Web Store extension has the same id in every profile. `BROWSER_MCP_PROFILE` does that. |
-| `BROWSER_MCP_PROFILE=<name>` | From 1.31: drive the Chrome profile whose extension popup carries this name ("This Chrome profile"). Letters, digits, dot, dash and underscore, up to 32. Works together with `BROWSER_MCP_EXTENSION_ID` (both must match). An invalid value is not ignored: every browser call answers `profile-invalid`. See [Several Chrome profiles](#several-chrome-profiles). |
-| `BROWSER_MCP_TOKEN` | **Withdrawn in 1.30.1 and ignored** - the server says so when it starts. Pairing shipped in 1.30.0 but kept nobody out, so it was taken back rather than left as false protection. It will return redesigned. |
+| `BROWSER_MCP_PROFILE=<name>` | From 1.31: drive the Chrome profile whose extension popup carries this name ("This Chrome profile"). Letters, digits, dot, dash and underscore, up to 32. Works together with `BROWSER_MCP_EXTENSION_ID` (both must match). An invalid value is not ignored: every browser call answers `profile-invalid`. From 1.35, without it and with more than one named profile connected, browser calls answer `profile-not-chosen` instead of the server picking one. See [Several Chrome profiles](#several-chrome-profiles). |
+| `BROWSER_MCP_IDLE_TIMEOUT_HOURS=<hours>` | From 1.35: how many hours the server may go without a browser call before it exits on its own. Unset, it is 4. A longer limit (`24`) suits a chat you leave running overnight; `0` turns the idle exit off, and the server then leaves only when the chat that owns it does (its stdin closes, or its parent process exits; on Windows only the nearest parent is watched). A value under 2, or one that is not a number, is refused with a line on stderr, and 4 is used. The port is released when the last tab closes either way. |
+| `BROWSER_MCP_KEEP_TABS=1` | From 1.35: keep a session's tabs open when the connection ends, instead of closing them. Off by default. Use it with a client that stops the MCP server between replies - LM Studio does - where every reply would otherwise end a session and close its tabs; with the switch on, the next reply starts the server again and it picks the same tabs back up. Accepts `1`, `true` or `yes` (and `0`, `false`, `no`); anything else is refused with a line on stderr and the tabs are closed as usual. If the client is closed or restarted, the tabs stay open and are not picked up again - closing them yourself ends the session. Chats inside the same client share the kept tabs, and on Windows through `npx` the client cannot be found, so the switch is off for that server (it says so on stderr). |
+| `BROWSER_MCP_TOKEN` | **Ignored** - the server says so when it starts. It belonged to the pairing of 1.30.0, which kept nobody out and was withdrawn in 1.30.1. From 1.35 pairing needs no variable: with extension 1.35 or newer, the first browser call gives a one-time code to paste in the extension (see [Privacy](#privacy)). |
 | `BROWSER_MCP_NO_HINTS=1` | Turns off the one-time star hint: one line on stderr the first time the server runs on this machine, with a link to star the repo. The line is also skipped when `CI` is set. The server writes a local marker file and makes no network call. |
 
-## 41 Tools
+## 47 Tools
 
 ### Navigation & Content
 | Tool | Description |
@@ -201,6 +207,7 @@ All five are optional. None is needed for normal use.
 | `browser_double_click` | True double-click (two trusted press/release pairs); answers `covered` when the mouse would not reach it |
 | `browser_right_click` | Right-click to open page-level context menus; answers `covered` when the mouse would not reach it |
 | `browser_click_xy` | Escape hatch: click at raw viewport coordinates (CSS pixels) with trusted mouse events |
+| `browser_batch` | From 1.35: run up to 25 steps in one call, each a browser_ tool with its own arguments (navigate, fill, click, wait, read). The whole list is checked before anything is sent; a failure stops it, after an uncertain step only reading steps still run and it stops before the next action, and it says which steps ran and which did not. `browser_ask_user`, `browser_solve_captcha` and a few others cannot be steps. Needs the 1.35 extension. |
 | `browser_reattach_debugger` | Recovery: force-detach and re-attach the Chrome debugger on the current tab |
 
 ### Tabs & Frames
@@ -209,7 +216,8 @@ All five are optional. None is needed for normal use.
 | `browser_list_tabs` | List session's tabs only |
 | `browser_switch_tab` | Switch to tab by ID; Chrome stays where it is unless `bring_to_front: true` |
 | `browser_close_tab` | Close tab (session-owned only). The last tab in Chrome's last window leaves an empty tab, so Chrome stays open; a tab Chrome does not close within 4 s (a "Leave site?" prompt) answers `tab-not-closed` |
-| `browser_get_new_tab` | Get most recently opened tab (OAuth popups) |
+| `browser_get_new_tab` | Get the tab one of your tabs opened since your last click, key press, script or list choice (OAuth popups, target=_blank) - with extension 1.35 or newer it waits briefly (an older one answers at once with the most recent new tab, whenever it opened, or not-ours); a new tab the user opens with Ctrl/Cmd+T is never returned |
+| `browser_set_group_label` | From 1.35: name your session's tab group (and its colour), kept when Chrome restarts the extension. Needs the 1.35 extension |
 | `browser_list_frames` | List iframes on page |
 | `browser_select_frame` | Run JavaScript in a specific iframe, also one from another site, through the Chrome debugger |
 
@@ -218,6 +226,10 @@ All five are optional. None is needed for normal use.
 |------|-------------|
 | `browser_fetch` | HTTPS request from the extension (bypasses the page's CORS and CSP), without your browser cookies (none are sent, none are stored) - pass a token in headers; plain http only to 127.0.0.1 |
 | `browser_wait_for_network` | Wait for specific API call to complete |
+| `browser_network` | From 1.35: capture a tab's requests (`start`), list them with status, type and time and read chosen response bodies (`read`), end it (`stop`). Request bodies are not captured, and secrets are redacted by name and shape before anything leaves the extension |
+| `browser_pdf` | From 1.35: save the current tab as a PDF file (Chrome's Print → Save as PDF, without the dialog, headers or footers). `path` is required, must end in `.pdf` and stay inside the working directory; an existing file is only replaced with `overwrite: true`. Paper size, orientation, scale, page ranges, backgrounds and the page's own `@page` size can be set |
+| `browser_recording` | From 1.35: record the session's tab as a video file (MP4, H.264, no sound) without bringing Chrome forward: `start` with a `path` (must end in `.mp4` and stay inside the working directory; an existing file is only replaced with `overwrite: true`), `status` while it runs, `stop` to finish the file. While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification. Only the session's own tab is recorded, never yours; the file stays playable if the recording ends early, and the answer holds only numbers and the path, never pictures |
+| `browser_emulate` | From 1.35: show the tab the way another device sees it (Chrome's DevTools emulation): `preset` `phone`, `tablet` or `desktop`, or your own `width` and `height`, plus pixel density, mobile mode, touch, user agent and light/dark colour scheme. One call replaces the tab's whole emulation, `reset: true` clears it, and it ends with the tab, with the chat's connection, or when the user stops all agents |
 | `browser_extract_token` | Open a known provider's API page and get instructions for finding or creating the token there (9 providers, below); it reads nothing itself |
 
 ### CAPTCHA Solving
@@ -288,8 +300,10 @@ under "This Chrome profile". Set `BROWSER_MCP_PROFILE=<name>` in a client's MCP 
 | One connected installation has the name | Commands go to it, and the chat stays with that installation from the first command |
 | None has the name yet | The call first waits for it: about 7.5 seconds, and up to about 17.5 seconds when the port opened in the last 10 seconds (a chat's first browser call: the 2.5 seconds below plus a doubled wait), then `profile-not-connected` with the installations it can see; `profile-routing-unsupported` when every connected extension is older than 1.31 |
 | Two or more have the name, or one installation is connected twice | `profile-ambiguous`, without waiting further. Also without `BROWSER_MCP_PROFILE`, an installation connected twice is refused |
-| The installation the chat was driving goes away | Calls in flight fail at once, as before. The next call answers `profile-disconnected`; only the call after that picks again. If the same installation comes back in time, the chat simply continues |
-| No `BROWSER_MCP_PROFILE` | The first choice is made as before (the newest extension version; on a tie, the one that connected last); with several installations the next answer says which one it took, and the chat stays with it |
+| The installation the chat was driving goes away | Calls in flight fail at once, as before. The next call answers `profile-disconnected`; only the call after that picks again (or, without `BROWSER_MCP_PROFILE` and with more than one named installation connected, answers `profile-not-chosen`). If the same installation comes back in time, the chat simply continues |
+| No `BROWSER_MCP_PROFILE`, and more than one connected installation has a name | From 1.35: `profile-not-chosen`, with the connected names in `profiles`. Nothing is sent and nothing is chosen, so a chat never acts in a profile it did not choose; the answer says how to choose (set `BROWSER_MCP_PROFILE`, or open a partition with `profile`). This holds for every call that would choose, also the one after `profile-disconnected`. A chat that already drives an installation keeps it when another named one connects later. `browser_partition` `new` without `profile` follows the same rule when the chat drives no installation yet: `profile-not-chosen`, and no partition is created; when the chat drives one, the partition drives that one |
+| No `BROWSER_MCP_PROFILE`, and one installation, or several with no name at all | The first choice is made as before (the newest extension version; on a tie, the one that connected last); with several installations the next answer says which one it took, and the chat stays with it |
+| No `BROWSER_MCP_PROFILE`, one connected installation has a name, and one or more have none | The server still chooses, as in 1.33: the newest extension version; on a tie, the one that connected last. That can be an installation without a name, not the named one. The next answer says which one it took, and the chat stays with it. To be asked instead, give every profile a name in the popup (then the call answers `profile-not-chosen`), or set `BROWSER_MCP_PROFILE` |
 
 A chat's first browser call waits until the port has been open for about 2.5 seconds before it chooses, so every Chrome
 profile has had one scan (every 2 seconds) to connect; without that, the profile that happened to connect first could be
@@ -298,7 +312,7 @@ for instance on a heavily loaded machine, can still be missed by the first choic
 profile that did connect. In all of these error answers nothing was sent to Chrome (`sent: false`), and the server never moves to another
 profile on its own: a call that was already waiting when the chat's installation went away gets `profile-disconnected` too. `browser_about` lists what is connected. Renaming in the popup does not drop any connection or running call; a
 chat that is already driving the installation keeps driving it. The name is a choice, not a key: the extension's greeting
-is not signed, and another program on your machine can claim any name (see Security below).
+is not signed, and another program on your machine can claim any name (see Privacy below).
 
 ### Parallel agents in one chat
 
@@ -311,7 +325,7 @@ active tab. It answers an id like `p1`, and that agent passes `partition: "p1"` 
 
 | Situation | What the agent gets |
 |---|---|
-| `new` | The partition chooses its Chrome profile right away, by the rules above: `profile` in the call, otherwise `BROWSER_MCP_PROFILE`. It takes a few seconds (the extension scans for new ports every 2 seconds). If the profile is not connected, the answer is the `profile-*` error, no partition is created and its port is released. If the partition is closed while `new` is still creating it, `new` answers `partition-closed` |
+| `new` | The partition chooses its Chrome profile right away, by the rules above: `profile` in the call, otherwise `BROWSER_MCP_PROFILE`. Without either, from 1.35 it drives the installation the chat already drives, and never another one: if that installation does not connect to the partition's port, the answer is `profile-not-connected` with `follows` naming it, and no partition is created; if it goes away later, the partition waits for it (`profile-disconnected`) instead of choosing anew. Only when the chat drives none yet does the partition choose by the rules above. It takes a few seconds (the extension scans for new ports every 2 seconds). If the profile is not connected, the answer is the `profile-*` error, no partition is created and its port is released. If the partition is closed while `new` is still creating it, `new` answers `partition-closed` |
 | A fifth open partition | `partition-limit`: at most 4 per server, because the ports are shared by every chat on the machine |
 | Every port in the range taken | `port-capacity-exhausted`, and no partition |
 | `close` | Its tabs are closed through its own connection and its port is released. `port_released`, and `tabs_closed: true` only when the extension confirmed it, or when no tool call ever used the partition (it then has no tabs, and the extension is not asked); otherwise `"unknown"` (the extension still closes them when the connection ends, but the server cannot see it). A command on the partition that is still waiting for the extension's answer when close releases the port answers `partition-closed` with `sent: true` (it may have been carried out); one the extension answers before that, while close is still closing the tabs, gets its normal answer |
@@ -386,7 +400,7 @@ extension/
 
 mcp-server/
   index.js            # MCP server (stdio) + WebSocket client
-  tools.js            # 41 tool definitions
+  tools.js            # 47 tool definitions
   bin/cli.js          # Install CLI
 ```
 
@@ -405,12 +419,12 @@ Browser MCP has two parts, and they update independently - how the **extension**
 | Part | Install method | How it updates |
 |------|----------------|----------------|
 | **MCP server** | any | **Automatic.** Runs via `npx @agent360/browser-mcp@latest`, so every Claude Code session pulls the newest from npm. Nothing to do. |
-| **Extension** | **Chrome Web Store** | **Automatic, but not immediate.** A new version first has to pass Google's review, which usually takes 1-3 days; Chrome then picks it up in the background within hours. Nothing to do, but a fix published today does not reach you today. |
-| **Extension** | **Unpacked** (`npx … install` or manual zip) | **Manual.** Chrome never auto-updates a load-unpacked extension. Re-run `npx @agent360/browser-mcp install`, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
+| **Extension** | **Chrome Web Store** | **Automatic, with separate delivery and activation steps.** Google must approve each version, then Chrome decides when to download it. On Chrome's update notification, a running version 1.34 or newer reloads when no command is running and at least 30 seconds have passed since the last command completed in that background worker. An unfinished command or repeated activity can postpone this indefinitely. The pending version is saved in session storage; the heartbeat, scheduled once a minute, retries after suspension. A fresh worker has no command history and may reload immediately. There is no fixed time for approval, download or activation. Older installed versions must first reach 1.34; reloading the extension or restarting Chrome can activate an already downloaded update. |
+| **Extension** | **Unpacked** (`npx … install` or manual zip) | Chrome does not fetch store updates for unpacked extensions. On server startup, a newer npm package copies files into an existing `~/.browser-mcp/extension/` and requests a reload on a usable connection. This updates the loaded extension only if Chrome uses that folder. To update manually, run `npx @agent360/browser-mcp@latest install` for that folder, or extract a new zip into the folder Chrome actually loads, then open `chrome://extensions` → Browser MCP → **↻ reload**. |
 
-**Not sure which you have?** Open `chrome://extensions` and find Browser MCP. If it shows a **"Loaded from /path/…"** line, it's unpacked (manual updates). If there's no such line, it came from the Chrome Web Store (auto-updates).
+**Not sure which you have?** Check Browser MCP's installation source in `chrome://extensions`: installed from the Chrome Web Store, or loaded unpacked from a local folder. For unpacked installs, check which folder Chrome loads before replacing files.
 
-**Want zero-maintenance updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. After that, both parts stay current on their own - as long as your config uses `@agent360/browser-mcp@latest`.
+**Want automatic updates?** Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` to register the server. The server requests the latest npm release when it starts; the extension follows the store delivery and idle activation steps above.
 
 ## Troubleshooting
 
@@ -434,7 +448,7 @@ Browser MCP has two parts, and they update independently - how the **extension**
 
 **Stale processes**
 - Processes auto-exit when Claude Code closes (stdin detection)
-- Idle timeout: 4 hours without commands → auto-exit
+- Idle timeout: 4 hours without commands → auto-exit. From 1.35, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit (`24`), or `0` turns it off (see [Environment variables](#environment-variables))
 - Manual cleanup: `lsof -i :9876-9895 | grep LISTEN`
 
 ## 💡 Help Shape Browser MCP
@@ -501,9 +515,15 @@ account and no server of ours between you and the page.
   when you submit it. Delete the file to clear it.
 - The bridge between the extension and the MCP client runs on `localhost`, on
   the same machine; the server reaches the network only for the npm version check
-  you can turn on with `BROWSER_MCP_CHECK_NPM=1`. That bridge is **local and unauthenticated**:
-  another program running as you on the same machine can connect to it. Browser
-  MCP does not protect you from software you already run.
+  you can turn on with `BROWSER_MCP_CHECK_NPM=1`. From 1.35 that bridge is **paired**:
+  the first time, you paste a one-time code from your agent into the extension, and
+  after that both sides prove a shared key on every connection. The extension runs
+  nothing for a server that cannot prove it, such as a program on another user
+  account. A program running as you can still read the server's key in
+  `~/.browser-mcp/pairing`: Browser MCP does not protect you from software you
+  already run. An extension older than 1.35 cannot pair; the server still serves
+  it, with a warning in every answer, until this computer has completed one pairing (and not
+  while a newer extension on the same port waits to pair).
 - **JavaScript your agent sends** (`browser_execute_script`, `browser_select_frame`)
   runs only through Chrome's Debugger API (1.31), in a tab of the agent's session;
   it is not part of the extension, and Chrome shows its notice that the extension is
@@ -511,8 +531,9 @@ account and no server of ours between you and the page.
   session's tabs to your MCP client; Browser MCP does not read Chrome's history.
 - The profile name you set in the extension popup (1.31) and the installation id
   are labels for choosing a Chrome profile, not credentials. The extension sends
-  them unsigned to every Browser MCP server on the port range, and another
-  program on the machine can claim the same name. The id is random, created once
+  the id to every Browser MCP server on the port range, and from 1.35 the name only
+  to a server that has proved the pairing key; another program on the machine can
+  claim the same name. The id is random, created once
   per Chrome profile and kept in the extension's local storage. Both appear in
   `browser_about` and in the `profile-*` error answers, so they go to your agent
   like any other tool answer - and from there to the model provider your agent

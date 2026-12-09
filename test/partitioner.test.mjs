@@ -42,10 +42,10 @@ async function bro(env = {}, { bredde = 6, genforsoegMs = 300 } = {}) {
  * En installation (en Chrome-profil) som den rigtige udvidelse: forbinder til hver port, der lytter (her: hver banes port),
  * hilser med sin instans og betegnelse og svarer paa kommandoer. `faner` er dens sessioner pr. port (list_tabs/close_tab).
  */
-function installation(m, navn, { instance = I1, profile = 'arbejde' } = {}) {
+function installation(m, navn, { instance = I1, profile = 'arbejde', version = '1.32.0' } = {}) {
   const inst = { navn, forbindelser: new Map(), kom: [], faner: new Map(), stum: false, stop: false };
   const forbind = async (port) => {
-    const e = await falskUdvidelse(port, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.32.0', name: null, instance, profile } });
+    const e = await falskUdvidelse(port, { id: ID, hello: { type: 'hello', extensionId: ID, version, name: null, instance, profile } });
     inst.forbindelser.set(port, e);
     e.ws.on('close', () => { if (inst.forbindelser.get(port) === e) inst.forbindelser.delete(port); });
     e.ws.on('message', (d) => {
@@ -254,7 +254,9 @@ test('fremmede svar begge veje: standardbanens sokkel kan ikke besvare et partit
 });
 
 test('inaktiv terminate paa partitionen ignoreres; den aktive slipper kun partitionens port, og partitionen bliver aaben', async () => {
-  const m = await bro();
+  // 1.35 (#58): standardbanens kald nedenfor skal have en profil - med to navngivne installationer og ingen vaelger svarer det
+  // nu profile-not-chosen. Partitionen vaelger selv med profile: 'arbejde', som foer.
+  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' });
   const a = installation(m, 'A');
   const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
   try {
@@ -338,6 +340,147 @@ test('fejl én gang ved afbrydelse: partitionens installation forsvinder - igang
       assert.deepEqual(r2.ok, { fra: 'B', port: p1.port }, 'kaldet efter fejlen valgte ikke paa ny');
     } finally { b.luk(); }
   } finally { m.luk(); }
+});
+
+// R2 (1.34-review F4, 19/11): noten efter profile-disconnected paa en PARTITION uden profil lovede «Calling again picks an
+// installation anew» uden forbeholdet - mens naeste kald svarer profile-not-chosen, naar flere navngivne installationer er
+// forbundet (141a8b8 lod reglen gaelde partitioner, men noten betingede stadig paa standardbanen).
+test('R2: partition uden profil - noten efter profile-disconnected lover ikke et nyt valg, naar naeste kald svarer profile-not-chosen', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  let b = null, c = null;
+  try {
+    const p1 = (await ny(m)).ok;
+    assert.ok(p1, 'new uden profil med én navngiven installation skulle vaelge den');
+    a.stum = true;
+    const ventende = paa(m, 'p1');
+    assert.ok(await venteTil(() => a.kom.filter((k) => k.port === p1.port).length === 2));
+    a.stop = true; a.luk();
+    await ventende;
+    b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+    c = installation(m, 'C', { instance: '3333333333333333', profile: 'privat' });
+    assert.ok(await venteTil(() => b.forbindelser.get(p1.port) && c.forbindelser.get(p1.port)));
+    assert.ok(await venteTil(() => m.k('liveConnections(partitioner.get("p1").bane).filter((x) => x.harHilst && x.profile).length') === 2));
+    const r1 = await paa(m, 'p1');
+    assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
+    assert.match(r1.svar.note, /answers profile-not-chosen instead/, `noten lover et nyt valg, der ikke kommer: ${r1.svar.note}`);
+    const r2 = await paa(m, 'p1');
+    assert.equal(r2.svar?.error, 'profile-not-chosen', JSON.stringify(r2));
+    assert.equal(b.kommandoer().filter((k) => k.port === p1.port).length + c.kommandoer().filter((k) => k.port === p1.port).length, 0,
+      'partitionen sendte til en profil, ingen havde valgt');
+  } finally { b?.luk(); c?.luk(); m.luk(); }
+});
+
+// ── R2 (1.33-review F4, 19/11): en partition uden profil foelger chattens installation ─────────────────────────────────────
+// nyPartition arvede kun klientens BROWSER_MCP_PROFILE, ikke den installation chatten er laast til. Uden den valgte partitionen
+// selv (nyeste version, ved uafgjort den sidst forbundne): med to profiler kunne en underagent arbejde i en anden konto end
+// hovedagenten. Prøverne laaser chatten (standardbanen) til A med ét kald, foer B forbinder.
+const I3 = '3333333333333333';
+async function laasChattenTil(m, a) {
+  const r = await paa(m, undefined);
+  assert.deepEqual(r.ok?.fra, a.navn, `chatten blev ikke laast til ${a.navn}: ${JSON.stringify(r)}`);
+  assert.equal(m.k('standardBane.laas?.instans'), m.k(`liveConnections(standardBane).find((c) => c.harHilst).instance`));
+}
+
+test('R2: partition uden profil styrer chattens installation - ikke en nyere, der forbinder bagefter', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde', version: '1.32.0' });
+  let b = null;
+  try {
+    await laasChattenTil(m, a);
+    b = installation(m, 'B', { instance: I2, profile: null, version: '1.40.0' });   // nyere og uden navn: 1.33-reglen tog den
+    const r = await ny(m);
+    assert.deepEqual(r.ok?.installation, { profile: 'arbejde', instance: I1 }, `partitionen valgte en anden installation end chatten: ${JSON.stringify(r)}`);
+    assert.match(r.ok.note, /same installation as this chat/, r.ok.note);
+    assert.deepEqual((await paa(m, 'p1')).ok, { fra: 'A', port: r.ok.port });
+    assert.equal(b.kommandoer().length, 0, 'en kommando naaede den anden profil');
+  } finally { b?.luk(); a.luk(); m.luk(); }
+});
+
+test('R2: chatten er laast, og en anden NAVNGIVEN profil kommer til - partitionen uden profil foelger chatten (ingen profile-not-chosen)', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  let b = null;
+  try {
+    await laasChattenTil(m, a);
+    b = installation(m, 'B', { instance: I2, profile: 'privat' });
+    const r = await ny(m);
+    assert.deepEqual(r.ok?.installation, { profile: 'arbejde', instance: I1 }, JSON.stringify(r));
+    assert.equal(b.kommandoer().length, 0);
+  } finally { b?.luk(); a.luk(); m.luk(); }
+});
+
+test('R2: chattens installation naar ikke partitionens port - en aerlig fejl, ingen partition, intet til en anden profil', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  let b = null;
+  try {
+    await laasChattenTil(m, a);
+    a.stop = true;                                   // A forbinder ikke til nye porte (fx en profil, der er ved at lukke)
+    b = installation(m, 'B', { instance: I2, profile: null, version: '1.40.0' });
+    const r = await ny(m);
+    assert.equal(r.svar?.error, 'profile-not-connected', `partitionen gik videre uden chattens installation: ${JSON.stringify(r)}`);
+    assert.equal(r.svar.partition_created, false);
+    assert.equal(r.svar.sent, false);
+    assert.deepEqual(r.svar.follows, { instance: I1, profile: 'arbejde' });
+    assert.match(r.svar.note, /follows the installation this chat drives/);
+    assert.doesNotMatch(r.svar.note, /picks an installation anew/);
+    assert.equal(m.k('partitioner.size'), 0);
+    assert.equal(b.kommandoer().length, 0, 'partitionen sendte til en profil, chatten ikke styrer');
+  } finally { b?.luk(); a.luk(); m.luk(); }
+});
+
+test('R2: en foelgende partition mister chattens installation - noten lover ikke et nyt valg, og naeste kald gaar ikke til B', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  let b = null;
+  try {
+    await laasChattenTil(m, a);
+    const p1 = (await ny(m)).ok;
+    assert.ok(p1);
+    b = installation(m, 'B', { instance: I2, profile: null, version: '1.40.0' });
+    assert.ok(await venteTil(() => b.forbindelser.get(p1.port)));
+    a.stum = true;
+    const ventende = paa(m, 'p1');
+    assert.ok(await venteTil(() => a.kom.filter((k) => k.port === p1.port).length === 2));
+    a.stop = true; a.luk();
+    await ventende;
+    const r1 = await paa(m, 'p1');
+    assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
+    assert.match(r1.svar.note, /looks for the installation this chat drives again/, r1.svar.note);
+    const r2 = await paa(m, 'p1');
+    assert.equal(r2.svar?.error, 'profile-disconnected', `kaldet efter fejlen valgte en anden installation: ${JSON.stringify(r2)}`);
+    assert.equal(b.kommandoer().filter((k) => k.port === p1.port).length, 0, 'partitionen skiftede stille til B');
+  } finally { b?.luk(); m.luk(); }
+});
+
+test('R2: chatten styrer en udvidelse fra foer 1.31 - med flere paa partitionens port gaettes der ikke', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: null, profile: null, version: '1.30.3' });
+  let b = null;
+  try {
+    const r0 = await paa(m, undefined);
+    assert.equal(r0.ok?.fra, 'A', JSON.stringify(r0));
+    assert.equal(m.k('standardBane.laas?.instans'), null);
+    b = installation(m, 'B', { instance: I2, profile: null, version: '1.40.0' });
+    m.k('FOERSTE_VALG_MS = 1500');                   // begge naar partitionens port, foer den vaelger
+    const r = await ny(m);
+    assert.equal(r.svar?.error, 'profile-not-chosen', `partitionen gaettede: ${JSON.stringify(r)}`);
+    assert.equal(r.svar.partition_created, false);
+    assert.match(r.svar.note, /before 1\.31/);
+    assert.equal(a.kommandoer().filter((k) => k.port !== m.k('standardBane.activePort')).length + b.kommandoer().length, 0);
+  } finally { b?.luk(); a.luk(); m.luk(); }
+});
+
+test('R2: chatten styrer intet endnu - reglerne for partitionen selv gaelder som foer (én installation: den vaelges)', async () => {
+  const m = await bro();
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  try {
+    const r = await ny(m);
+    assert.deepEqual(r.ok?.installation, { profile: 'arbejde', instance: I1 }, JSON.stringify(r));
+    assert.doesNotMatch(r.ok.note, /same installation as this chat/);
+    assert.equal(m.k('standardBane.laas'), null, 'new laaste chattens egen bane');
+  } finally { a.luk(); m.luk(); }
 });
 
 // ── lukning ────────────────────────────────────────────────────────────────────
@@ -427,14 +570,32 @@ test('en partition, der er brugt, men hvis forbindelse er vaek, kan ikke melde t
   } finally { a.luk(); m.luk(); }
 });
 
+// 1.35 (#58): med to NAVNGIVNE installationer afvises new uden profil (prøven nedenfor). Valget og noten gælder stadig
+// installationer uden navn, så denne prøve bruger dem.
 test('new uden profil med to installationer: svaret siger hvilken partitionen nu styrer (ikke foerst ved naeste kald)', async () => {
   const m = await bro();
-  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
-  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  const a = installation(m, 'A', { instance: I1, profile: null });
+  const b = installation(m, 'B', { instance: I2, profile: null });
   try {
     const r = await ny(m);
     assert.match(r.ok?.note || '', /2 Browser MCP installations are connected to this chat/, JSON.stringify(r));
     assert.equal(m.k('partitioner.get("p1").bane.valgNote'), '', 'noten blev staaende til naeste kald ogsaa');
+  } finally { a.luk(); b.luk(); m.luk(); }
+});
+
+// 1.35 (#58, Gustav 18/11): «a chat never acts in a profile it didn't choose» gælder også en partition. Uden profile i kaldet
+// og uden BROWSER_MCP_PROFILE, med to installationer med navn, vælger new ikke selv: profile-not-chosen, ingen partition, intet sendt.
+test('1.35 (#58): new uden profil med to NAVNGIVNE installationer afvises - profile-not-chosen, ingen partition, intet sendt', async () => {
+  const m = await bro();
+  m.k('FOERSTE_VALG_MS = 3000');
+  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
+  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  try {
+    const r = await ny(m);
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.equal(r.svar.partition_created, false);
+    assert.deepEqual([...(r.svar.profiles || [])].sort(), ['arbejde', 'hjem']);
+    assert.equal(a.kommandoer('list_tabs').length + b.kommandoer('list_tabs').length, 0, 'new sendte til en profil, den ikke havde valgt');
   } finally { a.luk(); b.luk(); m.luk(); }
 });
 
@@ -621,8 +782,9 @@ test('close i ventetiden foer foerste valg: kaldet afbrydes og sendes ikke, selv
 test('new uden profil: ved samme version og samme since vaelges den senest forbundne (hoejeste seq) (R122)', async () => {
   const m = await bro();
   m.k('FOERSTE_VALG_MS = 3000');                    // begge naar at forbinde, foer valget
-  const a = installation(m, 'A', { instance: I1, profile: 'arbejde' });
-  const b = installation(m, 'B', { instance: I2, profile: 'hjem' });
+  // 1.35 (#58): uden navn, så valget stadig sker (to navngivne afvises nu).
+  const a = installation(m, 'A', { instance: I1, profile: null });
+  const b = installation(m, 'B', { instance: I2, profile: null });
   try {
     const nyt = ny(m);
     assert.ok(await venteTil(() => m.k('partitioner.get("p1") ? liveConnections(partitioner.get("p1").bane).filter((c) => c.harHilst).length : 0') === 2));

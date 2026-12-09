@@ -45,6 +45,8 @@ Configured MCP servers:
 
 > Open example.com and take a screenshot.
 
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
+
 ## If you would rather edit the file
 
 `qwen mcp add` writes to `~/.qwen/settings.json` by default. The same thing by hand:

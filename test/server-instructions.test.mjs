@@ -209,6 +209,15 @@ const GODKENDTE_IKON_SAETNINGER = new Set([
   "A text selector picks a clickable child only when the text is in it, so `text=Ordre 7` on a card no longer picks the card's first button (1.30.1 did, and a delete ran); a text next to an icon button with no text of its own now clicks the row, not the button.",
   "- \"Restart your agent and the extension icon turns green\" was wrong in sixteen places, and had been since 1.29.0 changed the server to take a port on first use rather than at startup.",
   "Worse, the icon never turns green at all: there is one icon and nothing changes its colour.",
+  // 1.35 (#188, del 2b), parringens maerke paa ikonet. Hver saetning er mod koden: PAIR saettes i extension/background.js malParringsMaerke
+  // (kun naar en forbindelse venter paa en kode, ingen er bevist og Stop ikke staar; stop-maerket gaar foer, test/parring-baggrund.test.mjs);
+  // ikonets tal er de BEVISTE forbindelser og session_disconnect sendes kun for en bevist (extension/offscreen.js updateStatus og onclose);
+  // aftrykket daekker parring-protokol.js (extension/offscreen.js KODEFILER, test/kode-aftryk.test.mjs).
+  "While a program waits for a code and no connection is proved, the toolbar icon shows PAIR (the Stop all agents mark comes first).",
+  "The icon's number and the release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.",
+  // 1.35 (63c5ab2a), reviewet 4/12 mod koden: «● REC» i gruppens navn (background.js OPT_MAERKE, gruppeTitel), REC paa ikonet (malOptagelsesMaerke;
+  // «II»/«!» har forrang, og «Stop all agents» afslutter optagelsen) og notifikationen (optSynligStart, chrome.notifications.create).
+  "While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification.",
 ]);
 
 // R103 (Astra + Opus): README og fejlfindingssiden kaldte et fokuskrav «measured», mens tools.js siger at input til den aktive

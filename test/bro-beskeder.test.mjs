@@ -8,6 +8,7 @@
  */
 
 import { test } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -21,7 +22,7 @@ const SPAEND = await ledigtSpaend();
 
 async function server() {
   const p = spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '',
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '',
       BROWSER_MCP_BASE_PORT: String(SPAEND), BROWSER_MCP_MAX_PORT: String(SPAEND + 4) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });

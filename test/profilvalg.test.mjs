@@ -12,6 +12,7 @@
  * fra 1500 til 100 ms, saa et udtoemt budget tager ~1 s.
  */
 import assert from 'node:assert/strict';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,6 +56,10 @@ async function installation(p, navn, { instance = null, profile = null, version 
   return e;
 }
 const hilst = (m, antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal);
+
+// 1.35 (#188, del 2a): en gammel udvidelse (en falsk, der hilser uden `pairing`) faar sin egen advarsel i HVERT svar. Proeverne her
+// handler om valget af installation, ikke om parringen: de ser noterne uden den.
+const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/older than this server and cannot pair yet/.test(c.text));
 
 test('BROWSER_MCP_PROFILE ugyldig: profile-invalid, sent:false - intet sendes, heller ikke til en forbundet udvidelse', async () => {
   for (const vaerdi of ['har mellemrum', 'x'.repeat(33), 'æøå', 'a/b']) {
@@ -273,22 +278,138 @@ test('samme instans tilbage paa en ny forbindelse: kaldet fortsaetter uden fejl'
 });
 
 test('uden vaelger: dagens foerste valg, én note ved flere installationer, og laasen holder ved afbrydelse', async () => {
+  // 1.35 (#58): to NAVNGIVNE installationer uden vaelger afvises nu (profile-not-chosen, se proeverne nedenfor). Lovet 17/11:
+  // «With one installation, or none named, nothing changes» - saa her koeres 1.31-reglen med ingen navngivne og med én.
+  for (const [hvad, profilA] of [['ingen af dem navngivet', null], ['kun én navngivet', 'arbejde']]) {
+    const m = await bro({});
+    try {
+      const p = await port(m);
+      const a = await installation(p, 'A', { instance: I1, profile: profilA, version: '1.31.0' });
+      const b = await installation(p, 'B', { instance: I2, profile: null, version: '1.31.1' });
+      assert.ok(await hilst(m, 2));
+      assert.deepEqual((await kald(m)).ok, { fra: 'B' }, `${hvad}: dagens regel (nyeste version) skal gaelde foerste valg`);
+      const note = () => sansNoter(m).map((c) => c.text).join('');
+      assert.match(note(), /2 Browser MCP installations are connected to this chat .* It now drives instance 2222222222222222 \(no profile name\) and stays with it/, hvad);
+      assert.equal(note(), '', 'noten gentages');
+      b.luk();
+      assert.ok(await hilst(m, 1));
+      const r1 = await kald(m);
+      assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
+      assert.equal(a.kom.length, 0, 'uden vaelger gik kommandoen stille til den anden profil');
+      assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    } finally { m.luk(); }
+  }
+});
+
+// ── 1.35 (#58): uden profil og med flere navngivne installationer vaelger serveren ikke selv ─────────────────────────────
+// Lovet paa GitHub 17/11-2026: «With no profile set and more than one named installation connected, the first call is refused,
+// lists the connected names, and sends nothing. So a chat never acts in a profile it didn't choose. With one installation, or
+// none named, nothing changes.» I 1.33 koerte foerste kommando i den installation, serveren valgte, og noten kom bagefter.
+test('#58: to navngivne installationer uden vaelger - kaldet afvises med navnene, intet sendes, intet laases', async () => {
   const m = await bro({});
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
     const b = await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.1' });
     assert.ok(await hilst(m, 2));
-    assert.deepEqual((await kald(m)).ok, { fra: 'B' }, 'dagens regel (nyeste version) skal gaelde foerste valg');
-    const note = () => m.k("medForbindelsesNote({ content: [] })").content.map((c) => c.text).join('');
-    assert.match(note(), /2 Browser MCP installations are connected to this chat .* It now drives profile "hjem" \(instance 2222222222222222\) and stays with it/);
-    assert.equal(note(), '', 'noten gentages');
+    for (const nr of [1, 2]) {   // ogsaa naeste kald: intet er valgt, saa det er stadig chattens «foerste»
+      const r = await kald(m);
+      assert.equal(r.svar?.error, 'profile-not-chosen', `kald ${nr}: ${JSON.stringify(r)}`);
+      assert.equal(r.svar.sent, false);
+      assert.deepEqual(r.svar.profiles, ['arbejde', 'hjem'], 'svaret skal liste de forbundne navne');
+      assert.deepEqual(r.svar.connected.map((c) => c.profile).sort(), ['arbejde', 'hjem']);
+      assert.ok(r.svar.connected.every((c) => c.driven === false), 'en af dem staar som styret, selv om intet er valgt');
+      assert.match(r.svar.note, /"arbejde", "hjem"/);
+      assert.match(r.svar.note, /Nothing was sent/);
+      assert.match(r.svar.note, /BROWSER_MCP_PROFILE/);
+      assert.match(r.svar.note, /browser_partition/);
+    }
+    assert.equal(a.kom.length + b.kom.length, 0, 'en kommando naaede en af profilerne');
+    assert.equal(m.k('standardBane.laas'), null, 'banen blev laast til en installation, ingen valgte');
+    assert.equal(sansNoter(m).length, 0, 'en note om et valg, der ikke blev truffet');
+    // Diagnosen siger det samme (browser_provide_feedback bygger paa den).
+    assert.equal(m.k('profilDiagnose(standardBane, activeConnection(standardBane))?.error'), 'profile-not-chosen');
+    // Gaar den ene, er der én installation: saa vaelger serveren som foer - og uden note.
     b.luk();
     assert.ok(await hilst(m, 1));
+    assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    assert.equal(b.kom.length, 0);
+  } finally { m.luk(); }
+});
+
+test('#58: en sen anden navngiven installation inden foerste valg ses ogsaa - og kaldet afvises (ingen stille valg)', async () => {
+  const m = await bro({}, { foersteValgMs: 600 });
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    const svar = kald(m);
+    await vent(350);
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    const r = await svar;
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.equal(a.kom.length + b.kom.length, 0);
+  } finally { m.luk(); }
+});
+
+test('#58: med BROWSER_MCP_PROFILE, eller naar chatten allerede er laast, aendres intet', async () => {
+  // Med en vaelger: kaldet gaar til den navngivne, ogsaa med flere navngivne forbundet.
+  const m1 = await bro({ BROWSER_MCP_PROFILE: 'hjem' });
+  try {
+    const p = await port(m1);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    assert.ok(await hilst(m1, 2));
+    assert.deepEqual((await kald(m1)).ok, { fra: 'B' });
+    assert.equal(a.kom.length, 0);
+  } finally { m1.luk(); }
+  // Laast med én installation forbundet; en anden navngiven, der kommer senere, aendrer intet - chatten bliver hvor den er.
+  const m2 = await bro({});
+  try {
+    const p = await port(m2);
+    await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    assert.ok(await hilst(m2, 1));
+    assert.deepEqual((await kald(m2)).ok, { fra: 'A' });
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem', version: '9.9.9' });
+    assert.ok(await hilst(m2, 2));
+    assert.deepEqual((await kald(m2)).ok, { fra: 'A' }, 'en laast chat blev afvist eller flyttet, fordi en anden profil kom til');
+    assert.equal(b.kom.length, 0);
+  } finally { m2.luk(); }
+});
+
+test('#58: efter profile-disconnected vaelger serveren ikke selv blandt flere navngivne - kaldet derefter afvises', async () => {
+  const m = await bro({});
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    assert.ok(await hilst(m, 1));
+    assert.deepEqual((await kald(m)).ok, { fra: 'A' });   // laast til A
+    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
+    const c = await installation(p, 'C', { instance: I3, profile: 'kunde' });
+    assert.ok(await hilst(m, 3));
+    a.luk();
+    assert.ok(await hilst(m, 2));
     const r1 = await kald(m);
     assert.equal(r1.svar?.error, 'profile-disconnected', JSON.stringify(r1));
-    assert.equal(a.kom.length, 0, 'uden vaelger gik kommandoen stille til den anden profil');
-    assert.deepEqual((await kald(m)).ok, { fra: 'A' });
+    assert.match(r1.svar.note, /answers profile-not-chosen instead/, 'noten lover et nyt valg, der ikke kommer');
+    const r2 = await kald(m);
+    assert.equal(r2.svar?.error, 'profile-not-chosen', JSON.stringify(r2));
+    assert.deepEqual(r2.svar.profiles, ['hjem', 'kunde']);
+    assert.equal(b.kom.length + c.kom.length, 0, 'efter afbrydelsen gik kommandoen stille til en anden profil');
+  } finally { m.luk(); }
+});
+
+test('#58: to installationer med samme navn og ingen vaelger afvises ogsaa, og svaret siger at navnet er delt', async () => {
+  const m = await bro({});
+  try {
+    const p = await port(m);
+    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
+    const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
+    assert.ok(await hilst(m, 2));
+    const r = await kald(m);
+    assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
+    assert.deepEqual(r.svar.profiles, ['arbejde']);
+    assert.match(r.svar.note, /share a name/);
+    assert.equal(a.kom.length + b.kom.length, 0);
   } finally { m.luk(); }
 });
 
@@ -299,7 +420,7 @@ test('uden vaelger og kun én installation: ingen note', async () => {
     await installation(p, 'A', { instance: I1, profile: 'arbejde' });
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'A' });
-    assert.equal(m.k("medForbindelsesNote({ content: [] })").content.length, 0);
+    assert.equal(sansNoter(m).length, 0);
   } finally { m.luk(); }
 });
 
@@ -380,7 +501,7 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
   ]) {
     const base = await ledigtSpaend(5);
     const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-      env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', ...env,
+      env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', ...env,
         BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) },
       stdio: ['pipe', 'pipe', 'pipe'],
     }));
@@ -390,13 +511,13 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
       srv.stdout.on('data', (d) => { rest += d; let i; while ((i = rest.indexOf('\n')) > -1) { const l = rest.slice(0, i); rest = rest.slice(i + 1); try { ud.push(JSON.parse(l)); } catch {} } });
       const skriv = (o) => srv.stdin.write(JSON.stringify(o) + '\n');
       skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p', version: '0' } } });
-      assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 5000));
+      assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 40000), 'serveren svarede ikke paa initialize');   // 5 s var for lidt ved load 40-90 (MAALT 1/12)
       skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
       // Kaldet binder porten og venter inden for budgettet; de to installationer forbinder imens, og saa er svaret
       // profile-ambiguous straks.
       skriv({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_list_tabs', arguments: {} } });
       if (udvidelser) {
-        const p = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 5000))[1]);
+        const p = Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 40000))[1]);
         await installation(p, 'A', { instance: I1, profile: 'arbejde' });
         await installation(p, 'B', { instance: I2, profile: 'arbejde' });
       }
@@ -432,13 +553,14 @@ test('R115 Opus 1: uden vaelger ses en sen anden installation ogsaa - noten om f
   const m = await bro({}, { foersteValgMs: 600 });
   try {
     const p = await port(m);
+    // 1.35 (#58): to NAVNGIVNE afvises nu (se «#58: en sen anden navngiven ...»); noten gaelder, naar hoejst én har et navn.
     await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
     const svar = kald(m);
     await vent(350);
-    await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.0' });
+    await installation(p, 'B', { instance: I2, profile: null, version: '1.31.0' });
     const r = await svar;
     assert.ok(r.ok, JSON.stringify(r));
-    assert.match(m.k('medForbindelsesNote({ content: [] })').content.map((c) => c.text).join(''), /2 Browser MCP installations are connected/);
+    assert.match(sansNoter(m).map((c) => c.text).join(''), /2 Browser MCP installations are connected/);
   } finally { m.luk(); }
 });
 
@@ -470,6 +592,10 @@ test('R115 Astra 2: valgt foer sin hilsen - den foerste hilsen faerdiggoer laase
     a.ws.removeAllListeners('message');                         // ingen automatik: hilsen og svar styres her
     const tidlig = await falskUdvidelse(p, { hello: null });     // forbinder, men har ikke hilst endnu
     a.luk();
+    // Raekke 188 (port-hilsen): en sokkel uden hilsen kan foerst vaelges, naar 3 s er gaaet uden en (som en udvidelse fra foer 1.28).
+    // Den aeldes her i stedet for at vente; hilsenen, der saa kommer sent, skal stadig faerdiggoere laasen.
+    assert.ok(await venteTil(() => m.k('aabneForbindelser(standardBane).length') === 1));
+    m.k('for (const c of standardBane.connections) if (!c.harHilst) c.since -= 3001');
     assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 1));
     const svar = kald(m);
     assert.ok(await venteTil(() => tidlig.kom.length === 1), 'kaldet gik ikke til forbindelsen uden hilsen');
@@ -536,7 +662,7 @@ test('R115 Opus 2: ingen falsk «samme udvidelse flere gange» i stderr foer hil
 async function aegteServer(env) {
   const base = await ledigtSpaend(5);
   const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', ...env,
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', ...env,
       BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));
@@ -552,7 +678,7 @@ async function aegteServer(env) {
   let n = 10;
   const send = (name, args = {}) => { const id = ++n; skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }); return id; };
   const svar = (id, ms = 25000) => venteTil(() => ud.find((x) => x.id === id), ms);
-  const lytter = async () => Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 5000))[1]);
+  const lytter = async () => Number((await venteTil(() => /listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(fejl), 40000))[1]);
   return { srv, send, svar, lytter, fejl: () => fejl, modtagetTid: (id) => modtaget.get(id) };
 }
 
@@ -615,10 +741,12 @@ test('R115: foer foerste kommando kommer en nyere udvidelse, der forbinder bagef
   const m = await bro({});
   try {
     const p = await port(m);
-    const a = await installation(p, 'A', { instance: I1, profile: 'arbejde', version: '1.31.0' });
+    // 1.35 (#58): uden navne - med to navngivne og ingen vaelger afvises kaldet nu, og den foreloebige laas er saa ikke det,
+    // proeven maaler.
+    const a = await installation(p, 'A', { instance: I1, profile: null, version: '1.31.0' });
     assert.ok(await hilst(m, 1));
     assert.equal(m.k('activeConnection(standardBane).instance'), I1);   // fx et diagnoseopslag, foer noget er sendt
-    await installation(p, 'B', { instance: I2, profile: 'hjem', version: '1.31.1' });
+    await installation(p, 'B', { instance: I2, profile: null, version: '1.31.1' });
     assert.ok(await hilst(m, 2));
     assert.deepEqual((await kald(m)).ok, { fra: 'B' }, 'den foreloebige laas fra foer foerste kommando holdt den nyere ude');
     assert.equal(a.kom.length, 0);
@@ -666,7 +794,8 @@ test('R117 Astra: ingen falsk advarsel, naar to 1.31-forbindelser forbinder foer
     const p = await port(m);
     const a = await falskUdvidelse(p, { hello: null });
     const b = await falskUdvidelse(p, { hello: null });
-    assert.ok(await venteTil(() => m.k('liveConnections(standardBane).length') === 2));
+    // Raekke 188 (port-hilsen): foer hilsenen er de aabne, men ikke gennem gaten.
+    assert.ok(await venteTil(() => m.k('aabneForbindelser(standardBane).length') === 2));
     a.send({ type: 'hello', extensionId: ID, version: '1.31.0', name: null, instance: I1, profile: 'arbejde' });
     await vent(50);
     b.send({ type: 'hello', extensionId: ID, version: '1.31.0', name: null, instance: I2, profile: 'hjem' });
@@ -695,10 +824,14 @@ test('R117 Astra 3: et koldt kald uden profilmatch tager ca. 17,5 s (2,5 s + dob
     // den korrekte 2,5 s under haard belastning (20.311 ms), saa den er 25.000. Selve graensen ved 2,5 s - ogsaa en fordoblet
     // ventetid (T7) - vogtes af R119-graenseproeven (>= 2450 og < 3600 ms).
     assert.ok(ms > 17000 && ms < 25000, `ventetiden var ${ms} ms`);
-    for (const f of ['README.md', 'CHANGELOG.md']) {
-      assert.match(readFileSync(join(rod, f), 'utf8'), /up to about 17\.5 seconds/, `${f} siger ikke den maalte ventetid`);
-    }
   } finally { m.luk(); }
+});
+
+// Tekstkontrollen kan koeres uden at aabne porte; tidsmaalingen ovenfor er fortsat en netvaerksproeve.
+test('R117 tekster: fladerne siger den maalte ventetid ved manglende profilmatch', () => {
+  for (const f of ['README.md', 'CHANGELOG.md']) {
+    assert.match(readFileSync(join(rod, f), 'utf8'), /up to about 17\.5 seconds/, `${f} siger ikke den maalte ventetid`);
+  }
 });
 
 test('R117 Astra 2 / Opus A (aegte server): browser_provide_feedback ved en kopieret profil - konflikt og kopi-raadet, med og uden vaelger', async () => {

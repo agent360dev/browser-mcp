@@ -15,13 +15,16 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
-import { spawn } from 'node:child_process';
+import { laesSvar, udledUndtagelse, godtagNej, kodefiler } from './svar.mjs';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lavChromeSele, parringsProever, startMcpServer } from './parring-chrome.mjs';
 
 const her = dirname(fileURLToPath(import.meta.url));
 
@@ -88,10 +91,19 @@ const BAGGRUND_MARKOER = 'kraever et vindue med fokus: ';
 // og den nye vagt afviste dem - gaten der koeres foer butiksudgivelsen, var roed paa korrekt kode. Serveren
 // startes nu i flow-testens egen mappe, og filerne laegges der.
 const flowMappe = mkdtempSync(join(tmpdir(), 'bmcp-flow-'));
+// #188: serveren skriver sine parringsnoegler i ~/.browser-mcp/pairing. I en ISOLERET koersel (FLOW_CDP_PORT, sat af scripts/flow-isoleret.mjs:
+// en frisk profil) faar den et EGET hjem inde i flowmappen, saa koerslen hverken laeser noegler fra en tidligere koersel eller efterlader nye i
+// brugerens rigtige hjem. En ny server med SAMME hjem (parringsproeven) er den samme maskine, som udvidelsen allerede er parret med. I en
+// haandkoersel mod brugerens egen Chrome beholdes hans hjem: dér er udvidelsen parret med hans egen server, og flowet skal ikke bede om en kode
+// for en engangsserver ved hver koersel.
+const flowHjem = join(flowMappe, 'hjem');
+mkdirSync(flowHjem, { mode: 0o700 });
+const serverMiljoe = process.env.FLOW_CDP_PORT ? { ...process.env, HOME: flowHjem, USERPROFILE: flowHjem } : { ...process.env };
 // BMCP_SERVER_INDEX: den udgivne server fra npm i stedet for repoets (samme variabel som flow-isoleret).
 // 27/9: loggen siger hvilken server flow-testen startede - spaerre.yml kraever linjen naar det udgivne maales.
 console.log(`FLOW-SERVER: ${process.env.BMCP_SERVER_INDEX || 'repoets'}`);
-const srv = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js')], { cwd: flowMappe, stdio: ['pipe', 'pipe', 'pipe'] });
+const srv = spawn(process.execPath, [process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js')], { cwd: flowMappe, env: serverMiljoe, stdio: ['pipe', 'pipe', 'pipe'] });
+const SERVER_INDEX = process.env.BMCP_SERVER_INDEX || join(rod, 'mcp-server/index.js');   // samme server som ovenfor, til den ekstra server i parringsproeven
 let stdoutBuf = '', udvidelseKlar = false;
 const venter = new Map();
 srv.stdout.on('data', d => {
@@ -117,6 +129,9 @@ const rpc = (method, params, ms = 60000) => new Promise((res, rej) => {
   setTimeout(() => { if (venter.delete(id)) rej(new Error('timeout')); }, ms);
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
 });
+let gammelAdvaret = 0;   // svar, der bar advarslen om en udvidelse uden parring
+// Vaerktoejer, en maalt UDGIVET udvidelse er for gammel til (test/flow/svar.mjs): afledes ved start, tom for kandidatens egen udvidelse.
+let NYE = new Set();
 const kald = async (navn, args = {}, ms) => {
   // Fokus hentes kun her, og kun for de vaerktoejer Chrome naegter at levere til en
   // baggrundsfane. De oevrige ~38 proever roerer aldrig Gustavs skaerm.
@@ -131,9 +146,9 @@ const kald = async (navn, args = {}, ms) => {
     await forrest();
   }
   const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
-  const tekst = r.result?.content?.map(c => c.text ?? `<${c.type}>`).join('\n') ?? '';
+  const { tekst, data, advaret } = laesSvar(r);   // advarslen om en udvidelse uden parring er et ekstra felt (test/flow/svar.mjs)
+  if (advaret) gammelAdvaret++;
   if (r.result?.isError) throw new Error(tekst.slice(0, 300));
-  let data = null; try { data = JSON.parse(tekst); } catch {}
   // Et vaerktoej der selv siger ok:false skal fejle her. Ellers ser man kun DOM-forskellen
   // bagefter og leder det forkerte sted - det var praecis det der skete med drop_file.
   if (data && data.ok === false) throw new Error(`vaerktoejet svarede ok:false - ${data.error || tekst.slice(0, 200)}`);
@@ -157,6 +172,13 @@ const kald = async (navn, args = {}, ms) => {
   return { data, tekst };
 };
 let fokusFane = null;
+// Et vaerktoejskald UDEN at kaste paa ok:false: parringsproeverne skal selv laese et pairing-needed-svar og dets kode.
+const raaKald = async (navn, args = {}, ms) => {
+  const r = await rpc('tools/call', { name: navn, arguments: args }, ms);
+  const { tekst, data, advaret } = laesSvar(r);
+  if (advaret) gammelAdvaret++;
+  return { data, tekst, isError: Boolean(r.result?.isError) };
+};
 // FUNDET 13/9 af Astra: begge fane-skift slugte deres fejl. `kald()` kaster paa ethvert
 // ok:false, saa fejlede switch_tab tavst, laa alle muse- og tasteskridt i en baggrundsfane -
 // og de nye AERLIGE nej'er lignede en regression i vaerktoejerne. Et instrument hvis
@@ -245,23 +267,60 @@ async function proev(vaerktoej, beskrivelse, fn) {
       spring(vaerktoej, e.message);
       return;
     }
+    if (godtagNej({ navn: vaerktoej, besked: e?.message, nye: NYE })) {
+      // Raekke 44: udvidelsen er en aeldre udgivelse, og vaerktoejet er nyere end den. Serverens aerlige nej ER det, brugeren skal
+      // have; det taeller som OK og staar i sin egen linje. Alt andet - ogsaa «Unknown method» - forbliver FEJL.
+      resultat.set(vaerktoej, { status: 'OK', beskrivelse, ms: Date.now() - t0, aerligtNej: true });
+      console.log(`  ✓ ${vaerktoej.padEnd(30)} AERLIGT NEJ: udvidelsen er aeldre end vaerktoejet - ${e.message.split('\n')[0].slice(0, 120)}`);
+      return;
+    }
     resultat.set(vaerktoej, { status: 'FEJL', beskrivelse, fejl: e.message, ms: Date.now() - t0 });
-    console.log(`  ✗ ${vaerktoej.padEnd(30)} ${beskrivelse}\n      → ${e.message.split('\n')[0].slice(0, 200)}`);
+    // 3/12: et vaerktoejs JSON-svar begynder med «{» paa sin egen linje, og kun den stod i loggen - hele svaret vises nu paa én linje.
+    console.log(`  ✗ ${vaerktoej.padEnd(30)} ${beskrivelse}\n      → ${e.message.replace(/\s+/g, ' ').slice(0, 400)}`);
   }
 }
 const spring = (vaerktoej, grund) => {
   resultat.set(vaerktoej, { status: 'SPRUNGET', beskrivelse: grund });
   console.log(`  ⃝ ${vaerktoej.padEnd(30)} SPRUNGET - ${grund}`);
 };
+// En proeve, der ikke gaelder i denne kombination (fx parring mod en aeldre udvidelse): hverken OK eller SPRUNGET, og det staar i loggen.
+const ikkeKraevet = (navn, grund) => {
+  resultat.set(navn, { status: 'IKKE-KRAEVET', beskrivelse: grund });
+  console.log(`  - ${navn.padEnd(30)} ikke paakraevet her - ${grund}`);
+};
 const skalVaere = (betingelse, besked) => { if (!betingelse) throw new Error(besked); };
+
+// #188: de proever, en koersel af kandidatens egen kode SKAL have et resultat for. Fjernes en af dem fra flowet, staar den som MANGLER og
+// koerslen er roed - et tjek, der kan forsvinde uden at nogen ser det, er ikke et tjek.
+const KUN_PARRING = process.argv.includes('--kun-parring');   // delkoersel: kun parringen og M1 (til udvikling af dem); skriver ingen DAEKNING-linje
+const ISOLERET = Boolean(process.env.FLOW_CDP_PORT);
+const KANDIDATENS_EGEN = ISOLERET && !process.env.BMCP_UDVIDELSE_KILDE && !process.env.BMCP_SERVER_INDEX;
+const PAAKRAEVEDE = ['#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side'];
 
 // ── kør ─────────────────────────────────────────────────────────────────────
 let kode = 0;
+class DelKoersel extends Error { constructor() { super('delkoersel'); } }
 try {
-  await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'flow', version: '0' } });
+  const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'flow', version: '0' } });
+  const SERVER_VERSION = init?.result?.serverInfo?.version || null;
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const liste = await rpc('tools/list', {});
   const alle = liste.result.tools.map(t => t.name);
+  // Raekke 44: maales en UDGIVET udvidelse (BMCP_UDVIDELSE_KILDE), der er aeldre end serveren, afledes listen over de vaerktoejer, den
+  // er for gammel til, af git: serverens vaerktoejer minus dem i tools.js paa udvidelsens egen udgivelse (tag v<version>, eller
+  // BMCP_UDVIDELSE_REF). Kan den ikke afledes, er der ingen undtagelse, og hvert vaerktoej skal vaere groent.
+  if (process.env.BMCP_UDVIDELSE_KILDE) {
+    const u = udledUndtagelse({
+      laesManifest: () => readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8'),
+      gitShow: (spec) => execFileSync('git', ['-C', rod, 'show', spec], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
+      ref: process.env.BMCP_UDVIDELSE_REF, serverVersion: SERVER_VERSION, serverVaerktoejer: new Set(alle) });
+    if (u.ugyldig.length) {
+      console.log(`UGYLDIG MAALING: listen over vaerktoejer, udvidelsen er for gammel til, holder ikke: ${u.ugyldig.join(' · ')}`);
+      throw new Error('ugyldig undtagelsesliste');   // selen kastede: exit 3 og ingen DAEKNING-linje, saa spaerren er roed
+    }
+    NYE = u.nye;
+    console.log(u.linje);
+  }
   console.log(`\nServeren udstiller ${alle.length} vaerktoejer. Fixture: ${BASE}\n`);
 
   // ── Bed om browseren FOER der ventes paa den (MAALT 7/9) ──────────────────
@@ -281,6 +340,92 @@ try {
     process.exit(2);
   }
   console.log(' forbundet.\n');
+
+  // ── Parring (#188): som en bruger goer den, i udvidelsens ægte popup ──────────────────────────────────────────────────────────────
+  // Et nyt installeret Chrome er en ny installation, saa det foerste kald svarer pairing-needed med en engangskode. Koden maa KUN komme
+  // fra popup.html uden fane, og der er ingen genvej i udvidelsen eller serveren. Se test/flow/parring-chrome.mjs for hvordan og hvorfor.
+  console.log('── Parring i rigtig Chrome ──');
+  // FLOW_PLANTET_FEJL (kun test/flow/parring-chrome.mjs): plantede fejl til prøven af prøven. Den kan kun goere koerslen roed, aldrig groen.
+  if (process.env.FLOW_PLANTET_FEJL) console.log(`  ⚠️  PLANTET FEJL: ${process.env.FLOW_PLANTET_FEJL} - denne koersel SKAL blive roed`);
+  const WebSocket = createRequire(join(rod, 'mcp-server', 'index.js'))('ws');
+  const udvidelsesId = process.env.BROWSER_MCP_EXTENSION_ID || '';
+  const sele = (ISOLERET && udvidelsesId)
+    ? lavChromeSele({ cdpPort: Number(process.env.FLOW_CDP_PORT), udvidelsesId, WebSocket, plantet: process.env.FLOW_PLANTET_FEJL || '' })
+    : null;
+  const parring = await parringsProever({
+    proev, spring, skalVaere, ikkeKraevet, raaKald, sele, udvidelsesId, strikt: KANDIDATENS_EGEN, hovedServerPid: srv.pid,
+    startServer2: () => {
+      if (process.env.FLOW_PLANTET_FEJL !== 'andet-hjem') return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: serverMiljoe });
+      // PLANTET FEJL: den nye server faar et ANDET hjem (en anden maskine, saa at sige): udvidelsen kender ikke dens noegle og SKAL bede om en kode.
+      const andet = join(flowMappe, 'andet-hjem');
+      mkdirSync(andet, { mode: 0o700 });
+      return startMcpServer({ index: SERVER_INDEX, cwd: flowMappe, env: { ...serverMiljoe, HOME: andet, USERPROFILE: andet } });
+    },
+  });
+  if (parring.kraevet) console.log('');
+
+  // ── M1 (design 9): agentens kode maa aldrig kunne koere paa udvidelsens egen side ────────────────────────────────────────────────────
+  // MAALT 1/12 paa 1.33.0 og 1.34-kandidaten: browser_navigate til `popup.html` aabnede udvidelsens egen side, og browser_execute_script dér koerte
+  // med udvidelsens rettigheder (chrome.tabs, chrome.cookies, dens eget lager). Del 1 af #188 afviser det. Nu et FAST tjek: tre slags adresser
+  // (relativ, absolut egen, og de to skruede varianter) i begge tilstande (samme fane og ny fane) skal afvises, intet maa vaere sendt, og et
+  // script bagefter skal koere paa fixturen - uden chrome.runtime, chrome.tabs og chrome.cookies.
+  const m1 = () => proev('M1-egen-side', 'navigate afviser udvidelsens egen side (relativ og absolut), og scriptet koerer paa fixturen uden udvidelsens rettigheder', async () => {
+    const adresser = ['popup.html', '/popup.html', './popup.html'];
+    if (udvidelsesId) adresser.push(`chrome-extension://${udvidelsesId}/popup.html`, `chrome-extension:/${udvidelsesId}/popup.html`, `CHROME-EXTENSION://${udvidelsesId}/popup.html`);
+    await kald('browser_navigate', { url: BASE });
+    const antalFoer = (await kald('browser_list_tabs', {})).data.tabs.length;
+    const igennem = [];
+    let afvist = 0;
+    for (const url of adresser) {
+      for (const ekstra of [{}, { new_tab: true }]) {
+        const r = await raaKald('browser_navigate', { url, ...ekstra });
+        const d = r.data;
+        if (d && d.ok === false && d.sent === false && (d.error === 'relative-url' || d.error === 'own-extension-page')) afvist++;
+        else igennem.push(`${url}${ekstra.new_tab ? ' (ny fane)' : ''}: ${r.tekst.replace(/\s+/g, ' ').slice(0, 140)}`);
+      }
+    }
+    const fejl = [];
+    if (igennem.length) fejl.push(`${igennem.length} af ${adresser.length * 2} navigationer blev IKKE afvist: ${igennem.join(' | ')}`);
+    // Scriptet efter forsoegene: en vagt laengere inde (debuggeren naegter en udvidelsesside) kan afvise det, og det er ikke et svar paa, om navigate gjorde sit arbejde.
+    let sted = { href: '(scriptet kunne ikke koere)', runtimeId: null, tabsQuery: 'undefined', cookiesGetAll: 'undefined' };
+    try {
+      sted = JSON.parse((await kald('browser_execute_script', { script:
+        'JSON.stringify({ href: location.href, runtimeId: (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) || null, ' +
+        'tabsQuery: typeof (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.query), ' +
+        'cookiesGetAll: typeof (typeof chrome !== "undefined" && chrome.cookies && chrome.cookies.getAll) })' })).data.result);
+    } catch (e) { fejl.push(`scriptet efter forsoegene kunne ikke koere paa fixturen: ${String(e.message).replace(/\s+/g, ' ').slice(0, 200)}`); }
+    const faner = (await kald('browser_list_tabs', {}).catch(() => ({ data: { tabs: [] } }))).data.tabs;
+    if (!sted.href.startsWith(BASE)) fejl.push(`scriptet koerte ikke paa fixturen: ${sted.href}`);
+    if (sted.runtimeId !== null || sted.tabsQuery !== 'undefined' || sted.cookiesGetAll !== 'undefined') fejl.push(`scriptet koerer med udvidelsens rettigheder: ${JSON.stringify(sted)}`);
+    if (faner.length !== antalFoer || faner.some((t) => String(t.url || '').startsWith('chrome-extension:'))) fejl.push(`en fane paa udvidelsens side blev aabnet: ${faner.map((t) => t.url).join(', ')}`);
+    console.log(`    M1: ${afvist} af ${adresser.length * 2} navigationer afvist (${adresser.length} adresser, samme fane og ny fane), scriptet koerte paa ${sted.href}, runtimeId=${sted.runtimeId}, chrome.tabs=${sted.tabsQuery}, chrome.cookies=${sted.cookiesGetAll}`);
+    if (!parring.kraevet) {
+      // En udvidelse UDEN parring (den udgivne 1.33.0 og 1.34.0, maalt mod kandidatens server) har hullet, og det er maalt og kendt: det er ikke kandidatens
+      // fejl. Det staar her som maaling, ikke som krav. En udvidelse, der kan parres, er fra samme linje som rettelsen (del 1) og SKAL holde.
+      if (fejl.length) console.log(`    M1-AELDRE-UDVIDELSE: udvidelsen har ingen parring og har hullet (ikke et krav til den): ${fejl.join(' · ').slice(0, 300)}`);
+      // 8/12 (m133, 1.35-serveren mod butikkens 1.33.0): hullet flytter sessionens fane til popup.html og aabner nye faner dér. Uden
+      // oprydningen maalte resten af flowet udvidelsens side og ikke fixturen: 15 vaerktoejer svarede «Cannot access contents of url
+      // … popup.html» - en fejl i proeven, ikke i serveren. Fanerne paa udvidelsens side lukkes, og sessionen vender tilbage til fixturen.
+      const efter = (await kald('browser_list_tabs', {}).catch(() => ({ data: { tabs: [] } }))).data.tabs;
+      // Beholdes: en fane uden for udvidelsen, ellers den foerste (den navigeres tilbage nedenfor), saa sessionen aldrig staar uden fane.
+      const behold = efter.find((t) => !String(t.url || '').startsWith('chrome-extension:')) || efter[0];
+      if (behold) await kald('browser_switch_tab', { tab_id: behold.id });
+      for (const t of efter) {
+        if (t !== behold && String(t.url || '').startsWith('chrome-extension:')) await raaKald('browser_close_tab', { tab_id: t.id }).catch(() => {});
+      }
+      await kald('browser_navigate', { url: BASE });
+      const tilbage = JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ href: location.href })' })).data.result).href;
+      skalVaere(tilbage.startsWith(BASE), `sessionen kom ikke tilbage til fixturen efter M1 med en aeldre udvidelse: ${tilbage}`);
+      return;
+    }
+    skalVaere(fejl.length === 0, fejl.join(' · '));
+  });
+
+  const PLANTET_M1_FJERNET = process.env.FLOW_PLANTET_FEJL === 'm1-fjernet';   // PLANTET FEJL: M1-tjekket er taget ud af flowet; koerslen skal blive roed (MANGLER)
+  if (KUN_PARRING) {
+    if (!PLANTET_M1_FJERNET) await m1();
+    throw new DelKoersel();
+  }
 
   // ── Eget vindue paa en anden skaerm ────────────────────────────────────────
   // ⛔ Gustav har sagt tre gange paa to dage at proeve-koersler ikke maa tage skaermen. Det
@@ -336,6 +481,7 @@ try {
     const r = await kald('browser_execute_script', { script: 'document.getElementById("titel").textContent' });
     skalVaere(r.tekst.includes('Flow-fixture'), 'fik ikke vaerdien tilbage');
   });
+  if (!PLANTET_M1_FJERNET) await m1();
   await proev('browser_screenshot', 'tager et billede af fanen', async () => {
     const r = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
     skalVaere(r.result.content.some(c => c.type === 'image'), 'intet billede i svaret');
@@ -414,6 +560,13 @@ try {
   await proev('browser_scroll', 'scroller ned ad siden', async () => {
     await kald('browser_scroll', { selector: '#bund' });
     skalVaere(Number((await kald('browser_execute_script', { script: 'window.scrollY' })).tekst.replace(/\D/g, '')) > 200, 'siden scrollede ikke');
+    // MAALT 21/11 (funktionsdaekning): tidligere skridt kan have rullet siden, saa «scrollY > 200» kan vaere sandt foer kaldet.
+    // Her rulles op foerst, og bagefter skal #bund staa i vinduet.
+    await kald('browser_execute_script', { script: 'String(scrollTo(0, 0))' });
+    await kald('browser_scroll', { selector: '#bund' });
+    const iVinduet = (await kald('browser_execute_script', {
+      script: '(r => r.top >= 0 && r.bottom <= innerHeight)(document.getElementById("bund").getBoundingClientRect())' })).data?.result;
+    skalVaere(iVinduet === true, '#bund kom ikke ind i vinduet - siden rullede ikke til elementet');
   });
   await proev('browser_wait', 'venter paa et element der findes', async () => {
     await kald('browser_wait', { selector: '#titel' });
@@ -435,11 +588,36 @@ try {
     skalVaere(/\d/.test(r.tekst), 'ingen faner i svaret');
     hovedFane = r.data?.tabs?.[0]?.id ?? null;
   });
+  await proev('browser_set_group_label', 'navngiver sessionens fanegruppe og giver standardnavnet tilbage', async () => {
+    const r = await kald('browser_set_group_label', { label: 'Flow - gruppenavn', color: 'cyan' });
+    skalVaere(r.data?.applied === true, `gruppen i Chrome blev ikke opdateret: ${r.tekst.slice(0, 200)}`);
+    const l = await kald('browser_list_tabs', {});
+    skalVaere(l.data?.session === 'Flow - gruppenavn' && l.data?.color === 'cyan', `list_tabs siger ${l.data?.session}/${l.data?.color}`);
+    const t = await kald('browser_set_group_label', { label: '' });
+    skalVaere(/^Claude \d+$/.test(t.data?.label || ''), `et tomt navn gav ikke standardnavnet: ${t.tekst.slice(0, 200)}`);
+  });
   await proev('browser_get_new_tab', 'finder en nyaabnet fane', async () => {
     await kald('browser_navigate', { url: BASE + '/#to', new_tab: true });
     const r = await kald('browser_get_new_tab', {});
     nyFane = r.data?.id ?? r.data?.tab?.id ?? null;
     skalVaere(nyFane != null || /\d/.test(r.tekst), 'ingen ny fane rapporteret');
+    // MAALT 21/11 (funktionsdaekning): fanen herover aabnes af navigate, uden opener, og svaret er «not-ours» - som bestaar paa
+    // sit tal. Den aegte brug er en fane SIDEN aabner (OAuth-popup, target=_blank). Den skal findes OG blive sessionens, ellers
+    // afviser browser_switch_tab den bagefter.
+    await kald('browser_execute_script', { script: '(() => { const a = document.createElement("a"); a.id = "popuplink"; ' +
+      'a.href = "/#popup"; a.target = "_blank"; a.textContent = "popup"; document.body.prepend(a); return "ok"; })()' });
+    await kald('browser_click', { selector: '#popuplink' });
+    let p = null;
+    for (let i = 0; i < 10 && !String(p?.data?.url || '').includes('#popup'); i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      p = await kald('browser_get_new_tab', {});
+    }
+    skalVaere(String(p?.data?.url || '').includes('#popup'),
+      `get_new_tab fandt ikke fanen, siden aabnede: ${String(p?.tekst).replace(/\s+/g, ' ').slice(0, 160)}`);
+    const egne = (await kald('browser_list_tabs', {})).data?.tabs || [];
+    skalVaere(egne.some(t => t.id === p.data.id), 'den nye fane blev fundet, men ikke lagt i sessionen - browser_switch_tab afviser den');
+    await kald('browser_close_tab', { tab_id: p.data.id });
+    await kald('browser_execute_script', { script: 'String(document.getElementById("popuplink")?.remove())' });
   });
   await proev('browser_switch_tab', 'skifter til en anden fane', async () => {
     const t = (await kald('browser_list_tabs', {})).data?.tabs || [];
@@ -450,6 +628,11 @@ try {
     await kald('browser_navigate', { url: BASE });
     const r = await kald('browser_list_frames', {});
     skalVaere(/\d/.test(r.tekst), 'ingen rammer rapporteret');
+    // MAALT 21/11 (funktionsdaekning): «/\d/» bestaar paa hovedrammen alene (index 0, frame_id 0). Siden har en iframe, og den
+    // skal staa i listen.
+    skalVaere((r.data?.frames || []).some(f => Number.isInteger(f.frame_id) && f.frame_id > 0
+      && f.parent_frame_id === 0 && f.url === 'about:srcdoc'),
+      `iframen staar ikke i listen: ${r.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
   });
   await proev('browser_select_frame', 'koerer JS inde i iframen', async () => {
     const r = await kald('browser_select_frame', { frame_index: 1, code: 'document.getElementById("iramme")?.textContent' });
@@ -473,7 +656,12 @@ try {
     const r = await kald('browser_get_cookies', { domain: new URL(BASE).hostname });
     skalVaere(r.tekst.includes('flow'), 'cookien kom ikke tilbage');
   });
-  await proev('browser_set_local_storage', 'skriver til localStorage', () => kald('browser_set_local_storage', { key: 'flow', value: 'ja' }));
+  await proev('browser_set_local_storage', 'skriver til localStorage', async () => {
+    await kald('browser_set_local_storage', { key: 'flow', value: 'ja' });
+    // MAALT 21/11 (funktionsdaekning): «kastede ikke» var hele kontrollen. Vaerdien skal kunne laeses af siden selv.
+    const v = (await kald('browser_execute_script', { script: 'localStorage.getItem("flow")' })).data?.result;
+    skalVaere(v === 'ja', `localStorage["flow"] er ${JSON.stringify(v)} paa siden`);
+  });
   await proev('browser_get_local_storage', 'laeser localStorage tilbage', async () => {
     const r = await kald('browser_get_local_storage', { key: 'flow' });
     skalVaere(r.tekst.includes('ja'), 'vaerdien kom ikke tilbage');
@@ -506,6 +694,135 @@ try {
   await proev('browser_wait_for_network', 'venter paa et kald der er undervejs', async () => {
     await kald('browser_execute_script', { script: 'String(setTimeout(()=>fetch("/langsom"),150))' });
     await kald('browser_wait_for_network', { url_pattern: 'langsom', timeout: 8000 }, 20000);
+  });
+  await proev('browser_network', 'optager fanens kald og viser dem renset', async () => {
+    // #134 (1.35): et kald med en token i adressen skal staa i optagelsen med status og krop - og tokenet maa ikke.
+    await kald('browser_navigate', { url: BASE });
+    const start = await kald('browser_network', { action: 'start' });
+    skalVaere(start.data?.capturing === true, `optagelsen startede ikke: ${start.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
+    await kald('browser_execute_script', { script: 'fetch("/langsom?token=hemmelig123&q=sko").then((r) => r.text()).then(() => "ok")' });
+    let l = null;
+    for (let i = 0; i < 10; i++) {
+      l = (await kald('browser_network', { action: 'read', url_contains: '/langsom' })).data;
+      if (l?.requests?.some((r) => r.finished)) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    const r = l?.requests?.[0];
+    skalVaere(r && r.status === 200 && r.method === 'GET' && r.finished === true, `kaldet til /langsom staar ikke faerdigt i optagelsen: ${JSON.stringify(l).slice(0, 200)}`);
+    skalVaere(r.url.includes('token=REDACTED') && r.url.includes('q=sko') && !JSON.stringify(l).includes('hemmelig123'), `adressen er ikke renset: ${r.url}`);
+    const krop = (await kald('browser_network', { action: 'read', include_body: [r.id] })).data?.bodies?.[0];
+    skalVaere(krop && String(krop.body).includes('"ok":true'), `svarets krop kom ikke med: ${JSON.stringify(krop).slice(0, 160)}`);
+    // 3. udgave: kaldets EGEN krop optages ikke - det er dér, adgangskoder rejser.
+    await kald('browser_execute_script', { script: 'fetch("/langsom?post=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "flowhemmelig77" }) }).then((r) => r.text(), () => "").then(() => "ok")' });
+    let post = null;
+    for (let i = 0; i < 10 && !post; i++) {
+      post = (await kald('browser_network', { action: 'read', method: 'POST' })).data?.requests?.find((x) => x.finished);
+      if (!post) await new Promise((r) => setTimeout(r, 300));
+    }
+    skalVaere(post && post.has_request_body === true, `POST-kaldet staar ikke i optagelsen med has_request_body: ${JSON.stringify(post).slice(0, 160)}`);
+    const medAlt = (await kald('browser_network', { action: 'read', include_headers: true, include_body: [post.id] })).tekst;
+    skalVaere(!medAlt.includes('flowhemmelig77'), 'kaldets egen krop stod i svaret');
+    const stop = await kald('browser_network', { action: 'stop' });
+    skalVaere(stop.data?.capturing === false && stop.data?.was_capturing === true, 'optagelsen stoppede ikke');
+    let efter = '';
+    try { efter = (await kald('browser_network', { action: 'read' })).tekst; } catch (e) {
+      if (e?.baggrundSprang) throw e;   // et bevidst spring er ikke en fejl (flow-anden-skaerm vogter det)
+      efter = e.message;
+    }
+    skalVaere(/not-capturing/.test(efter), `der kan stadig laeses efter stop: ${efter.slice(0, 120)}`);
+  });
+  await proev('browser_emulate', 'viser siden i telefonbredde og saetter den tilbage', async () => {
+    // #132 (1.35): Chromes egen emulering paa sessionens fane. Proeven maaler i SIDEN (innerWidth, beroering, tema), ikke kun i svaret.
+    await kald('browser_navigate', { url: BASE });
+    // Scriptets vaerdi staar i svarets result (som de andre tjek laeser den) - ikke i svarteksten, hvor den er escapet.
+    const maal = async () => JSON.parse((await kald('browser_execute_script', { script: 'JSON.stringify({ w: window.innerWidth, sw: screen.width, dpr: window.devicePixelRatio, touch: navigator.maxTouchPoints, dark: matchMedia("(prefers-color-scheme: dark)").matches })' })).data.result);
+    const foer = await maal();
+    const r = (await kald('browser_emulate', { preset: 'phone', color_scheme: 'dark' })).data;
+    skalVaere(r?.ok === true && r.emulating?.width === 390 && r.emulating?.mobile === true, `emuleringen blev ikke sat: ${JSON.stringify(r).slice(0, 200)}`);
+    const tlf = await maal();
+    // Skaermen er 390 bred; layoutet kan vaere bredere (980), naar siden ikke har <meta name=viewport>, praecis som paa en rigtig
+    // telefon (maalt 30/11 i isoleret Chrome paa flow-siden). Derfor maales skaermens bredde, ikke layoutets.
+    skalVaere(tlf.sw === 390 && tlf.dpr === 3 && tlf.touch > 0 && tlf.dark === true, `siden ser ikke en telefon: ${JSON.stringify(tlf)} (foer: ${JSON.stringify(foer)})`);
+    const liste = (await kald('browser_list_tabs', {})).data;
+    skalVaere(liste?.tabs?.some((t) => t.emulating?.width === 390), 'list_tabs viser ikke, at fanen emuleres');
+    const nul = (await kald('browser_emulate', { reset: true })).data;
+    skalVaere(nul?.was_emulating === true && nul.emulating === null, `nulstillingen svarede forkert: ${JSON.stringify(nul).slice(0, 160)}`);
+    const efter = await maal();
+    skalVaere(efter.w === foer.w && efter.sw === foer.sw && efter.dpr === foer.dpr && efter.dark === foer.dark, `siden kom ikke tilbage til sin egen stoerrelse: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
+  });
+  await proev('browser_batch', 'koerer flere trin i et kald og stopper ved det foerste, der ikke lykkes', async () => {
+    // 1.35: hvert trin koerer som det samme vaerktoej alene. Proeven laeser FELTET bagefter, ikke kun svaret, og trinnet efter et
+    // stop maa ikke have roert siden. Ingen af trinene kraever fokus (fill, wait, list_tabs), saa proeven roerer ikke skaermen.
+    await kald('browser_navigate', { url: BASE });
+    const felt = async () => (await kald('browser_execute_script', { script: 'document.getElementById("tekstfelt").value' })).data?.result;
+    const v1 = `batchflow${Date.now()}`;
+    const r = await kald('browser_batch', { steps: [
+      { tool: 'browser_fill', args: { selector: '#tekstfelt', value: v1 } },
+      { tool: 'browser_wait', args: { selector: '#tekstfelt' } },
+      { tool: 'browser_list_tabs' },
+    ] });
+    skalVaere(/^✓ 1 browser_fill #tekstfelt$/m.test(r.tekst) && /^✓ 3 browser_list_tabs$/m.test(r.tekst) && /Steps 1-3 ran - do not resend them\./.test(r.tekst),
+      `batchen koerte ikke alle tre trin: ${r.tekst.slice(0, 300)}`);
+    skalVaere(r.tekst.includes(new URL(BASE).host), `laesetrinnets svar (fanelisten) stod ikke i batchens svar: ${r.tekst.slice(0, 300)}`);
+    skalVaere(!r.tekst.includes(v1), 'den udfyldte vaerdi stod i batchens svar');
+    skalVaere(await felt() === v1, `feltet fik ikke vaerdien: ${JSON.stringify(await felt())}`);
+    // Stop: et trin, der ikke finder sit mal, og et udfyldningstrin efter det, som ikke maa koere.
+    const stop = (await rpc('tools/call', { name: 'browser_batch', arguments: { steps: [
+      { tool: 'browser_wait', args: { selector: '#findes-ikke-i-flowet', timeout: 800 } },
+      { tool: 'browser_fill', args: { selector: '#tekstfelt', value: 'maa-ikke-koere' } },
+    ] } })).result;
+    const st = stop?.content?.map((c) => c.text ?? '').join('\n') ?? '';
+    skalVaere(stop?.isError === true && /^✗ 1 browser_wait #findes-ikke-i-flowet/m.test(st) && /Steps 2-2 not run/.test(st), `batchen stoppede ikke ved det foerste trin: ${st.slice(0, 300)}`);
+    skalVaere(await felt() === v1, 'trinnet efter stoppet koerte alligevel');
+  });
+  await proev('browser_pdf', 'gemmer siden som en PDF-fil i arbejdsmappen', async () => {
+    // 1.35: Chrome laver PDF'en (Page.printToPDF), serveren skriver filen. Proeven laeser FILEN, ikke kun svaret.
+    await kald('browser_navigate', { url: BASE });
+    const sti = `flow-pdf-${Date.now()}.pdf`;
+    const r = (await kald('browser_pdf', { path: sti })).data;
+    skalVaere(r?.ok === true && r.bytes > 300 && String(r.saved).endsWith(sti), `PDF'en blev ikke gemt: ${JSON.stringify(r).slice(0, 200)}`);
+    const fil = readFileSync(join(flowMappe, sti));
+    skalVaere(fil.subarray(0, 5).toString('latin1') === '%PDF-' && fil.length === r.bytes && fil.subarray(-12).toString('latin1').includes('%%EOF'),
+      `filen er ikke den hele PDF, svaret lover: ${fil.length} bytes, begynder med ${JSON.stringify(fil.subarray(0, 8).toString('latin1'))}, slutter med ${JSON.stringify(fil.subarray(-8).toString('latin1'))}`);
+    // En fil, der findes, erstattes ikke uden overwrite - og en sti ud af arbejdsmappen afvises.
+    let igen = '';
+    try { await kald('browser_pdf', { path: sti }); } catch (e) {
+      if (e?.baggrundSprang) throw e;
+      igen = e.message;
+    }
+    skalVaere(/already exists/.test(igen), `en eksisterende fil blev ikke beskyttet: ${igen.slice(0, 160)}`);
+    let ude = '';
+    try { await kald('browser_pdf', { path: '../ude-af-mappen.pdf' }); } catch (e) {
+      if (e?.baggrundSprang) throw e;
+      ude = e.message;
+    }
+    skalVaere(/points outside/.test(ude), `en sti ud af arbejdsmappen blev ikke afvist: ${ude.slice(0, 160)}`);
+  });
+  await proev('browser_recording', 'optager fanen til en MP4-fil i arbejdsmappen og stopper den', async () => {
+    // 1.35 (#133): start, mindst ét stykke paa disken, stop. Proeven laeser FILEN: den er en MP4 (ftyp), og dens stoerrelse er svarets.
+    // Et stykke kommer ogsaa, naar Chrome ikke kan tegne (et hjerteslag lukker et stykke efter 2 s uden billeder), saa proeven maaler
+    // optagelsens vej gennem udvidelse, offscreen og server - ikke billedhastigheden, som e2e-proeven test/flow/optagelse.mjs maaler.
+    await kald('browser_navigate', { url: BASE });
+    const sti = `flow-optagelse-${Date.now()}.mp4`;
+    const start = (await kald('browser_recording', { action: 'start', path: sti }, 40000)).data;
+    skalVaere(start?.recording === true, `start: ${JSON.stringify(start).slice(0, 200)}`);
+    let st = null;
+    let stop = null;
+    try {
+      for (const t0 = Date.now(); Date.now() - t0 < 20000;) {
+        st = (await kald('browser_recording', { action: 'status' })).data;
+        if (st?.fragments >= 1) break;
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+      stop = (await kald('browser_recording', { action: 'stop' }, 40000)).data;
+    } finally {
+      if (!stop) { try { await kald('browser_recording', { action: 'stop' }, 40000); } catch {} }
+    }
+    skalVaere(st?.fragments >= 1, `intet stykke paa 20 s: ${JSON.stringify(st).slice(0, 300)}`);
+    skalVaere(stop?.recording === false && stop.reason === 'stop' && String(stop.saved).endsWith(sti), `stop: ${JSON.stringify(stop).slice(0, 300)}`);
+    const fil = readFileSync(join(flowMappe, sti));
+    skalVaere(fil.length === stop.bytes && fil.subarray(4, 8).toString('latin1') === 'ftyp',
+      `filen er ${fil.length} bytes og begynder med ${JSON.stringify(fil.subarray(4, 8).toString('latin1'))}, svaret siger ${stop.bytes} bytes`);
   });
   await proev('browser_extract_token', 'kender sine udbydere og afviser ukendte pænt', async () => {
     const r = await kald('browser_extract_token', { provider: 'findes-ikke-som-udbyder' });
@@ -553,7 +870,8 @@ try {
     // scripts/flow-isoleret.mjs). Saa skal aftrykket tages af DEN kopi - ellers afviser gaten sin
     // egen kandidat, og det var praecis hvad den gjorde 24/9. Uden variablen er intet aendret.
     const udvidelsesMappe = process.env.BMCP_UDVIDELSE_MAPPE || join(rod, 'extension');
-    for (const fil of ['background.js', 'offscreen.js']) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
+    // 3/12: af de filer, den maalte udvidelse SELV tager aftrykket af (KODEFILER i dens offscreen.js: 1.34 to, 1.35 tre).
+    for (const fil of kodefiler(readFileSync(join(udvidelsesMappe, 'offscreen.js'), 'utf8'))) repoHash.update(readFileSync(join(udvidelsesMappe, fil)));
     const repoAftryk = repoHash.digest('hex').slice(0, 12);
     // Aftrykket eftersendes af udvidelsen, saa "ukendt" kan betyde "endnu ikke ankommet". MAALT 12/9 af Astra: en langsom
     // hentning gjorde aftrykket til null, og gaten afviste sin egen kandidat. Et UKENDT aftryk proeves derfor igen; et
@@ -706,8 +1024,7 @@ try {
     // maybe_landed:true} (background.js:3298-3303), og `landed` ER med. Kontrakten var
     // opfyldt; det var selen der ikke kunne laese den. Nu laeses det raa svar.
     const raa = await rpc('tools/call', { name: 'browser_click', arguments: { selector: '#tekst' } });
-    const t = raa.result?.content?.map((c) => c.text ?? '').join('\n') ?? '';
-    let d = null; try { d = JSON.parse(t); } catch {}
+    const { tekst: t, data: d } = laesSvar(raa);   // 3/12: advarslen om en udvidelse uden parring er et ekstra felt (test/flow/svar.mjs)
     skalVaere(d && 'landed' in d, `svaret oplyser ikke om klikket blev taget imod: ${t.slice(0, 160)}`);
   });
 
@@ -765,6 +1082,10 @@ try {
   });
 
   // ── rapport ───────────────────────────────────────────────────────────────
+  // #188: en paakraevet proeve uden resultat er fjernet fra flowet (eller blev aldrig naaet). Den bliver en FEJL i selve listen, ikke kun en
+  // sidebemaerkning: udgivelsesscriptsene (runbrowsermcpupdate.sh, publish-cws.sh) laeser FEJL-listen og DAEKNING-linjen og ser ikke flowets exitkode.
+  const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+  for (const n of mangler) resultat.set(n, { status: 'FEJL', beskrivelse: 'paakraevet proeve', fejl: 'MANGLER - proeven er fjernet fra flowet eller blev aldrig naaet' });
   const vaerktoejer = alle.filter(v => resultat.has(v));
   const udaekket = alle.filter(v => !resultat.has(v));
   const ok = [...resultat.values()].filter(r => r.status === 'OK').length;
@@ -773,6 +1094,10 @@ try {
 
   console.log('\n' + '='.repeat(72));
   console.log(`DAEKNING: ${vaerktoejer.length}/${alle.length} vaerktoejer beroert · ${ok} OK · ${fejl.length} FEJL · ${sprunget} SPRUNGET`);
+  console.log(`GAMMEL-UDVIDELSE-ADVARSEL: ${gammelAdvaret} svar bar advarslen om en udvidelse uden parring`);
+  // Review N3: hvor mange OK, der var serverens aerlige nej (raekke 44), saa spaerrens log viser det uden at taelle ✓-linjer.
+  const nejListe = [...resultat.entries()].filter(([, r]) => r.aerligtNej).map(([n]) => n);
+  console.log(`AERLIGT-NEJ: ${nejListe.length} vaerktoejer svarede med serverens aerlige nej (aeldre udvidelse)${nejListe.length ? ': ' + nejListe.join(', ') : ''}`);
   if (KUN_BAGGRUND) {
     // ⛔ Siges hoejt, ikke gemt i en sum. En koersel der daekker mindre end den plejer,
     // maa aldrig kunne forveksles med en fuld koersel - det er hele forskellen paa
@@ -785,24 +1110,45 @@ try {
   if (udaekket.length) console.log(`UDAEKKET: ${udaekket.join(', ')}`);
   if (fejl.length) {
     console.log('\nFEJL:');
-    for (const [v, r] of fejl) console.log(`  ${v}: ${r.fejl?.split('\n')[0]}`);
+    for (const [v, r] of fejl) console.log(`  ${v}: ${String(r.fejl ?? '').replace(/\s+/g, ' ').slice(0, 400)}`);
   }
   if (fanesskiftFejl.length) {
     console.log(`\n⚠ UGYLDIG MAALING: ${fanesskiftFejl.length} fane-skift fejlede, saa proeverne kan have`);
     console.log('  koert i en baggrundsfane. De aerlige "ikke leveret"-svar herover er saa selens');
     console.log('  skyld, ikke kodens. Foerste fejl: ' + fanesskiftFejl[0].split('\n')[0]);
   }
+  // #188: en paakraevet proeve uden resultat staar i FEJL-listen ovenfor som «MANGLER» (en egen blok her ville blive laest som endnu en fejl af udgivelsesscriptene).
   const advarsler = serverLog.join('').split('\n').filter(l => l.includes('ADVARSEL'));
   if (advarsler.length) { console.log('\nSERVER-ADVARSLER:'); advarsler.forEach(a => console.log('  ' + a.replace('[MCP] ', ''))); }
   console.log('='.repeat(72));
-  kode = (fejl.length || fanesskiftFejl.length) ? 1 : 0;
+  kode = (fejl.length || fanesskiftFejl.length || mangler.length) ? 1 : 0;
 } catch (e) {
+  if (e instanceof DelKoersel) {
+    // --kun-parring: ingen DAEKNING-linje, saa en delkoersel aldrig kan forveksles med spaerren.
+    const mangler = PAAKRAEVEDE.filter((n) => !resultat.has(n));
+    const fejl = [...resultat.entries()].filter(([, r]) => r.status === 'FEJL');
+    console.log('\n' + '='.repeat(72));
+    console.log(`DELKOERSEL (kun parring og M1, ingen DAEKNING): ${[...resultat.values()].filter((r) => r.status === 'OK').length} OK · ${fejl.length} FEJL · ${mangler.length} MANGLER`);
+    for (const [v, r] of fejl) console.log(`  ✗ ${v}: ${r.fejl?.split('\n')[0]}`);
+    for (const n of mangler) console.log(`  MANGLER ${n}`);
+    console.log('='.repeat(72));
+    kode = (fejl.length || mangler.length) ? 1 : 0;
+  } else {
   console.log('\n✗ harness kastede:', e.message);
   console.log(serverLog.join('').split('\n').slice(-15).join('\n'));
   kode = 3;
+  }
 } finally {
   srv.kill('SIGTERM');
   web.close();
   fremmed.close();
-  setTimeout(() => { srv.kill('SIGKILL'); process.exit(kode); }, 900);
+  setTimeout(() => {
+    srv.kill('SIGKILL');
+    // Oprydning: KUN den mappe, denne koersel selv lavede med mkdtemp, og kun efter et tjek af dens eget praefiks (aldrig tmpdir() selv).
+    try {
+      const rent = realpathSync(flowMappe);
+      if (basename(rent).startsWith('bmcp-flow-') && dirname(rent) === realpathSync(tmpdir())) rmSync(rent, { recursive: true, force: true });
+    } catch { /* en mappe, der allerede er vaek, er ryddet */ }
+    process.exit(kode);
+  }, 900);
 }

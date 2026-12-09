@@ -2,6 +2,7 @@
 // Tre tilstande, samme tastetryk, samme maaling af hvad siden hoerte.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { ikkeParret, IKKE_PARRET_BESKED, EXIT_IKKE_PARRET } from '../flow/parring-chrome.mjs';
 const SIDE = `<!doctype html><meta charset=utf-8><title>vindue</title><input id=f>
 <script>window.__h=[];addEventListener('keydown',e=>window.__h.push({k:e.key,t:e.isTrusted}));
 document.getElementById('f').focus();</script>`;
@@ -22,14 +23,22 @@ const T = x => (x?.result?.content||[]).map(y=>y.text??'').join('\n');
 await kald('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'v',version:'1'}},45000);
 p.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized',params:{}})+'\n');
 
+// #188: uparret er ikke en maaling (serveren svarer pairing-needed): stop med en egen exitkode i stedet for at tegne tre linjer om ingenting.
+const probe = await kald('tools/call',{name:'browser_list_tabs',arguments:{}}, 60000);
+if (ikkeParret(T(probe))) { console.log('⛔ IKKE-PARRET: ' + IKKE_PARRET_BESKED('vindue-maaling')); p.kill(); s.close(); process.exit(EXIT_IKKE_PARRET); }
+
 async function proev(navn, navArgs) {
   const nav = await kald('tools/call',{name:'browser_navigate',arguments:navArgs});
   await new Promise(r=>setTimeout(r,2500));
   const tast = await kald('tools/call',{name:'browser_press_key',arguments:{key:'a'}});
   await new Promise(r=>setTimeout(r,1200));
   const h = await kald('tools/call',{name:'browser_execute_script',arguments:{script:'JSON.stringify(window.__h||[])'}});
-  const m = T(h).match(/\[.*\]/s);
-  const hoert = m ? JSON.parse(m[0]) : null;
+  // MAALT 1/12: execute_script svarer nu {"result":"<scriptets tekst>","method":...}; den gamle regex tog den escapede tekst og kastede.
+  let udtryk = T(h);
+  try { const j = JSON.parse(udtryk); if (typeof j?.result === 'string') udtryk = j.result; } catch { /* en aeldre udvidelse svarer ren tekst */ }
+  const m = udtryk.match(/\[.*\]/s);
+  let hoert = null;
+  try { hoert = m ? JSON.parse(m[0]) : null; } catch { hoert = null; }
   console.log(`  ${navn.padEnd(34)} navigate:   ${T(nav).replace(/\s+/g,' ').slice(0,150)}`);
   console.log(`  ${''.padEnd(34)} vaerktoejet: ${T(tast).replace(/\s+/g,' ').slice(0,90)}`);
   console.log(`  ${''.padEnd(34)} siden hoerte: ${hoert ? hoert.length + ' tast(er), betroet=' + hoert.filter(x=>x.t).length : 'kunne ikke laeses'}`);

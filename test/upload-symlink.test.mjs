@@ -7,6 +7,7 @@
  * mappe; vagten svarer foer serveren overhovedet roerer en port eller en browser.
  */
 import { test, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, symlinkSync, rmSync, mkdirSync, existsSync } from 'node:fs';
@@ -41,7 +42,7 @@ after(async () => {
 
 function kald(filer, ms = 35000) {
   const p = spawn(process.execPath, [SRV], { cwd: arbejd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: '19960', BROWSER_MCP_MAX_PORT: '19964' } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: '19960', BROWSER_MCP_MAX_PORT: '19964' } });
   boern.push(p); p.stderr.on('data', () => {});
   let buf = '';
   return new Promise((res) => {

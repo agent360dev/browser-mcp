@@ -13,6 +13,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { test as nodeTest, after } from 'node:test';
+// 1.35 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
+// «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
+// ikke en attrap - modellen skal opfoere sig som serveren.
+import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+// 1.35 (#188, del 2a): broens blok bruger parringen (gaten i liveConnections, pairing-needed). Modellen faar den AEGTE parring, men med
+// en midlertidig noeglemappe: en proeve maa aldrig laese eller skrive Gustavs egen ~/.browser-mcp/pairing - og et flag, som hans egen
+// parring har sat, ville ellers afvise de gamle falske udvidelser i alle de proever, der ikke handler om parring.
+import { lavParring, lavLager } from '../../mcp-server/parring.js';
+// #133: broens blok bruger optagelserne (hilsenens evne, recording_data, en sokkel der lukker). Den AEGTE modul-fabrik; en proeve kan give sin egen.
+import { lavOptagelser } from '../../mcp-server/optagelse.js';
+import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const krav = createRequire(join(rod, 'mcp-server', 'index.js'));
@@ -32,8 +44,11 @@ export function broKilde() {
  * `genforsoegMs` korter broens genforsoeg (5 x 1500 ms, plus 5 til hvis porten lige er aabnet) ned, saa en proeve af et
  * udtoemt budget ikke tager 15 s. Kun de 1500 ms aendres; alle andre frister er broens egne.
  */
-export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = {}) {
+export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null } = {}) {
   const log = [];
+  const egenMappe = parringsMappe ? null : realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-model-')));
+  const parringen = lavParring({ lager: lavLager({ mappe: parringsMappe || join(egenMappe, '.browser-mcp'), log: (t) => log.push(`[MCP] ${t}\n`) }),
+    log: (t) => log.push(`[MCP] ${t}\n`) });
   const timere = new Set();
   // R122: hver lytter broen opretter, ogsaa én paa en bane, der ikke laengere findes i `baner` eller `partitioner` (fx en
   // port, et kald bandt igen efter at banen var opgivet, under en mutant eller paa en kilde foer rettelsen). luk() lukker dem.
@@ -48,8 +63,11 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = 
     // Broens egne intervaller (tomgangsvagten, hjerteslaget) maa ikke holde proeveprocessen i live.
     setInterval: (f, ms) => { const t = setInterval(f, ms); t.unref?.(); timere.add(t); return t; },
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
+    parring: parringen,
+    optagelser: optagelser || lavOptagelser({ log: (t) => log.push(`[MCP] ${t}\n`) }),
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
+    tomgangMs, beholdFaner, klientPid, beholdVirker,
   };
   vm.createContext(ctx);
   vm.runInContext(broKilde(), ctx, { filename: 'index.js (broen)' });
@@ -79,13 +97,15 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0 } = 
     for (const u of klienter) u.luk();
     klienter.clear();
     modeller.delete(model);
+    // Kun den mappe, modellen selv lavede (navnet tjekkes, foer noget slettes).
+    if (egenMappe && /\/bmcp-model-[A-Za-z0-9]+$/.test(egenMappe)) { try { rmSync(egenMappe, { recursive: true, force: true }); } catch {} }
   };
   // R121: genforsoeget kan aendres undervejs (en proeve kan oprette en partition hurtigt og saa goere ventetiden lang).
   const saetGenforsoeg = (ms) => { genforsoegMs = ms; };
   // R123: lytter broen i DENNE proces paa porten? (En proeve, der skanner en sluppet port, maa ikke forbinde til en anden
   // proeveprocess' server, der har faaet samme portnummer - suiten koerer filerne parallelt.)
   const lytterPaa = (port) => [...lyttere].some((sv) => { try { return sv.address()?.port === port; } catch { return false; } });
-  const model = { ctx, k, log, luk, saetGenforsoeg, lytterPaa };
+  const model = { ctx, k, log, luk, saetGenforsoeg, lytterPaa, parring: parringen };
   modeller.add(model);
   return model;
 }
@@ -133,6 +153,21 @@ export async function falskUdvidelse(port, { id = 'a'.repeat(32), hello = undefi
   const kom = [];
   ws.on('message', (d) => { try { const m = JSON.parse(String(d)); if (m && m.method) kom.push(m); } catch {} });
   ws.on('error', () => {});
+  // MAALT 1/12: en kommando, serveren sender i samme oejeblik, forbindelsen aabnes (dens retry-ur rammer lige da), naar klienten i `ws`' egen nextTick-koe,
+  // FOER `await falskUdvidelse(...)` fortsaetter - og dermed foer proeven naar at saette sin `message`-lytter. Den rigtige udvidelse saetter sin lytter,
+  // mens forbindelsen oprettes, og faar kommandoen; den falske missede den (partitioner R2: «Command timed out after 15000ms», paa 73180aaf OG paa
+  // parringen). Her samles det, der naar frem i aabningens egen tur, og den FOERSTE lytter, som proeven saetter i samme tur, faar det afleveret.
+  const tidlige = [];
+  let aabningensTur = true;
+  ws.on('message', (d) => { if (aabningensTur) tidlige.push(d); });
+  ws.once('open', () => { setImmediate(() => { aabningensTur = false; tidlige.length = 0; }); });
+  const paa = ws.on.bind(ws);
+  let foersteLytter = true;
+  ws.on = (hvad, fn, ...rest) => {
+    const r = paa(hvad, fn, ...rest);
+    if (hvad === 'message' && foersteLytter && aabningensTur) { foersteLytter = false; for (const d of tidlige.splice(0)) fn(d); }
+    return r;
+  };
   await new Promise((ok, fejl) => {
     const t = setTimeout(() => { try { ws.terminate(); } catch {} fejl(new Error(`falsk udvidelse: port ${port} aabnede ikke inden for 5 s`)); }, 5000);
     ws.once('open', () => { clearTimeout(t); ok(); });

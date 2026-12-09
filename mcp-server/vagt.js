@@ -55,3 +55,136 @@ export function forfaedreKaede(start, laesPpid) {
   }
   return kaede;
 }
+
+// ── Tomgangs-graensen er en kontakt (#99, lovet paa GitHub 14/11-2026) ───────────
+//
+// Serveren gik selv efter 4 timer uden et vaerktoejskald. Det er en BAGSTOPPER, ikke den
+// primaere vagt - den aegte vagt er foraeldre-kaeden ovenfor og stdin. Dens eneste gevinst
+// paa macOS/Linux er de ~35 MB en browser-inaktiv server holder. Prisen betales af en chat
+// der lever natten over: naar den fyrer, er browser-vaerktoejerne vaek til nogen skriver /mcp.
+//
+// Lovet ordret 14/11: «Unset keeps 4 hours, a number sets the hours (`24`), and `0` turns the
+// idle exit off ... Anything under 2 hours, or not a number, is refused with a line on stderr,
+// and the default is used.»
+//
+//   (ikke sat / tom)     standarden, 4 timer, uden en linje
+//   0                    slaaet fra - serveren gaar kun, naar chatten der ejer den gaar
+//   >= 2                 det antal timer (ogsaa decimaler: 12.5)
+//   alt andet            standarden, med en linje paa stderr: under 2 (1, 0.5), og alt der
+//                        ikke er et decimaltal (24h, -3, 0x0, 1e2, Infinity)
+//
+// Kun cifre med et valgfrit decimalpunktum taeller som et tal. Number() alene ville tage
+// «0x0» og «-0» som 0 og slaa vagten fra paa en slaafejl; her falder de tilbage paa
+// standarden, aldrig paa «fra» og aldrig paa en kort graense.
+export const TOMGANG_STANDARD_TIMER = 4;
+export const TOMGANG_MINDST_TIMER = 2;
+
+/**
+ * @param raa    vaerdien af BROWSER_MCP_IDLE_TIMEOUT_HOURS (eller undefined)
+ * @param advar  injicerbar; kaldes med én engelsk linje til brugerens log
+ * @returns millisekunder, eller 0 naar tomgangen er slaaet fra
+ */
+export function tomgangMs(raa, advar = () => {}) {
+  const time = 60 * 60 * 1000;
+  const standard = TOMGANG_STANDARD_TIMER * time;
+  if (raa === undefined || raa === null) return standard;
+  const t = String(raa).trim();
+  if (t === '') return standard;
+  const vist = JSON.stringify(t.length > 40 ? t.slice(0, 40) + '...' : t);
+  if (!/^\d+(\.\d+)?$/.test(t)) {
+    advar(`BROWSER_MCP_IDLE_TIMEOUT_HOURS=${vist} is not a number of hours, so it was refused. ` +
+      `Using the default, ${TOMGANG_STANDARD_TIMER} hours. Use a number like 24, or 0 to turn the idle exit off.`);
+    return standard;
+  }
+  const n = Number(t);
+  if (n === 0) {
+    advar('BROWSER_MCP_IDLE_TIMEOUT_HOURS=0: the idle exit is off. This server leaves only when the chat that owns it ' +
+      'does: its stdin closes or a process in its parent chain exits (on Windows only the nearest parent is watched).');
+    return 0;
+  }
+  if (n < TOMGANG_MINDST_TIMER) {
+    advar(`BROWSER_MCP_IDLE_TIMEOUT_HOURS=${vist} is under ${TOMGANG_MINDST_TIMER} hours, so it was refused: a short limit ` +
+      `would let an open chat lose its browser tools. Using the default, ${TOMGANG_STANDARD_TIMER} hours. Use 0 to turn ` +
+      'the idle exit off.');
+    return standard;
+  }
+  return Math.round(n * time);
+}
+
+/**
+ * Skal en sessions faner blive staaende, naar forbindelsen ender? (#95)
+ *
+ * Rapportoeren (#95) koerer serveren under LM Studio, som STOPPER den naar et svar er
+ * faerdigt. Hvert svar ender dermed en session, og udvidelsen lukker sessionens faner et
+ * oejeblik efter. Med kontakten taget er en uventet afbrydelse behandlet som den FRIVILLIGE
+ * frigivelse, der allerede findes: fanerne bliver, sessionen beholdes, og naeste start
+ * adopterer den (samme klient-pid).
+ *
+ *   (ingen/tom)      slukket - en chat der er forbi, skal ikke efterlade faner
+ *   1 / true / yes   taendt (ogsaa med store bogstaver og mellemrum omkring)
+ *   0 / false / no   slukket, udtrykkeligt
+ *   alt andet        slukket, med en linje paa stderr - en stavefejl maa ikke se ud som taendt
+ *
+ * @param raa    vaerdien af BROWSER_MCP_KEEP_TABS (eller undefined)
+ * @param advar  injicerbar; kaldes med en engelsk linje til brugeren
+ * @returns true naar fanerne skal blive staaende
+ */
+export function beholdFaner(raa, advar = () => {}) {
+  if (raa === undefined || raa === null || String(raa).trim() === '') return false;
+  const t = String(raa).trim().toLowerCase();
+  if (t === '1' || t === 'true' || t === 'yes') return true;
+  if (t === '0' || t === 'false' || t === 'no') return false;
+  advar(`BROWSER_MCP_KEEP_TABS="${String(raa).trim()}" is not a yes/no value. Tabs will be closed when a connection ends. Use 1 to keep them.`);
+  return false;
+}
+
+/**
+ * Hvem er klienten? (#95 review, 30/11-2026)
+ *
+ * MAALT paa denne Mac 30/11: startes serveren med npx, er kaeden «server -> npm exec <pakke> -> klienten», og
+ * process.ppid er `npm exec` - en ny proces ved HVER start. Adoptionen (samme klient finder sine faner igen) og
+ * BROWSER_MCP_KEEP_TABS matcher paa den pid, saa en klient, der genstarter serveren (LM Studio efter hvert svar), blev
+ * aldrig genkendt. Klienten er den foerste forfader over npx-laget (npm exec, npx, en skal der kun koerer npx).
+ * Startes serveren med node direkte, er det foraelderen selv - uaendret. Kan processerne ikke laeses (Windows, ps
+ * mangler, en model uden ps), er svaret foraelderen som foer.
+ *
+ * @param start     process.ppid
+ * @param laesPpid  pid -> foraelderens pid (eller null)
+ * @param laesArgs  pid -> processens kommandolinje (eller '')
+ */
+export function klientPid(start, laesPpid, laesArgs) {
+  const npxLag = (a) => /^(npm exec|npx)(\s|$)/.test(a) || /[\/\\]npm-cli\.js\s+exec(\s|$)/.test(a) || /[\/\\]npx-cli\.js(\s|$)/.test(a)
+    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+.*\b(npx|npm exec)\b/.test(a)
+    // Review 30/11 (LAEST i @npmcli/promise-spawn): paa Linux starter npm exec bin'en gennem `sh -c browser-mcp`.
+    || /^(\S*\/)?(ba|z|da)?sh\s+-c\s+(\S*\/)?browser-mcp(\s|$)/.test(a);
+  let p = start;
+  try {
+    for (let i = 0; i < 4 && p > 1; i++) {
+      if (!npxLag(String(laesArgs(p) || '').trim())) return p;
+      const op = laesPpid(p);
+      if (!Number.isFinite(op) || op <= 1) return start;   // en kaede der peger paa sig selv, stoppes af loekkens 4 runder
+      p = op;
+    }
+  } catch { return start; }
+  return start;
+}
+
+/**
+ * Virker BROWSER_MCP_KEEP_TABS for denne server? (#95 delta-review, 30/11-2026)
+ *
+ * Gennem npx paa et system, hvor processerne ikke kan laeses (Windows, ingen ps), kan klienten ikke findes: pid'en er
+ * npx-laget, ny ved hver start, saa hvert svar ville efterlade en fanegruppe, ingen kan tage op igen. Da er kontakten slaaet
+ * FRA for denne server, og det siges. `npm_command` alene beviser intet - den arves af en klient, der selv blev startet
+ * med npx og starter serveren med node direkte - derfor kun naar processerne IKKE kan laeses.
+ *
+ * @returns { virker, advarsel } - advarsel er en engelsk linje til stderr eller null
+ */
+export function beholdVirker(behold, npmCommand, kanLaeseProcesser) {
+  if (!behold) return { virker: false, advarsel: null };
+  if (npmCommand === 'exec' && !kanLaeseProcesser) {
+    return { virker: false, advarsel: 'BROWSER_MCP_KEEP_TABS is off for this server: it was started through npx on a system ' +
+      'where the client cannot be found, so kept tabs could never be picked up again. Start the server with node directly ' +
+      'to keep tabs across replies.' };
+  }
+  return { virker: true, advarsel: null };
+}

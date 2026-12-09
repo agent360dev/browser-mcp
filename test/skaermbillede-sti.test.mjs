@@ -9,8 +9,9 @@
  * saetter), som svarer paa skaermbillede-kaldet med en lille PNG. Saa er det serverens egen skrivevej der proeves.
  */
 import { test, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, symlinkSync, existsSync, rmSync, writeFileSync, linkSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -76,7 +77,7 @@ function falskUdvidelse() {
 
 function skaermbillede(sti, cwd = arbejd, ekstra = {}) {
   const p = spawn(process.execPath, [SRV], { cwd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
   boern.push(p); p.stderr.on('data', () => {});
   const stopUdvidelse = falskUdvidelse();
   let buf = '';
@@ -115,6 +116,18 @@ test('en sti der selv er et dinglende symlink afvises, og intet skrives udenfor'
   const svar = await skaermbillede('dinglende.png');
   assert.match(svar, /points outside/, `slap forbi vagten: ${svar.slice(0, 240)}`);
   assert.ok(!existsSync(join(udenfor, 'findes-ikke.png')), 'filen blev skabt gennem linket, uden for arbejdsmappen');
+});
+
+// 1.35 (review af browser_pdf 30/11, maalt): overwrite paa en navngiven pipe frøs hele serveren - skrivningen ventede paa en
+// laeser, der aldrig kom, og alle senere kald hang. Noget, der findes og ikke er en almindelig fil, skrives der aldrig til.
+test('en navngiven pipe skrives der aldrig til, heller ikke med overwrite - og serveren hænger ikke', { timeout: 45000, skip: process.platform === 'win32' }, async () => {
+  execFileSync('mkfifo', [join(arbejd, 'roer.png')]);
+  const foer = billederTaget;
+  const t = Date.now();
+  const svar = await skaermbillede('roer.png', arbejd, { overwrite: true });
+  assert.match(svar, /not a regular file/, `skrev til en pipe: ${svar.slice(0, 200)}`);
+  assert.ok(Date.now() - t < 30000, 'serveren hang paa pipen');
+  assert.equal(billederTaget, foer, 'der blev taget et billede, selv om maalet var en pipe');
 });
 
 // Astra, tredje runde: en eksisterende HARDLINK er ikke et symlink, men writeFileSync trunkerer den faelles fil.

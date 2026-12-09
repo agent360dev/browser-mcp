@@ -12,6 +12,8 @@
 #                      mcp-server/server.json (×2 fields), sync extension/ → mcp-server/extension/, README link
 #   2. Pack check    → npm pack → unpack → start the packed server and talk to it
 #   3. Chrome Web Store → scripts/publish-cws.sh (Google review queue, 1-3 days)
+#   3b. Store first  → STOP until the store's public update address serves exactly this version (scripts/hent-udgivet.py);
+#                      a fresh submission ends here, «waiting for Google», and is resumed with --genoptag (29/11-2026)
 #   4. GitHub        → commit, tag vX.Y.Z, push, gh release create + zip asset
 #   5. npm           → npm publish  ← LAST irreversible step
 #   5c. Cold check   → npx the PUBLISHED package from the registry and talk to it (3 tries, 15s apart)
@@ -35,6 +37,10 @@
 #   --skip-local      Don't refresh ~/.browser-mcp/extension/
 #   --cws-draft       Upload to CWS but leave as draft (no auto-submit for review)
 #   --allow-dirty     Proceed even if the working tree has unrelated changes
+#   --npm-foerst=1.35.0 --butik-har=1.33.x|1.34.x
+#                     1.35.0 ONLY, removed in 1.36: npm BEFORE the store, this once (row 44). Needs --ship and --skip-cws.
+#                     Step 3b goes on without the store only while the store serves that 1.33.x/1.34.x byte for byte AND the
+#                     workflow's second flow gate ran the new server green against it at this commit (udgivelse.yml)
 #
 # One-time setup for the publish channels: .internal/noter/CWS_PUBLISH_SETUP.md  +  `npm login`
 # ─────────────────────────────────────────────────────────────────────────────
@@ -80,6 +86,7 @@ SKIP_NPM=0; SKIP_CWS=0; SKIP_GITHUB=0; SKIP_LOCAL=0; SKIP_REGISTRY=0; SKIP_FLOW=
 SKIP_TESTS=0; SKIP_PACK=0; SKIP_COLD=0; REGISTRY_EGET_JOB=0
 PREPARE=0; GENOPTAG=0
 CWS_DRAFT=0; ALLOW_DIRTY=0
+NPM_FOERST=""; BUTIK_HAR=""   # 1.35-undtagelsen (raekke 44) - fjernes i 1.36
 for arg in "$@"; do
   case "$arg" in
     --ship)        SHIP=1 ;;
@@ -98,6 +105,9 @@ for arg in "$@"; do
     --registry-eget-job) REGISTRY_EGET_JOB=1 ;;
     --cws-draft)   CWS_DRAFT=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
+    # Med «=»: et loest tal efter flaget ville blive laest som versionen. Uden vaerdi rammer flaget «Unknown flag».
+    --npm-foerst=*) NPM_FOERST="${arg#--npm-foerst=}" ;;
+    --butik-har=*)  BUTIK_HAR="${arg#--butik-har=}" ;;
     -h|--help)     grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)            die "Unknown flag: $arg" ;;
     *)
@@ -119,6 +129,26 @@ if [[ "$SHIP" == 1 && ( "$SKIP_TESTS" == 1 || "$SKIP_PACK" == 1 || "$SKIP_COLD" 
 fi
 if [[ "$SKIP_TESTS" == 1 ]]; then export CWS_SKIP_TESTS=1; fi   # butiksscriptet koerer ellers testene en gang til
 # ISOLERET-VAGT>>
+
+# <<NPM-FOERST-VAGT
+# 3/12-2026, raekke 44 (Gustavs valg, DESIGN-PARRING-188 §6): 1.35-serveren gaar paa npm FOER butikken, denne ene gang. Den virker
+# med butikkens 1.34-udvidelse; en 1.35-udvidelse kan intet med en aeldre server. Undtagelsen er laast til den bogstavelige version
+# 1.35.0 og til en rigtig udgivelse, der IKKE indsender til butikken (indsendelsen er et menneskes tryk i konsollen). Om den maa
+# bruges, afgoer trin 3b (# <<NPM-FOERST-135).
+# ⛔ FJERNES I 1.36: flagene, denne vagt, grenen i trin 3b, slutlinjen, inputtene og jobbene «npm-foerst»/«spaerre-butik» i
+# udgivelse.yml, udvidelse_fra_butik/maalt_butiksudvidelse i spaerre.yml's workflow_call og test/npm-foerst-135.test.mjs.
+# Snubletraaden test/npm-foerst-135-fjernes.test.mjs er roed fra version 1.36.0, til det er sket.
+# 8/12-2026: 1.34 blev sprunget over i butikken (Gustav, B1), saa den udleverer 1.33.0. --butik-har godtager derfor 1.33.x og
+# 1.34.x; det er spaerre-butik (trin 3b, betingelse b), der beviser, at den nye server virker med netop den udvidelse.
+if [[ -n "$NPM_FOERST" || -n "$BUTIK_HAR" ]]; then
+  [[ "$NPM_FOERST" == "1.35.0" && "$NEW_VERSION" == "1.35.0" ]] \
+    || die "--npm-foerst er en undtagelse for 1.35.0 alene (raekke 44), fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION}. Udgiv med butikken foerst."
+  [[ "$BUTIK_HAR" =~ ^1\.3[34]\.[0-9]+$ ]] \
+    || die "--npm-foerst kraever --butik-har=<1.33.x eller 1.34.x>, den version butikken udleverer i dag; fik «${BUTIK_HAR}»"
+  [[ "$SHIP" == 1 ]] || die "--npm-foerst bruges kun med --ship: en proevekoersel kan ikke vise undtagelsen, og --prepare udgiver intet"
+  [[ "$SKIP_CWS" == 1 ]] || die "--npm-foerst indsender aldrig til butikken: koer med --skip-cws, og indsend 1.35.0 i Chrome Web Store-konsollen"
+fi
+# NPM-FOERST-VAGT>>
 
 # Load secrets ONCE, early + exported, so both the npm pre-flight and `npm publish`
 # see NPM_TOKEN (.npmrc references ${NPM_TOKEN}) and the CWS step sees CWS_*. Both
@@ -296,6 +326,10 @@ MANAGED=(
   # MAALT 17/9: llms-install.md staar i TOOLCOUNT_FILES, saa trin 1 kan skrive i den - men den stod ikke her.
   # Aendrer vaerktoejstallet sig, bliver filen beskidt og naeste koersels stray-tjek doer paa den.
   llms-install.md
+  content/llms-install.md
+  content/the-long-version.md
+  docs/llms-install.md
+  docs/the-long-version.md
 )
 is_managed() { # path → 0 if under a managed prefix
   local p="$1" m
@@ -364,10 +398,19 @@ elif printf '%s' "$VAGT_OUT" | grep -qiE 'urlerror|httperror|http error|timed ou
   # svarer raw.githubusercontent 429/503, hedder fejlen "HTTP Error 429" - den matchede ikke,
   # og udgivelsen blev spaerret med diagnosen "en paastand kan vaere blevet usand". Forkert
   # aarsag paa et netproblem er dyrere end ingen diagnose: man leder det forkerte sted.
-  warn "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket"
+  # 30/11 (review B2): en NY udgivelse maa ikke fortsaette uden en dom - ellers kan en genoptagelse (der kun advarer) udgive en
+  # commit, vagten aldrig har doemt. Proevekoersel og genoptagelse advarer som foer.
+  if [[ "$GENOPTAG" == 1 ]]; then warn "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket (genoptagelse: foerste koersel doemte commit'en)"
+  else gate "konkurrent-vagten kunne ikke naa nettet - deres dokumentation er IKKE tjekket. En ny udgivelse kraever en dom: proev igen, naar nettet svarer"; fi
 else
   printf '%s\n' "$VAGT_OUT" | tail -20
-  gate "konkurrent-vagt roed - en paastand paa vores sider kan vaere blevet usand. Ret siderne, koer --pin, udgiv derefter"
+  if [[ "$GENOPTAG" == 1 ]]; then
+    # 30/11 (review): en genoptagelse koerer paa den taggede commit, som vagten allerede doemte i foerste koersel; den kan ikke
+    # rettes uden en ny version gennem butikken. At stoppe her ville efterlade butikken paa den nye udvidelse og npm paa den gamle.
+    warn "konkurrent-vagt roed ved genoptagelse - ret siderne i naeste version (koer --pin); genoptagelsen fortsaetter, fordi commit'en er den, foerste koersel doemte"
+  else
+    gate "konkurrent-vagt roed - en paastand paa vores sider kan vaere blevet usand. Ret siderne, koer --pin, udgiv derefter"
+  fi
 fi
 
 # channel auth pre-flight. In SHIP mode a broken channel aborts the whole run;
@@ -560,7 +603,9 @@ else
   # slap igennem, bare filen var nyere end koden. Nu laeses maalingens egne linjer (maal.mjs skriver dem):
   # dommen skal vaere «0 LOEGN», og den maalte commit skal have PRAECIS den kode der udgives, i de filer
   # der bestemmer hvad vaerktoejerne svarer (udvidelsen, vaerktoejslisten og serveren der formidler svaret).
-  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js)
+  # 30/11 (1.35): mcp-server/batch.js bygger browser_batch's svar og hoerer derfor med til den kode, maalingen skal gaelde.
+  # 2/12 (1.35, #133): mcp-server/optagelse.js bygger browser_recording's svar (status og stop) og hoerer derfor ogsaa med.
+  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js mcp-server/optagelse.js)
   # 1/10 (Astra runde 3): stderr maa ikke blandes ind i listen over aendrede filer - en harmloes git-advarsel blev laest som en produktforskel.
   AERLIGHED_FEJL="$(mktemp)"
   trap 'rm -f "$AERLIGHED_FEJL"' EXIT   # Astra runde 4: gate() afslutter via die(), saa oprydningen nedenfor naas ikke ved en afvisning under ship
@@ -641,7 +686,7 @@ run node -e "
 "
 
 # 1d. tool-count sweep: fix '<n> tools' / '<n> browser tools' everywhere it drifts.
-TOOLCOUNT_FILES="README.md mcp-server/README.md mcp-server/package.json llms-install.md extension/manifest.json mcp-server/extension/manifest.json mcp-server/server.json mcp-server/bin/cli.js docs/index.html gemini-extension.json"
+TOOLCOUNT_FILES="README.md mcp-server/README.md mcp-server/package.json llms-install.md content/llms-install.md content/the-long-version.md extension/manifest.json mcp-server/extension/manifest.json mcp-server/server.json mcp-server/bin/cli.js docs/index.html gemini-extension.json"
 say "sweep tool-count → '${TOOL_COUNT} tools' across: $TOOLCOUNT_FILES"
 for f in $TOOLCOUNT_FILES; do
   [[ -f "$f" ]] || continue
@@ -856,13 +901,81 @@ else
   run ./scripts/publish-cws.sh ${CWS_ARGS[@]+"${CWS_ARGS[@]}"}
 fi
 
+# ── 3b. Butikken foerst (regel 10) ────────────────────────────────────────────
+# <<BUTIK-FOERST
+# MAALT 27-28/11-2026: 1.33.0 kom paa npm 27/11 11.02, og butikken udleverede den foerst 28/11 06.15. Koerslen sendte
+# pakken til Google og fortsatte straks til GitHub-udgivelsen og npm. Det samme skete med 1.31 (npm 29/10, butikken 20/11).
+# Nu standser koerslen HER, til butikkens offentlige opdateringsadresse udleverer netop denne version med netop maerkets
+# bytes (scripts/hent-udgivet.py: manifestets version, de samme filer begge veje, hver fil byte for byte). En indsendelse,
+# «afventer gennemgang», «godkendt, ikke udgivet» og et svar, der ikke kunne laeses, er IKKE udleveret.
+# Der er intet flag, der springer kontrollen over: uden GitHub-udgivelse og npm i koerslen er der bare intet at holde tilbage.
+step "3b. Butikken foerst: udleverer Chrome Web Store v${NEW_VERSION} offentligt?"
+# 30/11 (review): «udleverer en anden version» og «kunne ikke maales» skilles ad, saa ingen venter dage paa Google, naar det er
+# maalingen, der fejler. Begge betyder stadig: intet paa GitHub, npm eller i registret.
+VENTER_PAA_BUTIK=0; BUTIK_OK=0; MAERKE_SKUBBET=$([[ "$SKIP_GITHUB" == 1 ]] && echo 0 || echo 1)
+if [[ "$SKIP_GITHUB" == 1 && "$SKIP_NPM" == 1 && "$SKIP_REGISTRY" == 1 ]]; then
+  warn "sprunget over: denne koersel udgiver hverken paa GitHub, npm eller i MCP-registret"
+else
+  BUTIK_UD="$(mktemp -d)"
+  if BUTIK_SVAR="$(python3 "$REPO_ROOT/scripts/hent-udgivet.py" --udvidelse "$NEW_VERSION" --ud "$BUTIK_UD" 2>&1)"; then
+    BUTIK_OK=1
+    ok "butikken udleverer v${NEW_VERSION}, byte for byte lig maerket"
+  else
+    BUTIK_GRUND="$(grep -E -A8 '^(butikken udleverer |butikkens pakke er ikke tagget|IKKE MAALT)' <<<"$BUTIK_SVAR" | tail -9 | paste -sd ' ' - || true)"   # -A8: afvigelseslisten foelger med (review B2)   # || true: under pipefail ville et svar uden kendt linje ellers stoppe scriptet tavst
+    [[ -n "$BUTIK_GRUND" ]] || BUTIK_GRUND="IKKE MAALT: $(tail -1 <<<"$BUTIK_SVAR")"
+    if [[ "$SHIP" != 1 ]]; then
+      warn "butikken udleverer ikke v${NEW_VERSION} endnu: ${BUTIK_GRUND} ${Y}(dry-run: en rigtig koersel standser her)${Z}"
+    elif [[ "$SKIP_CWS" == 0 ]]; then
+      VENTER_PAA_BUTIK=1; SKIP_GITHUB=1; SKIP_NPM=1; SKIP_REGISTRY=1; SKIP_LOCAL=1
+      if [[ "$CWS_DRAFT" == 1 ]]; then
+        warn "v${NEW_VERSION} er lagt som KLADDE i Chrome Web Store (--cws-draft) og er IKKE sendt til gennemgang: send den i konsollen"
+      else
+        warn "INDSENDT til Chrome Web Store, men butikken udleverer ikke v${NEW_VERSION} endnu: ${BUTIK_GRUND}"
+      fi
+      warn "GitHub-udgivelsen, npm, registret og den lokale udvidelse er IKKE koert. Naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag$([[ "$MAERKE_SKUBBET" == 1 ]] || echo " - maerket blev ikke skubbet (--skip-github), saa koer foerst med --skip-cws uden --skip-github")."
+      if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::warning::v${NEW_VERSION} venter paa Chrome Web Store: GitHub-udgivelse, npm og registret er ikke koert. Genoptag, naar butikken udleverer versionen."; fi
+    elif [[ -n "${NPM_FOERST:-}" ]]; then
+      # <<NPM-FOERST-135 - 1.35-undtagelsen (raekke 44). ⛔ FJERNES I 1.36 (se # <<NPM-FOERST-VAGT).
+      # Koerslen fortsaetter uden butikken KUN naar alt dette holder lige nu, ellers standser den som foer:
+      #  (a) butikken udleverer maalbart 1.33.x/1.34.x (--butik-har): hent-udgivet.py, byte for byte mod maerket v<--butik-har>;
+      #  (b) workflowets anden flow-spaerre (udgivelse.yml, jobbet «spaerre-butik») koerte DEN NYE server groent mod netop den
+      #      butiksudvidelse paa netop denne commit. Kun workflowet saetter SPAERRE_BUTIK_*; en lokal koersel standser.
+      NPM_FOERST_GRUND=""
+      NPM_FOERST_HEAD="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+      if [[ "$NPM_FOERST" != "1.35.0" || "$NEW_VERSION" != "1.35.0" ]]; then
+        NPM_FOERST_GRUND="undtagelsen gaelder kun 1.35.0 (fik --npm-foerst=${NPM_FOERST} til v${NEW_VERSION})"
+      elif ! [[ "$BUTIK_HAR" =~ ^1\.3[34]\.[0-9]+$ ]]; then
+        NPM_FOERST_GRUND="--butik-har=${BUTIK_HAR} er ikke en 1.33.x eller 1.34.x"
+      elif [[ "${SPAERRE_BUTIK_RESULTAT:-}" != "success" ]]; then
+        NPM_FOERST_GRUND="ingen groen flow-spaerre med den nye server mod butikkens ${BUTIK_HAR} (spaerre-butik: ${SPAERRE_BUTIK_RESULTAT:-ikke koert})"
+      elif [[ "${SPAERRE_BUTIK_UDVIDELSE:-}" != "$BUTIK_HAR" ]]; then
+        NPM_FOERST_GRUND="flow-spaerren beviste butiksudvidelsen «${SPAERRE_BUTIK_UDVIDELSE:-ingen}», ikke ${BUTIK_HAR}"
+      elif [[ -z "$NPM_FOERST_HEAD" || "${SPAERRE_BUTIK_SHA:-}" != "$NPM_FOERST_HEAD" ]]; then
+        NPM_FOERST_GRUND="flow-spaerren mod butikken koerte paa «${SPAERRE_BUTIK_SHA:-ingen commit}», ikke paa den commit der udgives (${NPM_FOERST_HEAD:-ukendt})"
+      elif ! NPM_FOERST_SVAR="$(python3 "$REPO_ROOT/scripts/hent-udgivet.py" --udvidelse "$BUTIK_HAR" --ud "$BUTIK_UD" 2>&1)"; then
+        NPM_FOERST_GRUND="butikken udleverer ikke maalbart ${BUTIK_HAR} lige nu: $(tail -3 <<<"$NPM_FOERST_SVAR" | paste -sd ' ' -)"
+      fi
+      [[ -z "$NPM_FOERST_GRUND" ]] \
+        || die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu (${BUTIK_GRUND}), og npm-foerst-undtagelsen holder ikke: ${NPM_FOERST_GRUND}. GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
+      NPM_FOERST_OK=1
+      warn "NPM FOERST (1.35-undtagelsen, raekke 44): butikken udleverer ${BUTIK_HAR} byte for byte, og den nye server bestod flow-spaerren mod den paa ${NPM_FOERST_HEAD:0:12}. GitHub-udgivelsen, npm og registret koerer FOER butikken har v${NEW_VERSION}. v${NEW_VERSION} er IKKE indsendt: indsend den i Chrome Web Store-konsollen."
+      if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then echo "::warning::NPM FOERST: v${NEW_VERSION} gaar paa GitHub og npm, mens butikken udleverer ${BUTIK_HAR}. Indsend v${NEW_VERSION} i Chrome Web Store-konsollen."; fi
+      # NPM-FOERST-135>>
+    else
+      die "butikken udleverer ikke v${NEW_VERSION} offentligt endnu (${BUTIK_GRUND}) - GitHub-udgivelsen og npm venter (butikken foerst). Intet er udgivet i dette trin."
+    fi
+  fi
+fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "venter_paa_butik=$([[ "$VENTER_PAA_BUTIK" == 1 ]] && echo ja || echo nej)" >> "$GITHUB_OUTPUT"; fi
+# BUTIK-FOERST>>
+
 # ── 4. GitHub: release ────────────────────────────────────────────────────────
 step "4. GitHub: release"
 if [[ "$SKIP_GITHUB" == 1 ]]; then warn "skipped (--skip-github)"
 else
   # ⛔ 26/9: her stod `git reset`, `git add`, `git commit` og `git push origin main`. Main kraever
   # fem tjek som jobbets noegle ikke kan springe over, saa trin 4 doede EFTER butikken. Versionen
-  # er nu allerede paa main (--prepare + PR); tagget er skubbet i trin 3b.
+  # er nu allerede paa main (--prepare + PR); tagget er skubbet i trin 2d.
   ZIP="/tmp/agent360-browser-mcp-${NEW_VERSION}.zip"
   say "build release zip for GitHub asset: $ZIP"
   run bash -c "rm -f '$ZIP'; cd '$REPO_ROOT/extension' && zip -qr '$ZIP' . -x '*.DS_Store'"
@@ -1109,7 +1222,16 @@ fi
 
 # ── done ──────────────────────────────────────────────────────────────────────
 echo
-if [[ "$SHIP" == 1 ]]; then
+if [[ "$SHIP" == 1 && "${VENTER_PAA_BUTIK:-0}" == 1 ]]; then
+  # 29/11: butikken har faaet pakken, men udleverer den ikke endnu. Slutlinjen maa ikke sige «udgivet».
+  if [[ "$CWS_DRAFT" == 1 ]]; then warn "${B}v${NEW_VERSION} ligger som KLADDE i Chrome Web Store og er ikke sendt til gennemgang.${Z}"
+  else warn "${B}v${NEW_VERSION} er INDSENDT til Chrome Web Store og venter paa Google.${Z}"; fi
+  [[ "$MAERKE_SKUBBET" == 1 ]] && echo "   • maerket v${NEW_VERSION} er skubbet" || echo "   • maerket er IKKE skubbet (--skip-github)"
+  echo "   • GitHub-udgivelsen, npm og MCP-registret er IKKE koert"
+  if [[ "$MAERKE_SKUBBET" == 1 ]]; then echo "   • naar butikken udleverer v${NEW_VERSION}: koer igen med genoptag (workflow-feltet genoptag / --genoptag)"
+  else echo "   • naar butikken udleverer v${NEW_VERSION}: koer med --skip-cws uden --skip-github (genoptag kraever maerket, og det er ikke skubbet)"; fi
+  echo "   • afviser Google pakken: ret og indsend igen samme dag (ny version)"
+elif [[ "$SHIP" == 1 ]]; then
   if [[ "$REGISTRY_EGET_JOB" == 1 ]]; then
     # Astra runde 5: i workflowet er kolde tjek og MCP-registret IKKE koert endnu naar dette script slutter. Slutlinjen maa ikke sige «alle kanaler».
     ok "${B}v${NEW_VERSION}: dette trin er faerdigt for butik, GitHub og npm.${Z} Det kolde tjek og MCP-registret foelger i jobbene «efter» og «registry» (en genoptagelse springer butikken over, hvis den allerede har versionen)."
@@ -1117,8 +1239,13 @@ if [[ "$SHIP" == 1 ]]; then
     ok "${B}Released v${NEW_VERSION}${Z} across all enabled channels."
   fi
   echo "   • npm: live next \`npx ...@latest\` run"
-  echo "   • CWS: in review queue (1-3 days; email on approval)"
-  echo "   • GitHub: tag + release pushed"
+  if [[ "${BUTIK_OK:-0}" == 1 ]]; then echo "   • CWS: udleverer v${NEW_VERSION} offentligt (maalt i trin 3b)"
+  # 1.35-undtagelsen (raekke 44) - fjernes i 1.36: butikken er IKKE sprunget over, den mangler et menneskes indsendelse.
+  elif [[ "${NPM_FOERST_OK:-0}" == 1 ]]; then echo "   • CWS: udleverer stadig ${BUTIK_HAR}; v${NEW_VERSION} er IKKE indsendt (npm foerst) - indsend den i Chrome Web Store-konsollen"
+  elif [[ "$SKIP_CWS" == 1 ]]; then echo "   • CWS: sprunget over"
+  elif [[ "$CWS_DRAFT" == 1 ]]; then echo "   • CWS: lagt som kladde (--cws-draft), ikke sendt til gennemgang"
+  else echo "   • CWS: indsendt (1-3 dage hos Google)"; fi
+  if [[ "$SKIP_GITHUB" == 1 ]]; then echo "   • GitHub: sprunget over"; else echo "   • GitHub: tag + release pushed"; fi
   echo "   • local: reload chrome://extensions to pick it up"
 else
   echo "${Y}${B}Dry-run complete - nothing changed.${Z}"

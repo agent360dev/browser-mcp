@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parringTilProeve } from './hjaelp/parring-sele.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const kilde = readFileSync(join(rod, 'mcp-server/index.js'), 'utf8');
@@ -44,10 +45,13 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   // filsystemet stubbes - ellers ville testen maale sin egen attrap i stedet for
   // dedup-logikken, som er hele pointen.
   const src = [
-    udtraek('cmpVersion'), udtraek('liveConnections'),
+    udtraek('cmpVersion'), udtraek('aabneForbindelser'), udtraek('liveConnections'),
     udtraek('activeConnection'), udtraek('distinctExtensions'), udtraek('forbindelsesAdvarsel'),
     // 1.31 (R117): diagnosen af profilvalget koerer, saa snart der er forbindelser.
     udtraek('profilDiagnose'), udtraek('profilKandidater'), udtraek('beskrivInstallation'),
+    // 1.35 (#58): diagnosen bruger samme opgoerelse som kaldets afvisning (profile-not-chosen).
+    udtraek('vaelgerIkkeSelv'), udtraek('navngivneInstallationer'),
+    kilde.match(/^const MAKS_VISTE_INSTALLATIONER = \d+;$/m)[0],
     udtraek('skaerTegn'), udtraek('rensFritekst'), udtraek('fingeraftryk'), udtraek('afkortUrl'), udtraek('skrivTilLogbog'),
     udtraek('handleProvideFeedback'),
   ].join('\n\n');
@@ -57,7 +61,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   // testkoersler ikke lader spor i brugerens rigtige logbog.
   const skrevet = [];
   const fabrik = new Function(
-    'connections', 'PKG_VERSION', 'activePort', 'REPO_URL', 'ISSUE_TEMPLATES', 'npmLatestVersion', 'process',
+    'connections', 'PKG_VERSION', 'activePort', 'REPO_URL', 'ISSUE_TEMPLATES', 'npmLatestVersion', 'process', 'parring',
     'appendFileSync', 'mkdirSync', 'dirname', 'join', 'homedir', 'Date',
     `// 1.31 (S1a): forbindelserne, laasen og porten bor paa standardbanen, bygget med kildens egen lavBane.
     ${udtraek('lavBane')}
@@ -79,6 +83,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
     { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' },
     async () => npmLatest,
     { version: 'v22.0.0', platform: 'darwin', arch: 'arm64' },
+    parringTilProeve(),   // 1.35 (#188): gaten i liveConnections er parringens (en midlertidig noeglemappe)
     (_sti, linje) => { const f = skrivFejl(); if (f) throw new Error(f); skrevet.push(JSON.parse(linje)); },   // appendFileSync
     () => {},                                                 // mkdirSync
     (x) => x, (...x) => x.join('/'), () => '/attrap',          // dirname, join, homedir
@@ -100,6 +105,22 @@ test('frisk installation → current, ingen fix-skridt', async () => {
   assert.match(r.instruction, /genuine gap or bug/, 'ved frisk installation skal fejlen tages alvorligt som fejl');
 });
 
+// 1.35 (#58, lovet 17/11): uden BROWSER_MCP_PROFILE og med flere navngivne installationer svarer hvert browserkald
+// profile-not-chosen. Diagnosen maa ikke kalde det en frisk installation og bede om en fejlrapport.
+const navngiven = (instance, profile) => ({ ...ext('1.34.0', 'a'), harHilst: true, instance, profile });
+test('flere navngivne installationer uden profil → conflict, med navnene og vejen ud - ikke en fejlrapport', async () => {
+  const r = await byg({ serverVersion: '1.34.0', npmLatest: '1.34.0',
+    udvidelser: [navngiven('1111111111111111', 'arbejde'), navngiven('2222222222222222', 'hjem')] })({ what_happened: 'list_tabs fejlede' });
+  assert.equal(r.verdict, 'conflict', JSON.stringify(r));
+  assert.ok(r.findings.some((f) => /profile-not-chosen/.test(f) && /"arbejde", "hjem"/.test(f)), JSON.stringify(r.findings));
+  assert.ok(r.fix_steps.some((s) => /BROWSER_MCP_PROFILE/.test(s) && /browser_partition/.test(s)), JSON.stringify(r.fix_steps));
+  assert.doesNotMatch(r.instruction, /genuine gap or bug/, 'en opsaetning der mangler et valg er ikke en fejl i Browser MCP');
+  // Med én navngiven (og én uden navn) aendres intet: serveren vaelger, og diagnosen er sund.
+  const r1 = await byg({ serverVersion: '1.34.0', npmLatest: '1.34.0',
+    udvidelser: [navngiven('1111111111111111', 'arbejde'), navngiven('2222222222222222', null)] })({ what_happened: 'x' });
+  assert.equal(r1.verdict, 'current', JSON.stringify(r1));
+});
+
 test('gammel server → outdated, og der peges paa genstart i stedet for en bug-rapport', async () => {
   const r = await byg({ serverVersion: '1.25.0', npmLatest: '1.28.0', udvidelser: [ext('1.25.0', 'a')] })(
     { what_happened: 'sessioner blander sig sammen' });
@@ -119,7 +140,7 @@ test('gammel udvidelse mod ny server → outdated med reload-anvisning', async (
 });
 
 // MAALT 11/9 af Fable (e2e-review): butiksbrugere faar "↻ reload" som eneste raad, naar deres udvidelse oplyser sin version.
-// Efter en udgivelse ligger butikkens version i review i 1-3 dage, saa reload henter ingenting - raadet foerer i ring.
+// En endnu ikke godkendt butiksversion kan ikke hentes med reload; versionsforskellen alene viser ikke ventetrinnet.
 // Serveren kan ikke se hvilken slags installation det er, saa begge tilfaelde skal staa der, ogsaa med kendt version.
 test('gammel udvidelse med kendt version: raadet naevner ogsaa butikkens ventetid', async () => {
   const r = await byg({ serverVersion: '1.29.1', npmLatest: '1.29.1', udvidelser: [ext('1.29.0', 'a')] })(
@@ -128,7 +149,8 @@ test('gammel udvidelse med kendt version: raadet naevner ogsaa butikkens venteti
   const tekst = r.fix_steps.join(' ');
   assert.match(tekst, /chrome:\/\/extensions/, 'reload-vejen skal stadig staa der');
   assert.match(tekst, /Chrome Web Store|butik/i, 'butiksbrugeren faar et raad der foerer i ring');
-  assert.match(tekst, /1-3 days|review/i, 'ventetiden skal siges, saa den ikke ligner en fejl');
+  assert.match(tekst, /review approval, Chrome download and activation/, 'de tre trin skal forklares');
+  assert.doesNotMatch(tekst, /1-3 days|probably.*review|passes by itself/, 'ingen tidsloefter eller gaet paa ventetrin');
 });
 
 // MAALT 28/9 (backlog 1.30.2 #13): raadet med kendt version skiftede sprog midt i saetningen - «Kommer den fra
@@ -394,12 +416,14 @@ test('submit_url laekker ikke det logbogen redigerer vaek', async () => {
 
 test('butiks-brugere faar et raad der kan foelges i review-vinduet', async () => {
   // MAALT 22/8: fix-skridtet sagde "↻ reload" til ALLE. For en Chrome Web Store-bruger
-  // henter reload ingenting foer Google har godkendt - raadet foerte i ring i 1-3 dage.
+  // henter reload ingenting foer Google har godkendt - raadet foerte i ring.
   const r = await byg({ udvidelser: [ext(null, 'a')] })({ what_happened: 'et vaerktoej fejlede' });
   const raad = r.fix_steps.join(' ');
   assert.match(raad, /Chrome Web Store/, 'butiks-tilfaeldet naevnes ikke');
   assert.match(raad, /review/, 'ventetiden forklares ikke');
-  assert.match(raad, /expected/, 'brugeren faar ikke at vide at det gaar over af sig selv');
+  assert.match(raad, /unfinished commands can postpone activation/, 'aktivering har ingen fast frist');
+  assert.match(raad, /Older installed versions must first reach 1\.34/, 'rettelsen skal selv installeres foerst');
+  assert.doesNotMatch(raad, /1-3 days|probably.*review|passes by itself/, 'ingen tidsloefter eller gaet paa ventetrin');
   assert.match(raad, /unpacked/, 'den anden installationstype er faldet ud');
 });
 
