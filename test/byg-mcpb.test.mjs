@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, dirname, relative, normalize } from 'node:path';
+import { join, dirname, relative, normalize, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROD = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -24,7 +24,8 @@ function lokaleModuler() {
     fundne.add(rel);
     const kilde = readFileSync(join(SERVER, rel), 'utf8');
     for (const m of kilde.matchAll(/(?:^|\n)\s*import\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
-      const ny = normalize(join(dirname(rel), m[1] || m[2]));
+      // Modulstier holdes med / paa alle platforme (byggescriptet og pakkelisten bruger /); join/normalize gav backslash paa Windows.
+      const ny = posix.normalize(posix.join(posix.dirname(rel), m[1] || m[2]));
       assert.ok(!ny.startsWith('..'), `${rel} importerer ${m[1] || m[2]} uden for mcp-server/`);
       koe.push(ny);
     }

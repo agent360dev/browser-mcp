@@ -165,7 +165,9 @@ test('stiens regler og tallene afgoeres, foer noget sendes; intet oprettes', { t
       [{ action: 'start', path: '~/x.mp4' }, 'invalid-argument', /not expanded/],
       [{ action: 'start', path: 'a\0b.mp4' }, 'invalid-argument', /NUL/],
       [{ action: 'start', path: `${'n'.repeat(300)}.mp4` }, 'invalid-argument', /longer than 255/],
-      [{ action: 'start', path: 'C:\\x.mp4' }, 'invalid-argument', /Windows path/],
+      // Paa Mac/Linux er C:\x.mp4 en Windows-sti og faar sin egen besked; paa Windows er den en aegte sti uden for arbejdsmappen
+      // (MAALT 9/12, PR #153). Afvist er den begge steder.
+      [{ action: 'start', path: 'C:\\x.mp4' }, 'invalid-argument', process.platform === 'win32' ? /inside the working directory/ : /Windows path/],
       [{ action: 'start', path: 'findes.mp4/x.mp4' }, 'invalid-argument', /is a file, not a folder/],
       [{ action: 'start', path: 'ok.mp4', max_fps: 'hurtigt' }, 'invalid-argument', /max_fps must be a number/],
       [{ action: 'start', path: 'ok.mp4', max_duration_s: 0 }, 'invalid-argument', /max_duration_s must be a number/],
