@@ -167,12 +167,12 @@ That registers the server and leaves your store-installed extension alone. Resta
 
 **This replaces Step 1, not Step 2** - the plugin starts the server, and the extension still comes from Step 2 or the Chrome Web Store.
 
-```bash
-claude plugin marketplace add agent360dev/browser-mcp
-claude plugin install agent360-browser-mcp@agent360
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
 ```
 
-Then restart Claude Code. Inside Claude Code, `/plugin marketplace add agent360dev/browser-mcp` does the same as the first line. The plugin starts the same server, pinned to one release instead of `@latest`. To move to a newer release, run `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart Claude Code.
+Run both lines inside Claude Code, then restart it. The plugin starts the same server with `npx @agent360/browser-mcp@latest`.
 
 ---
 
@@ -249,7 +249,7 @@ Chrome blocks extensions from self-installing from npm or any script - that's a 
 Not to us. The MCP server runs locally over stdio, talks to the extension over a local WebSocket, and the extension talks to Chrome through Chrome's own APIs. What your agent reads goes to your AI client and on to its model provider, like anything else you show it - there is no Agent360 server.
 
 **How do I update it?**
-The MCP server updates itself - every Claude Code session runs `npx @agent360/browser-mcp@latest` (note the `@latest` in your config), so there's nothing to do. Installed it [as a Claude Code plugin](#as-a-claude-code-plugin)? Then the server is pinned to one release and moves when you update the plugin. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
+The MCP server updates itself - every Claude Code session runs `npx @agent360/browser-mcp@latest` (note the `@latest` in your config), so there's nothing to do. Installed it [as a Claude Code plugin](#as-a-claude-code-plugin)? The plugin runs `@latest` too. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Chrome extension says "not connected" - what do I check?**
 First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added the server to your MCP config, that is the whole problem - the extension has nothing to connect to. Run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).

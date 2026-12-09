@@ -6,10 +6,10 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.36.0 (not released yet)
 
-**A plugin folder for Claude Code, Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same
-server with `npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each
-format reads. In Claude Code: `claude plugin marketplace add agent360dev/browser-mcp`, then
-`claude plugin install agent360-browser-mcp@agent360`. The release script raises the plugin's versions and the pin only
+**A plugin folder for Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same server with
+`npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each format
+reads, and `.cursor-plugin/marketplace.json` lists it. Claude Code keeps the plugin from 1.35 (`/plugin marketplace add
+agent360dev/browser-mcp`, then `/plugin install browser-mcp`), which starts `@latest`. The release script raises the plugin's versions and the pin only
 after npm has the release (`--plugin-pin`, merged in a pull request of its own), and `--prepare` and `--ship` stop while the
 folder's pin is not on npm. A test fails when the five files disagree or run ahead of `mcp-server/package.json`.
 

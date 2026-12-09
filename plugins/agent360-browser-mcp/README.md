@@ -20,15 +20,17 @@ The plugin does not install the Chrome extension. You add it once, and the serve
 
 ## Install in Claude Code
 
-```bash
-claude plugin marketplace add agent360dev/browser-mcp
-claude plugin install agent360-browser-mcp@agent360
+Claude Code installs the plugin in `plugin/` of this repository, which starts `@latest`. Inside Claude Code:
+
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
 ```
 
 Restart Claude Code, then ask it to open example.com and take a screenshot.
 
 The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the extension icon shows
-**PAIR**: click the icon, paste the code within 2 minutes, press **Pair**, then ask again. You do this once per Chrome
+**PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then ask again. You do this once per Chrome
 profile.
 
 ## Add the server by hand

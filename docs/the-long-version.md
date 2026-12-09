@@ -72,9 +72,9 @@ Skip step 2 and the extension icon will sit on **"Not connected"** forever - tha
 
 **This replaces Step 1 only - you still need the extension from Step 2 or the Chrome Web Store.**
 
-```bash
-claude plugin marketplace add agent360dev/browser-mcp
-claude plugin install agent360-browser-mcp@agent360
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
 ```
 
-Then restart Claude Code. Inside Claude Code, `/plugin marketplace add agent360dev/browser-mcp` does the same as the first line. The plugin starts the same server, pinned to one release instead of `@latest`. To move to a newer release: `claude plugin marketplace update agent360`, then `claude plugin update agent360-browser-mcp@agent360`, and restart.
+Run both lines inside Claude Code, then restart it. The plugin starts the same server with `npx @agent360/browser-mcp@latest`.
