@@ -6,6 +6,9 @@
  *   Cursor                                         .cursor-plugin/plugin.json + mcp.json (+ .cursor-plugin/marketplace.json at the root)
  *   Agent Plugins 1.0.0 (ChatGPT/Codex and others) plugin.json + mcp.json, ChatGPT's listing under extensions["com.openai"]
  * `/plugin marketplace add agent360dev/browser-mcp` reads .claude-plugin/marketplace.json at the root.
+ * 9/12-2026 (merge of main 111dd349 into 1.36): that file is main's (#151) and lists the `browser-mcp` plugin in plugin/, which
+ * test/plugin-manifest.test.mjs checks. This folder is the Cursor marketplace's entry and the folder for Anthropic's directory and
+ * Agent Plugins; the tests below hold it to its own name and pin, and hold the root Claude marketplace only to the shared field rules.
  *
  * Every rule below comes from the platform's own page, saved 4/12-2026:
  *   Claude   code.claude.com/docs/en/plugins-reference, /plugin-marketplaces; claude.com/docs/plugins/pre-submission-checklist
@@ -265,9 +268,10 @@ test('the bundled skill has the front matter Claude Code, Cursor and Agent Plugi
 // ── names ────────────────────────────────────────────────────────────────────
 
 test('names: one kebab-case identifier everywhere, not reserved, and no «MCP» in the ChatGPT display name', () => {
+  // The root Claude marketplace lists main's own plugin (plugin/, test/plugin-manifest.test.mjs), so only the Cursor marketplace names this folder.
   const names = [
     ...Object.values(MANIFESTS).map((f) => readJson(f).name),
-    ...Object.values(MARKETPLACES).flatMap((f) => readJson(f).plugins.map((p) => p.name)),
+    ...readJson(MARKETPLACES.cursor).plugins.map((p) => p.name),
   ];
   assert.equal(new Set(names).size, 1, `the plugin has different names: ${[...new Set(names)].join(', ')}`);
   const [name] = names;
@@ -340,14 +344,14 @@ test('the plugin versions and the pinned server agree with each other and never 
 test('the release bump (step 1) leaves the plugin folder alone - the pin is raised after npm, not with the candidate', { skip: process.platform === 'win32' && 'runbrowsermcpupdate.sh runs on macOS/Linux only' }, () => {
   // Runs the script's own step 1c (the JSON_FILES line and the atomic node block) on a copy of the files - the five plugin files
   // included, whatever JSON_FILES says, so a bump that reaches them by any route shows up as a changed byte.
-  const script = read('runbrowsermcpupdate.sh');
+  const script = read('.internal/runbrowsermcpupdate.sh');
   const listLine = script.match(/^JSON_FILES="[^"]+"$/m);
-  assert.ok(listLine, 'JSON_FILES was not found in runbrowsermcpupdate.sh');
+  assert.ok(listLine, 'JSON_FILES was not found in .internal/runbrowsermcpupdate.sh');
   const listed = listLine[0].slice('JSON_FILES="'.length, -1).split(/\s+/);
   for (const rel of VERSIONED) assert.ok(!listed.includes(rel), `${rel} is in JSON_FILES - a release candidate would raise the pin before npm has the release (review F4)`);
   const from = script.indexOf('run node -e "', script.indexOf('say "bump .version'));
   const to = script.indexOf('\n"\n', from);
-  assert.ok(from > 0 && to > from, 'the bump block was not found in runbrowsermcpupdate.sh');
+  assert.ok(from > 0 && to > from, 'the bump block was not found in .internal/runbrowsermcpupdate.sh');
   const block = script.slice(from, to + 2);
 
   const NEW = '98.76.54';
@@ -397,7 +401,8 @@ test('the marketplace sources resolve to this plugin folder', () => {
     assert.equal(JSON.parse(readFileSync(join(dir, '.cursor-plugin/plugin.json'), 'utf8')).name, p.name,
       `Cursor entry ${p.name} points at a plugin with another name`);
   }
-  assert.ok(claude.some((p) => resolve(root, p.source) === join(root, PLUGIN_DIR)), `no Claude entry points at ${PLUGIN_DIR}`);
+  assert.ok(mk.plugins.some((p) => resolve(root, prefix, typeof p.source === 'string' ? p.source : p.source.path) === join(root, PLUGIN_DIR)),
+    `no Cursor entry points at ${PLUGIN_DIR}`);
 });
 
 test('every GitHub link names the agent360dev organisation', () => {

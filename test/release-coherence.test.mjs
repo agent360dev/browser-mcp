@@ -117,7 +117,7 @@ test('manifestet peger paa de filer der findes', () => {
 test('release-scriptet synkroniserer kopien FOER det bumper versioner', () => {
   // Bumper man foerst og synkroniserer bagefter, overskriver synken det friske
   // versionsnummer i mcp-server/extension/manifest.json med kildens gamle.
-  const s = readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+  const s = readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
   const synk = s.indexOf("rsync -a --delete --exclude='.DS_Store' extension/ mcp-server/extension/");
   const bump = s.indexOf('bump .version');
   assert.ok(synk > -1 && bump > -1, 'fandt ikke synk- og bump-trinnene i release-scriptet');

@@ -57,13 +57,13 @@ test('vagt-besked: filteret bruger bottens login, saa GitHub faktisk finder issu
 });
 
 test('vagt-besked: groen lukker bottens aabne issue', { skip: POSIX }, () => {
-  const r = koer({ status: 'ok', issues: [{ number: 108, title: 'vagt roed: svartid', author: BOT }] });
+  const r = koer({ status: 'ok', issues: [{ number: 108, title: 'guard red: svartid', author: BOT }] });
   assert.equal(r.kode, 0, r.ud);
   assert.deepEqual(skriv(r.kald), ['issue close 108']);
 });
 
 test('vagt-besked: groen roerer aldrig en fremmeds issue med samme titel', { skip: POSIX }, () => {
-  const r = koer({ status: 'ok', issues: [{ number: 7, title: 'vagt roed: svartid', author: 'nogen' }] });
+  const r = koer({ status: 'ok', issues: [{ number: 7, title: 'guard red: svartid', author: 'nogen' }] });
   assert.equal(r.kode, 0, r.ud);
   assert.deepEqual(skriv(r.kald), []);
 });
@@ -76,13 +76,13 @@ test('vagt-besked: roed uden aaben issue opretter én', { skip: POSIX }, () => {
 
 test('vagt-besked: roed med samme fund som sidst skriver intet', { skip: POSIX }, () => {
   const fund = '#106 Visual cursor';
-  const r = koer({ status: 'roed', fund: fund + '\n', issues: [{ number: 108, title: 'vagt roed: svartid', author: BOT }], body: `x <!-- aftryk:${aftrykAf(fund)} -->` });
+  const r = koer({ status: 'roed', fund: fund + '\n', issues: [{ number: 108, title: 'guard red: svartid', author: BOT }], body: `x <!-- aftryk:${aftrykAf(fund)} -->` });
   assert.equal(r.kode, 0, r.ud);
   assert.deepEqual(skriv(r.kald), []);
 });
 
 test('vagt-besked: roed med nye fund kommenterer foerst og retter saa issuen (ingen ny issue)', { skip: POSIX }, () => {
-  const r = koer({ status: 'roed', fund: '#106 Visual cursor\n', issues: [{ number: 108, title: 'vagt roed: svartid', author: BOT }], body: 'x <!-- aftryk:0000000000000000 -->' });
+  const r = koer({ status: 'roed', fund: '#106 Visual cursor\n', issues: [{ number: 108, title: 'guard red: svartid', author: BOT }], body: 'x <!-- aftryk:0000000000000000 -->' });
   assert.equal(r.kode, 0, r.ud);
   assert.deepEqual(skriv(r.kald), ['issue comment 108', 'issue edit 108']);
 });

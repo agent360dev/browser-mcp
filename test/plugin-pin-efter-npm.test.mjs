@@ -24,7 +24,7 @@ const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN = 'plugins/agent360-browser-mcp';
 const FILER = ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'plugin.json', '.mcp.json', 'mcp.json'].map((f) => `${PLUGIN}/${f}`);
 const laes = (rel) => readFileSync(join(rod, rel), 'utf8');
-const script = () => laes('runbrowsermcpupdate.sh');
+const script = () => laes('.internal/runbrowsermcpupdate.sh');
 const GAMMEL = JSON.parse(laes(`${PLUGIN}/plugin.json`)).version;   // det plugin-mappen peger paa i dag
 const NY = '98.76.54';                                              // en version langt foran alt andet
 // Den pin, plugin-mappen peger paa i dag (laest af .mcp.json, som pre-flight-vagten goer).
@@ -83,8 +83,8 @@ function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = 
   const d = mkdtempSync(join(tmpdir(), 'plugin-pin-'));
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: d, env, encoding: 'utf8' });
-  mkdirSync(join(d, 'scripts'));
-  copyFileSync(join(rod, 'runbrowsermcpupdate.sh'), join(d, 'runbrowsermcpupdate.sh'));
+  mkdirSync(join(d, 'scripts')); mkdirSync(join(d, '.internal'));
+  copyFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), join(d, '.internal/runbrowsermcpupdate.sh'));
   copyFileSync(join(rod, 'scripts/flow-daekning.sh'), join(d, 'scripts/flow-daekning.sh'));
   if (plugin) for (const f of FILER) { mkdirSync(join(d, dirname(f)), { recursive: true }); copyFileSync(join(rod, f), join(d, f)); }
   if (plugin && pinMcp) writeFileSync(join(d, PLUGIN, 'mcp.json'), laes(`${PLUGIN}/mcp.json`).split(PIN_I_MAPPEN).join(pinMcp));
@@ -101,7 +101,7 @@ function opsaet(gren = 'pin-test', { udgivelse = false, plugin = true, pinMcp = 
   writeFileSync(join(shim, 'npm'), attrap); chmodSync(join(shim, 'npm'), 0o755);
   if (udgivelse) { writeFileSync(join(shim, 'node'), NODE_ATTRAP); chmodSync(join(shim, 'node'), 0o755); }
   const koer = (args, { npmHar = '', npmSvar = '' } = {}) => {
-    const r = spawnSync('bash', [join(d, 'runbrowsermcpupdate.sh'), ...args], {
+    const r = spawnSync('bash', [join(d, '.internal/runbrowsermcpupdate.sh'), ...args], {
       cwd: d, encoding: 'utf8', env: { ...env, PATH: `${shim}:${process.env.PATH}`, NPM_HAR: npmHar, NPM_SVAR: npmSvar, EGEN_NODE: process.execPath },
     });
     return { kode: r.status, ud: r.stdout + r.stderr };

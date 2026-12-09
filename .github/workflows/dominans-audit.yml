@@ -143,7 +143,7 @@ jobs:
           } > /tmp/issue-body.md
           gh issue create \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Dominans-audit - $MONTH" \
+            --title "Monthly distribution audit - $MONTH" \
             --body-file /tmp/issue-body.md
 
       - name: Fail the run if the audit or the guard found a 🔴

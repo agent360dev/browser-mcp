@@ -37,7 +37,7 @@ test('maal.mjs skriver dommen og commit\'en for os selv og svarer 1 paa alt ande
 
 /** Koerer scriptets EGEN 2c-blok i et lille repo. */
 function koer2c({ resultat, efterMaaling = null, gitAdvarsel = false }) {
-  const s = readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+  const s = readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
   const blok = s.slice(s.indexOf('step "2c.'), s.indexOf('step "1. Version'));
   assert.ok(blok.includes('MAALT_COMMIT'), '2c-blokken blev ikke fundet');
   const d = mkdtempSync(join(tmpdir(), 'aerlighed-port-'));

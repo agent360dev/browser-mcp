@@ -27,7 +27,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 const POSIX_SKRIPT = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const roegtest = join(rod, 'scripts/pakke-roegtest.mjs');
-const script = () => readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+const script = () => readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
 
 // ── pakketjekket ─────────────────────────────────────────────────────────────
 
@@ -1050,7 +1050,7 @@ test('genoptagelse checker tagget ud, og spaerren tester den samme commit (Astra
   assert.match(spCheckout, /ref: \$\{\{ inputs\.ref \|\| '' \}\}/, 'spaerrens checkout bruger ikke den ref den faar');
 });
 test('--prepare og --ship sammen afvises, og --prepare naegtes paa main', { skip: POSIX_SKRIPT }, () => {
-  const kor = (args, cwd) => { try { execFileSync('bash', [join(rod, 'runbrowsermcpupdate.sh'), ...args], { cwd, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: tmpdir() } }); return { kode: 0, ud: '' }; } catch (e) { return { kode: e.status, ud: String(e.stdout) + String(e.stderr) }; } };
+  const kor = (args, cwd) => { try { execFileSync('bash', [join(rod, '.internal/runbrowsermcpupdate.sh'), ...args], { cwd, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: tmpdir() } }); return { kode: 0, ud: '' }; } catch (e) { return { kode: e.status, ud: String(e.stdout) + String(e.stderr) }; } };
   const begge = kor(['9.9.9', '--prepare', '--ship'], rod);
   assert.equal(begge.kode, 1);
   assert.match(begge.ud, /to trin/, 'kombinationen blev ikke afvist med en forklaring');
@@ -1063,8 +1063,9 @@ test('--prepare og --ship sammen afvises, og --prepare naegtes paa main', { skip
     // 1/11 (CI, node 24): --local hardlinker objekterne, og det fejler, naar /tmp er en anden disk (Invalid cross-device link).
     execFileSync('git', ['clone', '-q', '--local', '--no-hardlinks', rod, d]);
     execFileSync('git', ['-C', d, 'checkout', '-q', '-B', 'main']);
-    execFileSync('cp', [join(rod, 'runbrowsermcpupdate.sh'), join(d, 'runbrowsermcpupdate.sh')]);
-    const paaMain = (() => { try { execFileSync('bash', ['runbrowsermcpupdate.sh', '9.9.9', '--prepare'], { cwd: d, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: tmpdir() } }); return { kode: 0, ud: '' }; } catch (e) { return { kode: e.status, ud: String(e.stdout) + String(e.stderr) }; } })();
+    execFileSync('mkdir', ['-p', join(d, '.internal')]);
+    execFileSync('cp', [join(rod, '.internal/runbrowsermcpupdate.sh'), join(d, '.internal/runbrowsermcpupdate.sh')]);
+    const paaMain = (() => { try { execFileSync('bash', ['.internal/runbrowsermcpupdate.sh', '9.9.9', '--prepare'], { cwd: d, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: tmpdir() } }); return { kode: 0, ud: '' }; } catch (e) { return { kode: e.status, ud: String(e.stdout) + String(e.stderr) }; } })();
     assert.equal(paaMain.kode, 1, '--prepare koerte paa main');
     assert.match(paaMain.ud, /--prepare laves paa en gren/);
   } finally { rmSync(d, { recursive: true, force: true }); }

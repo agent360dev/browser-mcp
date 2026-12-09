@@ -23,7 +23,7 @@ for (const fil of ['mcp-server/README.md', 'README.md']) {
 }
 
 test('udgivelsen kopierer stadig rod-READMEen til npm (ellers daekker testen ovenfor den forkerte fil)', () => {
-  assert.match(readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8'), /cp README\.md mcp-server\/README\.md/);
+  assert.match(readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8'), /cp README\.md mcp-server\/README\.md/);
 });
 
 test('npm-READMEs billeder paa main peger paa filer der findes i repoet', () => {

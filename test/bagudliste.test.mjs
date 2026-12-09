@@ -28,7 +28,7 @@ const html = (s) => JSON.parse(execFileSync('python3', ['-I', '-X', 'utf8', SIDE
 const sider = Object.entries(JSON.parse(execFileSync('python3', ['-I', '-X', 'utf8', SIDE_TEKST, join(rod, 'docs')], { encoding: 'utf8' })))
   .map(([f, tekst]) => ['docs/' + f, tekst]);   // Windows: join giver \, og proeverne matcher paa docs/...
 const flader = [...indhold, ['README.md', laes('README.md')], ['mcp-server/README.md', laes('mcp-server/README.md')],
-  ['llms-install.md', laes('llms-install.md')], ['noter/CWS_LISTING_TEXT.md', laes('noter/CWS_LISTING_TEXT.md')], ...sider];
+  ['llms-install.md', laes('llms-install.md')], ['.internal/noter/CWS_LISTING_TEXT.md', laes('.internal/noter/CWS_LISTING_TEXT.md')], ...sider];
 
 const FORBUDT = [
   [7, /a headless browser fundamentally can't|the move headless browsers can(?:'t|not) make|Headless automation cannot do this|the thing headless tools can't do|\| Headless automation \|/i, 'kategorisk om headless; en frisk profil uden dit login er det praecise'],

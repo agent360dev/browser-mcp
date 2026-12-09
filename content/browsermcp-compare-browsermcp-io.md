@@ -2,7 +2,7 @@
 
 # Browser MCP vs browsermcp.io
 
-*Suggested URL: `/compare/browsermcp-io` · Suggested title tag: "Browser MCP by Agent360 vs. browsermcp.io - The Actual Numbers (2026)" · Suggested meta description: "Two unaffiliated MCP servers, nearly the same name. One has 100,000 users and rewrote its tools in October 2026. Dated, sourced numbers for both." · Last verified: November 13, 2026*
+*Suggested URL: `/compare/browsermcp-io` · Suggested title tag: "browsermcp.io alternative: Browser MCP vs BrowserMCP/mcp" · Suggested meta description: "A browsermcp.io alternative, unaffiliated: Browser MCP asks you for a 2FA code in the Chrome you are already signed into. Dated, sourced comparison." · Last verified: November 13, 2026*
 
 ---
 
