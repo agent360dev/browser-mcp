@@ -6095,8 +6095,7 @@ async function omridsIndstilling() {
 // og giver det tilbage som en reference. Passer intet, ligger noget andet i punktet end det maalte, og intet tegnes. Selvstaendig,
 // fordi funktionen sendes som tekst, og den aendrer intet i siden.
 function omridsForfader(rekt) {
-  let n = this;
-  if (n && n.nodeType === 3) n = n.parentElement;
+  let n = this;   // en tekstnode springes over i loekken (nodeType 3), saa ogsaa tekst direkte i en shadow root naar vaerten
   for (let i = 0; n && i < 64; i++) {
     if (n.nodeType === 1 && typeof n.getBoundingClientRect === 'function') {
       const r = n.getBoundingClientRect();

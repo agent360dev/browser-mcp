@@ -255,6 +255,8 @@ test('omrids: funktionen i siden (omridsForfader) - gaar op fra en tekstnode ell
   const vaert = el(R);
   const iSkygge = el({ x: 50, y: 50, w: 10, h: 10 }, null, { parentNode: { host: vaert } });
   assert.equal(forf.call(iSkygge, R), vaert, 'op gennem en shadow root');
+  // Tekst direkte i en shadow root har intet parentElement, kun parentNode (shadow root'en): den skal ogsaa naa vaerten.
+  assert.equal(forf.call({ nodeType: 3, parentElement: null, parentNode: { host: vaert } }, R), vaert, 'tekst direkte i en shadow root: op til vaerten');
   const soejfe = el({ x: 0, y: 0, w: 1, h: 1 }); soejfe.parentElement = soejfe;
   assert.equal(forf.call(soejfe, R), undefined, 'en loekke i forfaedrene skal stoppe');
   assert.equal(forf.call(null, R), undefined);
