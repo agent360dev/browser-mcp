@@ -6262,8 +6262,15 @@ async function omridsNode(send, maal) {
     }
     const p = omridsPunkt(maal);
     if (!p) return null;
-    // Punktet er i CSS-pixels i vinduet, ogsaa ved devicePixelRatio 2 og under telefonvisningen (MAALT 10/12).
-    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x), y: Math.round(p.y) });
+    // Punktet er i vinduets CSS-pixels (getBoundingClientRect, click_xy), men DOM.getNodeForLocation tager DOKUMENTETS: Chrome
+    // traekker selv rulningen fra (DocumentToFrame). MAALT 10/12 12.29 i Chrome for Testing (b106v2/probe-tegning.mjs): punktet midt
+    // paa et element, der var rullet 747 px ned, svarede «No node found at given location», og intet blev tegnet - paa enhver rullet
+    // side. Rulningen laeses i Chrome (cssLayoutViewport, CSS-pixels), ikke sidens scrollX/scrollY, som siden selv kan aendre. Kan den
+    // ikke laeses, tegnes intet: et punkt uden rulning ville pege paa et andet element.
+    const lm = await send('Page.getLayoutMetrics', {});
+    const vp = lm && lm.cssLayoutViewport;
+    if (!vp || !Number.isFinite(vp.pageX) || !Number.isFinite(vp.pageY)) return null;
+    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x + vp.pageX), y: Math.round(p.y + vp.pageY) });
     if (!sted || !sted.backendNodeId) return null;
     if (maal.punkt) return { backendNodeId: sted.backendNodeId };   // click_xy: elementet under punktet
     const aaben = await send('DOM.resolveNode', { backendNodeId: sted.backendNodeId, objectGroup: OMRIDS_GRUPPE });

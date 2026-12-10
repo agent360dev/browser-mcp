@@ -62,7 +62,9 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       }
       if (metode === 'DOM.getDocument') return { root: { nodeId: 1 } };
       if (metode === 'DOM.querySelector') return { nodeId: 2 };
-      // Opslaget til omridset (rekt og punkt): Chrome peger paa en node, noden gives en reference, og funktionen paa den giver elementet.
+      // Opslaget til omridset (rekt og punkt): rulningen (standard: ikke rullet), saa peger Chrome paa en node, noden gives en reference,
+      // og funktionen paa den giver elementet.
+      if (metode === 'Page.getLayoutMetrics') return { cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } };
       if (metode === 'DOM.getNodeForLocation') return { backendNodeId: 7, frameId: 'F1' };
       if (metode === 'DOM.resolveNode') return { object: { type: 'object', objectId: 'obj-1' } };
       // css-vejen spoerger, om elementet ligger uden for vinduet (S1): standardsvaret er «inde».
@@ -189,16 +191,17 @@ test('omrids: elementets node og sessionens farve - fyld, polstring og kant med 
 });
 
 test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, intet rulles, og objektgruppen slippes', async () => {
+  // etiket: null - kaldet har allerede sit navn, saa her ses kun beskederne til Chrome (navnets maaling: omrids-etiket-106.test.mjs).
   const rekt = sele();
-  await rekt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT });
-  assert.deepEqual(metoder(rekt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
+  await rekt.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT });
+  assert.deepEqual(metoder(rekt.spor), ['DOM.enable', 'Overlay.enable', 'Page.getLayoutMetrics', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
   assert.deepEqual(ren(rekt.spor.at(-1).p), { objectGroup: 'bmcp-omrids' });
-  assert.deepEqual(ren(rekt.spor[2].p), MIDT, 'uden klikpunkt: boksens midte');
+  assert.deepEqual(ren(rekt.spor[3].p), MIDT, 'uden klikpunkt: boksens midte');
   const klik = sele();
-  await klik.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, klik: { x: 12.4, y: 22.6 } });
+  await klik.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT, klik: { x: 12.4, y: 22.6 } });
   assert.deepEqual(ren(klik.spor.find((x) => x.m === 'DOM.getNodeForLocation').p), { x: 12, y: 23 }, 'med klikpunkt: klikpunktet (KAN-4)');
   const css = sele();
-  await css.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { css: '#felt' });
+  await css.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { css: '#felt' });
   assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'Runtime.evaluate', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
   const ude = ren(css.spor[3].p);
   assert.equal(ude.objectId, 'obj-css', 'vindues-tjekket koerer paa det element, opslaget gav');
@@ -211,8 +214,43 @@ test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, in
   assert.equal(ev.returnByValue, false, 'opslaget skal give en reference, ikke en kopi');
   assert.ok(!css.spor.some((x) => x.m === 'DOM.getDocument' || x.m === 'DOM.querySelector'), 'omridset maa ikke kalde DOM.getDocument (det kasserer vaerktoejets nodeId\'er)');
   const punkt = sele();
-  await punkt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { punkt: { x: 100, y: 200 } });
-  assert.deepEqual(metoder(punkt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'Overlay.highlightNode']);
+  await punkt.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { punkt: { x: 100, y: 200 } });
+  assert.deepEqual(metoder(punkt.spor), ['DOM.enable', 'Overlay.enable', 'Page.getLayoutMetrics', 'DOM.getNodeForLocation', 'Overlay.highlightNode']);
+});
+
+// MAALT 10/12 12.29 i Chrome for Testing (b106v2/probe-tegning.mjs): DOM.getNodeForLocation tager DOKUMENTETS koordinater. Punktet i
+// vinduet midt paa et element, der var rullet 747 px ned, svarede «No node found at given location», og intet blev tegnet - flowproeven
+// saa ingen fremhaevning ved DSF 1 og 2. Rulningen laeses i Chrome (cssLayoutViewport) og laegges til; kan den ikke laeses, tegnes intet.
+test('omrids: paa en rullet side spoerges Chrome i dokumentets koordinater - vinduets punkt plus rulningen fra Chrome', async () => {
+  const rullet = (pageX, pageY) => (m) => (m === 'Page.getLayoutMetrics' ? { cssLayoutViewport: { pageX, pageY, clientWidth: 800, clientHeight: 600 } } : undefined);
+  const sted = (spor) => ren(spor.find((x) => x.m === 'DOM.getNodeForLocation').p);
+  const a = sele({ cdp: rullet(7, 747) });
+  await a.kald('click', { selector: '#knap' });
+  assert.deepEqual(sted(a.spor), { x: FUNDET.x + 7, y: FUNDET.y + 747 }, 'click: klikpunktet plus rulningen');
+  assert.equal(tegnede(a.spor).length, 1, 'click paa en rullet side skal tegne');
+  const b = sele({ cdp: rullet(0, 1200.5) });
+  await b.kald('click_xy', { x: 100, y: 200 });
+  assert.deepEqual(sted(b.spor), { x: 100, y: 1401 }, 'click_xy: punktet plus rulningen, rundet');
+  const c = sele({ cdp: rullet(0, 300) });
+  await c.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT });
+  assert.deepEqual(sted(c.spor), { x: MIDT.x, y: MIDT.y + 300 }, 'rekt uden klikpunkt: boksens midte plus rulningen');
+  // Navnets maaling (elementFromPoint i udvidelsens verden) tager vinduets punkt: den faar IKKE rulningen lagt til.
+  const d = sele({ cdp: rullet(0, 747), omrids: { paa: true, pause: 0 } });
+  await d.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, klik: { x: 12, y: 23 } });
+  const maaling = d.spor.find((x) => x.m === 'scripting:omridsMaal');
+  assert.deepEqual(ren(maaling.p.args), [null, { x: 12, y: 23 }], 'navnet maales i vinduets punkt');
+});
+
+test('omrids: kan rulningen ikke laeses i Chrome, spoerges der ikke efter en node, og intet tegnes', async () => {
+  for (const [navn, svar] of [['intet svar', {}], ['uden cssLayoutViewport', { layoutViewport: { pageX: 0, pageY: 0 } }],
+    ['ikke et tal', { cssLayoutViewport: { pageX: 0, pageY: null } }], ['Chrome afviser', () => { throw new Error('Not attached'); }]]) {
+    for (const maal of [{ rekt: REKT, klik: { x: 12, y: 23 } }, { punkt: { x: 1, y: 2 } }]) {
+      const s = sele({ cdp: (m) => (m === 'Page.getLayoutMetrics' ? (typeof svar === 'function' ? svar() : svar) : undefined) });
+      const tegnet = await s.u.hent('omridsTegn')(1, maal, { r: 1, g: 2, b: 3 });
+      assert.equal(tegnet, false, `${navn} (${Object.keys(maal)[0]}): noget blev tegnet`);
+      assert.ok(!s.spor.some((x) => x.m === 'DOM.getNodeForLocation' || x.m === 'Overlay.highlightNode'), `${navn}: Chrome blev spurgt uden rulningen: ${metoder(s.spor).join(' ')}`);
+    }
+  }
 });
 
 test('omrids: Chrome kan ikke pege paa elementet - intet tegnes, ingen pause, og der sendes ingen fjernelse (rekt uden match, css uden node, punkt uden node)', async (t) => {
@@ -320,7 +358,8 @@ test('omrids: S1 - et css-element uden for vinduet tegnes, men pausen springes o
   const vent = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
   const kor = async (svar) => {
     const s = sele({ omrids: { paa: true, pause: 1000 },
-      cdp: (m, p) => (m === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor') ? svar : undefined),
+      // Et svar kan vaere en funktion: saa laves det foerst, naar Chrome spoerges (et afvist loefte maa ikke vente uden modtager).
+      cdp: (m, p) => (m === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor') ? (typeof svar === 'function' ? svar() : svar) : undefined),
       scripting: (navn) => (navn === 'omridsMaal' ? [{ result: { rekt: { x: 0, y: 900, w: 100, h: 20 }, etiket: 'Email' } }] : undefined) });
     const k = {omrids: [] };
     let faerdig = false;
@@ -337,8 +376,8 @@ test('omrids: S1 - et css-element uden for vinduet tegnes, men pausen springes o
   assert.equal(ude.s.spor.filter((x) => x.m === 'Overlay.hideHighlight').length, 1, 'fremhaevningen skal fjernes igen');
   // I vinduet, eller kan det ikke afgoeres (fejl, intet svar, en undtagelse): pausen tages, som brugeren har bedt om.
   for (const [navn, svar] of [['i vinduet', { result: { type: 'boolean', value: false } }], ['en undtagelse', { result: { type: 'boolean', value: true }, exceptionDetails: { text: 'x' } }],
-    ['intet svar', {}], ['en fejl', Promise.reject(new Error('Cannot find context with specified id'))]]) {
-    if (svar instanceof Promise) svar.catch(() => {});
+    ['intet svar', {}], ['en fejl', () => Promise.reject(new Error('Cannot find context with specified id'))]]) {
+    // Fejlen laves foerst, naar Chrome spoerges - et afvist loefte, der ventede i listen, blev meldt som uhaandteret (MAALT 10/12 12.1x).
     const i = await kor(svar);
     assert.equal(i.faerdig(), false, `${navn}: pausen blev ikke taget`);
     t.mock.timers.tick(1000); await vent();
