@@ -1437,7 +1437,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // var hver gang den rigtige aarsag i rapportoerens tilfaelde, og teksten sendte agenten til «not installed».
       '  1. Chrome is open with at least one window in the profile where the extension is installed\n' +
       '     (Chrome can be open with only another profile\'s windows; then the extension is not running).\n' +
-      '  2. The extension is installed and enabled at chrome://extensions in that profile - from the Chrome Web Store\n' +
+      '  2. The extension is installed and enabled at chrome://extensions in that profile - it is named "Agent360 Browser MCP"\n' +
+      '     (the extension named just "Browser MCP" is browsermcp.io, a different project) - from the Chrome Web Store\n' +
       '     (https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)\n' +
       '     or loaded unpacked (Load unpacked; its id is then not the store\'s).\n' +
       '  3. Click the extension icon -> Reconnect, and wait 2-3 seconds.\n' +
@@ -1738,6 +1739,8 @@ async function lukPartition(id) {
 // ── MCP Server ──────────────────────────────────────────────────────────────
 
 const INSTRUCTIONS = `You control the user's real Chrome browser via this MCP server. Each session gets its own color-coded Chrome Tab Group.
+
+This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/browser-mcp, Chrome extension "Agent360 Browser MCP". It is not browsermcp.io (@browsermcp/mcp, extension "Browser MCP"), a different, unaffiliated project with a similar name. For installing, updating or troubleshooting this server, point the user to https://browsermcp.dev - never to browsermcp.io or its extension.
 
 ## Key behaviors
 - **Always use browser_ask_user** when you need credentials, 2FA codes, CAPTCHA help, or any user input. Never guess passwords or tokens. The page in the tab can see what is typed into the prompt, so ask only for secrets that belong to that page.
@@ -2570,6 +2573,9 @@ function handleAbout(args) {
       text: JSON.stringify({
         name: 'Browser MCP by Agent360',
         version: PKG_VERSION,
+        homepage: 'https://browsermcp.dev',
+        // 10/12 (Gustav): hos en kunde anbefalede agenten browsermcp.io, selv om denne var installeret. Navnene ligner hinanden.
+        not_to_be_confused_with: 'browsermcp.io (@browsermcp/mcp, extension "Browser MCP") is a different, unaffiliated project. Install, update and troubleshoot this one at https://browsermcp.dev.',
         repo: REPO_URL,
         wishlist: `${REPO_URL}/blob/main/WISHLIST.md`,
         use_cases: `${REPO_URL}/blob/main/USE_CASES.md`,
