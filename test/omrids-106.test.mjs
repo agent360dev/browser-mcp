@@ -23,6 +23,7 @@ const TAENDT = { paa: true, pause: 0 };
 // Hvert kald til Chrome i raekkefoelge: CDP-metoden, eller scripting:<funktionens navn>.
 function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsluttet = true, fane = FANE } = {}) {
   const spor = [];
+  const domaener = new Set();   // som Chrome: Overlay.enable afvises, til DOM er slaaet til paa forbindelsen
   const tilstand = { sessions: {}, bmcpOmrids: omrids, ...lager };
   const u = indlaesUdvidelse({ svar: {
     'storage.local.get': (arg) => ({ ...(arg && typeof arg === 'object' && !Array.isArray(arg) ? arg : {}), ...ren(tilstand) }),
@@ -34,6 +35,8 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       spor.push({ m: metode, p });
       const egen = cdp ? cdp(metode, p) : undefined;   // `cdp && ...` gav null uden cdp, og null blev svaret (MAALT 10/12 03.1x)
       if (egen !== undefined) return egen;
+      if (metode === 'DOM.enable') domaener.add('DOM');
+      if (metode === 'Overlay.enable' && !domaener.has('DOM')) throw new Error('DOM should be enabled first');
       if (metode === 'Runtime.evaluate') {
         const e = String(p?.expression || '');
         if (e.includes('function klikMaal')) return { result: { value: FUNDET } };          // et tekstmaal (text=)
@@ -168,6 +171,9 @@ test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoeje
     ['hideHighlight svarer aldrig', (m) => (m === 'Overlay.hideHighlight' ? new Promise(() => {}) : undefined)],
   ]) {
     const s = sele({ cdp: (m) => { const v = cdp(m); if (v instanceof Error) throw v; return v; } });
+    // Fristen pr. besked til Chrome (cdpMs) saettes over proevens graense, saa det er omridsets EGEN frist (tegnMs/skjulMs), der
+    // holder vaerktoejet fri. Med cdpMs 500 overlevede mutanterne «ingen frist paa tegningen» (MAALT 10/12 03.3x, M07/M08).
+    vm.runInContext('OMRIDS.cdpMs = 5000', s.u.ctx);
     const start = Date.now();
     const med = ren(await s.kald('click', { selector: '#knap' }));
     assert.deepEqual(med, uden, `${hvad}: svaret aendrede sig`);
@@ -183,6 +189,13 @@ test('omrids: «Stop all agents» - intet tegnes, heller ikke for et trin, der a
   const s = sele({ lager: { bmcpPauset: { siden: 1 } } });
   await s.kald('click', { selector: '#knap' });
   assert.deepEqual(overlay(s.spor).map((x) => x.m), [], 'et omrids blev tegnet, mens agenterne var standset');
+  // Lageret afgoer, ogsaa naar maerket i hukommelsen (kun til ikonet) ikke er sat endnu (MAALT 10/12 03.3x: mutanten, der ignorerede
+  // lageret, overlevede, fordi opstarten allerede havde sat maerket).
+  const l = sele({ lager: { bmcpPauset: { siden: 1 } } });
+  await new Promise((ok) => setTimeout(ok, 20));
+  vm.runInContext('pausetNu = false', l.u.ctx);
+  await l.kald('click', { selector: '#knap' });
+  assert.deepEqual(overlay(l.spor).map((x) => x.m), [], 'et omrids blev tegnet, mens lageret sagde standset');
   // Stop trykket, mens et trin koerer: maerket i hukommelsen (pausetNu) slaar til, foer lageret er laest.
   const t = sele();
   // Udvidelsen laeser Stop-tilstanden ved start (pauseTilstand().then, background.js) og satte pausetNu tilbage til false efter
