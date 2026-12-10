@@ -1,86 +1,94 @@
-// KILDE: alle tal genmålt 2026-09-19 (npm downloads-API, GitHub repos-API, microsoft/playwright-mcp README rå-fetch, microsoft/playwright packages/extension README rå-fetch). Playwright-tool-tal 72 (var 73 foer genoptaellingen 2026-09-19) = optalt som unikke browser_*-navne i deres README. Genoptalt 2026-11-22 i den UDGIVNE `@playwright/mcp@0.0.86` (npm latest, udgivet 2026-11-18; README i registry-tarballen, "- **browser_*"-poster): 72, samme saet som data/konkurrent-pin.json. Downloads/versioner/commits genmaalt 2026-11-22: npm downloads-API last-week (15-21 nov 2026: @playwright/mcp 11.320.236, @agent360/browser-mcp 623), registry time-felter (0.0.82 2026-09-18 ... 0.0.86 2026-11-18; vores latest 1.31.0 2026-10-29), GitHub /commits?per_page=1 paa main (playwright-mcp 2337aff 2026-11-18, browser-mcp 256c363 2026-11-17) - nyeste commit paa default-grenen, ikke pushed_at. Mennesket (2026-11-22): ingen af de 72 tager et spoergsmaal fra agenten og returnerer svaret (ingen MCP-elicitation i playwright-core@1.66.0-alpha-2026-11-18 lib/coreBundle.js; eneste tekstfelt mod en dialog er browser_handle_dialog.promptText, til sidens egen prompt). Naermest: browser_annotate (capability "devtools", coreBundle.js:68897-68960): inputSchema er tomt (68903), dashboardet faar kun pageId (68909), venter til brugeren er faerdig (68919) og returnerer brugerens noter (feedback 68942, annotationstekst 68952). ⚠️ RETTET 19/9: siden hævdede indtil i dag at Playwright MCP altid starter logget ud. Det er falsk - deres Chrome-udvidelse bruger din egen indloggede browser og giver hver klient sin egen farvede fanegruppe. Skriv aldrig en række her uden at have læst deres nuværende README samme dag.
-
-# Browser MCP vs Playwright MCP
-
-*Suggested URL: `/compare/playwright-mcp` · Suggested title tag: "Playwright MCP vs Browser MCP: signed-in Chrome or CI" · Suggested meta description: "Playwright MCP vs Browser MCP: Playwright wins CI and reproducibility. Browser MCP asks you for a 2FA code in the Chrome you are already signed into." · Last verified: September 19, 2026*
-
+---
+path: /compare/playwright-mcp/
+seo_title: "Playwright MCP vs Browser MCP: your logged-in Chrome"
+meta_description: "Playwright MCP or Browser MCP? Both can use your signed-in Chrome. Playwright wins CI and headless; Browser MCP can stop and ask you for a 2FA code."
+canonical: https://browsermcp.dev/compare/playwright-mcp/
 ---
 
-**Short answer:** for almost everything, use **Playwright MCP**. It is the category default for good reasons: 72 documented tools (counted 2026-11-22), 11.3M npm downloads in the week of 15-21 November 2026, backed by Microsoft, and a release every few weeks (v0.0.82 through v0.0.86, 18 September to 18 November 2026; checked 2026-11-22). It also ships a Chrome extension that drives the browser you are already signed into - so **"it uses your real logged-in Chrome" is no longer a reason to pick us**, and this page used to say otherwise.
+# Playwright MCP vs Browser MCP: when you need your logged-in Chrome
 
-One difference is left, and it is the only one we will defend: **their 72 tools (counted 2026-11-22) include no tool that asks you a question mid-task and takes your answer.** No 2FA code, no CAPTCHA hand-off, no "which of these three accounts did you mean". `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22). That is not an oversight - Playwright MCP grew out of a testing tool, and a test that asks for help is a failed test. **Browser MCP** is built the other way round: `browser_ask_user` pauses, asks you on your own screen, and continues in the Chrome you're signed into.
+**Short answer:** if you need a reproducible browser for tests, CI or headless runs, use Playwright MCP. It is the default for good reasons. If your agent has to work in the Chrome you are already signed into, both can now do it. Playwright MCP does it through its opt-in extension mode, and Browser MCP does nothing else. What is left to choose between is smaller than it used to be: Browser MCP has a tool that stops mid-task and asks you for a 2FA code, a CAPTCHA or a choice, then carries on in the same tab. Playwright MCP's documented tools include no tool like that.
 
-## The architectural difference (everything else follows from it)
+*Browser MCP is maintained by Agent360. We wrote this page, so weigh it accordingly. Every claim about Playwright MCP links to their own docs below.*
 
-**Playwright MCP** has two modes, and the difference between this page's two products lives in the first one. By default it launches and manages its own browser: an isolated in-memory profile (`--isolated`) or a persistent-but-dedicated one. That design is what makes it reproducible in CI and safe to parallelize, and it is why such a profile starts out logged in to nothing of yours. Since mid-2025 it has also shipped a **Chrome extension** that connects to tabs in the Chrome you already use, with your logins, and supports several clients at once, each in its own coloured tab group. In that mode the logged-in browser is no longer a difference between us at all.
+```
+You: Ask me for the 2FA code, then continue in this tab.
+Agent: [browser_ask_user] What is the code? I will carry on in the same tab when you answer.
+```
 
-**Browser MCP** is a Chrome extension plus a local stdio server. There is no second browser: tools act on the Chrome window you already use, through the Chrome Debugger API. Nothing to re-authenticate, because it *is* your authenticated browser. The trade-off is symmetrical: you get exactly one browser - yours.
+## Can Playwright MCP use my real, logged-in Chrome?
 
-| | Playwright MCP | Browser MCP by Agent360 |
+Yes. This used to be the main reason to pick us, and it is not any more.
+
+Playwright MCP has three ways to handle the browser profile (from their README, "User profile"):
+
+- **Persistent profile (default).** It launches its own browser with a dedicated profile stored under `ms-playwright/mcp-{channel}-{workspace-hash}`. Logins you make there are kept between sessions, but it starts without your everyday Chrome's logins.
+- **Isolated (`--isolated`).** The profile is kept in memory and lost when the browser closes. You can load cookies and local storage from a file with `--storage-state`.
+- **Browser extension (`--extension`).** The "Playwright Extension" from the Chrome Web Store connects to your existing Chrome or Edge, "and leverage[s] your logged-in sessions and browser state". It connects to the `Default` profile, or another one through `--profile-dir-name`.
+
+In extension mode, their extension README describes several clients connected at once. Each client gets its own tab group, named and coloured per session (`--session-name`, `--session-color`), and a client can only reach the tabs it owns. You approve each connection on a page the extension opens, unless you put the extension's `PLAYWRIGHT_MCP_EXTENSION_TOKEN` in the server config. `--background` keeps the browser window from jumping to the front.
+
+## The comparison
+
+| | Playwright MCP (`@playwright/mcp`) | Browser MCP by Agent360 (`@agent360/browser-mcp`) |
 |---|---|---|
-| Browser driven | Own managed profile by default; your real Chrome via their extension | Your real Chrome - only mode |
-| Logged-in state | A dedicated profile by default (persistent, or in-memory with `--isolated`), so not your logins; your own session in extension mode | Inherited (cookies, 2FA, extensions) |
-| CI / headless | Yes - core use case | No |
-| Parallel instances | Yes, and several clients share one browser in extension mode (one tab group each) | One browser, 20 concurrent sessions, one tab group each |
-| Tools | 72 documented (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | 47 tools, including `browser_ask_user` for a 2FA code or a CAPTCHA mid-run |
-| Install | `npx @playwright/mcp` | Chrome extension + `claude mcp add` (two parts) |
-| Scale signal | 11,320,236 npm downloads, 15-21 Nov 2026 | 623 npm downloads, 15-21 Nov 2026 |
-| Maintenance (measured 2026-11-22) | Last commit on main 2026-11-18 · v0.0.86 (2026-11-18) | Last commit on main 2026-11-17 · v1.31.0 (2026-10-29) |
-| License · cost | Apache-2.0 · free, local | MIT · free, local |
+| Which browser | Its own launched browser by default (persistent or `--isolated` profile). Your Chrome or Edge with `--extension` and the Playwright Extension | Your real Chrome, through its extension. That is the only mode |
+| Your existing logins | Only in extension mode. The default profile starts without them and keeps whatever you log into there | Always: it is the Chrome you are signed into |
+| Browser engines | `chrome`, `firefox`, `webkit`, `msedge` (`--browser`). The extension mode supports Edge and Chrome only | Chrome |
+| Headless / CI | Yes: `--headless`, isolated profiles, a Docker image (headless Chromium only) | No. It drives your desktop Chrome |
+| Asks you mid-task (2FA code, CAPTCHA, a choice) | No such tool among the 72 tools documented in the Playwright README (counted 2026-12-10). The closest is `browser_annotate` (opt-in, `--caps=devtools`), which waits for you to draw annotations on the page | `browser_ask_user` shows a card or a dialog on your screen, waits for you, then carries on. `browser_solve_captcha` tries the reCAPTCHA checkbox and hands the rest to you |
+| Several agents in one browser | In extension mode: several clients, one tab group each, and a tab belongs to one client at a time. With launched browsers, each parallel client needs `--isolated` or its own `--user-data-dir` | 20 at once by default, each in its own colour-coded tab group, and a session sees only its own tabs. The port range can be widened |
+| Several Chrome profiles | One profile per server (`--profile-dir-name`) | A profile per client, named in the extension popup (`BROWSER_MCP_PROFILE`) |
+| Tool surface | 25 core tools, plus 47 more behind `--caps` (vision, pdf, network, storage, devtools, testing, config) | Separately named `browser_*` tools, listed at [browsermcp.dev/docs/tools](https://browsermcp.dev/docs/tools/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) |
+| Extras for testing | Code generation (TypeScript, Python, Java, C#), tracing, video, test assertions, storage-state files | Not a testing tool |
+| Transport | stdio, or HTTP with `--port` (also a standalone server) | stdio, local only |
+| Security stance | Their README: "Playwright MCP is **not** a security boundary" | Local only. Released in 1.35.0 (10 Dec 2026): the extension pairs with the server through a one-time code |
+| License | Apache-2.0 | MIT |
+| GitHub stars (GitHub API, 2026-12-10) | 40,862 | 70 |
+| Install | `npx @playwright/mcp@latest`, plus the Playwright Extension and `--extension` for your own Chrome | The Chrome extension, plus `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` |
 
-*(We publish the download gap on purpose. Playwright MCP is the bigger project by three orders of magnitude; this page is about when that is not the deciding axis.)*
+## When to pick Playwright MCP instead
 
-## The same task, side by side
+Honestly, in most cases.
 
-```
-You:      Sign in to the admin dashboard and export last month's invoices.
+- **Tests, CI and anything that has to be reproducible.** Headless runs, isolated profiles, a Docker image, Firefox and WebKit, code generation, tracing and assertions. Browser MCP has none of these, and it is not trying to.
+- **You want the logged-in Chrome *and* the Playwright ecosystem.** The extension mode gives you your own sessions, per-client tab groups and Playwright's tool set in one package, backed by Microsoft and a far larger community (40,862 GitHub stars against our 70).
+- **Your agent runs on another machine or in a container.** HTTP transport and a Docker image are documented. Browser MCP is built around the Chrome on your desk.
+- **You use a coding agent and care about tokens.** Playwright's own README points coding agents to [Playwright CLI with skills](https://github.com/microsoft/playwright-cli) as more token-efficient than MCP. That is worth a look too.
 
-Playwright MCP:  [launches its own browser]
-                 I'm at the login page. I need credentials.
+## When Browser MCP is the better fit
 
-Browser MCP:     [browser_navigate]
-                 You're already signed in. Exporting now.
-```
+- **The task hits a step only you can do.** A 2FA code, a CAPTCHA, "which of these three accounts did you mean?". `browser_ask_user` stops, asks you on your own screen and continues in the same signed-in tab, so the run doesn't fail or need a restart.
+- **You only ever want your own Chrome.** There is no launched-browser mode to switch out of, and no per-connection approval page or token to set up for each client.
+- **Several agents and several Chrome profiles at once.** Up to 20 sessions by default, each in its own tab group, and each client can be pointed at a named Chrome profile.
+- **No account, no telemetry.** There is no server of ours between you and the page. What a tool reads goes only to the MCP client you configured ([privacy](https://browsermcp.dev/privacy?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)).
 
-Against Playwright MCP's default mode, that is the difference: the second exchange has no
-login step because the tab is in the Chrome you use. In its extension mode, both start signed in.
+Try it: [Add Browser MCP to Chrome](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), then follow the [Claude Code guide](https://browsermcp.dev/docs/install-claude-code/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) (or [Cursor](https://browsermcp.dev/docs/install-cursor/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [VS Code](https://browsermcp.dev/docs/install-vscode/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [Codex](https://browsermcp.dev/docs/install-codex/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)). Source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
-We measured the reverse case too, on 19 September 2026, and reported a miss on a
-framework-controlled `<select>`. The fault was our own test page, not React: 1.30.0
-lands the choice on real React. The measurement and the retraction are on
-[/learn/tools-that-lie/](https://browsermcp.dev/learn/tools-that-lie/), because a
-comparison page that only lists what we win is not a comparison.
-
-## Can Playwright MCP use my real browser too?
-
-Partly, and it is fair to say so: Playwright MCP has an opt-in `--extension` flag - "Connect to a running browser instance (Edge/Chrome only). Requires the 'Playwright Extension'" (its README, checked 2026-07-21). It is not the default, not the primary documented path, and the managed profile remains the designed-for mode. If real-Chrome sessions are the *core* of your workflow rather than an edge case, a tool where that is the only mode has fewer seams.
-
-## When Playwright MCP is the right choice
-
-- CI/CD pipelines and scheduled jobs - headless, reproducible, no human's browser involved
-- Test suites and scraping that benefit from parallel isolated instances
-- Anything on infrastructure (serverless, containers) rather than a workstation
-- When you want the largest tool surface (72 tools incl. PDF, vision, network interception; counted 2026-11-22)
-
-We list these plainly in [When NOT to use Browser MCP](/docs/when-not-to-use/) - they are the same list.
-
-## When Browser MCP is the right choice
-
-- The workflow starts behind a login you already have - dashboards, admin panels, webmail
-- 2FA-gated sites: the agent can wait while you approve, or open your signed-in mail in a tab of its own and read the code
-- Sites where fresh headless profiles get blocked or endlessly challenged
-- "Do this in *my* browser" tasks: triage my tabs, fill this form as me, pull a token from my dashboard
+The Chrome Web Store update to 1.35 is rolling out; until the listing shows 1.35, install the extension from the [GitHub release zip](https://github.com/agent360dev/browser-mcp/releases/tag/v1.35.0).
 
 ## FAQ
 
-**Is Browser MCP a Playwright wrapper?**
-No. It is a Chrome extension using the Chrome Debugger API on your running browser; no Playwright, no bundled browser binary.
+### Does Playwright MCP use my logged-in Chrome?
+Only in extension mode. By default it launches its own browser with a dedicated profile. With the Playwright Extension installed and `--extension` passed to the server, it connects to your existing Chrome or Edge and uses your logged-in sessions.
 
-**Can I run both?**
-Yes - they register as separate MCP servers and many setups use Playwright MCP for CI and Browser MCP for logged-in interactive work.
+### Can Playwright MCP ask me for a 2FA code mid-task?
+Its README documents no tool that pauses and takes a typed answer from you (72 tools, counted 2026-12-10). `browser_annotate` (opt-in, `--caps=devtools`) waits for you to draw annotations on the page. Browser MCP's `browser_ask_user` asks for the code on your screen and continues in the same tab.
 
-**Which is safer for credentials?**
-Both run locally. Browser MCP does not need your passwords for sites you are already signed into. If a step does need one, `browser_ask_user` asks you on your own screen, and what you type goes to your AI client like any other tool result. It operates a browser where you are already signed in, and your cookies stay in that browser unless your agent explicitly reads them.
+### Which one should I use for CI or headless testing?
+Playwright MCP. It supports headless runs, isolated profiles, a Docker image, several browser engines, tracing and code generation. Browser MCP drives your own desktop Chrome and is not built for CI.
 
-**Is Playwright MCP really maintained by Microsoft?**
-Yes - the repository lives under the `microsoft` GitHub organization (checked 2026-07-21).
+### Can I run several agents in the same Chrome?
+With both. Playwright MCP's extension mode gives each connected client its own tab group. Browser MCP runs up to 20 sessions at once by default, each in its own colour-coded tab group.
+
+### Who makes Browser MCP?
+Browser MCP is maintained by Agent360. It is open source under the MIT license at github.com/agent360dev/browser-mcp, and it is not affiliated with Microsoft or Playwright.
+
+## Sources (all fetched 2026-12-10)
+
+- Playwright MCP README (options table, "User profile", "Security", tool list; 72 `browser_*` tools counted that day): https://github.com/microsoft/playwright-mcp/blob/main/README.md
+- Playwright Extension README (tab ownership, tab groups, connection approval and token, `--background`, `--profile-dir-name`): https://github.com/microsoft/playwright/blob/main/packages/extension/README.md
+- Playwright Extension in the Chrome Web Store (as linked from that README): https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
+- Playwright CLI (linked from the Playwright MCP README): https://github.com/microsoft/playwright-cli
+- Star counts and licenses: GitHub API, https://api.github.com/repos/microsoft/playwright-mcp and https://api.github.com/repos/agent360dev/browser-mcp
+- Browser MCP README on main (1.35.0): https://github.com/agent360dev/browser-mcp/blob/main/README.md
