@@ -2551,7 +2551,11 @@ function dialogKoordinator(source, method, p) {
     // ugemt arbejde. Accept af beforeunload kraever nu leave_page: true ved armeringen; ellers bliver armeringen staaende til
     // naeste alert/confirm/prompt, og boksen gaar til navigates eget svar (Stay) eller bliver staaende til brugeren.
     // En armeret dismiss (Stay) kan ikke miste noget og svarer som foer.
-    const forbeholdt = !!a && boks.type === 'beforeunload' && a.action === 'accept' && a.leave !== true;
+    // #90 (1.36, arasmileska): en armering uden action accepterede ogsaa en confirm («Delete this item?») og svarede en prompt.
+    // Nu svarer en armering uden action kun en alert (den har kun OK); en confirm eller prompt bliver staaende, til agenten
+    // vaelger, og armeringen bliver til naeste alert - samme form som 1.33's regel for «Leave site?» ovenfor.
+    const udenValg = !!a && a.udenAction === true && (boks.type === 'confirm' || boks.type === 'prompt');
+    const forbeholdt = !!a && ((boks.type === 'beforeunload' && a.action === 'accept' && a.leave !== true) || udenValg);
     // R173 (Astra, MAALT): efter switch_tab til en anden fane svarede armeringen stadig den gamle fanes naeste confirm. En
     // armering gaelder kun, mens fanen er sin sessions aktive fane - ogsaa naar skiftet skete, mens armeringen blev sat.
     let ejer = null;
@@ -2568,6 +2572,9 @@ function dialogKoordinator(source, method, p) {
     } else {
       if (udloebet) afvaebnDialog(tabId, 'the arming expired before a dialog appeared');
       else if (flyttet) afvaebnDialog(tabId, 'the session moved to another tab before a dialog appeared, so the arming was dropped');
+      // #90: den, der venter paa armeringen (wait: true, eller klikket), faar besked nu - ellers ventede den hele levetiden og
+      // fik «No dialog appeared». Armeringen selv bliver staaende til en alert; et opfyldt loefte kan ikke opfyldes igen.
+      else if (udenValg && !pausetNu && a.opfyld) a.opfyld(handlingKraevet(boks, true));
       if (s.ejer && s.ejer.sent && boks.type === 'beforeunload') dialogSvar(tabId, boks, s.ejer.leave === true, '', 'navigate');
     }
     // R10: behold en ny ubesvaret boks til slutvurdering, ogsaa naar den siden besvares eller bortfald rydder s.boks.
@@ -2661,6 +2668,14 @@ function dialogFelter(boks) {
   return { dialog_type: boks.type, message: boks.message };
 }
 
+// #90 (1.36): svaret, naar en confirm eller prompt staar aaben, og agenten ikke valgte action. Intet er sendt; boksen staar.
+function handlingKraevet(boks, armeret = false) {
+  return { ok: false, error: 'action-required', ...dialogFelter(boks), sent: false,
+    note: `A ${boks.type} is open on this tab, and ${armeret ? 'the arming' : 'this call'} gave no action, so it was not ` +
+      'answered and stays open. Call browser_handle_dialog again with action "accept" or "dismiss". When the choice ' +
+      'matters (for example "Delete this item?"), ask the user first (browser_ask_user).' };
+}
+
 const FRIST_UDLOEB = Symbol('frist');
 function venteMedFrist(loefte, ms) {
   let ur;
@@ -2669,7 +2684,7 @@ function venteMedFrist(loefte, ms) {
 }
 
 // handle_dialog paa en set, aaben boks: svar nu gennem koordinatoren og vent paa Chromes Closed (5 s).
-async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false) {
+async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false, valgt = true) {
   const sf = dialogFaner.get(tabId);
   if (!boks.besvaretAf && sf && sf.udestaaende.size) {
     return { ok: false, error: 'dialog-being-answered', ...dialogFelter(boks), answered_by: 'an earlier answer',
@@ -2692,6 +2707,9 @@ async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false) 
         'was answered. Ask the user (browser_ask_user); if they agree, call again with leave_page: true, or pass action: ' +
         '"dismiss" to stay.' };
   }
+  // #90 (1.36, arasmileska): et handle_dialog() uden action accepterede en aaben confirm («Delete this item?») og svarede en
+  // prompt. Kun en alert (der kun har OK) besvares uden action.
+  if (!valgt && (boks.type === 'confirm' || boks.type === 'prompt')) return handlingKraevet(boks);
   const lukket = new Promise((r) => { boks.vedLukket = r; });
   dialogSvar(tabId, boks, action === 'accept', promptText, 'handle_dialog');
   await venteMedFrist(lukket, NAV_FRISTER.luk);
@@ -10032,6 +10050,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const skiftEfterOpslag = tab.id === aktivFoer ? skiftFoer : (sessFoer.skiftNr || 0);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       const action = params.action === 'dismiss' ? 'dismiss' : 'accept';
+      // #90 (1.36): uden et gyldigt action besvares kun en alert (og «Leave site?» med leave_page: true) - aldrig en confirm/prompt.
+      const valgt = params.action === 'accept' || params.action === 'dismiss';
       const promptText = params.text || '';
       const vent = params.wait === true;              // gammel, blokerende adfaerd
       // 1.33 (privat rapport 4.2): 60 s uden loft blev til 10 s som standard og hoejst 30 s. En armering er til klikket lige
@@ -10053,7 +10073,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             note: 'The page in this tab changed while this call waited, so nothing was answered or armed. Read the tab, then ' +
               'arm again right before the action that opens the dialog.' });
       const foerKendt = tab.id === aktivFoer ? kendtFoer : null;   // en boks, der stod aaben, da kaldet kom, hoerer til siden, agenten saa
-      const svarAaben = (boks) => (boks !== foerKendt && sideSkiftet() ? sideSvar(null) : besvarAabenBoks(tab.id, boks, action, promptText, forlad));
+      const svarAaben = (boks) => (boks !== foerKendt && sideSkiftet() ? sideSvar(null) : besvarAabenBoks(tab.id, boks, action, promptText, forlad, valgt));
 
       // #69 (1.30.3): en SET boks, der staar aaben, besvares straks gennem koordinatoren - uden Page.enable, som haenger,
       // mens en boks staar aaben (maalt F4). Dommen kommer fra Closed.
@@ -10107,8 +10127,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }, levetid);
 
       // Koordinatoren forbruger armeringen, naar boksen aabner, og opfylder loeftet, naar Chrome melder boksen lukket.
+      // #90: udenAction - armeringen svarer ikke en confirm eller prompt (se dialogKoordinator).
       armeredeDialoger.set(tab.id, { timer, action, accept: action === 'accept', text: promptText, leave: forlad,
-        udloeb: Date.now() + levetid, opfyld, loader });
+        udloeb: Date.now() + levetid, opfyld, loader, udenAction: !valgt });
       dialogLoefter.set(tab.id, svar);
 
       if (vent) return await svar;
@@ -10121,7 +10142,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         expires_in_ms: levetid,
         ...(oensket > levetid ? { timeout_capped_from: oensket } : {}),
         ...(action === 'accept' ? { leave_page: forlad } : {}),
-        note: (action === 'accept' && !forlad
+        ...(!valgt ? { action_required_for: ['confirm', 'prompt'] } : {}),
+        note: (!valgt
+          ? `No action was given, so only the next alert${forlad ? ' or "Leave site?"' : ''} on this tab is accepted ` +
+            'automatically. A confirm or prompt is not answered: to have it answered, arm again with action "accept" or ' +
+            '"dismiss" before the click (ask the user first, with browser_ask_user, when the choice matters - for example ' +
+            '"Delete this item?"). One that opens anyway stays open until browser_handle_dialog is called with an action. ' +
+            (forlad ? '' : 'A "Leave site?" is not answered either. ')
+          : action === 'accept' && !forlad
           ? 'The next alert, confirm or prompt on this tab is accepted automatically. A "Leave site?" is not: the page may ' +
             'hold unsaved work, so ask the user (browser_ask_user) and arm again with leave_page: true if they agree. '
           : 'The next dialog on this tab is handled automatically. ') +

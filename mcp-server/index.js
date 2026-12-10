@@ -146,7 +146,7 @@ function skaermStiInde(sti) {
 const PDF_MAKS_BASE64 = proeveFrist('BROWSER_MCP_TEST_PDF_MAX_BASE64', 32 * 1024 * 1024);   // kan saenkes i proever, som kaldets frist
 const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
   'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
-  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url']);
+  'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url', 'action-required']);
 
 // 1.35 (#188, del 2a): parringen mellem udvidelsen og denne server. Noeglemappen (~/.browser-mcp/pairing), engangskoden og haandtrykket
 // bor i parring.js; her er kun det, der hoerer til broen: gaten i liveConnections, pairing-needed og noterne. Der er ingen proevegenvej:
@@ -278,6 +278,11 @@ const DIALOG_VAERN_FRA = '1.33.0';
 // svarer found:true, saa snart selektoren matcher noget - ogsaa display:none - og kender ikke state. 1.33's vaerktoejstekst
 // lover kun synlige. dialog_leave_page i hilsenen er 1.33-udvidelsens kendetegn (R190: grenens 1.33 hedder 1.31.0 til --prepare).
 function foer133(conn) { return !conn.dialogVaern && (!conn.version || cmpVersion(conn.version, DIALOG_VAERN_FRA) < 0); }
+// #90 (1.36): foerste udvidelse, der ikke svarer en confirm eller prompt, naar handle_dialog ikke har noget action. Den melder det i
+// hilsenen (dialog_action_required: true); nummeret er kun reserve for en udvidelse, der ikke melder (R190: grenen hedder 1.35.0
+// til --prepare).
+const DIALOG_HANDLING_FRA = '1.36.0';
+function foer136Dialog(conn) { return !conn.dialogHandling && (!conn.version || cmpVersion(conn.version, DIALOG_HANDLING_FRA) < 0); }
 
 // #58 (1.30.2): Web Store-udvidelsen har SAMME id i alle Chrome-profiler og browsere. distinctExtensions() grupperer paa id,
 // saa tre profiler talte som én, og ingen advarsel kom - mens kommandoerne gik til én af dem, og hvilken profil det var,
@@ -927,6 +932,8 @@ function createWSS(bane, port = BASE_PORT) {
         conn.version = typeof msg.version === 'string' ? msg.version : null;
         // R190 (Opus): evnen, ikke nummeret - en 1.33-udvidelse fra grenen hedder 1.31.0, til --prepare haever manifestet.
         conn.dialogVaern = msg.dialog_leave_page === true;
+        // #90 (1.36): evnen til at lade en confirm/prompt staa, naar action mangler. Uden den sendes intet handle_dialog uden action.
+        conn.dialogHandling = msg.dialog_action_required === true;
         // 1.35 (browser_batch, §6.3): evnen, ikke nummeret. Kun en udvidelse, der har pausen («Stop all agents») og dialogvagten,
         // melder batch_safe: true; en batch hviler paa dem, og uden dem afviser serveren browser_batch. Sat af den FOERSTE hilsen.
         conn.batchSafe = msg.batch_safe === true;
@@ -1458,6 +1465,16 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
           `leaving the page is OK too. The extension's update to ${DIALOG_VAERN_FRA} (Chrome Web Store) removes this check.` });
     }
     params = { ...params, timeout: Math.min(Number(params.timeout) > 0 ? Number(params.timeout) : 30000, 30000) };
+  }
+  // #90 (1.36, arasmileska): en udvidelse fra foer 1.36 accepterer en confirm og svarer en prompt, naar action mangler - ogsaa en
+  // armering, og ogsaa med leave_page: true alene. Vaerktoejsteksten lover det modsatte, saa et kald uden action sendes ikke til den.
+  if (method === 'handle_dialog' && foer136Dialog(conn) && params?.action !== 'accept' && params?.action !== 'dismiss') {
+    throw new ProfilFejl({ ok: false, error: 'action-required', sent: false, extension_version: conn.version || null,
+      needs: DIALOG_HANDLING_FRA,
+      note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) accepts a confirm and ` +
+        'answers a prompt when action is left out, so nothing was sent. Call again with action "accept" or "dismiss" - ask ' +
+        'the user first (browser_ask_user) when the choice matters, for example "Delete this item?". The extension\'s update to ' +
+        `${DIALOG_HANDLING_FRA} (Chrome Web Store) lets an alert be answered without action; a confirm or prompt always needs one.` });
   }
   const gammelVent = method === 'wait' && foer133(conn);
   if (gammelVent && params?.state != null && params.state !== 'visible' && params.state !== 'attached') {

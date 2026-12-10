@@ -43,6 +43,20 @@ name the agent set with `browser_set_group_label` is kept. With a server or an e
 "Claude N" as before. Every default name is reserved: a label like another session's
 "Codex 2" is refused.
 
+**`browser_handle_dialog` no longer accepts a `confirm()` when `action` is left out (#90).** Thanks to
+[@arasmileska](https://github.com/arasmileska), whose report showed that a `confirm()` such as "Delete this item?" was accepted
+when the agent left out `action`, and who suggested requiring an explicit `action`. 1.33 did this for "Leave site?"; now the
+same holds for `confirm()` and `prompt()`. Without `action`, an `alert()` is still accepted (it has only OK). A `confirm()` or
+`prompt()` that is open is not answered: the reply is `action-required` with `dialog_type` and `message`, nothing is sent, and
+the dialog stays open until the call comes again with `action: "accept"` or `"dismiss"` - the note says to ask the user first
+when the choice matters. An arming without `action` answers only the next `alert()`, and its reply says so
+(`action_required_for: ["confirm", "prompt"]`): a `confirm()` or `prompt()` that opens is left open, whoever waits on the arming
+(`wait: true`, or the click) is told `action-required` at once, and the arming stays for an alert until it expires. With
+`leave_page: true` and no `action`, a "Leave site?" is accepted as before. An extension older than 1.36.0 accepts a `confirm()`
+without `action`, so until Chrome has updated it, the server sends it no `browser_handle_dialog` without `action` - not for an
+alert either (`action-required`, `sent: false`, with `extension_version`). The new extension reports this in its handshake
+(`dialog_action_required`).
+
 **A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
 https://browsermcp.dev/welcome/ once, with nothing added to the address. The popup can show one card at a time, and only when you
 open it: a "Star on GitHub" card once the action log has 25 lines; after the star, a card to follow along by email; and on macOS,

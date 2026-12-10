@@ -363,12 +363,14 @@ async function sendFoersteHilsen(ws, st) {
 // 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch hviler
 // paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
 // #133: recording betyder, at denne udvidelse kan optage (browser_recording, koderen nedenfor). Uden flaget afviser serveren start.
+// #90 (1.36): dialog_action_required betyder, at denne udvidelse ikke svarer en confirm eller prompt uden action. Uden flaget sender
+// serveren intet handle_dialog uden action (en aeldre udvidelse ville acceptere confirm'en).
 function byggFuldHilsen() {
   const kode = kodeAftrykCache;
   let id = null;
   try { id = chrome.runtime.id; } catch (e) { console.warn('[Offscreen] could not build the handshake:', e?.message || e); }
   return { type: 'hello', extensionId: id, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-    dialog_leave_page: true, batch_safe: true, recording: true };
+    dialog_leave_page: true, batch_safe: true, recording: true, dialog_action_required: true };
 }
 function sendFuldHilsen(ws) {
   const hilsen = byggFuldHilsen();
