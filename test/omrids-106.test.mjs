@@ -32,7 +32,7 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
     'debugger.getTargets': [{ tabId: 1, attached: true }],
     'debugger.sendCommand': medVagt((_m, metode, p) => {
       spor.push({ m: metode, p });
-      const egen = cdp && cdp(metode, p);
+      const egen = cdp ? cdp(metode, p) : undefined;   // `cdp && ...` gav null uden cdp, og null blev svaret (MAALT 10/12 03.1x)
       if (egen !== undefined) return egen;
       if (metode === 'Runtime.evaluate') {
         const e = String(p?.expression || '');
@@ -50,7 +50,7 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
     'scripting.executeScript': (o) => {
       const navn = String(o.func && o.func.name || 'kode');
       spor.push({ m: 'scripting:' + navn, p: o });
-      const egen = scripting && scripting(navn, o);
+      const egen = scripting ? scripting(navn, o) : undefined;   // `scripting && ...` gav null uden scripting, og null blev svaret (MAALT 10/12 03.1x)
       if (egen !== undefined) return egen;
       if (navn === 'klikMaal') return [{ result: FUNDET }];
       if (navn === 'omridsMaal') return [{ result: { rekt: REKT } }];
