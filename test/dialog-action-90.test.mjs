@@ -197,13 +197,24 @@ test('#90 kontrol: uden action, men med leave_page:true svarer armeringen «Leav
   const f = fane();
   const r = await f.dialog({ leave_page: true, timeout: 2000 });
   assert.match(r.note, /only the next alert or "Leave site\?"/, vis(r));
-  await f.aabn('confirm');
-  await sov(30);
-  assert.deepEqual(f.svar(), [], 'leave_page er samtykke til at forlade siden, ikke til en confirm');
-  await f.menneskeLukker(false);
+  assert.match(r.note, /dropped, so an alert or "Leave site\?" after it is not answered either/, vis(r));
+  // Uden en confirm imellem svarer armeringen stadig «Leave site?», som foer.
   await f.aabn('beforeunload');
   await sov(30);
   assert.deepEqual(f.svar().map((p) => p.accept), [true]);
+});
+
+test('#90 (review S3): en armering med leave_page:true, men uden action, droppes ogsaa, naar en confirm aabner foerst - én armering, ét svar', async () => {
+  const f = fane();
+  await f.dialog({ leave_page: true, timeout: 2000 });
+  await f.aabn('confirm');
+  await sov(30);
+  assert.deepEqual(f.svar(), [], 'leave_page er samtykke til at forlade siden, ikke til en confirm');
+  assert.equal(f.armering(), null, 'armeringen skulle vaere droppet, da confirm\'en fik action-required');
+  await f.menneskeLukker(false);
+  await f.aabn('beforeunload');
+  await sov(30);
+  assert.deepEqual(f.svar(), [], 'en droppet armering maa ikke svare en senere «Leave site?»');
 });
 
 // ── Hilsenen og kopien ──────────────────────────────────────────────────────────────────────────────────────────────────

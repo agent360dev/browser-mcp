@@ -10150,7 +10150,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             'automatically. A confirm or prompt is not answered: to have it answered, arm again with action "accept" or ' +
             '"dismiss" before the click (ask the user first, with browser_ask_user, when the choice matters - for example ' +
             '"Delete this item?"). One that opens anyway stays open until browser_handle_dialog is called with an action, and this ' +
-            'arming is dropped, so an alert after it is not answered either. ' +
+            `arming is dropped, so an alert${forlad ? ' or "Leave site?"' : ''} after it is not answered either. ` +
             (forlad ? '' : 'A "Leave site?" is not answered either. ')
           : action === 'accept' && !forlad
           ? 'The next alert, confirm or prompt on this tab is accepted automatically. A "Leave site?" is not: the page may ' +
