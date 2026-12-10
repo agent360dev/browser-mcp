@@ -45,15 +45,21 @@ name the agent set with `browser_set_group_label` is kept. With a server or an e
 
 **See what the agent touches (#106).** Thanks to [@LuisSantiagoBerrioRuiz](https://github.com/LuisSantiagoBerrioRuiz), who asked
 for a visible cursor and action overlay. The popup has a new switch, **Show what the agent touches**, off until you turn it on.
-When it is on, Chrome draws an outline in the session's tab-group colour around the element a tool is about to act on, just before
+When it is on, Chrome highlights the element itself (a light fill and border in the session's tab-group colour) just before
 `browser_click`, `browser_double_click`, `browser_right_click`, `browser_hover`, `browser_fill`, `browser_select_option`,
-`browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` gets a
-small square ring around the point. Chrome draws it in its own inspection layer, through the debugger connection the tools
-already use, so nothing is added to the page: the page's scripts cannot read, style or hide it. It is gone before the answer goes
-to the agent, so a screenshot taken afterwards does not show it, and no answer changes. Next to the switch you choose how long it
-shows before the action: no pause (the default), 0.3 s or 1 s. Nothing is drawn while **Stop all agents** is set, while that tab
-is being recorded, on a tab the debugger is not connected to, or when Chrome has not drawn it within 250 ms; the action then goes
-ahead as before. No new permission.
+`browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` highlights
+the element under the point. The highlight sits on the element on Retina screens and in the phone view too, and it follows the
+element if the page scrolls. Chrome draws it in its own inspection layer, through the debugger connection the tools already use, so
+nothing is added to the page: the page's scripts cannot read, style or hide it. It is removed when the step ends: normally before
+the answer, and if the step opened a dialog, when the dialog is answered. Next to the switch you choose how long it shows before the
+action: no pause (the default), 0.3 s or 1 s; the choice is greyed out while the switch is off. The pause adds up to 1 s for each
+element it highlights, and the pause is skipped on a tab nobody can see (a background tab, a minimised window).
+Nothing is highlighted while **Stop all agents** is set, while that tab is being recorded, on a tab the debugger cannot be
+connected to, when Chrome cannot point at the element (a hidden file field, for example), or when Chrome has not drawn it within
+250 ms; the action then goes ahead as before. What is highlighted is the element
+the tool acts on: `browser_set_combobox` highlights the field, not the option it picks, `browser_set_date` does not highlight the
+calendar clicks, and `browser_drop_file` without a selector highlights the whole page. `browser_set_combobox` measures the field
+again after the highlight and does not click if the page has moved it meanwhile. No new permission.
 
 **A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
 https://browsermcp.dev/welcome/ once, with nothing added to the address. The popup can show one card at a time, and only when you
