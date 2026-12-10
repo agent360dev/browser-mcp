@@ -4,7 +4,7 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
-## 1.35.0 (2026-12-03)
+## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
 server knows, and the server proves it back, before the server sends it a single command; a program that merely answers on a port in
@@ -26,8 +26,8 @@ connected), and lists the paired servers with Remove. As soon as nothing waits f
 connection again, without reopening the popup. While a program waits for a code and no connection is proved, the toolbar icon shows PAIR (the Stop all agents mark comes first). The icon's number and the
 release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.
 
-**The extension only takes commands from its own bridge page, and Browser MCP's own folder is off limits (#188).** 1.34.0 stopped the
-agent from opening or running code on Browser MCP's own pages. Two more things from the same report: the extension runs a command
+**The extension only takes commands from its own bridge page, and Browser MCP's own folder is off limits (#188).** The 1.34 work below
+stops the agent from opening or running code on Browser MCP's own pages. Two more things from the same report: the extension runs a command
 only when it comes from its own bridge page (`offscreen.html`), never from a tab or another extension page, and that page takes
 pings, disconnects and profile changes only from the extension itself. And `browser_upload_file`, `browser_drop_file`,
 `browser_screenshot`, `browser_pdf` and `browser_recording` never read or write anything under `~/.browser-mcp`, where Browser MCP keeps its own files,
@@ -208,7 +208,7 @@ anything that is not a plain number (`24h`, `-1`, `0x0`), is refused with a line
 never turns the exit off or makes it short. The port is still released when the last tab closes.
 
 **Without a profile set, the server no longer picks one of several named Chrome profiles (#58).** Thanks to
-[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.34, a
+[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.33, a
 chat without `BROWSER_MCP_PROFILE` and with several installations connected ran its first command in the one the server
 picked, and a note in the answer said which afterwards. Now, when more than one connected installation has a name, that call
 answers `profile-not-chosen` with the names in `profiles` and the installations in `connected`, sends nothing and chooses
@@ -220,7 +220,7 @@ connects later. With exactly one named and one or more unnamed, the server also 
 version, then the one that connected last), and that can be an unnamed one; the README's table says so, and naming every
 profile gives `profile-not-chosen` instead. A partition without `profile` (`browser_partition` with `action: "new"`) and
 without `BROWSER_MCP_PROFILE` now drives the installation the chat already drives, so a sub-agent no longer lands in another
-Chrome profile than the agent that started it (up to 1.34 it chose by itself, and with two profiles it could pick the other
+Chrome profile than the agent that started it (up to 1.33 it chose by itself, and with two profiles it could pick the other
 account). If that installation does not connect to the partition's port, `new` answers `profile-not-connected` with
 `follows` and `partition_created: false`; if it goes away later, the partition answers `profile-disconnected` and waits for
 it instead of choosing anew. When the chat drives no installation yet, the partition follows the rule above: with more than
@@ -235,12 +235,12 @@ desktop-level tool such as Computer MCP is not an extension and can take the pag
 uploading a file there (a new package, a store image) also goes through that tool and the operating system's file dialog.
 
 **For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
-server works with the 1.34 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
+server works with the 1.33 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
 this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably
-serves 1.34 byte for byte, and only after the full browser test passed with the new server against that store extension on
+serves that extension byte for byte, and only after the full browser test passed with the new server against that store extension on
 the same commit. The store submission is still a person's press in the console.
 
-## 1.34.0 (2026-11-30)
+### Also in 1.35.0: the 1.34 work (prepared as 1.34.0, never released on its own)
 
 **The agent can no longer open or run code on Browser MCP's own pages (#188).** An extension page has the extension's own rights,
 so code the agent ran there could list every tab and read every cookie, also for a page that had talked the agent into it.
