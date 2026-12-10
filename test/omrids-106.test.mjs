@@ -37,6 +37,9 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       if (metode === 'Runtime.evaluate') {
         const e = String(p?.expression || '');
         if (e.includes('function klikMaal')) return { result: { value: FUNDET } };          // et tekstmaal (text=)
+        // debuggerFill spoerger foerst, om feltet er contenteditable. Standardsvaret nedenfor er et objekt (sandt), saa uden denne linje
+        // tog fill(#felt) contenteditable-vejen og naaede aldrig DOM.focus (MAALT 10/12 03.1x).
+        if (e.includes('isContentEditable')) return { result: { value: false } };
         if (e.includes("tagName === 'SELECT'")) return { result: { value: false } };
         if (e.includes('inputType:')) return { result: { value: JSON.stringify({ found: true, tag: 'INPUT', inputType: 'date', placeholder: '', ariaLabel: '', value: '' }) } };
         if (e.includes('JSON.stringify({ value:')) return { result: { value: JSON.stringify({ value: '2026-12-09' }) } };
@@ -182,6 +185,9 @@ test('omrids: «Stop all agents» - intet tegnes, heller ikke for et trin, der a
   assert.deepEqual(overlay(s.spor).map((x) => x.m), [], 'et omrids blev tegnet, mens agenterne var standset');
   // Stop trykket, mens et trin koerer: maerket i hukommelsen (pausetNu) slaar til, foer lageret er laest.
   const t = sele();
+  // Udvidelsen laeser Stop-tilstanden ved start (pauseTilstand().then, background.js) og satte pausetNu tilbage til false efter
+  // proevens tildeling (MAALT 10/12 03.1x). Som i stop-alle.test.mjs: lad starten falde paa plads foerst.
+  await new Promise((ok) => setTimeout(ok, 20));
   vm.runInContext('pausetNu = true', t.u.ctx);
   await t.kald('click', { selector: '#knap' });
   assert.deepEqual(overlay(t.spor).map((x) => x.m), [], 'et omrids blev tegnet efter Stop');
