@@ -2553,7 +2553,7 @@ function dialogKoordinator(source, method, p) {
     // En armeret dismiss (Stay) kan ikke miste noget og svarer som foer.
     // #90 (1.36, arasmileska): en armering uden action accepterede ogsaa en confirm («Delete this item?») og svarede en prompt.
     // Nu svarer en armering uden action kun en alert (den har kun OK); en confirm eller prompt bliver staaende, til agenten
-    // vaelger, og armeringen bliver til naeste alert - samme form som 1.33's regel for «Leave site?» ovenfor.
+    // vaelger. Review 10/12 (Opus S3): armeringen afvaebnes samtidig - én armering, ét svar (se else-grenen nedenfor).
     const udenValg = !!a && a.udenAction === true && (boks.type === 'confirm' || boks.type === 'prompt');
     const forbeholdt = !!a && ((boks.type === 'beforeunload' && a.action === 'accept' && a.leave !== true) || udenValg);
     // R173 (Astra, MAALT): efter switch_tab til en anden fane svarede armeringen stadig den gamle fanes naeste confirm. En
@@ -2573,8 +2573,10 @@ function dialogKoordinator(source, method, p) {
       if (udloebet) afvaebnDialog(tabId, 'the arming expired before a dialog appeared');
       else if (flyttet) afvaebnDialog(tabId, 'the session moved to another tab before a dialog appeared, so the arming was dropped');
       // #90: den, der venter paa armeringen (wait: true, eller klikket), faar besked nu - ellers ventede den hele levetiden og
-      // fik «No dialog appeared». Armeringen selv bliver staaende til en alert; et opfyldt loefte kan ikke opfyldes igen.
-      else if (udenValg && !pausetNu && a.opfyld) a.opfyld(handlingKraevet(boks, true));
+      // fik «No dialog appeared». Review 10/12 (Opus S3): armeringen afvaebnes samtidig - én armering, ét svar. Blev den
+      // staaende, accepterede den i stilhed den alert, der kom efter agentens svar paa confirm'en («Could not delete …»), og
+      // ingen fik alertens tekst. Nu bliver den alert staaende, og agentens naeste kald melder den med teksten (som i 1.35).
+      else if (udenValg && !pausetNu) { if (a.opfyld) a.opfyld(handlingKraevet(boks, true)); afvaebnDialog(tabId); }
       if (s.ejer && s.ejer.sent && boks.type === 'beforeunload') dialogSvar(tabId, boks, s.ejer.leave === true, '', 'navigate');
     }
     // R10: behold en ny ubesvaret boks til slutvurdering, ogsaa naar den siden besvares eller bortfald rydder s.boks.
@@ -10280,7 +10282,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           ? `No action was given, so only the next alert${forlad ? ' or "Leave site?"' : ''} on this tab is accepted ` +
             'automatically. A confirm or prompt is not answered: to have it answered, arm again with action "accept" or ' +
             '"dismiss" before the click (ask the user first, with browser_ask_user, when the choice matters - for example ' +
-            '"Delete this item?"). One that opens anyway stays open until browser_handle_dialog is called with an action. ' +
+            '"Delete this item?"). One that opens anyway stays open until browser_handle_dialog is called with an action, and this ' +
+            `arming is dropped, so an alert${forlad ? ' or "Leave site?"' : ''} after it is not answered either. ` +
             (forlad ? '' : 'A "Leave site?" is not answered either. ')
           : action === 'accept' && !forlad
           ? 'The next alert, confirm or prompt on this tab is accepted automatically. A "Leave site?" is not: the page may ' +
