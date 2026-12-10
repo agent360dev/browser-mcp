@@ -214,6 +214,8 @@ test('omrids: Chrome kan ikke pege paa elementet - intet tegnes, ingen pause, og
     ['rekt: noden kan ikke omsaettes til en reference', { rekt: REKT }, (m) => (m === 'DOM.resolveNode' ? {} : undefined)],
     ['css: intet element (selectoren rammer intet)', { css: '#skjult' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', subtype: 'null', value: null } } : undefined)],
     ['css: siden kaster i opslaget', { css: '##' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', objectId: 'fejl-1' }, exceptionDetails: { text: 'Uncaught' } } : undefined)],
+    // Det kastede kan selv vaere et element (throw document.body): en undtagelse er aldrig svaret, heller ikke naar den peger paa en node.
+    ['css: siden kaster et element i stedet for at give det', { css: '#felt' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', subtype: 'node', objectId: 'kastet-node' }, exceptionDetails: { text: 'Uncaught' } } : undefined)],
     ['css: svaret er en reference, men ikke til et element', { css: '#felt' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', objectId: 'obj-9' } } : undefined)],
     ['css: Chrome afviser opslaget', { css: '#felt' }, (m, p) => { if (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) throw new Error('Cannot find default execution context'); }],
     ['punkt: ingen node i punktet', { punkt: { x: 1, y: 2 } }, (m) => (m === 'DOM.getNodeForLocation' ? {} : undefined)],
