@@ -106,6 +106,7 @@ test('etiket: et felt faar sit label eller sin pladsholder - aldrig det, der sta
     h('textarea', { id: 'tom' }, 'hemmelig-2'),
     bind(h('label', null, 'Country'), land), land,
     h('div', { id: 'redig', contenteditable: 'true' }, 'hemmelig-3'),
+    h('div', { id: 'redigbillede', contenteditable: 'true' }, h('img', { alt: 'hemmelig-5' })),   // et billede, brugeren har sat ind
     h('div', { id: 'blandet', role: 'button' }, 'Send ', h('textarea', null, 'hemmelig-4')),
     h('input', { id: 'send', type: 'submit', value: 'Sign in' }),
   );
@@ -116,9 +117,10 @@ test('etiket: et felt faar sit label eller sin pladsholder - aldrig det, der sta
   assert.equal(etiketFor(s, '#tom'), null, 'et tekstfelts tekst blev brugt som navn');
   assert.equal(etiketFor(s, '#land'), 'Country');
   assert.equal(etiketFor(s, '#redig'), null, 'en redigerbar flades tekst blev brugt som navn');
+  assert.equal(etiketFor(s, '#redigbillede'), null, 'et billede i en redigerbar flade gav navn (det er brugerens indhold)');
   assert.equal(etiketFor(s, '#blandet'), 'Send');
   assert.equal(etiketFor(s, '#send'), 'Sign in', 'en indsend-knaps tekst er knappens navn');
-  for (const id of ['email', 'soeg', 'bar', 'besked', 'tom', 'land', 'redig', 'blandet', 'send']) {
+  for (const id of ['email', 'soeg', 'bar', 'besked', 'tom', 'land', 'redig', 'redigbillede', 'blandet', 'send']) {
     assert.doesNotMatch(JSON.stringify(koer(s, maalKilde(), ['#' + id, null])), /hemmelig/i, `#${id}: noget skrevet kom med i maalingen`);
   }
 });
