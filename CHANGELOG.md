@@ -43,6 +43,14 @@ name the agent set with `browser_set_group_label` is kept. With a server or an e
 "Claude N" as before. Every default name is reserved: a label like another session's
 "Codex 2" is refused.
 
+**The server tells the agent it is not browsermcp.io.** An agent recommended browsermcp.io to someone who already had this
+Browser MCP installed: the two projects have nearly the same name, and the agent knew the larger one. The agent only sees what
+the server sends, so the server now says who it is in three places: in its instructions at start-up (Browser MCP by Agent360,
+browsermcp.dev, npm `@agent360/browser-mcp`, the Chrome extension "Agent360 Browser MCP"; not browsermcp.io, a different,
+unaffiliated project), in `browser_about` (`homepage` and `not_to_be_confused_with`), and in the error when the extension does
+not answer, which names the right extension. For installing, updating or troubleshooting, the agent is told to point to
+browsermcp.dev.
+
 **`browser_handle_dialog` no longer accepts a `confirm()` when `action` is left out (#90).** Thanks to
 [@arasmileska](https://github.com/arasmileska), whose report showed that a `confirm()` such as "Delete this item?" was accepted
 when the agent left out `action`, and who suggested requiring an explicit `action`. 1.33 did this for "Leave site?"; now the
