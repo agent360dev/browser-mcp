@@ -58,7 +58,9 @@ const SIDE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 .kasse{position:absolute;left:40px;width:${MAL.w}px;height:${MAL.h}px;background:#ff00ff;cursor:pointer}</style>
 <div id="mal" class="kasse" style="top:900px" role="button"></div>
 <div id="slet" class="kasse" style="top:1900px" role="button"></div>
-<script>document.getElementById('slet').addEventListener('click', () => { window.__svar = confirm('Slet?'); });</script>`;
+<input id="felt" class="kasse" style="top:2600px;border:0;padding:0;font:16px sans-serif;color:#ff00ff" aria-label="Felt">
+<script>document.getElementById('slet').addEventListener('click', () => { window.__svar = confirm('Slet?'); });
+document.getElementById('mal').addEventListener('click', () => { window.__klik = (window.__klik || 0) + 1; });</script>`;
 const web = createServer((q, s) => { s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end(SIDE); });
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const URL_ = `http://127.0.0.1:${web.address().port}/`;
@@ -119,6 +121,9 @@ function forskel(a, b) {
   return k;
 }
 const fmt = (k) => (k.n > 0 ? `x ${k.x0}-${k.x1} y ${k.y0}-${k.y1} (${k.n} px)` : 'ingen');
+// P1 (review 10/12): fremhaevningen maa aldrig aendre handlingen. Svaret skal vaere ok, OG siden skal selv have faaet klikket.
+const klikTal = () => iSiden('window.__klik || 0');
+const svarOk = (r) => !!r && !r.isError && r.data?.ok !== false && !r.data?.error;
 const areal = (k) => (k.x1 - k.x0 + 1) * (k.y1 - k.y0 + 1);
 
 // ── maalingerne ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,10 +143,10 @@ function placering(sandhed, hl) {
  * Starter et klik, og tager billeder, mens det staar. base: billedet UDEN fremhaevning (base64) - det foerste billede, der er
  * anderledes, er billedet med fremhaevningen. rul: rul siden saa mange pixels, naar fremhaevningen er set.
  */
-async function underPausen(vaelger, base, { rul = 0 } = {}) {
+async function underPausen(vaelger, base, { rul = 0, vaerktoej = 'browser_click', ekstra = {} } = {}) {
   let faerdig = false;
   const t0 = Date.now();
-  const klik = kald('browser_click', { selector: vaelger }, 30000).then((r) => { faerdig = true; return r; });
+  const klik = kald(vaerktoej, { selector: vaelger, ...ekstra }, 30000).then((r) => { faerdig = true; return r; });
   let med = null, tMed = null;
   for (let i = 0; i < 80 && !med && !faerdig; i++) {
     const b = await skaerm();
@@ -172,17 +177,24 @@ async function maal() {
   const sand1 = magenta(base1);
   console.log(`  elementet uden fremhaevning: ${fmt(sand1)}`);
   if (sand1.n < 100 || Math.abs((sand1.x1 - sand1.x0 + 1) - MAL.w * DSF) > 3) throw new Kalibrering(`elementet ses ikke som ${MAL.w * DSF} px bredt (${fmt(sand1)}): maalingen har intet at maale efter`);
+  const k1 = await klikTal();
   const a = await underPausen('#mal', base1b64);
   console.log(`  svaret: ${kort(a.svar)} · ${a.varighed} ms, fremhaevningen set efter ${a.tMed} ms`);
   if (!a.med) throw new Kalibrering('instrumentet saa ingen fremhaevning under pausen (billedet aendrede sig aldrig): enten tegnes den ikke, eller maalingen kan ikke se den');
   domP('1 placering', placering(sand1, forskel(png(a.med), base1)));
+  const k1e = await klikTal();
+  dom('1 klikket', svarOk(a.svar) && k1e === k1 + 1, `svaret ${svarOk(a.svar) ? 'ok' : 'FEJL'} · siden fik ${k1e - k1} klik (skal vaere 1)`);
+  dom('1 pausen', a.varighed >= PAUSE_MS, `klikket tog ${a.varighed} ms med pausen ${PAUSE_MS} ms`);
 
   // 2 · rulning -----------------------------------------------------------------------------------------------------------------
   console.log('\n── 2 rulning (siden rulles 40 px, mens fremhaevningen staar) ──');
   await midtstil('mal'); await vent(300);
   const base2voer = await skaerm();
+  const k2 = await klikTal();
   const b = await underPausen('#mal', base2voer, { rul: 40 });
   console.log(`  rullet til ${b.rullet} · svaret: ${kort(b.svar)}`);
+  const k2e = await klikTal();
+  dom('2 klikket', svarOk(b.svar) && k2e === k2 + 1, `svaret ${svarOk(b.svar) ? 'ok' : 'FEJL'} · siden fik ${k2e - k2} klik (skal vaere 1)`);
   const base2 = png(await skaerm());   // nu uden fremhaevning, samme rulning
   const sand2 = magenta(base2);
   if (!b.rulletMed) dom('2 rulning', false, 'fremhaevningen blev ikke set, foer siden skulle rulles (tidsfejl i instrumentet)');
@@ -202,8 +214,11 @@ async function maal() {
   if (dprEmu !== 3 || sand3.n < 100) {
     dom('3 emulering', false, `emuleringen blev ikke sat (devicePixelRatio ${dprEmu}, element ${fmt(sand3)}) - maalingen er ugyldig`);
   } else {
+    const k3 = await klikTal();
     const c = await underPausen('#mal', base3b64);
     console.log(`  svaret: ${kort(c.svar)}`);
+    const k3e = await klikTal();
+    dom('3 klikket', svarOk(c.svar) && k3e === k3 + 1, `svaret ${svarOk(c.svar) ? 'ok' : 'FEJL'} · siden fik ${k3e - k3} klik (skal vaere 1)`);
     if (!c.med) dom('3 emulering', false, 'ingen fremhaevning set under pausen');
     else domP('3 emulering', placering(sand3, forskel(png(c.med), base3)));
   }
@@ -216,10 +231,13 @@ async function maal() {
   await saetKontakt(true, 0);
   await midtstil('mal'); await vent(300);
   const base4 = png(await skaerm());
+  const k4 = await klikTal();
   const svar4 = await kald('browser_click', { selector: '#mal' });
   const efter4 = png(await skaerm());
   const f4 = forskel(efter4, base4);
   console.log(`  svaret: ${kort(svar4)}`);
+  const k4e = await klikTal();
+  dom('4 klikket', svarOk(svar4) && k4e === k4 + 1, `svaret ${svarOk(svar4) ? 'ok' : 'FEJL'} · siden fik ${k4e - k4} klik (skal vaere 1)`);
   dom('4 efter svaret', f4.n === 0, f4.n === 0 ? 'billedet lige efter svaret er uden fremhaevning (0 aendrede pixels)' : `billedet lige efter svaret er ikke som foer klikket: ${f4.n} aendrede pixels ${fmt(f4)}`);
 
   // 5 · dialog ------------------------------------------------------------------------------------------------------------------
@@ -234,6 +252,37 @@ async function maal() {
   const efter5 = png(await skaerm());
   const f5 = forskel(efter5, base5);
   dom('5 dialog', f5.n === 0, f5.n === 0 ? 'naar dialogen er besvaret, er fremhaevningen vaek (0 aendrede pixels)' : `fremhaevningen staar efter besvarelsen: ${f5.n} aendrede pixels ${fmt(f5)}`);
+  const sagt = await iSiden('window.__svar === true');
+  dom('5 confirm', sagt === true && !hd.isError, sagt === true ? 'klikket aabnede confirm, og accept naaede siden (window.__svar === true)' : `confirm blev ikke aabnet eller ikke besvaret (window.__svar ${JSON.stringify(await iSiden('window.__svar'))})`);
+
+  // 6 · css-vejen (browser_fill paa en selector: Runtime.evaluate + omridsUdenfor i ægte Chrome) --------------------------------------
+  console.log('\n── 6 css-vejen (browser_fill #felt, pause 1 s) ──');
+  await saetKontakt(true, PAUSE_MS);
+  await midtstil('felt'); await vent(300);
+  const base6b64 = await skaerm();
+  const base6 = png(base6b64);
+  const sand6 = magenta(base6);
+  if (sand6.n < 100) {
+    dom('6 css', false, `feltet ses ikke (${fmt(sand6)}) - maalingen er ugyldig`);
+  } else {
+    const d = await underPausen('#felt', base6b64, { vaerktoej: 'browser_fill', ekstra: { value: 'abc' } });
+    console.log(`  svaret: ${kort(d.svar)} · ${d.varighed} ms`);
+    if (!d.med) dom('6 css', false, 'ingen fremhaevning set under pausen paa css-vejen');
+    else domP('6 css', placering(sand6, forskel(png(d.med), base6)));
+    const v6 = await iSiden("document.getElementById('felt').value");
+    dom('6 skrevet', svarOk(d.svar) && v6 === 'abc', `svaret ${svarOk(d.svar) ? 'ok' : 'FEJL'} · feltet indeholder ${JSON.stringify(v6)} (skal vaere "abc")`);
+  }
+
+  // 7 · S1: et felt under folden tegnes, men pausen springes over (fill ruller det frem bagefter) ------------------------------------
+  console.log('\n── 7 felt under folden (browser_fill #felt, pause 1 s, siden rullet til toppen) ──');
+  await iSiden("(() => { document.getElementById('felt').value = ''; window.scrollTo(0, 0); return window.scrollY; })()"); await vent(300);
+  const t7 = Date.now();
+  const svar7 = await kald('browser_fill', { selector: '#felt', value: 'xyz' });
+  const ms7 = Date.now() - t7;
+  const v7 = await iSiden("document.getElementById('felt').value");
+  console.log(`  svaret: ${kort(svar7)} · ${ms7} ms`);
+  dom('7 under folden', svarOk(svar7) && v7 === 'xyz' && ms7 < PAUSE_MS - 100,
+    `${ms7} ms (pausen er ${PAUSE_MS} ms og skal springes over) · feltet indeholder ${JSON.stringify(v7)}`);
 }
 
 // ── opstart (som svartid-106): serveren, udvidelsen, parringen, en fane ──────────────────────────────────────────────────────────────

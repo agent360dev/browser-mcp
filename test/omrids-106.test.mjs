@@ -29,7 +29,7 @@ const UDSEENDE = { showInfo: false, contentColor: { r: 26, g: 115, b: 232, a: 0.
 const venteMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Hvert kald til Chrome i raekkefoelge: CDP-metoden, eller scripting:<funktionens navn>. t = klokken, saa en proeve kan maale tid.
-function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsluttet = true, fane = FANE, vindue = undefined } = {}) {
+function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsluttet = true, fane = FANE, vindue = undefined, attach = undefined } = {}) {
   const spor = [];
   const domaener = new Set();   // som Chrome: Overlay.enable afvises, til DOM er slaaet til paa forbindelsen
   const tilstand = { sessions: {}, bmcpOmrids: omrids, ...lager };
@@ -38,7 +38,7 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
     'storage.local.set': (o) => { Object.assign(tilstand, ren(o)); },
     'tabs.get': (id) => ({ ...fane, id }), 'tabs.query': [fane],
     'windows.get': () => vindue,
-    'debugger.attach': undefined, 'debugger.detach': undefined,
+    'debugger.attach': attach, 'debugger.detach': undefined,
     'debugger.getTargets': [{ tabId: 1, attached: true }],
     'debugger.sendCommand': medVagt((_m, metode, p) => {
       spor.push({ m: metode, p, t: Date.now() });
@@ -65,6 +65,8 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       // Opslaget til omridset (rekt og punkt): Chrome peger paa en node, noden gives en reference, og funktionen paa den giver elementet.
       if (metode === 'DOM.getNodeForLocation') return { backendNodeId: 7, frameId: 'F1' };
       if (metode === 'DOM.resolveNode') return { object: { type: 'object', objectId: 'obj-1' } };
+      // css-vejen spoerger, om elementet ligger uden for vinduet (S1): standardsvaret er «inde».
+      if (metode === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor')) return { result: { type: 'boolean', value: false } };
       if (metode === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('getBoundingClientRect')) return { result: { type: 'object', objectId: 'obj-2' } };
       return {};
     }),
@@ -159,7 +161,8 @@ test('omrids: elementets node og sessionens farve - fyld, polstring og kant med 
   const a = sele();
   await a.kald('click', { selector: '#knap' });
   const sted = a.spor.find((s) => s.m === 'DOM.getNodeForLocation');
-  assert.deepEqual(ren(sted.p), MIDT, 'Chrome skal spoerges om rektanglets midtpunkt, i CSS-pixels (rundet)');
+  // KAN-4: i klikpunktet (klikMaal's x/y), ikke i boksens midte - et link brudt over to linjer klikkes i foerste linjes boks.
+  assert.deepEqual(ren(sted.p), { x: FUNDET.x, y: FUNDET.y }, 'Chrome skal spoerges i vaerktoejets klikpunkt, i CSS-pixels (rundet)');
   const aaben = a.spor.find((s) => s.m === 'DOM.resolveNode');
   assert.deepEqual(ren(aaben.p), { backendNodeId: 7, objectGroup: 'bmcp-omrids' });
   const fn = a.spor.find((s) => s.m === 'Runtime.callFunctionOn');
@@ -190,9 +193,18 @@ test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, in
   await rekt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT });
   assert.deepEqual(metoder(rekt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
   assert.deepEqual(ren(rekt.spor.at(-1).p), { objectGroup: 'bmcp-omrids' });
+  assert.deepEqual(ren(rekt.spor[2].p), MIDT, 'uden klikpunkt: boksens midte');
+  const klik = sele();
+  await klik.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, klik: { x: 12.4, y: 22.6 } });
+  assert.deepEqual(ren(klik.spor.find((x) => x.m === 'DOM.getNodeForLocation').p), { x: 12, y: 23 }, 'med klikpunkt: klikpunktet (KAN-4)');
   const css = sele();
   await css.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { css: '#felt' });
-  assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'Runtime.evaluate', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
+  assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'Runtime.evaluate', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
+  const ude = ren(css.spor[3].p);
+  assert.equal(ude.objectId, 'obj-css', 'vindues-tjekket koerer paa det element, opslaget gav');
+  assert.match(ude.functionDeclaration, /^function omridsUdenfor/);
+  assert.equal(ude.returnByValue, true);
+  assert.deepEqual(ren(css.spor[4].p), { objectId: 'obj-css', highlightConfig: UDSEENDE }, 'kun referencen og udseendet gaar til Chrome');
   const ev = ren(css.spor[2].p);
   assert.match(ev.expression, /function omridsCss[\s\S]*\("#felt"\)$/, 'css-opslaget skal kalde omridsCss med selectoren som JSON');
   assert.equal(ev.objectGroup, 'bmcp-omrids');
@@ -232,6 +244,11 @@ test('omrids: Chrome kan ikke pege paa elementet - intet tegnes, ingen pause, og
     await vent();
     assert.equal(s.spor.filter((x) => x.m === 'Overlay.highlightNode').length, 0, `${navn}: noget blev tegnet`);
     assert.equal(s.spor.filter((x) => x.m === 'Overlay.hideHighlight').length, 0, `${navn}: en fjernelse blev sendt, selv om intet var tegnet`);
+    // KAN-1: rekt og css kan have lagt en reference i objektgruppen, ogsaa naar intet tegnes - den slippes alligevel, saa en fjernet node
+    // ikke holdes i live til naeste tegning paa fanen. click_xy's punkt laaner ingen.
+    const slip = s.spor.filter((x) => x.m === 'Runtime.releaseObjectGroup');
+    assert.equal(slip.length, maal.punkt ? 0 : 1, `${navn}: objektgruppen blev ${slip.length ? '' : 'ikke '}sluppet`);
+    if (slip.length) assert.deepEqual(ren(slip[0].p), { objectGroup: 'bmcp-omrids' });
   }
 });
 
@@ -259,10 +276,87 @@ test('omrids: funktionen i siden (omridsForfader) - gaar op fra en tekstnode ell
   assert.equal(forf.call(iSkygge, R), vaert, 'op gennem en shadow root');
   // Tekst direkte i en shadow root har intet parentElement, kun parentNode (shadow root'en): den skal ogsaa naa vaerten.
   assert.equal(forf.call({ nodeType: 3, parentElement: null, parentNode: { host: vaert } }, R), vaert, 'tekst direkte i en shadow root: op til vaerten');
+  // Ud af en iframe fra samme oprindelse: fra <html> (parentNode = dokumentet) til iframe-elementet og videre op (KAN-4).
+  const ramme = el({ x: 60, y: 50, w: 100, h: 30 }, knap);
+  const html = el({ x: 0, y: 0, w: 100, h: 30 }, null, { parentNode: { nodeType: 9, defaultView: { frameElement: ramme } } });
+  assert.equal(forf.call(tekst(el({ x: 5, y: 5, w: 20, h: 10 }, html)), R), knap, 'ud af en iframe til elementet med den rigtige boks');
+  const fremmed = el({ x: 0, y: 0, w: 100, h: 30 }, null, { parentNode: { nodeType: 9, defaultView: { frameElement: null } } });
+  assert.equal(forf.call(fremmed, R), undefined, 'en fremmed iframe (frameElement null): stop');
   const soejfe = el({ x: 0, y: 0, w: 1, h: 1 }); soejfe.parentElement = soejfe;
   assert.equal(forf.call(soejfe, R), undefined, 'en loekke i forfaedrene skal stoppe');
   assert.equal(forf.call(null, R), undefined);
   assert.doesNotMatch(String(forf), /scrollIntoView|scrollTo|focus\(|setAttribute|dispatchEvent|\.click\(/, 'funktionen aendrer noget i siden');
+});
+
+test('omrids: funktionerne i siden (omridsCss, omridsUdenfor) - kun et element med en boks, og «uden for vinduet» regnes rigtigt', () => {
+  const { u } = sele();
+  const css = String(u.hent('omridsCss'));
+  const udenfor = String(u.hent('omridsUdenfor'));
+  // Koeres med et falsk dokument i sin egen verden, som Chrome koerer dem i siden (de sendes som tekst).
+  const boks = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h });
+  const element = (b) => ({ nodeType: 1, getBoundingClientRect: () => b });
+  const iSiden = (fund, sel) => vm.runInNewContext(`(${css})(sel)`, { sel, document: { querySelector: (q) => { if (q === '##') throw new SyntaxError('ugyldig'); return fund; } } });
+  const synlig = element(boks(10, 10, 100, 20));
+  assert.equal(iSiden(synlig, '#felt'), synlig, 'et element med en boks');
+  assert.equal(iSiden(null, '#intet'), null, 'intet element');
+  assert.equal(iSiden(element(boks(0, 0, 0, 0)), '#fil'), null, 'SKAL-2: et skjult felt (display:none, ingen boks) giver null - intet tegnes, ingen pause');
+  assert.equal(iSiden(element(boks(10, 10, 100, 0)), '#flad'), null, 'hoejde 0: ingen boks');
+  assert.equal(iSiden(element(boks(10, 10, 0, 20)), '#smal'), null, 'bredde 0: ingen boks');
+  assert.equal(iSiden(synlig, '##'), null, 'en ugyldig selector giver null, ikke en fejl');
+  assert.equal(iSiden({ nodeType: 3 }, '#tekst'), null, 'noget uden boks-funktion');
+  const ude = (b) => vm.runInNewContext(`(${udenfor}).call(el)`, { el: element(b), innerWidth: 800, innerHeight: 600 });
+  assert.equal(ude(boks(10, 10, 100, 20)), false, 'i vinduet');
+  assert.equal(ude(boks(10, 590, 100, 20)), false, 'delvist i vinduet (nederst)');
+  assert.equal(ude(boks(10, 900, 100, 20)), true, 'under folden');
+  assert.equal(ude(boks(10, 600, 100, 20)), true, 'lige under vinduets kant');
+  assert.equal(ude(boks(10, -40, 100, 20)), true, 'rullet op over vinduet');
+  assert.equal(ude(boks(900, 10, 100, 20)), true, 'til hoejre for vinduet');
+  assert.equal(ude(boks(-200, 10, 100, 20)), true, 'til venstre for vinduet');
+  for (const k of [css, udenfor]) assert.doesNotMatch(k, /scrollIntoView|scrollTo|focus\(|setAttribute|dispatchEvent|\.click\(/, 'funktionen aendrer noget i siden');
+});
+
+test('omrids: S1 - et css-element uden for vinduet tegnes, men pausen springes over; fjernelsen sendes, og etiketten skrives', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const vent = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
+  const kor = async (svar) => {
+    const s = sele({ omrids: { paa: true, pause: 1000 },
+      cdp: (m, p) => (m === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor') ? svar : undefined),
+      scripting: (navn) => (navn === 'omridsMaal' ? [{ result: { rekt: { x: 0, y: 900, w: 100, h: 20 }, etiket: 'Email' } }] : undefined) });
+    const k = {omrids: [] };
+    let faerdig = false;
+    const p = s.u.hent('omridsVis')(k, 1, 9876, { css: '#felt' }).then(() => { faerdig = true; });
+    await vent();
+    return { s, k, p, faerdig: () => faerdig };
+  };
+  const ude = await kor({ result: { type: 'boolean', value: true } });
+  assert.equal(ude.faerdig(), true, 'pausen blev taget for et element uden for vinduet');
+  await ude.p;
+  assert.equal(tegnede(ude.s.spor).length, 1, 'elementet uden for vinduet skal tegnes - fill ruller det frem bagefter');
+  assert.equal(ude.k.etiket, 'Email', 'etiketten skal skrives, naar noget blev fremhaevet');
+  await ude.s.u.hent('omridsSkjul')(ude.k); await vent();
+  assert.equal(ude.s.spor.filter((x) => x.m === 'Overlay.hideHighlight').length, 1, 'fremhaevningen skal fjernes igen');
+  // I vinduet, eller kan det ikke afgoeres (fejl, intet svar, en undtagelse): pausen tages, som brugeren har bedt om.
+  for (const [navn, svar] of [['i vinduet', { result: { type: 'boolean', value: false } }], ['en undtagelse', { result: { type: 'boolean', value: true }, exceptionDetails: { text: 'x' } }],
+    ['intet svar', {}], ['en fejl', Promise.reject(new Error('Cannot find context with specified id'))]]) {
+    if (svar instanceof Promise) svar.catch(() => {});
+    const i = await kor(svar);
+    assert.equal(i.faerdig(), false, `${navn}: pausen blev ikke taget`);
+    t.mock.timers.tick(1000); await vent();
+    assert.equal(i.faerdig(), true, `${navn}: pausen varede mere end 1 s`);
+  }
+});
+
+test('omrids: KAN-3 - kan fanen ikke tilsluttes, proever omridset ÉN gang og giver op (vaerktoejet proever selv bagefter)', async () => {
+  const s = sele({ tilsluttet: false, attach: () => { throw new Error('Cannot attach to this target.'); } });
+  const start = Date.now();
+  assert.equal(await s.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, tilslut: true }), false);
+  assert.equal(s.u.optager.antal('debugger.attach'), 1, 'omridset skal proeve én gang, ikke tre');
+  assert.ok(Date.now() - start < 200, `omridset ventede ${Date.now() - start} ms mellem forsoeg`);
+  assert.deepEqual(overlay(s.spor).map((x) => x.m), [], 'intet maa sendes til Chrome uden forbindelse');
+  // Vaerktoejets egen tilslutning har stadig sine tre forsoeg (fejlteksten er den, serveren kender).
+  const v = sele({ tilsluttet: false, attach: () => { throw new Error('Cannot attach to this target.'); } });
+  await assert.rejects(v.u.hent('debuggerAttach')(1), /Debugger attach failed after 3 attempts \(tab 1\)\. Last: Cannot attach to this target\./);
+  assert.equal(v.u.optager.antal('debugger.attach'), 3);
 });
 
 test('omrids: slaaet fra (standarden) - ingen besked til Overlay, intet opslag, og vaerktoejet handler som foer', { timeout: 30000 }, async () => {

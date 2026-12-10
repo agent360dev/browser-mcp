@@ -45,7 +45,7 @@ name the agent set with `browser_set_group_label` is kept. With a server or an e
 
 **See what the agent touches (#106).** Thanks to [@LuisSantiagoBerrioRuiz](https://github.com/LuisSantiagoBerrioRuiz), who asked
 for a visible cursor and action overlay. The popup has a new switch, **Show what the agent touches**, off until you turn it on.
-When it is on, Chrome highlights the element itself (a light fill and border in the session's tab-group colour) just before
+When it is on, Chrome highlights the element itself (a light fill in the session's tab-group colour) just before
 `browser_click`, `browser_double_click`, `browser_right_click`, `browser_hover`, `browser_fill`, `browser_select_option`,
 `browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` highlights
 the element under the point. The highlight sits on the element on Retina screens and in the phone view too, and it follows the
@@ -53,10 +53,11 @@ element if the page scrolls. Chrome draws it in its own inspection layer, throug
 nothing is added to the page: the page's scripts cannot read or style it. It is removed when the step ends: normally before
 the answer, and if the step opened a dialog, when the dialog is answered. Next to the switch you choose how long it shows before the
 action: no pause (the default), 0.3 s or 1 s; the choice is greyed out while the switch is off. The pause adds up to 1 s for each
-element it highlights, and the pause is skipped on a tab nobody can see (a background tab, a minimised window).
-Nothing is highlighted while **Stop all agents** is set, while that tab is being recorded, on a tab the debugger cannot be
-connected to, when Chrome cannot point at the element (a hidden file field, for example), or when Chrome has not drawn it within
-250 ms; the action then goes ahead as before. What is highlighted is the element
+element it highlights, and the pause is skipped on a background tab, in a minimised window, and for a field below the visible
+part of the page (it is highlighted, and the tool scrolls it into view). Nothing is highlighted while **Stop all agents** is set,
+while that tab is being recorded, on a tab the debugger cannot be connected to, or when Chrome cannot point at the element (a hidden
+file field, for example); the action then goes ahead as before. If Chrome takes longer than 250 ms to draw it, the action does not
+wait for it and the pause is skipped. What is highlighted is the element
 the tool acts on: `browser_set_combobox` highlights the field, not the option it picks, `browser_set_date` does not highlight the
 calendar clicks, and `browser_drop_file` without a selector highlights the whole page. `browser_set_combobox` measures the field
 again after the highlight and does not click if the page has moved it meanwhile. With the switch on, each line in the popup's
