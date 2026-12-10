@@ -9222,7 +9222,18 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // R57: et andet element ligger over maalets midtpunkt (overlay, backdrop, en anden dialog) - musen ville ramme det.
         if (el.covered) return daekketSvar(params.selector, el);
 
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106 (N3: debuggerClick tilslutter lige efter)
+        // #106 (P1): pausen lader siden flytte sig foer klikket (rulning, et banner, en animation). Uden fremhaevningen var klikket gaaet
+        // til elementet, hvor det staar nu - saa maales det igen, naar fremhaevningen tog tid, og klikket gaar dertil; er det vaek, skjult
+        // eller daekket nu, svares som uden pause. MAALT 10/12 i Chrome for Testing (flowproevens trin 2): siden rullet 40 px under pausen
+        // gav «covered» af BODY og intet klik. (set_combobox skriver tekst uden maalvagt og afviser i stedet: S2.)
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106 (N3: debuggerClick tilslutter lige efter)
+          el = await resolveElement(tab.id, params.selector);
+          if (!el) return await ikkeFundet(tab.id, params.selector);
+          if (el.hidden) {
+            return { ok: false, error: 'Element found but not visible (0x0) - a click would hit the page corner: ' + params.selector, hidden: true, tag: el.tag };
+          }
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
         // Primary path: debugger mouse events (isTrusted=true, works on React/Angular SPAs)
         const clickResult = await debuggerClick(tab.id, el.x, el.y, true);
         if (clickResult && clickResult.blokeret) return vagtSvar(params.selector, el, clickResult);
@@ -9382,7 +9393,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
         // R61 (Opus, maalt i Chrome): fill text= klikkede paa overlayet og svarede ok:true.
         if (el.covered) return daekketSvar(params.selector, el);
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106
+        // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106
+          el = await resolveElement(tab.id, params.selector);
+          if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
         const fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
         if (fillKlik && fillKlik.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: fillKlik.fremmedRamme, iFremmedRamme: true, trykNaaet: fillKlik.trykNaaet });
@@ -10317,7 +10333,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
       // R61 (Opus, maalt i Chrome): select_option klikkede paa overlayet og svarede selected.
       if (trigger.covered) return daekketSvar(params.selector, trigger);
-      await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true });   // #106
+      // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+      if (await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true })) {   // #106
+        trigger = await resolveElement(tab.id, params.selector);
+        if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
+        if (trigger.covered) return daekketSvar(params.selector, trigger);
+      }
       const udloeserKlik = await debuggerClick(tab.id, trigger.x, trigger.y, true);
       // R66 (Opus, maalt i Chrome): en dropdown, der aabner paa mousedown med en usynlig backdrop (MUI), fik slippet paa
       // backdroppen, og svaret var covered, mens listen stod aaben. Naaede trykket udloeseren, fortsaettes til valget.
