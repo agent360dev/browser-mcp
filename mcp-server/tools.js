@@ -236,7 +236,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        selector: { type: 'string', description: 'CSS selector for the drop-zone target element (e.g. ".upload-area")' },
+        selector: { type: 'string', description: 'CSS or text selector for the drop-zone target or the button that opens the file dialog (e.g. ".upload-area", "text=Add photo", "button:text(Add photo)")' },
         file: { type: 'string', description: 'Single absolute file path. Alias: `file_path`.' },
         files: { type: 'array', items: { type: 'string' }, description: 'Array of absolute file paths' },
       },
@@ -272,13 +272,85 @@ export const TOOLS = [
   },
   {
     name: 'browser_wait_for_network',
-    description: 'Wait for a network request to complete. Useful after clicking buttons that trigger API calls - ensures data is loaded before reading the page. Monitors real network traffic via Chrome DevTools Protocol.',
+    description: 'Wait for a network request to complete. Useful after clicking buttons that trigger API calls - ensures data is loaded before reading the page. Monitors real network traffic via Chrome DevTools Protocol. The answer gives the matching response\'s URL, status and the first 5000 characters of its text body; from extension 1.35, secret-looking values in the URL and the body are shown as REDACTED, by the same name-and-shape rules as browser_network, and a binary body or one over 400,000 characters is not shown.',
     inputSchema: {
       type: 'object',
       properties: {
         url_pattern: { type: 'string', description: 'Substring to match in the request URL (e.g. "/api/users", "graphql"). Empty = any request.' },
         timeout: { type: 'number', description: 'Max wait in ms (default: 15000)' },
       },
+    },
+  },
+  {
+    name: 'browser_network',
+    description: 'See what the page asked the network for, and what came back. When a click or a save "does nothing", the reason is usually in a response that never reaches the page: a 4xx with an error message, a validation error in JSON. action "start" begins capturing the active tab\'s requests (requests sent before that are not seen); do the action; action "read" lists them (method, URL, status, type, size, time, failed) with filters, newest last; action "stop" ends the capture and discards the buffer. The capture follows the tab across page loads and holds the newest 500 requests; a chat can capture at most 2 tabs at a time and each of its partitions 2 more (8 in the whole browser), and requests made by frames from another site and by workers may not be captured. include_body returns the response body for up to 5 request ids; bodies are gone once the page navigates, so read them before that. Request bodies are not captured: that is where passwords travel (has_request_body says there was one). Redacted before anything leaves the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; token-like parameters and keys in URLs, headers and response bodies, also in a URL inside a body; a value that repeats a secret-named field; and values shaped like a JWT, a Bearer token or a well-known API key - they show as REDACTED. In an error response a message under such a name stays readable when it stands in a list or under error, errors or detail ("password": ["is too short"]), or when it names the field itself ("password": "Password fields didn\'t match."); other text directly under the name is hidden there too, since it could as well be a passphrase. The rules go by name and shape, so a secret under another name is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by accident, not a wall: browser_get_cookies, browser_get_local_storage and browser_execute_script return what they are asked for. A JSON body with nothing to redact comes back as it was sent; when something is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ. A capture also ends when the tab closes, the debugger is detached, the chat\'s connection ends, the extension restarts, or it has not been read for 10 minutes; read then answers what was seen, with interrupted, or not-capturing. read and stop act on the capture on the active tab, or on this chat\'s only capture; pass tab_id for another one. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'read', 'stop'], description: 'start: begin capturing this tab. read: list the captured requests. stop: end the capture.' },
+        tab_id: { type: 'number', description: 'read, stop: the tab whose capture to act on (the tab_id that start answered with). Default: the active tab, or this chat\'s only capture.' },
+        url_contains: { type: 'string', description: 'read: only requests whose URL contains this text (case-insensitive), e.g. "/api/"' },
+        method: { type: 'string', description: 'read: only this HTTP method, e.g. "POST"' },
+        status: { type: 'string', description: 'read: a code ("404"), a comparison (">=400", "<300"), a class ("4xx"), or "failed" for requests that never got a response' },
+        resource_type: { type: 'string', description: 'read: only this type, e.g. "xhr", "fetch", "document", "script", "image", "stylesheet"' },
+        since_id: { type: 'number', description: 'read: only requests with an id above this one - pass last_id from an earlier read to see what came after it' },
+        limit: { type: 'number', description: 'read: how many requests to return, newest last (default 50, at most 100)' },
+        include_headers: { type: 'boolean', description: 'read: also return request and response headers, redacted (default false; at most 25 requests per read then)' },
+        include_body: { type: 'array', items: { type: 'number' }, description: 'read: request ids (at most 5) whose response bodies to return, redacted and then cut at 20000 characters' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'browser_emulate',
+    description: 'Show the current tab the way another device sees it, with Chrome\'s own DevTools emulation: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme. Use it to check a mobile layout, to read what a site serves to a phone, or to take phone-sized screenshots. preset "phone" is 390x844 at 3x with mobile and touch, "tablet" is 820x1180 at 2x, "desktop" is 1280x800; or pass width and height yourself. One call replaces the tab\'s whole emulation (what you leave out is reset), and the answer shows what is active. Only this session\'s own tab is touched, never the user\'s tabs. It stays until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents; if Chrome detaches the debugger in between, it is put back by the next tool that uses the debugger on the tab (browser_navigate, browser_screenshot, browser_click …), and until then the answer says applied: false. Called with no parameters it only reports what is active; browser_list_tabs shows it too. reset: true stands alone. A user agent is sent from the next request, so reload the page to get what the site serves to it. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: { type: 'string', enum: ['phone', 'tablet', 'desktop'], description: 'A ready-made device: phone (390x844 @3x, mobile, touch), tablet (820x1180 @2x, mobile, touch), desktop (1280x800)' },
+        width: { type: 'number', description: 'Viewport width in CSS pixels, 200 to 3840 (with height)' },
+        height: { type: 'number', description: 'Viewport height in CSS pixels, 200 to 4320 (with width)' },
+        device_scale_factor: { type: 'number', description: 'Pixel density, 0.5 to 4 (default 1); width and height times it may be at most 8192 device pixels each' },
+        mobile: { type: 'boolean', description: 'Mobile mode: the viewport meta tag is honoured and scrollbars overlay (default false)' },
+        touch: { type: 'boolean', description: 'The page sees a touch screen (touch points, a coarse pointer); clicks from browser_click are still mouse events. Default: the preset\'s, otherwise the same as mobile' },
+        user_agent: { type: 'string', description: 'User agent string to send, on one line (default: Chrome\'s own)' },
+        color_scheme: { type: 'string', enum: ['light', 'dark'], description: 'What prefers-color-scheme answers (default: the user\'s own setting)' },
+        reset: { type: 'boolean', description: 'true: clear the emulation, so the tab shows the page at its own size again' },
+      },
+    },
+  },
+  {
+    name: 'browser_pdf',
+    description: 'Save the current tab as a PDF file, the way Chrome\'s Print → Save as PDF does, without the dialog and without bringing Chrome forward. Unlike the dialog\'s defaults there are no headers or footers, and backgrounds are printed unless print_background is false. The page is laid out for print (its print stylesheet applies), so it can look different from the screen; for a picture of what is on screen, use browser_screenshot. path is required, must end in .pdf and stay inside the working directory (also through links); an existing file is not replaced unless overwrite is true, and something that is not a regular file is never written to. The path is checked before Chrome makes the PDF and again right before the file is written, and only data that begins and ends as a PDF is written. The answer gives the saved path and the size in bytes. Errors: pdf-timeout (Chrome did not finish within 25 s; try page_ranges), pdf-too-large (over about 24 MB), invalid-page-ranges, invalid-format, invalid-scale, dialog-open (answer the JavaScript dialog first), pdf-failed. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File path inside the working directory to save the PDF to (e.g. pdf/invoice.pdf). It must end in .pdf.' },
+        overwrite: { type: 'boolean', description: 'Replace an existing file at path (default: false)' },
+        format: { type: 'string', enum: ['A4', 'Letter', 'Legal', 'A3'], description: 'Paper size (default A4)' },
+        landscape: { type: 'boolean', description: 'Landscape orientation (default false)' },
+        print_background: { type: 'boolean', description: 'Print background colours and images (default true)' },
+        scale: { type: 'number', description: 'Scale of the page, 0.1 to 2 (default 1)' },
+        page_ranges: { type: 'string', description: 'Pages to save, e.g. "1-3", "2-" or "1, 4-6" (default: all)' },
+        prefer_css_page_size: { type: 'boolean', description: 'Let the page\'s own @page size win over format (default false)' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'browser_recording',
+    description: 'Record this session\'s tab as a video file (MP4, H.264, no sound), without bringing Chrome forward. action "start" records the tab that is the session\'s active tab at that moment, and only that tab: browser_switch_tab does not move the recording, and the user\'s own tabs are never recorded. action "stop" finishes the file; "status" shows how far it has come. While it records, the tab group\'s name and the extension icon show REC, and Chrome shows a notification. One recording runs at a time in the browser. path is required for start, must end in .mp4 and stay inside the working directory (also through links); an existing file is not replaced unless overwrite is true. The file is written in pieces as the recording runs and stays playable if it ends early. The answer never contains pictures, only numbers and the path. The file can be read by anything that can read the working folder, the agent included. What the page shows (a code, a mail) is in the video, as in a screenshot; password fields show as dots. While browser_ask_user waits for the user in the recorded tab, no frames are taken, and paused_for_user_s counts that time. The recording ends on stop, at max_duration_s, at 500 MB, when the tab closes, when the debugger is detached, when the connection to the extension ends, when the user clicks Stop all agents (the file keeps what was recorded), when the extension updates, or when the disk is full; stop and status give the reason. While recorded, the page runs its animation callbacks (requestAnimationFrame) about 6-8 times a second even in a background tab, so a page that takes them as a sign that someone is watching can be fooled. The recorded page\'s own main thread works harder (up to about a quarter of its time on a heavy page), and on such a page the recording can drop to about one frame every 4-5 seconds (status reports frames and skipped_frames). A client that restarts this server after each answer (LM Studio, or BROWSER_MCP_KEEP_TABS) ends the recording at every turn. No frames come while Chrome cannot draw the tab (for example under heavy load), and status says for how long. Errors: extension-too-old-for-recording (update the extension), recording-running, file-exists, disk-full, write-error, page-not-recordable (about: and chrome:// pages), not-recording, invalid-argument.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'start a recording, stop it and finish the file, or show its status' },
+        path: { type: 'string', description: 'For start: file path inside the working directory to save the video to (e.g. video/run.mp4). It must end in .mp4.' },
+        overwrite: { type: 'boolean', description: 'For start: replace an existing file at path (default: false). The old file is replaced only when the first piece of video is ready.' },
+        max_fps: { type: 'number', description: 'For start: at most this many frames a second (default 2, at most 2). A heavy page gives fewer; stop and status report the rate reached.' },
+        max_width: { type: 'number', description: 'For start: the video\'s largest width and height in pixels (default 1280, at most 1280, at least 160). The page is fitted inside with its shape kept.' },
+        max_duration_s: { type: 'number', description: 'For start: end the recording after this many seconds (default 600, at most 3600).' },
+      },
+      required: ['action'],
     },
   },
   {
@@ -364,7 +436,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_ask_user',
-    description: 'Ask the user to do something or give information. Without fields it shows a small card in the bottom-left corner that the user can drag away while they act on the page (log in, solve a CAPTCHA, give consent); with fields it shows a dialog over the page. The prompt is drawn again after a navigation in the tab, but a prompt with fields ends with action navigated if the tab moves to another origin (another domain, subdomain or port) or, on a local file, to another file. Returns acknowledged, action (done, skip, timeout, tab_closed, replaced when a newer question in the same tab takes over, navigated, or removed_by_page when the page keeps removing the prompt) and, for done, values. The page cannot read the field values, but it can see the keystrokes, so ask only for secrets that belong to the page the tab is on. The tab must show a page that loaded (a web page or a local file): on Chrome\'s error page or about:blank the call fails at once and shows nothing. It makes the tab the active one in its window and restores a minimized window, but it does not bring Chrome in front of other apps.',
+    description: 'Ask the user to do something or give information. Without fields it shows a small card in the bottom-left corner that the user can drag away while they act on the page (log in, solve a CAPTCHA, give consent); with fields it shows a dialog over the page. The prompt is drawn again after a navigation in the tab, but a prompt with fields ends with action navigated if the tab moves to another origin (another domain, subdomain or port) or, on a local file, to another file. Returns acknowledged, action (done, skip, timeout, tab_closed, replaced when a newer question in the same tab takes over, navigated, or removed_by_page when the page keeps removing or disabling the prompt) and, for done, values. The page cannot read the field values, but it can see the keystrokes, so ask only for secrets that belong to the page the tab is on. The tab must show a page that loaded (a web page or a local file): on Chrome\'s error page or about:blank the call fails at once and shows nothing. It makes the tab the active one in its window and restores a minimized window, but it does not bring Chrome in front of other apps.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -407,8 +479,14 @@ export const TOOLS = [
   },
   {
     name: 'browser_get_new_tab',
-    description: 'Get the most recently opened tab (useful after clicking links that open new tabs, OAuth popups, etc.).',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'Get the tab that one of your own tabs opened since your last click, key press, script or list choice - a link with target=_blank, an OAuth popup. If none has opened yet, it waits up to wait_ms and answers error no-new-tab-yet, with earlier_new_tabs: tabs your tabs opened before that, which you can take by passing one as tab_id. Only tabs opened from your tabs count: a new tab the user opens with Ctrl/Cmd+T, a tab opened from the user\'s own tabs, and another session\'s tab are never returned. A link the user opens in a new tab from one of your tabs, or an address the user types into your tab\'s address bar and opens with Alt+Enter, counts as yours. Waiting, earlier_new_tabs and tab_id need extension 1.35 or newer; an older extension answers at once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wait_ms: { type: 'number', description: 'How long to wait for the new tab to open, in ms (default 3000, max 10000). Pages often open it a moment after the click.' },
+        tab_id: { type: 'number', description: 'Take one of the earlier_new_tabs from a no-new-tab-yet answer instead of waiting for a new one.' }
+      }
+    },
   },
   {
     name: 'browser_switch_tab',
@@ -434,12 +512,24 @@ export const TOOLS = [
     },
   },
   {
+    name: 'browser_set_group_label',
+    description: 'Name your session\'s Chrome tab group (and optionally pick its colour), so the user can see which group belongs to which task - "Claude 1" says nothing when several agents are working. Call it once your first tab is open: the name is kept when Chrome restarts the extension in the background, but a session without tabs is not kept. Up to 30 characters. An empty label gives the default "Claude N" and its colour back. Errors: bad-color, reserved-label (a name like "Claude 2"); nothing is changed on an error. Needs extension 1.35 or newer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        label: { type: 'string', description: 'The group\'s title, up to 30 characters. Empty resets it to "Claude N".' },
+        color: { type: 'string', enum: ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'], description: 'Optional colour of the group.' },
+      },
+      required: ['label'],
+    },
+  },
+  {
     name: 'browser_upload_file',
     description: 'Handing a file to the page needs "Allow access to file URLs" for the Agent360 Browser MCP extension (off by default for Chrome Web Store installs); that switch also lets the extension open any local file as a page, so whether to turn it on is the user\'s call. A "Not allowed" error from the handoff is reported as file-access-off unless Chrome confirms that file access is on. Upload a file to a <input type="file"> element on the page. Uses Chrome Debugger API to set files programmatically - no dialog needed. For drag-drop zones without visible file input use browser_drop_file. If the field is empty afterwards although the page\'s change handler saw the file in it, the answer is ok with cleared_by_page: true and seen_in_field - X and Facebook empty the field after reading the file, and a page that rejects the file can do the same, so check the page before attaching again. Files must be regular files inside the working directory the MCP server runs in - folders, symlinks and hardlinks that point outside it are refused.',
     inputSchema: {
       type: 'object',
       properties: {
-        selector: { type: 'string', description: 'CSS selector for the file input (default: input[type="file"])' },
+        selector: { type: 'string', description: 'CSS or text selector for the file input (default: input[type="file"]); an invalid CSS selector answers invalid-selector' },
         files: { type: 'array', items: { type: 'string' }, description: 'Array of absolute file paths to upload. E.g. ["/Users/me/photo.jpg"]' },
         file: { type: 'string', description: 'Single file path (alternative to files array). Alias: `file_path`.' },
       },
@@ -537,7 +627,7 @@ export const TOOLS = [
   // 1.32 (#20, idéen er ugbodagadave's): én partition pr. parallel agent - sin egen fanegruppe og sin egen aktive fane.
   {
     name: 'browser_partition',
-    description: 'Give a parallel agent its own part of the browser. action "new" opens a partition: its own listener port, so the extension gives it its own tab group and its own active tab, and agents that share this chat no longer take over each other\'s tabs. It answers an id like "p1"; pass partition: "p1" to every browser tool that agent calls (calls without partition go to the default partition). Ids are never reused while the server runs (when the MCP client restarts the server, numbering starts at p1 again). "new" chooses the Chrome profile right away by the same rules as BROWSER_MCP_PROFILE: pass profile to choose by the name in the extension popup, otherwise the partition uses BROWSER_MCP_PROFILE (or, without it, the same choice as the default partition: it waits about 2.5 seconds for the installations to connect, then takes the newest extension version, on a tie the one that connected last, and the answer says which one it took). It takes a few seconds, because the extension scans for new ports every 2 seconds. Errors: partition-limit (4 open partitions per server), port-capacity-exhausted (every port in the range is taken), the profile-* answers (profile-not-connected and the others; no partition is created and its port is released), and partition-closed when the partition is closed while "new" is still creating it. action "close" closes the partition\'s tabs through its own connection and releases its port: port_released, and tabs_closed true only when the extension confirmed it or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise "unknown". Calls with a closed id answer partition-closed with sent: false. A command that is still waiting for the extension\'s answer when close releases the port answers partition-closed with sent: true (it may have been carried out); one answered before that gets its normal answer. An unknown id, or the id of a partition "new" is still creating, answers partition-not-found. Nothing is sent to the default partition instead. browser_about lists the partitions.',
+    description: 'Give a parallel agent its own part of the browser. action "new" opens a partition: its own listener port, so the extension gives it its own tab group and its own active tab, and agents that share this chat no longer take over each other\'s tabs. It answers an id like "p1"; pass partition: "p1" to every browser tool that agent calls (calls without partition go to the default partition). Ids are never reused while the server runs (when the MCP client restarts the server, numbering starts at p1 again). "new" chooses the Chrome profile right away by the same rules as BROWSER_MCP_PROFILE: pass profile to choose by the name in the extension popup, otherwise the partition uses BROWSER_MCP_PROFILE. Without either, it drives the installation this chat already drives (the default partition\'s), and never another one: if that installation does not connect to the partition\'s port, the answer is profile-not-connected and no partition is created. Only when the chat drives none yet does it choose itself: it waits about 2.5 seconds for the installations to connect, then takes the newest extension version, on a tie the one that connected last, and the answer says which one it took; with more than one named installation connected it answers profile-not-chosen instead. It takes a few seconds, because the extension scans for new ports every 2 seconds. Errors: partition-limit (4 open partitions per server), port-capacity-exhausted (every port in the range is taken), the profile-* answers (profile-not-connected and the others; no partition is created and its port is released), and partition-closed when the partition is closed while "new" is still creating it. action "close" closes the partition\'s tabs through its own connection and releases its port: port_released, and tabs_closed true only when the extension confirmed it or when no tool call ever used the partition (it then has no tabs, and the extension is not asked), otherwise "unknown". Calls with a closed id answer partition-closed with sent: false. A command that is still waiting for the extension\'s answer when close releases the port answers partition-closed with sent: true (it may have been carried out); one answered before that gets its normal answer. An unknown id, or the id of a partition "new" is still creating, answers partition-not-found. Nothing is sent to the default partition instead. browser_about lists the partitions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -547,6 +637,38 @@ export const TOOLS = [
         partition: { type: 'string', description: 'With close: the id of the partition to close, e.g. "p1". The default partition cannot be closed.' },
       },
       required: ['action'],
+    },
+  },
+  // 1.35 (design 30/11, afsnit 6): mange trin i ét kald - én modeltur i stedet for én pr. trin.
+  {
+    name: 'browser_batch',
+    description: 'Run several browser steps in ONE call, to save round trips: steps is a list of { tool, args }, each a browser_ tool with its own arguments (for example browser_navigate, browser_fill, browser_click, browser_wait, browser_get_page_content). ' +
+      'Every step runs exactly as the same tool called alone, on the same lane, with the same safeguards (Stop all agents, dialog guard, file path rules, per-tool deadlines). ' +
+      'The whole batch is checked BEFORE anything runs: unknown or excluded tools, arguments that do not fit the tool\'s own schema, too many steps or screenshots, a path outside the working directory, a step whose own deadline is longer than the budget. If any step fails the check, nothing is sent to the browser (sent: false) and the answer lists the bad steps and why. ' +
+      'It stops at the first failure; after an uncertain step only reading steps still run, and it stops before the next action. A step must answer positively (ok:true, found:true for browser_wait, or the data a reading tool returns, such as the page content or the tab list); nothing else is a green light. An error, an answer that cannot be read, a dialog that opened (dialog_open), a CAPTCHA (captcha_detected), a fill whose field does not show the value (differs, unchanged) or whose page has not heard it (framework_did_not_hear), paused-by-user, session-changed, tab-closed, navigation-in-progress and page-changed all stop it at once. An uncertain answer is maybe_landed, unknown, unverified (for example a fill that could not be read back) or cleared_by_page (the page emptied a file field after reading the file): after it only reading steps still run (browser_wait, browser_get_page_content, browser_screenshot, browser_list_tabs, browser_console_logs, browser_network with action read ...), and the batch stops before the next action. browser_get_new_tab ends a batch too, because the new tab is not active until browser_switch_tab. ' +
+      'Not allowed as steps: browser_ask_user, browser_solve_captcha, browser_batch, browser_provide_feedback, browser_about, browser_partition, browser_extract_token, browser_recording, and browser_handle_dialog with wait: true. A browser_handle_dialog step (without wait) arms the NEXT dialog, so the step that opens the dialog must come right after it. partition goes at the top level of browser_batch only, never inside a step. ' +
+      'Limits: at most 25 steps and at most 2 screenshots. budget_ms (default 50000, at most 240000) is the time the batch may use: a step is not started when its own deadline (usually 30 s) no longer fits, so the batch stops before a step, never in the middle of one; a client that gives up on a call after about 60 s sees nothing of what ran. ' +
+      'While a batch runs, any other call on the same lane answers lane-busy (nothing sent), and a batch answers lane-busy while a single call is still running on its lane. If the client cancels the call, the batch stops before its next step, and the next answer on that lane starts with what the batch had done (over 80000 characters, the page text of the oldest reading steps is left out first: the step lines and the closing lines stay). ' +
+      'The answer has one line per step that ran (✓ n tool selector-or-url, or ✗ n tool - code), then the text of the reading steps under their line (each cut at 10000 characters, the whole answer at 80000), then "Steps 1-k ran - do not resend them" and "Steps k+1-n not run (reason)"; a stopping step that answered sent: false never reached the page, so it counts as not run. The stopping step\'s full answer is at the end. The values you send are not repeated in the step lines. In a stopping step\'s answer (and in the note kept when the client cancels) they are hidden: the fields value, actual and expected of the tools that write (fill, select_option, set_combobox, set_date, set_local_storage, set_cookies, the text of handle_dialog) are replaced by a marker, and so is a sent text of 3 or more characters in the answer\'s free text (note, hint, message) when it stands as a whole word. Error codes such as paused-by-user, and the fields url, selector and title, are never changed. Run that step alone to see the values. A page you read can still show them. isError is true when the batch stopped on a failure. ' +
+      'Needs the Browser MCP extension 1.35 or newer; with an older one the answer is batch-not-supported (sent: false) and nothing runs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          description: 'The steps, in order: 1 to 25 objects { tool, args }. tool is the name of a browser_ tool; args are that tool\'s own arguments, checked against its schema (args may be left out when the tool needs none).',
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string', description: 'A browser_ tool name, e.g. "browser_click".' },
+              args: { type: 'object', description: 'The tool\'s arguments, exactly as when you call it alone (without partition).' },
+            },
+            required: ['tool'],
+          },
+        },
+        budget_ms: { type: 'number', description: 'The time the batch may use, in milliseconds (default 50000, 1000 to 240000). A step whose own deadline is longer than this is refused when the batch is checked; during the run a step is not started when its deadline no longer fits.' },
+      },
+      required: ['steps'],
     },
   },
 ];

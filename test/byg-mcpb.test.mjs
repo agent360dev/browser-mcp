@@ -1,0 +1,73 @@
+/**
+ * MCPB-bundtet (scripts/byg-mcpb.sh, Smitherys "Local (MCPB Bundle)") skal have hvert af serverens egne moduler med.
+ *
+ * MAALT 3/12-2026 (1.35-diffen): scriptet kopierede en fast liste - index.js, tools.js, batch.js, vagt.js, parring.js - og
+ * #133's optagelse.js kom aldrig med, selv om index.js importerer den ved start. Bundtet ville doe med ERR_MODULE_NOT_FOUND,
+ * foer det svarede paa noget. Proeven foelger serverens import-kaede fra index.js og kraever, at hver lokal fil kopieres.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, dirname, relative, normalize, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROD = dirname(dirname(fileURLToPath(import.meta.url)));
+const SERVER = join(ROD, 'mcp-server');
+
+/** Serverens lokale moduler, som index.js henter (ogsaa gennem hinanden). Stier relativt til mcp-server/. */
+function lokaleModuler() {
+  const fundne = new Set();
+  const koe = ['index.js'];
+  while (koe.length) {
+    const rel = koe.pop();
+    if (fundne.has(rel)) continue;
+    fundne.add(rel);
+    const kilde = readFileSync(join(SERVER, rel), 'utf8');
+    for (const m of kilde.matchAll(/(?:^|\n)\s*import\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
+      // Modulstier holdes med / paa alle platforme (byggescriptet og pakkelisten bruger /); join/normalize gav backslash paa Windows.
+      const ny = posix.normalize(posix.join(posix.dirname(rel), m[1] || m[2]));
+      assert.ok(!ny.startsWith('..'), `${rel} importerer ${m[1] || m[2]} uden for mcp-server/`);
+      koe.push(ny);
+    }
+  }
+  return [...fundne].sort();
+}
+
+/** De filer under mcp-server/, som byg-mcpb.sh kopierer ind i bundtets server/ (enkeltfiler, globs og hele mapper). */
+function kopieret(script) {
+  const filer = new Set();
+  const mapper = [];
+  for (const linje of script.split('\n')) {
+    if (!/^\s*cp\s/.test(linje)) continue;
+    for (const m of linje.matchAll(/"\$ROD"?\/mcp-server\/([^"\s]+)"?/g)) {
+      const sti = m[1].replace(/"$/, '');
+      if (/-R\b/.test(linje) && !sti.includes('*')) { mapper.push(sti.replace(/\/$/, '')); continue; }
+      if (sti.includes('*')) {
+        const mappe = dirname(sti) === '.' ? '' : dirname(sti);
+        const moenster = new RegExp('^' + sti.split('/').pop().replace(/\./g, '\\.').replace(/\*/g, '[^/]*') + '$');
+        for (const f of readdirSync(join(SERVER, mappe))) if (moenster.test(f)) filer.add(mappe ? `${mappe}/${f}` : f);
+      } else filer.add(sti);
+    }
+  }
+  return { filer, mapper };
+}
+
+function mangler(script) {
+  const { filer, mapper } = kopieret(script);
+  return lokaleModuler().filter((f) => !filer.has(f) && !mapper.some((d) => f === d || f.startsWith(d + '/')));
+}
+
+test('MCPB-bundtet faar hvert lokalt modul, serveren importerer fra index.js', () => {
+  const script = readFileSync(join(ROD, 'scripts', 'byg-mcpb.sh'), 'utf8');
+  assert.deepEqual(mangler(script), [], 'byg-mcpb.sh kopierer ikke alle serverens moduler - bundtet ville doe ved start');
+});
+
+test('kalibrering: import-kaeden kender optagelse.js, og den faste liste fra foer 3/12 bliver roed', () => {
+  assert.ok(lokaleModuler().includes('optagelse.js'), 'proeven ser ikke, at index.js importerer optagelse.js');
+  assert.ok(lokaleModuler().includes('extension/parring-protokol.js'), 'proeven foelger ikke kaeden gennem parring.js');
+  const gammel = 'cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/batch.js" "$ROD/mcp-server/vagt.js" "$ROD/mcp-server/parring.js" "$BYG/server/"\n' +
+    'cp -R "$ROD/mcp-server/extension" "$BYG/server/"';
+  assert.deepEqual(mangler(gammel), ['optagelse.js']);
+  assert.ok(existsSync(join(SERVER, 'optagelse.js')));
+  assert.equal(relative(SERVER, join(SERVER, 'index.js')), 'index.js');
+});

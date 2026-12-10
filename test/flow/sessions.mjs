@@ -22,10 +22,23 @@ import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { kraevParret, EXIT_IKKE_PARRET, lavChromeSele } from './parring-chrome.mjs';
 
 const rod = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-const ANTAL = Number(process.env.SESSIONER || 10);
+// Portspaendet: menneskets 9876-9895 (20 porte) - eller det isolerede spaend, flow-isoleret saetter (19900-19904). Antallet af sessioner holdes
+// under spaendets stoerrelse (mindst 4: proeverne bruger fire roller), saa instrumentet kan koere i den isolerede browser ogsaa.
+const PORT_FRA = Number(process.env.BROWSER_MCP_BASE_PORT) || 9876;
+const PORT_TIL = Number(process.env.BROWSER_MCP_MAX_PORT) || 9895;
+const SPAEND = PORT_TIL - PORT_FRA + 1;
+const ANTAL = Number(process.env.SESSIONER || Math.min(10, Math.max(4, SPAEND - 1)));
 const FANE_LOFT = 20;                       // MAX_TABS_PER_SESSION i background.js
+// #188: «et menneske lukker sidste fane» goeres i udvidelsen selv (chrome.tabs.remove i dens service worker, over fejlfindingsporten), fordi
+// agentens EGEN lukning ikke er den vej, serveren faar en terminate ad (se prøven). Kraever den isolerede browser (FLOW_CDP_PORT).
+const SELE = process.env.FLOW_CDP_PORT && process.env.BROWSER_MCP_EXTENSION_ID
+  ? lavChromeSele({ cdpPort: Number(process.env.FLOW_CDP_PORT), udvidelsesId: process.env.BROWSER_MCP_EXTENSION_ID,
+    WebSocket: createRequire(join(rod, 'mcp-server', 'index.js'))('ws') })
+  : null;
 const HJERTESLAG_MS = 800;
 const DOED_EFTER_MS = 3000;                 // ingen kald i saa lang tid = fanen er lukket
 
@@ -109,8 +122,13 @@ const kald = async (s, navn, args = {}, ms) => {
 
 // ── rapportering ────────────────────────────────────────────────────────────
 const fejl = [];
+const sprungne = [];
+// Review af deltaet (2/12, fund 5): et sprunget tjek taeller med i slutlinjen og afslutningskoden, ellers ender koersel uden den
+// isolerede browser i «✅ hele livscyklussen holder» og kode 0.
+const EXIT_SPRUNGET = 5;
 async function proev(navn, fn) {
-  try { const note = await fn(); console.log(`  ✓ ${navn.padEnd(46)} ${note || ''}`); }
+  // Review F5 (2/12): et sprunget tjek er ikke bestaaet og faar ikke et flueben.
+  try { const note = await fn(); if (note === 'sprunget') sprungne.push(navn); console.log(note === 'sprunget' ? `  – ${navn.padEnd(46)} SPRUNGET (ikke maalt)` : `  ✓ ${navn.padEnd(46)} ${note || ''}`); }
   catch (e) { fejl.push([navn, e.message]); console.log(`  ✗ ${navn.padEnd(46)}\n      → ${e.message.split('\n')[0].slice(0, 190)}`); }
 }
 const skal = (b, m) => { if (!b) throw new Error(m); };
@@ -125,8 +143,14 @@ try {
     await rpc(s, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: s.navn, version: '0' } });
     s.p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   }
+  // MAALT 7/9 (run.mjs): en server binder foerst en port ved sit foerste browser-kald. Uden et kald pr. session fik ingen af dem nogen forbindelse
+  // til udvidelsen, og instrumentet ventede 60 s paa noget, der aldrig kom (set 1/12: kun den session, parringsproeven kaldte, blev forbundet).
+  // Kaldene sendes uden at vente paa svar; deres svar (pairing-needed, hvis uparret) laeses af proeven herunder.
+  const bindere = alle.map(s => rpc(s, 'tools/call', { name: 'browser_list_tabs', arguments: {} }, 90000).catch(() => null));
   const frist = Date.now() + 60000;
   while (alle.some(s => !s.klar) && Date.now() < frist) await vent(700);
+  // #188: serveren svarer pairing-needed, til udvidelsen er parret (flow-isoleret parrer den foer instrumentet). Uparret er ikke en maaling.
+  for (const r of await Promise.all(bindere)) kraevParret('sessions', r?.result?.content?.map(c => c.text ?? '').join('\n') ?? '');
   const uklare = alle.filter(s => !s.klar).map(s => s.navn);
   if (uklare.length) {
     console.log(`✗ disse sessioner fik aldrig forbindelse til udvidelsen: ${uklare.join(', ')}`);
@@ -211,19 +235,38 @@ try {
   // Nul dækning indtil nu. Fyrer den ikke, bliver hver afsluttet chat til en
   // zombie-server der holder en port besat - og spaendet er kun 20 bredt.
   console.log('\n── Selvafslutning ──');
-  await proev('sidste fane lukkes → serveren afslutter sig selv', async () => {
+  await proev('sidste fane lukkes af et menneske → serveren slipper sin port', async () => {
     // Tag den SIDSTE levende - alle[0] bruges af fane-loft-testen bagefter.
     const s = [...alle].reverse().find(x => !x.p.killed && x !== offer && x !== alle[0]);
     skal(!!s, 'ingen levende session at teste med');
     const faner = (await kald(s, 'browser_list_tabs', {})).data?.tabs || [];
     skal(faner.length >= 1, 'sessionen havde ingen faner');
-    for (const f of faner) { try { await kald(s, 'browser_close_tab', { tab_id: f.id }); } catch {} }
-    // Serveren faar besked via terminate og skal lukke ned af sig selv.
-    for (let i = 0; i < 20 && s.p.exitCode === null && !s.p.killed; i++) await vent(500);
-    const sagdeOp = s.log.join('').includes('Terminate signal') || s.p.exitCode !== null;
-    skal(sagdeOp, 'serveren koerer videre uden faner - porten forbliver besat af en zombie');
+    if (!SELE) { console.log('      (SPRUNGET: kraever den isolerede browser - et menneskes lukning kan ikke goeres uden fejlfindingsporten)'); return 'sprunget'; }
+    // MAALT 1/12: lukker AGENTEN selv sin sidste fane (browser_close_tab), gaelder en henstand paa fem minutter (alarm `frigiv-<port>`, 7/9 #15), og
+    // serveren faar ingen terminate. Kun naar et MENNESKE lukker den (fanen er ikke i agentLukkedeFaner) sendes terminate straks - det er den vej,
+    // proeven maaler. Den gaar gennem en BEVIST forbindelse (offscreen sender kun terminate, hvis serveren har bevist noeglen).
+    const fjernet = [];
+    for (const f of faner) fjernet.push(await SELE.medTjenesten((x) => x.evaluer(`chrome.tabs.remove(${Number(f.id)}).then(() => 'ok', (e) => 'FEJL ' + e.message)`)));
+    // Serveren faar besked via terminate og slipper sin port (siden f215665e, 7/9, doer den ikke: frigivPort() slipper kun porten).
+    const sluppet = () => /frigiver port \d+ - udvidelsen meldte: sidste fane lukket/.test(s.log.join(''));
+    for (let i = 0; i < 20 && !sluppet() && s.p.exitCode === null && !s.p.killed; i++) await vent(500);
+    // Naar det fejler, staar det, serveren selv sagde om forbindelsen og om terminate - ellers maa den naeste gaette, om beskeden blev sendt eller afvist.
+    const hvadServerenSagde = () => s.log.join('').split('\n').filter(l => /connected|disconnect|terminate|frigiver|ignor|Afviser|Pairing|ADVARSEL/.test(l))
+      .map(l => l.replace('[MCP] ', '').trim()).slice(-8).join(' | ') || '(intet)';
+    // Review F5 (2/12): kun loglinjen «frigiver port» er bestaaet. En server, der doede (exitCode sat), har ogsaa sluppet porten, men
+    // siden f215665e skal den leve videre - et nedbrud er en regression, ikke et «sluppet».
+    // Review af deltaet (2/12, fund 5): ogsaa en server, der slipper porten og SAA afslutter med kode 0, er doed - den skal leve videre.
+    // Et halvt sekund efter loglinjen maa den ikke vaere afsluttet paa nogen maade.
+    if (sluppet()) await vent(500);
+    const doede = s.p.exitCode !== null || s.p.signalCode !== null;
+    if (!sluppet() || doede) console.log(`      chrome.tabs.remove: ${fjernet.join(', ')}\n      serveren sagde: ${hvadServerenSagde()}\n      exitCode: ${s.p.exitCode} signal: ${s.p.signalCode}\n      hele serverloggen:\n${s.log.join('').split('\n').map(l => '        ' + l).join('\n')}`);
+    skal(!doede, `serveren doede (exitCode ${s.p.exitCode}), da et menneske lukkede sidste fane - den skal slippe porten og leve videre. ` +
+      `Serveren: ${hvadServerenSagde()}`);
+    skal(sluppet(),
+      'serveren holder sin port, selv om et menneske lukkede sidste fane - porten forbliver besat af en server, ingen bruger. ' +
+      `chrome.tabs.remove: ${fjernet.join(', ')}. Serveren: ${hvadServerenSagde()}`);
     s.doedAfTerminate = true;
-    return `${s.navn} lukkede sig selv`;
+    return `${s.navn} slap sin port`;
   });
 
   // ── popup: en side der aabner et vindue skal fanges af sessionen ───────────
@@ -287,15 +330,17 @@ try {
     // hvor mange porte der er LEDIGE, ikke antage at alle 20 er frie - ellers fejler den
     // paa brugerens eget arbejde i stedet for paa produktet.
     const iBrugFoer = Number(execSync(
-      "lsof -iTCP:9876-9895 -sTCP:LISTEN -n -P 2>/dev/null | grep -c LISTEN || true").toString().trim()) || 0;
+      `lsof -iTCP:${PORT_FRA}-${PORT_TIL} -sTCP:LISTEN -n -P 2>/dev/null | grep -c LISTEN || true`).toString().trim()) || 0;
     const mine = alle.filter(s => s.port && !s.p.killed).length;
     const fremmede = Math.max(0, iBrugFoer - mine);
-    const ledige = 20 - iBrugFoer;
+    const ledige = SPAEND - iBrugFoer;
     const ekstra = [];
     for (let i = 0; i <= ledige; i++) ekstra.push(startSession(`x${i}`));   // én mere end der er plads til
     for (const s of ekstra) {
       try { await rpc(s, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: s.navn, version: '0' } }, 15000); } catch {}
     }
+    // En server binder foerst en port ved sit foerste browser-kald (MAALT 7/9): uden et kald fik ingen af de ekstra servere nogen port.
+    for (const s of ekstra) rpc(s, 'tools/call', { name: 'browser_list_tabs', arguments: {} }, 20000).catch(() => null);
     await vent(4500);
     const fikPort = ekstra.filter(s => s.port).length;
     const uden = ekstra.filter(s => s.udenPort).length;
@@ -304,17 +349,17 @@ try {
       `${fikPort} af ${ledige} ledige porte blev taget - spaendet udnyttes ikke fuldt`);
     skal(uden >= 1,
       'den overskydende server fik ogsaa en port - spaendet er ikke det man tror');
-    return `${mine} mine + ${fremmede} fremmede + ${fikPort} nye = 20 · nr. 21 afvist`;
+    return `${mine} mine + ${fremmede} fremmede + ${fikPort} nye = ${SPAEND} · nr. ${SPAEND + 1} afvist`;
   });
 
   console.log('\n' + '='.repeat(72));
-  console.log(fejl.length ? `${fejl.length} FEJL` : '✅ hele livscyklussen holder');
+  console.log(fejl.length ? `${fejl.length} FEJL` : sprungne.length ? `⚠️ ${sprungne.length} tjek sprunget over - livscyklussen er ikke fuldt maalt: ${sprungne.join(', ')}` : '✅ hele livscyklussen holder');
   for (const [n, m] of fejl) console.log(`  ${n}: ${m.split('\n')[0].slice(0, 160)}`);
   console.log('='.repeat(72));
-  kode = fejl.length ? 1 : 0;
+  kode = fejl.length ? 1 : sprungne.length ? EXIT_SPRUNGET : 0;
 } catch (e) {
-  console.log('\n✗ harness kastede:', e.message);
-  kode = 3;
+  console.log(e.ikkeParret ? `\n⛔ IKKE-PARRET: ${e.message}` : `\n✗ harness kastede: ${e.message}`);
+  kode = e.ikkeParret ? EXIT_IKKE_PARRET : 3;
 } finally {
   // Luk alt ned - og se om oprydningen ogsaa virker i flok.
   const tilbage = alle.filter(s => !s.p.killed).map(s => s.navn);

@@ -23,6 +23,8 @@ flow_nulstil_arv() {
   unset BMCP_UDVIDELSE_MAPPE
   # 26/9: og serveren - saa kandidatens spaerre aldrig maaler en anden server end sin egen.
   unset BMCP_SERVER_INDEX
+  # 3/12 (review S3): og ref'en til undtagelsen for en aeldre udvidelse (raekke 44) - den gaelder kun den koersel, der satte den.
+  unset BMCP_UDVIDELSE_REF
 }
 
 # flow_daekning_ok <fil-med-koerselsudskrift>

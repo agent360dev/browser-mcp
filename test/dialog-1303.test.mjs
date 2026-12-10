@@ -13,6 +13,7 @@
  * og Astras tre modbeviser (A1-A3). Alle var roede paa main (cca888f).
  */
 import { test, after } from 'node:test';
+import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -1293,7 +1294,7 @@ function falskUdvidelse(result) {
 
 function kald(navn, result) {
   const p = spawn(process.execPath, [SRV], { stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
   boern.push(p); p.stderr.on('data', () => {});
   const stopUdvidelse = falskUdvidelse(result);
   let buf = '';

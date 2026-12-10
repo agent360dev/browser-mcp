@@ -165,6 +165,124 @@ test('2.1: manglende tekst og CSS-vejen', () => {
   assert.deepEqual(v('#c2', null), { synlig: false, paaSiden: true }, 'CSS-vejen svarede foer ja til display:none');
 });
 
+// #84 (review 30/10): browser_wait has its own matcher since 1.33, and follows the rule text= follows when it clicks. MEASURED
+// by the contributor on login.yahoo.com: labels with a no-break space before the last word ("Create app\u00a0password").
+test('#84: a no-break space, a tab or a double space, on the page or in the selector, counts as one space', () => {
+  const v = side((b, El) => {
+    b.add(new El('button').add('Create app\u00a0password'));
+    b.add(new El('p').add('Open\tfile'));
+  });
+  assert.equal(v(null, 'Create app password').synlig, true, 'text=Create app password was not seen: the label has a no-break space');
+  assert.equal(v(null, 'Create app password', 'button').synlig, true, 'button:text(Create app password) was not seen');
+  assert.equal(v(null, 'Open  file').synlig, true, 'a double space in the selector did not match a tab on the page');
+});
+
+// The match here is partial only, so a line break stays a line break: a phrase split across two blocks is not found.
+test('#84: a phrase split across two blocks by a line break is not found', () => {
+  const v = side((b, El) => b.add(new El('h3').add('Delete'), '\n      ', new El('p').add('account settings are kept')));
+  assert.deepEqual(v(null, 'Delete account'), { synlig: false, paaSiden: false }, 'text=Delete account was found across the line break between two blocks');
+  assert.equal(v(null, 'Delete').synlig, true);
+});
+
+// #84, the same rule as text= (18/11): an element whose WHOLE text is the phrase, with every run of whitespace as one space,
+// is found - a label broken over two source lines inside one control, as text= finds it when it clicks.
+test('#84: a label broken over two source lines inside one element is found, as text= finds it', () => {
+  // Other text on the page, so the document's whole text is not the phrase: the element itself must match.
+  const v = side((b, El) => { b.add(new El('h2').add('Settings')); b.add(new El('button').add('Delete\n        account')); });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'text=Delete account was not found in a button whose label is broken over two lines');
+  assert.equal(v(null, 'Delete account', 'button').synlig, true, 'button:text(Delete account) was not found');
+});
+
+// The exact match is the WHOLE text: a line break in a longer text is still no partial match.
+test('#84: a line break inside a longer text is still no partial match', () => {
+  const v = side((b, El) => b.add(new El('p').add('Delete\n account settings are kept')));
+  assert.deepEqual(v(null, 'Delete account'), { synlig: false, paaSiden: false }, 'the exact rule leaked into the partial match');
+});
+
+// 1.34-review F3 (19/11): the exact match walked the page once per candidate. When the phrase is on the page but hidden - the
+// usual state while browser_wait waits - every element around it (html, body, each wrapper) is a candidate, and each had its
+// whole subtree walked again for its visible text: depth x page per poll, in the page's main thread, instead of 1 x page.
+// Counted here as the number of elements the visible-text walk enters (each reads its childNodes once per walk).
+test('F3: a hidden phrase deep in a large page - the visible text is walked once, not once per element around it', () => {
+  const s = lavSide();
+  let besoeg = 0;
+  Object.defineProperty(s.El.prototype, 'childNodes', { get() { besoeg++; return this.kids; } });
+  let n = s.body;
+  for (let i = 0; i < 30; i++) {
+    for (let j = 0; j < 20; j++) n.add(new s.El('p').add(`Line ${i}.${j}`));
+    const d = new s.El('div'); n.add(d); n = d;
+  }
+  n.add(new s.El('p', { stil: { display: 'none' } }).add('Delete account'));
+  const elementer = s.body.querySelectorAll('*').length + 2;   // and html and body
+  assert.deepEqual(s.koer(KILDE, null, 'Delete account'), { synlig: false, paaSiden: true });
+  assert.ok(besoeg <= 2 * elementer, `the visible-text walk entered ${besoeg} elements on a page of ${elementer}: it ran again for each element around the hidden text`);
+});
+
+// The walk once per page gives each candidate its own visible text: the part of the page's visible text it contributed. These
+// pin that it is the same text the walk of that element alone gave (1.33-1.34), so the answers do not change.
+test('F3: the exact match still uses the element\'s own visible text - a hidden copy inside it does not count', () => {
+  // The label's raw text contains the phrase on one line (in the hidden span), so it is a candidate; what can be seen is the
+  // phrase broken over two lines, so only the exact match on the label's visible text finds it.
+  const v = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('label').add(new El('span', { stil: { display: 'none' } }).add('Delete account'), 'Delete\n        account'));
+  });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'the label whose visible text is the phrase was not found');
+  const skjult = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('label').add(new El('span', { stil: { display: 'none' } }).add('Delete account'), 'Delete\n        account', new El('i').add(' now')));
+  });
+  assert.deepEqual(skjult(null, 'Delete account'), { synlig: false, paaSiden: true }, 'a visible text longer than the phrase was taken as an exact match');
+});
+
+test('F3: an exact match in a shadow root, and in an element the page walk does not enter, is found as before', () => {
+  const v = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    const vaert = new El('div'); b.add(vaert);
+    vaert.attachShadow().add(new El('p').add('Other'), new El('button').add('Delete\n        account'));
+  });
+  assert.deepEqual(v(null, 'Delete account'), { synlig: true, paaSiden: true }, 'the broken label in a shadow root was not found');
+  // A closed <select> shows only its chosen option, so the page walk does not enter the others. An option that can be seen
+  // anyway (here: one with a box of its own, as in a select whose list is open) is checked on its own, as it was.
+  const liste = side((b, El) => {
+    b.add(new El('h2').add('Settings'));
+    b.add(new El('select', { rect: [10, 10, 200, 30] }).add(
+      new El('option', { rect: [0, 0, 0, 0], selected: true }).add('Keep'),
+      new El('option', { rect: [10, 40, 200, 20] }).add('Delete\n        account')));
+  });
+  assert.deepEqual(liste(null, 'Delete account'), { synlig: true, paaSiden: true }, 'an option outside the page walk was no longer checked on its own');
+});
+
+// Astra 21/11 (review of c3f2dae, MEASURED in this model): the first F3 fix called a separate function per element, one more
+// call per level of the page, so a page 2,000 boxes deep overflowed the stack (RangeError) where 1.33 answered found:true.
+// A fixed depth is no test here: where the stack runs out depends on the JIT and the platform (this model handled 2,560 levels
+// warm, and failed 2,000 cold). So this counts the calls of the evaluated matcher on the stack at the innermost text, per level
+// of the page: 1.33 = 2. Every frame from the matcher's own source counts, whatever its name (Astra R2: a helper under a new
+// name must not slip past), so the count is of the code, not of three function names.
+test('F3: the visible-text walk adds at most two calls per level of the page, so a deep page does not overflow sooner', () => {
+  const tael = (d, tag) => {
+    const s = lavSide();
+    let n = s.body;
+    for (let i = 0; i < d; i++) { const x = new s.El('div'); n.add(x); n = x; }
+    n.add('Present');
+    let max = 0;
+    Object.defineProperty(n.kids[0], 'data', { get() {
+      const kald = new Error().stack.split('\n').filter((l) => l.includes('(eval at koer ')).length;
+      if (kald > max) max = kald;
+      return 'Present';
+    } });
+    const gem = Error.stackTraceLimit;
+    Error.stackTraceLimit = Infinity;
+    try { assert.deepEqual(s.koer(KILDE, null, 'Present', tag), { synlig: true, paaSiden: true }); } finally { Error.stackTraceLimit = gem; }
+    return max;
+  };
+  for (const tag of [null, 'body']) {
+    const a = tael(20, tag), b = tael(60, tag);
+    assert.ok(a >= 2 * 20, `the walk was not seen on the stack (${a} matcher calls at depth 20, tag ${tag}) - does koer still run the source with new Function?`);
+    assert.ok((b - a) / 40 <= 2, `the walk adds ${(b - a) / 40} calls per level of the page (tag ${tag}; 1.33: 2), so a deep page overflows the stack sooner`);
+  }
+});
+
 test('2.1: en tag-begraensning gaelder (button:text(...))', () => {
   const v = side((b, El) => b.add(new El('p').add('Gem')));
   assert.equal(v(null, 'Gem', 'p').synlig, true);

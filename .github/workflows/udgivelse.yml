@@ -23,9 +23,22 @@ on:
         type: boolean
         default: false
       genoptag:
-        description: 'Genoptag efter en fejl EFTER butikstrinnet: springer Chrome Web Store over (butikken afviser samme version to gange).'
+        description: 'Genoptag: naar butikken udleverer versionen efter indsendelsen (trin 3b standsede koerslen), eller efter en fejl EFTER butikstrinnet. Springer Chrome Web Store over (butikken afviser samme version to gange).'
         type: boolean
         default: false
+      butik_klar:
+        description: 'Butikken foerst fra grenen: pakken er indsendt i konsollen, og butikken udleverer allerede versionen. Springer indsendelsen over; trin 3b maaler, at butikken udleverer netop maerkets bytes, foer GitHub og npm.'
+        type: boolean
+        default: false
+      # 3/12-2026, raekke 44: 1.35-undtagelsen. ⛔ FJERNES I 1.36 sammen med jobbene «npm-foerst» og «spaerre-butik».
+      npm_foerst_version:
+        description: 'KUN 1.35.0, fjernes i 1.36: serveren paa npm FOER butikken. Kraever ship og butikkens_version. Indsender aldrig til butikken (det goer et menneske i konsollen). Tom = butikken foerst som altid.'
+        required: false
+        default: ''
+      butikkens_version:
+        description: 'Kun med npm_foerst_version: den 1.33.x eller 1.34.x, butikken udleverer i dag. En ekstra flow-spaerre koerer den nye server mod netop den.'
+        required: false
+        default: ''
 
 # 26/9: kun én udgivelse ad gangen. To samtidige ville aendre de samme kanaler.
 concurrency:
@@ -36,7 +49,42 @@ permissions:
   contents: read
 
 jobs:
+  # <<NPM-FOERST-135 · 3/12-2026, raekke 44 (DESIGN-PARRING-188 §6): 1.35-serveren gaar paa npm FOER butikken, denne ene gang.
+  # ⛔ FJERNES I 1.36. Tomme felter = butikken foerst som altid. Ellers kun 1.35.0, kun en rigtig udgivelse, og kun mod butikkens 1.33.x eller 1.34.x (1.34 blev sprunget over i butikken 8/12).
+  # Jobbet koerer foerst, saa et ugyldigt felt standser alt, foer spaerrerne bruger en time paa det.
+  npm-foerst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: npm foerst kun for 1.35.0 mod butikkens 1.33.x eller 1.34.x
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          SHIP: ${{ inputs.ship }}
+          NPM_FOERST: ${{ inputs.npm_foerst_version }}
+          BUTIKKENS: ${{ inputs.butikkens_version }}
+        run: |
+          if [[ -z "$NPM_FOERST" && -z "$BUTIKKENS" ]]; then echo "butikken foerst, som altid"; exit 0; fi
+          if [[ "$NPM_FOERST" != "1.35.0" || "$VERSION" != "1.35.0" ]]; then echo "::error::npm foerst er en undtagelse for 1.35.0 alene: fik npm_foerst_version=«${NPM_FOERST}» til version ${VERSION}"; exit 1; fi
+          if ! [[ "$BUTIKKENS" =~ ^1\.3[34]\.[0-9]+$ ]]; then echo "::error::butikkens_version skal vaere den 1.33.x eller 1.34.x, butikken udleverer i dag: fik «${BUTIKKENS}»"; exit 1; fi
+          if [[ "$SHIP" != "true" ]]; then echo "::error::npm foerst er kun til en rigtig udgivelse (ship): scriptet afviser flagene i en proevekoersel"; exit 1; fi
+          echo "::notice::NPM FOERST (1.35-undtagelsen): flow-spaerren koeres ogsaa med den nye server mod butikkens ${BUTIKKENS}"
+
+  # Den ANDEN flow-spaerre: den nye server mod den udvidelse, butikken udleverer i dag (spaerre.yml henter den med
+  # scripts/hent-udgivet.py, byte for byte mod maerket, og loggen skal sige MAALT-UDVIDELSE). Samme ref som «spaerre».
+  # Kun dens resultat, commit og maalte version lader trin 3b gaa uden om butikken (SPAERRE_BUTIK_* i «udgiv»).
+  spaerre-butik:
+    needs: npm-foerst
+    if: ${{ inputs.npm_foerst_version != '' }}
+    uses: ./.github/workflows/spaerre.yml
+    with:
+      ref: ${{ inputs.genoptag && format('v{0}', inputs.version) || '' }}
+      udvidelse_fra_butik: ${{ inputs.butikkens_version }}
+  # NPM-FOERST-135>>
+
   spaerre:
+    needs: npm-foerst
     uses: ./.github/workflows/spaerre.yml
     # 27/9 (Astra R3): ved genoptagelse er kandidaten den TAGGEDE commit, ikke main's spids - og
     # spaerren skal teste den samme commit som udgives.
@@ -101,10 +149,13 @@ jobs:
         if: ${{ !inputs.genoptag }}
         env:
           VERSION: ${{ inputs.version }}
-        run: ./runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
+        run: ./.internal/runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
 
   udgiv:
-    needs: [spaerre, kandidat]
+    needs: [spaerre, kandidat, spaerre-butik]
+    # 3/12 (1.35-undtagelsen, fjernes i 1.36): «spaerre-butik» springes over uden npm foerst, og et oversprunget job i needs ville
+    # ellers springe udgiv over. Derfor skrives kravene ud: begge spaerrer og kandidaten groenne, og i npm foerst ogsaa «spaerre-butik».
+    if: ${{ !cancelled() && needs.spaerre.result == 'success' && needs.kandidat.result == 'success' && (inputs.npm_foerst_version == '' || needs.spaerre-butik.result == 'success') }}
     runs-on: macos-latest
     timeout-minutes: 45
     # Kun en rigtig udgivelse faar miljoeet - og dermed Gustavs godkendelse og butikkens noegler.
@@ -113,6 +164,10 @@ jobs:
     permissions:
       contents: write   # tag og release paa GitHub - aldrig et push til main (26/9)
       id-token: write   # npm trusted publishing
+    # 29/11: butikken foerst. Scriptets trin 3b standser efter indsendelsen, til butikken offentligt udleverer versionen.
+    # «ja» = pakken er indsendt og venter paa Google; GitHub-udgivelsen, npm, det kolde tjek og registret er IKKE koert.
+    outputs:
+      venter_paa_butik: ${{ steps.skript.outputs.venter_paa_butik }}
     steps:
       # Ved genoptagelse tjekkes PRAECIS den commit kandidat testede ud (ikke tagget igen: et flyttet tag kunne ellers give en anden commit).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +197,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: udgivelses-scriptet
+        id: skript
         env:
           GH_TOKEN: ${{ github.token }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -152,10 +208,18 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHIP: ${{ inputs.ship }}
           GENOPTAG: ${{ inputs.genoptag }}
+          BUTIK_KLAR: ${{ inputs.butik_klar }}
           # Spaerrens RESULTAT, ikke et flag: kun det maa fjerne advarslen «udgiver i blinde».
           SPAERRE_RESULTAT: ${{ needs.spaerre.result }}
           # Fortaeller scriptet at tests, pakketjek, kold pakkekoersel og registret koerer i de isolerede job - uden dette afviser en rigtig udgivelse flagene.
           UDGIVELSE_ISOLERET: '1'
+          # 1.35-undtagelsen (raekke 44, fjernes i 1.36): felterne og den ANDEN spaerres resultat, commit og maalte butiksversion.
+          # Trin 3b gaar kun uden om butikken, naar alle tre passer (resultat success, samme commit som HEAD, version = --butik-har).
+          NPM_FOERST: ${{ inputs.npm_foerst_version }}
+          BUTIKKENS_VERSION: ${{ inputs.butikkens_version }}
+          SPAERRE_BUTIK_RESULTAT: ${{ needs.spaerre-butik.result }}
+          SPAERRE_BUTIK_SHA: ${{ needs.spaerre-butik.outputs.sha }}
+          SPAERRE_BUTIK_UDVIDELSE: ${{ needs.spaerre-butik.outputs.maalt_butiksudvidelse }}
         run: |
           flag=(--skip-local --skip-flow --skip-tests --skip-pack --skip-cold --registry-eget-job)
           # --skip-flow: spaerren HAR koert - i jobbet ovenfor, og dette job kan ikke starte uden.
@@ -164,6 +228,12 @@ jobs:
           # --skip-local: at genindlaese udvidelsen paa en Mac er Gustavs maskine, ikke runnerens.
           if [[ "$SHIP" == "true" ]]; then
             flag=(--ship "${flag[@]}")
+            if [[ "$BUTIK_KLAR" == "true" && "$GENOPTAG" != "true" ]]; then
+              # 30/11: butikken fik pakken fra grenen (UDGIVELSE-134 trin 5-6). Ingen ny indsendelse; trin 3b standser koerslen,
+              # hvis butikken ikke udleverer netop denne version byte for byte.
+              echo "::notice::Butikken foerst: indsendelsen springes over, og trin 3b maaler butikken foer GitHub og npm."
+              flag+=(--skip-cws)
+            fi
             if [[ "$GENOPTAG" == "true" ]]; then
               # --genoptag kraever tagget paa HEAD og at butikken selv svarer at den har versionen.
               echo "::notice::Genoptagelse: scriptet tjekker tag og butik foer det springer butikstrinnet over."
@@ -173,7 +243,13 @@ jobs:
             echo "::notice::Proevekoersel: intet sendes ud. Butikkens noegler findes kun i miljoeet «udgivelse», saa butikstrinnet springes over."
             flag+=(--skip-cws)
           fi
-          ./runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
+          if [[ -n "${NPM_FOERST:-}" ]]; then
+            # 1.35-undtagelsen (raekke 44, fjernes i 1.36). Altid --skip-cws: indsendelsen er et menneskes tryk i konsollen.
+            # Flagene sendes ogsaa uden ship, saa scriptet selv afviser dem (jobbet «npm-foerst» har allerede standset det).
+            echo "::warning::NPM FOERST: ${VERSION} gaar paa npm foer butikken, kun hvis butikken udleverer ${BUTIKKENS_VERSION:-} og spaerren mod den er groen."
+            flag+=(--skip-cws "--npm-foerst=${NPM_FOERST}" "--butik-har=${BUTIKKENS_VERSION:-}")
+          fi
+          ./.internal/runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
 
   # ⛔ 1/10: det kolde tjek af den UDGIVNE pakke koerer HER, uden udgivelsesrettigheder. npx opsloeser afhaengighederne efter interval
   # paa udgivelsesdagen; den kode maa ikke koere i `udgiv`. Falder det kolde tjek, er pakken allerede udgivet - jobbet bliver roedt,
@@ -181,7 +257,11 @@ jobs:
   # Er `udgiv` roedt EFTER npm-udgivelsen, koerer dette job ikke: genoptag (genoptag=true), saa koeres det kolde tjek og registret.
   efter:
     needs: [kandidat, udgiv]
-    if: ${{ inputs.ship }}
+    # Venter pakken paa Google, er der ingen udgivet npm-pakke at tjekke endnu (29/11, butikken foerst).
+    # 3/12: «!cancelled() && udgiv lykkedes» i stedet for den underforstaaede success(), som ogsaa kan regne et oversprunget job
+    # laengere tilbage i kaeden med: «spaerre-butik» er sprunget over i hver almindelig udgivelse (1.35-undtagelsen, fjernes i 1.36),
+    # og saa ville det kolde tjek og registret udeblive. Kravet er det samme som foer: udgiv lykkedes, rigtig udgivelse, ingen ventetid.
+    if: ${{ !cancelled() && needs.udgiv.result == 'success' && inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
@@ -206,7 +286,7 @@ jobs:
   # I en proevekoersel koerer det UDEN --ship: det henter og kontrollerer den fastlaaste mcp-publisher og server.json, men udgiver intet.
   registry:
     needs: [kandidat, udgiv, efter]
-    if: ${{ !cancelled() && needs.udgiv.result == 'success' && (!inputs.ship || needs.efter.result == 'success') }}
+    if: ${{ !cancelled() && needs.udgiv.result == 'success' && needs.udgiv.outputs.venter_paa_butik != 'ja' && (!inputs.ship || needs.efter.result == 'success') }}
     runs-on: macos-latest
     timeout-minutes: 15
     permissions:

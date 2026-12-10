@@ -1,0 +1,43 @@
+# En fejl paa main skal ses samme dag, ikke foerst ved naeste udgivelse.
+# Den daglige spaerre giver et menneske besked: roed aabner en issue, groen lukker den.
+# spaerre.yml roeres ikke: den kaldes ogsaa af udgivelse.yml, som ikke giver issues: write.
+# Den ret hoerer kun til besked-jobbet, saa udgivelsens genbrug stadig virker.
+name: spaerre-daglig
+
+on:
+  schedule:
+    - cron: '47 5 * * *'   # 05:47 UTC = 06:47 dansk vintertid / 07:47 sommertid
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Som svartid: samtidige koersler maa ikke oprette to issues.
+concurrency:
+  group: vagt-spaerre-daglig
+  cancel-in-progress: false
+
+jobs:
+  spaerre:
+    uses: ./.github/workflows/spaerre.yml
+
+  besked:
+    needs: [spaerre]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: besked til et menneske (roed -> issue, groen -> luk den)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Kun resultatet: koerslens link staar allerede i issuen (vagt-besked.sh), og et link i fundet giver et nyt aftryk
+          # og dermed en ny kommentar og mail hver dag, saa laenge main er roed (review 24/11, S1).
+          printf 'spaerre: %s\n' '${{ needs.spaerre.result }}' > "$RUNNER_TEMP/fund.txt"
+          bash scripts/vagt-besked.sh spaerre "${{ needs.spaerre.result == 'success' && 'ok' || 'roed' }}" "$RUNNER_TEMP/fund.txt"

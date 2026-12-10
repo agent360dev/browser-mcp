@@ -23,7 +23,9 @@ NAVN="gustav%2Fbrowser-mcp"
 
 echo "-- Bygger MCPB-bundt for $VERSION --"
 rm -rf "$BYG"; mkdir -p "$BYG/server/bin"
-cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/vagt.js" "$BYG/server/"
+# 3/12-2026: alle serverens moduler, ikke en fast liste - #133's optagelse.js manglede, og bundtet ville doe ved start
+# (ERR_MODULE_NOT_FOUND). test/byg-mcpb.test.mjs foelger import-kaeden fra index.js og er roed, hvis et modul ikke kopieres.
+cp "$ROD"/mcp-server/*.js "$BYG/server/"
 cp "$ROD/mcp-server/bin/cli.js" "$BYG/server/bin/"
 cp -R "$ROD/mcp-server/extension" "$BYG/server/"
 cp "$ROD/extension/icons/icon-128.png" "$BYG/icon.png"

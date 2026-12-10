@@ -35,6 +35,13 @@ export const ARMERING = 'window.__bmcpVagt = v';
 export const medVagt = (send) => (m, metode, p) => (metode === 'Runtime.evaluate' && String(p?.expression || '').includes(ARMERING)
   ? { result: { value: { armet: true } } } : send(m, metode, p));
 
+// 1.35 (#188, F8): baggrunden udfoerer kun `mcp_command` fra udvidelsens eget offscreen-dokument uden fane. Selens getURL og
+// runtime.id er ens i alle proever, saa afsenderen er det ogsaa. url baerer forespoergslen, som den aegte gor (?v=...&i=...).
+export const UDVIDELSES_ID = 'test-udvidelse-id';
+export const OFFSCREEN_AFSENDER = Object.freeze({ id: UDVIDELSES_ID, url: 'chrome-extension://test/offscreen.html?v=1.35.0&i=0123456789abcdef' });
+// Baggrundens egen afsender (service workeren) af en besked til broen (ping, terminate, profil): udvidelsens id, ingen fane.
+export const BAGGRUND_AFSENDER = Object.freeze({ id: UDVIDELSES_ID, url: 'chrome-extension://test/background.js' });
+
 /** Optager hvad udvidelsen sendte til Chrome. */
 class Optager {
   constructor() { this.kald = []; }
@@ -79,7 +86,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
 
   const chrome = {
     runtime: {
-      id: 'test-udvidelse-id',
+      id: UDVIDELSES_ID,
       lastError: null,
       getManifest: (...a) => { optager.kald.push({ sti: 'runtime.getManifest', args: a }); return svar['runtime.getManifest'] ?? { version: '1.28.1' }; },
       sendMessage: kald('runtime.sendMessage'),
@@ -91,6 +98,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       onMessage: haendelse('runtime.onMessage'),
       onStartup: haendelse('runtime.onStartup'),
       onInstalled: haendelse('runtime.onInstalled'),
+      onUpdateAvailable: haendelse('runtime.onUpdateAvailable'),
     },
     tabs: {
       get: kald('tabs.get'), update: kald('tabs.update'), create: kald('tabs.create'),
@@ -142,7 +150,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       onAlarm: haendelse('alarms.onAlarm'),
     },
     webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted') },
-    notifications: { create: kald('notifications.create'), clear: kald('notifications.clear') },
+    notifications: { create: kald('notifications.create'), clear: kald('notifications.clear'), getAll: kald('notifications.getAll') },
     cookies: { getAll: kald('cookies.getAll'), set: kald('cookies.set'), getAllCookieStores: kald('cookies.getAllCookieStores') },
     permissions: { contains: kald('permissions.contains'), request: kald('permissions.request') },
   };
@@ -193,7 +201,8 @@ export function indlaesUdvidelse({ svar = {}, kilde = 'extension/background.js',
   const loeft = [
     'armeredeDialoger', 'dialogLoefter', 'sessions', 'debuggerAttached',
     'agentLukkedeFaner', 'SELECT_ALL_MODS', 'CDP_CHAR_CODES', 'RETRYABLE_CDP_METHODS',
-    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'AGENTKODE_FRIST', 'LUK_FANE',
+    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'AGENTKODE_FRIST', 'LUK_FANE', 'netOptagelser', 'netVenter', 'PDF_LOFT', 'emulering', 'EMU_LOFT',
+    'OPT_FRISTER',   // #133: optagerens tider (proeverne korter dem ned)
   ];
   const hale = '\n;' + loeft.map((n) => `try { globalThis.__t_${n} = ${n}; } catch (e) {}`).join('\n');
 

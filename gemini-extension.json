@@ -1,7 +1,7 @@
 {
   "name": "browser-mcp",
-  "version": "1.33.0",
-  "description": "MCP clients that run local servers drive the Chrome you are already signed into, without approving every session. Chrome extension plus a local server. 41 tools, 20 sessions, MIT.",
+  "version": "1.35.0",
+  "description": "MCP clients that run local servers drive the Chrome you are already signed into, without approving every session. Chrome extension plus a local server. 47 tools, 20 sessions, MIT.",
   "mcpServers": {
     "browser-mcp": {
       "command": "npx",

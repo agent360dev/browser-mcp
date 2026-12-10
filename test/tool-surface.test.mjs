@@ -38,7 +38,8 @@ const readme = laes('README.md');
 //   browser_provide_feedback  - selv-diagnose af installationen, spoerger npm, ikke Chrome
 //   browser_extract_token     - sammensat: kalder selv 'navigate' og returnerer vejledning
 //   browser_partition         - 1.32: opretter og lukker serverens baner (list_tabs/close_tab gaar via sendTilBane)
-const SERVER_LOKALE = new Set(['browser_about', 'browser_provide_feedback', 'browser_extract_token', 'browser_partition']);
+//   browser_batch             - 1.35: serveren koerer selv trinene, hvert gennem kaldVaerktoej (som et enkeltkald); batchen er ikke ÉN kommando til udvidelsen
+const SERVER_LOKALE = new Set(['browser_about', 'browser_provide_feedback', 'browser_extract_token', 'browser_partition', 'browser_batch']);
 
 const navne = TOOLS.map(t => t.name);
 
@@ -413,8 +414,9 @@ test('list_tabs returnerer sessionens egne faner med Chromes active, og spoerger
   ]);
   const opslag = [];
   const chrome = { tabs: { get: async (id) => { opslag.push(id); if (!faner.has(id)) throw new Error('No tab with id: ' + id); return faner.get(id); } } };
-  const h = new AsyncFunction('chrome', 'getSession', 'port', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
-  const svar = await h(chrome, () => session, 9876);
+  // #132: list_tabs viser ogsaa en fanes emulering. Her har ingen fane en.
+  const h = new AsyncFunction('chrome', 'getSession', 'port', 'emuleringKlar', 'emulering', 'emuUd', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
+  const svar = await h(chrome, () => session, 9876, Promise.resolve(), new Map(), () => null);
   assert.deepEqual(svar.tabs, [
     { id: 11, url: 'https://egen.example/a', title: 'Egen A', active: false },
     { id: 12, url: 'https://egen.example/b', title: 'Egen B', active: true },
@@ -713,7 +715,7 @@ test('3.3: «not connected» naevner profilens vindue og begge installationsmaad
 // Raadet bruger nu serverens egen version.
 test('4.1: serverens installationsraad bruger serverens egen version, ikke den nyeste', () => {
   assert.doesNotMatch(indexSrc, /npx @agent360\/browser-mcp install/, 'et raad uden version henter den nyeste pakke');
-  assert.equal(indexSrc.split('npx @agent360/browser-mcp@${PKG_VERSION} install').length - 1, 3, 'de tre raad (ukendt metode, fix_steps x2)');
+  assert.equal(indexSrc.split('npx @agent360/browser-mcp@${PKG_VERSION} install').length - 1, 2, 'de to raad (ukendt metode og faelles fix_steps for kendt/ukendt version)');
 });
 
 // R173 (Opus): wait med en timeout over 30 s ramte serverens frist foer sin egen. Begge ender har nu samme loft paa 60 s.

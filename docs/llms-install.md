@@ -1,9 +1,9 @@
 # Browser MCP - AI-assisted install guide
 
 This file is written for an AI assistant (e.g. Cline) setting up **Browser MCP by Agent360**.
-Follow it top to bottom. There is **one step only a human can do** - loading the Chrome
-extension - and it is called out clearly. Do not claim the setup is finished until that step
-is confirmed.
+Follow it top to bottom. There are **two steps only a human can do** - loading the Chrome
+extension, and from 1.35 pasting a one-time pairing code into it - and both are called out
+clearly. Do not claim the setup is finished until both are confirmed.
 
 ## What this server needs to work
 
@@ -13,7 +13,7 @@ Browser MCP has **two parts** that must both be present:
 2. **A Chrome extension** - this is what actually drives the user's real, logged-in Chrome.
    Chrome does not allow an extension to install itself from npm, so **a human loads it once.**
 
-The server will start and list its 41 tools without the extension, but the tools only *do*
+The server will start and list its 47 tools without the extension, but the tools only *do*
 anything once the extension is loaded **and Chrome is running**. Tell the user this plainly.
 
 ## Step 1 - register the MCP server with the client
@@ -82,27 +82,25 @@ Claude Code, Codex, VS Code and Cursor through each client's own mechanism and l
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 
-**Do not set `BROWSER_MCP_TOKEN`.** Pairing was withdrawn in 1.30.1 because it kept nobody out;
-the server ignores the variable and the popup no longer has the field. With two Chrome profiles,
-each profile's extension connects to whichever server it finds - there is no per-profile
-separation today. The bridge is local and unauthenticated.
+**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing (from 1.35) needs no setting:
+see Step 3.
 
 ## Step 2 - the Chrome extension (HUMAN action required)
 
-Present **both** options to the user and let them choose. Option A is the easy, auto-updating
-path; recommend it.
+Present **both** options to the user and let them choose. Option A uses the store update path; recommend it.
+See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for delivery and activation conditions.
 
 **Option A - Chrome Web Store (recommended, closest to one-click):**
 1. Install from the Chrome Web Store:
    https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
-2. That's it - the extension auto-updates and needs no Developer mode.
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. Older installed versions must first reach 1.34; a reload or Chrome restart can activate an already downloaded update.
 
 **Option B - load unpacked (no Chrome Web Store):**
 1. Run `npx @agent360/browser-mcp install` to copy the extension files to
    `~/.browser-mcp/extension/`. It also registers the server; if Step 1 already did that, the
    second registration is harmless.
 2. Open `chrome://extensions`, toggle **Developer mode** ON (top right).
-3. Click **Load unpacked** and select `~/.browser-mcp/extension/`.
+3. Click **Load unpacked** and select `~/.browser-mcp/extension/`. On server startup, a newer npm package refreshes this folder and requests a reload on a usable connection. Chrome must be loading this folder; for a manual zip or another folder, extract the new files there and reload the extension.
 
 You (the AI) **cannot** perform Step 2 - it requires the user to act in their browser. Ask the
 user to confirm they have completed it before proceeding.
@@ -110,8 +108,16 @@ user to confirm they have completed it before proceeding.
 ## Step 3 - verify
 
 Ask the user to make sure **Chrome is open**, then call `browser_list_tabs`. A successful
-response (even with an empty tab list) means the server and extension are connected. If it
-errors with "extension not connected", the extension is not loaded or Chrome is not running -
+response (even with an empty tab list) means the server and extension are connected.
+
+**Pairing (HUMAN action required, with extension 1.35 or newer, once per Chrome profile).** The first call answers
+`pairing-needed` with a one-time `code`. Tell the user to open the Browser MCP extension (its icon
+in the Chrome toolbar), paste the code and press **Pair**. The code works once, for 10 minutes, and
+asking again before then gives the same code. When the user has pasted it, call `browser_list_tabs`
+again. If the answer instead carries a warning that the extension is older than this server and cannot
+pair yet, the calls still work: Chrome updates a store install by itself, and the code comes on the first call after that.
+
+If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.
 
 ## Notes

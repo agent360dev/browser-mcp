@@ -35,16 +35,24 @@ function udtraek(navn) {
   return kilde.slice(start, i + 1);
 }
 
+// 1.35 (#188, del 2a): gaten i liveConnections er parringens. Den udtrukne kilde faar den AEGTE parring, men med en midlertidig
+// noeglemappe (en proeve maa ikke laese Gustavs egen), og den konstant, medForbindelsesNote bruger til de gamle udvidelser.
+import { parringTilProeve } from './hjaelp/parring-sele.mjs';
+const GAMMEL_ADVARSEL = /const GAMMEL_UDVIDELSE_ADVARSEL = ('[^\n]*');/.exec(kilde)?.[1];
+if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i index.js');
+
 function byg() {
-  const src = ['lavBane', 'cmpVersion', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const parring = parringTilProeve();
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.
-  const fabrik = new Function(`
+  const fabrik = new Function('parring', `
     // PARRINGSNOEGLE er ogsaa en modul-konstant i index.js, og liveConnections laeser den.
     // Den skal erklaeres her, ellers koerer den udtrukne kilde i en scope der ikke findes
     // i produktionen. null = ingen noegle, som er standarden.
     const PARRINGSNOEGLE = null;
+    const GAMMEL_UDVIDELSE_ADVARSEL = ${GAMMEL_ADVARSEL};
     ${src}
     const standardBane = lavBane('default');
     return {
@@ -58,13 +66,13 @@ function byg() {
       },
       nyForbindelse: () => { if (!standardBane.laas) standardBane.laastForbindelse = null; },
     };`);
-  return fabrik();
+  return fabrik(parring);
 }
 
 const AABEN = 1, LUKKET = 3;
 let seq = 0;
-const forbind = (connections, { version = null, id = null, state = AABEN, since = ++seq } = {}) => {
-  const c = { ws: { readyState: state }, seq: ++seq, extensionId: id, version, name: 'Agent360 Browser MCP', since };
+const forbind = (connections, { version = null, id = null, state = AABEN, since = ++seq, parring = undefined } = {}) => {
+  const c = { ws: { readyState: state }, seq: ++seq, extensionId: id, version, name: 'Agent360 Browser MCP', since, parring };
   connections.add(c);
   return c;
 };
@@ -200,12 +208,14 @@ test('terminate fra en inaktiv forbindelse lukker ikke serveren', () => {
 test('haandtrykket sendes rent faktisk fra udvidelsen', () => {
   const off = readFileSync(join(rod, 'extension/offscreen.js'), 'utf8');
   assert.match(off, /type: 'hello'/, 'offscreen.js sender ikke hello');
-  assert.match(off, /chrome\.runtime\.getManifest\(\)/, 'hello baerer ingen version');
-  assert.match(off, /extensionId: chrome\.runtime\.id/, 'hello baerer ingen identitet');
-  // Skal ligge i onopen, ellers naar det aldrig frem foer foerste kommando.
+  // 1.35 (#188, del 2b): den foerste hilsen (nonce) sendes i onopen; den fulde (version og identitet) bygges ét sted og sendes efter beviset.
+  assert.match(off, /version: minVersion\(\)/, 'hello baerer ingen version');
+  assert.match(off, /id = chrome\.runtime\.id/, 'hello baerer ingen identitet');
+  assert.match(off, /extensionId: id/, 'hello baerer ingen identitet');
+  // Skal startes i onopen, ellers naar det aldrig frem foer foerste kommando.
   const i = off.indexOf('ws.onopen');
-  const j = off.indexOf("type: 'hello'");
-  assert.ok(i > -1 && j > i && j < off.indexOf('ws.onmessage'), 'hello skal sendes i onopen');
+  const blok = off.slice(i, off.indexOf('ws.onmessage', i));
+  assert.match(blok, /sendFoersteHilsen\(ws, st\)/, 'hello skal sendes i onopen');
 });
 
 test('serveren laeser haandtrykket og tjekker for konflikt bagefter', () => {
@@ -302,7 +312,8 @@ test('doer den laaste forbindelse, vaelges der IKKE stille en anden', () => {
 test('laasen findes i kilden og er ikke bare en kommentar', () => {
   assert.match(kilde, /laastForbindelse: null,/, 'laas-feltet mangler paa banen');
   const blok = udtraek('activeConnection');
-  assert.match(blok, /if \(bane\.laastForbindelse && bane\.laastForbindelse\.ws\.readyState === 1\) return bane\.laastForbindelse;/,
+  // 1.35 (#188): laasen skal ogsaa gennem parringens gate - liveConnections kraever readyState 1 og en bevist (eller gammel) forbindelse.
+  assert.match(blok, /if \(bane\.laastForbindelse && liveConnections\(bane\)\.includes\(bane\.laastForbindelse\)\) return bane\.laastForbindelse;/,
     'laasen tjekkes ikke foerst i activeConnection');
   assert.match(blok, /bane\.laastForbindelse = best;/, 'valget gemmes ikke');
   // 1.31 (S3, R115): mellem bindingen af kaldet og afsendelsen saettes laasen til installationen (flaget er vaek).
@@ -342,23 +353,31 @@ test('pin-gaten ligger FOER forbindelsen registreres', () => {
     'en afvist udvidelse maa aldrig naa ind i registret - saa ville den taelle som en konflikt');
 });
 
-// ── Skaev-vinduet: serveren opdateres straks, udvidelsen tager 1-3 dage ──────
+// ── Skaev-vinduet: server og udvidelse opdateres ad hver sin vej ──────
 //
 // MAALT 22/8: den nye server kan sende otte metoder en 1.25.0-udvidelse ikke kender
 // (click_xy, double_click, right_click, extract_list, reattach_debugger + de tre
 // udklipsholder-vaerktoejer, alle fra v1.26.0). Udvidelsen svarer `Unknown method: X`,
 // og det er ALT brugeren ser. Vinduet er garanteret: npm er oejeblikkeligt, Chrome Web
-// Store tager 1-3 dages review. Serveren VED at udvidelsen er gammel - den sendte intet
+// Store kraever godkendelse, Chrome-download og aktivering. Serveren VED at udvidelsen er gammel - den sendte intet
 // haandtryk - saa den kan forklare i stedet for at forvirre.
 
-function bygForklaring(version) {
+function funktionsKilde(navn) {
+  const i = kilde.indexOf(`function ${navn}(`);
+  assert.ok(i >= 0, `${navn} findes ikke i serveren`);
+  let d = 0, j = kilde.indexOf('{', i);
+  for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
+  return kilde.slice(i, j + 1);
+}
+
+function bygForklaring(version, server = '9.9.9') {
   const a = kilde.indexOf('const ERSTATNINGER');
   const i = kilde.indexOf('function forklarSkaevhed');
   let d = 0, j = kilde.indexOf('{', i);
   for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
-  // 1.33 (4.1): raadet naevner serverens egen version (PKG_VERSION).
-  return new Function('activeConnection', 'PKG_VERSION', kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
-    () => (version === undefined ? null : { version }), '9.9.9',
+  // 1.33 (4.1): raadet naevner serverens egen version (PKG_VERSION). 3/12 (1.35): serverens egen cmpVersion afgoer «aeldre end serveren».
+  return new Function('activeConnection', 'PKG_VERSION', funktionsKilde('cmpVersion') + '\n' + kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
+    () => (version === undefined ? null : { version }), server,
   );
 }
 
@@ -366,10 +385,44 @@ test('gammel udvidelse: ukendt metode forklares, ikke bare rapporteres', () => {
   const f = bygForklaring(null);
   const svar = f('Unknown method: double_click');
   assert.match(svar, /Chrome Web Store/, 'brugeren faar ikke at vide hvorfor');
-  assert.match(svar, /1-3 days/, 'vinduets laengde naevnes ikke');
+  assert.match(svar, /review approval.*Chrome download or activation/s, 'de tre trin skal forklares');
+  assert.doesNotMatch(svar, /1-3 days|within hours|passes by itself/, 'intet tidsloefte');
+  assert.match(svar, /Older installed versions must first reach 1\.34/, 'rettelsen skal selv installeres foerst');
   assert.match(svar, /Until then: /, 'ingen erstatning tilbudt');
   assert.ok(!svar.startsWith('Error: Unknown method'), 'den gaadefulde besked staar stadig');
   assert.match(svar, /npx @agent360\/browser-mcp@9\.9\.9 install/, 'raadet skal bruge serverens egen version (4.1)');
+});
+
+// 1.35-review (2/12): parringens note om en udvidelse, der er for gammel til at parre, lovede «1-3 days after a release» - den sti, 1.34 havde
+// fjernet fra alle sine opdateringsraad, og ingen proeve daekkede den. Noten er en sammenkaedning af tekststrenge i kilden; den evalueres her,
+// saa regelen maaler den tekst agenten faar, ikke kildens linjeskift.
+function parringsNote() {
+  const i = kilde.indexOf("error: 'extension-too-old-to-pair'");
+  assert.ok(i > 0, 'extension-too-old-to-pair findes ikke i serveren - proeven maaler intet');
+  const a = kilde.indexOf('note: ', i) + 'note: '.length;
+  const z = kilde.indexOf('});', a);
+  // Review af deltaet (2/12, fund 1): begrundelsen afhaenger af flaget (`grund`); den evalueres med hver af de to tekster.
+  const grunde = ['GAMMEL_GRUND_PARRET', 'GAMMEL_GRUND_VENTER'].map((navn) => {
+    const g = kilde.indexOf(`const ${navn} = `);
+    assert.ok(g > 0, `${navn} findes ikke i serveren`);
+    return new Function(`return (${kilde.slice(g + `const ${navn} = `.length, kilde.indexOf(';\n', g))});`)();
+  });
+  return grunde.map((grund) => new Function('grund', `return (${kilde.slice(a, z)});`)(grund)).join('\n');
+}
+
+test('en udvidelse, der er for gammel til at parre: raadet lover ingen tid og forklarer de tre trin', () => {
+  const note = parringsNote();
+  assert.match(note, /store approval, Chrome download and activation are separate steps/, 'de tre trin skal forklares (som i 1.34)');
+  assert.match(note, /reloading cannot fetch an unapproved version/, 'reload henter ikke en ikke-godkendt version');
+  assert.doesNotMatch(note, /1-3 days|within hours|passes by itself|by itself|\b\d+ days?\b/, 'intet tidsloefte');
+});
+
+// Review af deltaet (2/12, fund 1): «This computer has already completed a pairing» stod ogsaa, naar maskinen ikke havde parret, og en
+// nyere udvidelse ventede. Begge begrundelser skal findes, hver med sin paastand.
+test('en udvidelse, der er for gammel til at parre: noten har en begrundelse for hver af de to grunde', () => {
+  const note = parringsNote();
+  assert.match(note, /This computer has already completed a pairing/);
+  assert.match(note, /A newer Browser MCP extension \(likely in another Chrome profile\) is waiting to pair on the same port/);
 });
 
 test('alle otte metoder fra v1.26.0 har en erstatning', () => {
@@ -381,8 +434,22 @@ test('alle otte metoder fra v1.26.0 har en erstatning', () => {
 });
 
 test('ny udvidelse: en ukendt metode er en AEGTE fejl og bortforklares ikke', () => {
-  const f = bygForklaring('1.28.0');
-  assert.equal(f('Unknown method: hokuspokus'), 'Error: Unknown method: hokuspokus');
+  // Samme version som serveren, eller nyere: metoden burde findes, saa fejlen staar raat.
+  assert.equal(bygForklaring('1.28.0', '1.28.0')('Unknown method: hokuspokus'), 'Error: Unknown method: hokuspokus');
+  assert.equal(bygForklaring('1.35.0', '1.35.0')('Unknown method: network'), 'Error: Unknown method: network');
+  assert.equal(bygForklaring('1.36.0', '1.35.0')('Unknown method: network'), 'Error: Unknown method: network');
+});
+
+// 3/12-2026 (1.35, raekke 44 - npm foer butikken): MAALT med 1.35-serveren mod butikkens 1.34.0. Udvidelsen melder sin version, saa
+// forklaringen udeblev, og agenten fik «Error: Unknown method: network» for browser_network, browser_pdf, browser_emulate og
+// browser_set_group_label. En udvidelse, der er AELDRE end serveren, er for gammel, ogsaa naar den melder sin version.
+test('en udvidelse, der melder en version aeldre end serverens: ukendt metode forklares (npm foer butikken)', () => {
+  for (const m of ['network', 'pdf', 'emulate', 'set_group_label']) {
+    const svar = bygForklaring('1.34.0', '1.35.0')(`Unknown method: ${m}`);
+    assert.ok(svar.startsWith(`Error: browser_${m} exists in this server, but not in your Chrome extension.`), `${m}: ${svar.slice(0, 120)}`);
+    assert.match(svar, /npx @agent360\/browser-mcp@1\.35\.0 install/, 'raadet skal bruge serverens egen version');
+    assert.doesNotMatch(svar, /^Error: Unknown method/);
+  }
 });
 
 test('almindelige fejl roeres ikke', () => {
@@ -463,22 +530,26 @@ test('ingen advarsel ved én forbindelse, ved forskellige udvidelser, eller naar
 test('agenten faar advarslen i vaerktoejssvaret én gang pr. aendring', () => {
   const { connections, medForbindelsesNote } = byg();
   const svar = () => medForbindelsesNote({ content: [{ type: 'text', text: '{}' }] }).content.length;
-  forbind(connections, { id: 'a' });
+  // 1.35 (#188): forbindelserne er beviste (en 1.35-udvidelse). En gammel udvidelse faar sin egen advarsel i HVERT svar (parring-server.test).
+  const bevist = { tilstand: 'bevist' };
+  forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 1);
-  const to = forbind(connections, { id: 'a' });
+  const to = forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 2, 'advarslen kom ikke med i svaret');
   assert.equal(svar(), 1, 'samme advarsel gentages i hvert svar');
-  forbind(connections, { id: 'a' });
+  forbind(connections, { id: 'a', parring: bevist });
   assert.equal(svar(), 2, 'et nyt antal er en ny advarsel');
   to.ws.readyState = LUKKET;
-  forbind(connections, { id: 'b', state: LUKKET });
+  forbind(connections, { id: 'b', state: LUKKET, parring: bevist });
   assert.equal(svar(), 2, 'antallet aendrede sig fra 3 til 2, og det skal siges');
 });
 
 test('alle tre svarveje i vaerktoejskaldet gaar gennem medForbindelsesNote, og stderr faar den ogsaa', () => {
   // R63 (Astra): alle svar - ogsaa de tidlige (afvist upload, ukendt vaerktoej, browser_about) - gaar gennem én indpakning.
   // 1.32 (S5): indpakningen faar den bane kaldet gik til (en partition har sine egne noter); den er stadig den eneste vej ud.
-  assert.match(kilde, /mcpServer\.setRequestHandler\(CallToolRequestSchema, async \(request\) => \{\n  const kald = \{ bane: standardBane \};\n  return medForbindelsesNote\(await kaldVaerktoej\(request, kald\), kald\.bane\);\n\}\);/);
+  // 1.35 (browser_batch): indpakningen faar ogsaa klientens afbrydelsessignal (extra.signal) og lægger en opgivet batchs svar foran det
+  // naeste svar paa banen - men svaret gaar stadig ud ad præcis ÉN vej, medForbindelsesNote, og et trin i en batch gaar ikke gennem den.
+  assert.match(kilde, /mcpServer\.setRequestHandler\(CallToolRequestSchema, async \(request, extra\) => \{\n  const kald = \{ bane: standardBane, signal: extra\?\.signal \};\n  const svar = await kaldVaerktoej\(request, kald\);\n[\s\S]*?  return medForbindelsesNote\(svar, kald\.bane\);\n\}\);/);
   assert.equal((kilde.match(/setRequestHandler\(CallToolRequestSchema/g) || []).length, 1);
   assert.equal((kilde.match(/medForbindelsesNote\(/g) || []).length, 2, 'kun definitionen og indpakningen - ingen svarvej skal huske den selv');
   assert.match(udtraek('advarOmKonflikt'), /const profiler = [^;]*forbindelsesAdvarsel\(bane\);[\s\S]*process\.stderr\.write\(`\[MCP\] WARNING: \$\{profiler\}/);
@@ -520,4 +591,85 @@ test('valget ved foerste kommando siges i naeste svar - én gang', () => {
 test('stderr-advarslen nulstilles ved en lukning, naar der ikke laengere er dubletter', () => {
   const luk = kilde.slice(kilde.indexOf("afvisVentende('the extension disconnected');"), kilde.indexOf("afvisVentende('the extension disconnected');") + 700);
   assert.match(luk, /if \(!forbindelsesAdvarsel\(bane\)\) bane\.sidsteProfilAdvarsel = '';/);
+});
+
+// ── Chrome Web Store: spaerren er Chromes, overdragelsen er vores ────────────
+// MAALT 4/11 i Gustavs eget Chrome: paa butikkens sider OG paa udviklerkonsollen svarer Chrome
+// ordret «The extensions gallery cannot be scripted.» - og de fem ord loeb raat igennem til
+// agenten. Det kostede uger: i stedet for at overdrage siden byggede vi en hel ekstra Chrome-
+// profil med fejlfinder-port, som til sidst aabnede sine vinduer paa en SLUKKET skaerm.
+// Fejlen skal baere vejen videre: naviger her, overdrag siden til et skrivebords-vaerktoej, og
+// find vinduet paa fanegruppens navn, som staar i vinduestitlen.
+test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => {
+  const f = bygForklaring(null);
+  const svar = f('The extensions gallery cannot be scripted.');
+  assert.match(svar, /Chrome's own rule/, 'siger ikke at det er Chromes regel');
+  assert.match(svar, /not a permission you can grant/, 'agenten kan tro at brugeren kan give lov');
+  assert.match(svar, /browser_navigate, browser_list_tabs and browser_switch_tab/,
+    'siger ikke hvad der STADIG virker - saa opgiver agenten hele fanen');
+  assert.match(svar, /HAND OVER to a desktop-level tool/, 'overdragelsen mangler - det er hele pointen');
+  assert.match(svar, /"session" field that browser_list_tabs returns/,
+    'siger ikke hvordan det andet vaerktoej finder NETOP denne fane');
+  assert.match(svar, /Read again/, 'beder ikke agenten laese igen, mens Chrome bygger traeet (3-15 s, maalt 5/11)');
+  assert.doesNotMatch(svar, /to the front first/, 'beder stadig agenten tage skaermen - fejldiagnosen fra 4/11');
+  assert.match(svar, /hand the step to the person/, 'gaetter stadig koordinater i stedet for at give trinnet til personen');
+  // 7/12 (Gustav: «husk computermcp kan tage over hvor browsermcp ikke kan naa»): upload af en pakke i konsollen gik i staa,
+  // fordi raadet kun naevnte laesning og tryk. Filvaelgeren paa butikkens sider hoerer ogsaa til skrivebords-vaerktoejet.
+  assert.match(svar, /browser_upload_file and browser_drop_file cannot attach a file here either/, 'upload paa butikkens sider er ikke naevnt');
+  assert.match(svar, /exact path of the file/, 'siger ikke at personen skal have den praecise sti, naar vaerktoejet afviser');
+  assert.match(svar, /Do not build a second Chrome profile/,
+    'advarer ikke mod netop den omvej vi selv byggede i uger');
+});
+
+test('butiks-raadet kun ved Chromes egen fejl, og trin 1 lover ikke gruppenavnet (Codex F2/F3, 22/11)', () => {
+  const f = bygForklaring(null);
+  // F2: en lokal skrivefejl, hvis sti tilfaeldigvis rummer saetningen, er stadig en skrivefejl.
+  const sti = f("EACCES: permission denied, mkdir 'The extensions gallery cannot be scripted./screenshots'");
+  assert.doesNotMatch(sti, /HAND OVER/, 'en filsti med saetningen gav butiksraadet - substring-match er tilbage');
+  // Udvidelsens egen indpakning af debuggerAttach skal stadig genkendes.
+  const indpakket = f('Debugger attach failed after 3 attempts (tab 12). Last: The extensions gallery cannot be scripted.. If persistent: reload the tab');
+  assert.match(indpakket, /HAND OVER/, 'udvidelsens debugger-indpakning genkendes ikke laengere');
+  // X5 (30/11, MAALT i isoleret Chrome): execute_script saetter «The code was not run (nothing was sent): » foran indpakningen,
+  // og raadet udeblev. Det skal komme, og svaret skal stadig sige, at koden ikke koerte.
+  const ikkeKoert = f('The code was not run (nothing was sent): Debugger attach failed after 3 attempts (tab 12). Last: The extensions gallery cannot be scripted.. If persistent: reload the tab');
+  assert.match(ikkeKoert, /HAND OVER/, 'execute_script paa butikken faar ikke overdragelsen');
+  assert.match(ikkeKoert, /The code was not run \(nothing was sent\)/, 'svaret mister, at koden ikke koerte');
+  // Og kun den ene saetning skrælles: en anden fejl, der citerer spaerren, er stadig sin egen.
+  assert.doesNotMatch(f('The code was not run (nothing was sent): EACCES The extensions gallery cannot be scripted. here'), /HAND OVER/,
+    'en fremmed fejl med saetningen midt i gav butiksraadet');
+  // F3: en fane aabnet med eget_vindue har ingen gruppe, saa gruppenavnet alene finder ikke vinduet.
+  assert.match(f('The extensions gallery cannot be scripted.'), /the group label alone does not identify the window/,
+    'trin 1 lover stadig, at gruppenavnet udpeger vinduet');
+});
+
+test('raadet naevner konsollen, ikke kun butikken', () => {
+  // Spaerren daekker BEGGE domaener (maalt 4/11; indtil da stod konsollen som umaalt).
+  assert.match(bygForklaring(null)('The extensions gallery cannot be scripted.'),
+    /chrome\.google\.com\/webstore\/devconsole/, 'konsollen naevnes ikke, saa den fejl skal findes forfra');
+});
+
+// 3/12 (review N5): forklaringen skal laese versionen paa den bane, kaldet koerte paa (partition eller batch), ikke paa
+// standardbanen. En aeldre udvidelse paa en partition fik den raa fejl, naar standardbanens udvidelse var lige saa ny som serveren.
+function bygForklaringPaaBaner(versioner, server = '1.35.0') {
+  const a = kilde.indexOf('const ERSTATNINGER');
+  const i = kilde.indexOf('function forklarSkaevhed');
+  let d = 0, j = kilde.indexOf('{', i);
+  for (; j < kilde.length; j++) { if (kilde[j] === '{') d++; else if (kilde[j] === '}' && --d === 0) break; }
+  return new Function('activeConnection', 'PKG_VERSION', funktionsKilde('cmpVersion') + '\n' + kilde.slice(a, j + 1) + '; return forklarSkaevhed;')(
+    (bane) => ({ version: versioner[bane ?? 'standard'] }), server,
+  );
+}
+
+test('N5: en aeldre udvidelse paa kaldets egen bane faar forklaringen, ogsaa naar standardbanens er ny', () => {
+  const f = bygForklaringPaaBaner({ standard: '1.35.0', p1: '1.34.0' });
+  assert.match(f('Unknown method: network', 'p1'), /exists in this server, but not in your Chrome extension/,
+    'kaldet koerte paa en bane med 1.34.0, men forklaringen laeste standardbanens 1.35.0 og gav den raa fejl');
+  assert.equal(f('Unknown method: network', 'standard'), 'Error: Unknown method: network',
+    'standardbanens udvidelse er lige saa ny som serveren: en ukendt metode er en aegte fejl');
+  assert.equal(f('Unknown method: network'), 'Error: Unknown method: network', 'uden bane gaelder standardbanen');
+});
+
+test('N5: kaldets bane sendes med til forklaringen', () => {
+  assert.ok(kilde.includes('forklarSkaevhed(err.message, kald.bane)'),
+    'fejlsvaret i kaldVaerktoej giver ikke kaldets bane videre til forklarSkaevhed');
 });

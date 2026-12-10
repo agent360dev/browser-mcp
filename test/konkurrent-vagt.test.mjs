@@ -92,7 +92,7 @@ print(len(ms), len(gg), len(tom))
 });
 
 test('udgivelsen spaerres hvis vagten er roed', () => {
-  const sh = readFileSync(join(ROOT, 'runbrowsermcpupdate.sh'), 'utf8');
+  const sh = readFileSync(join(ROOT, '.internal/runbrowsermcpupdate.sh'), 'utf8');
   assert.match(sh, /konkurrent-vagt\.py/, 'udgivelses-scriptet koerer ikke vagten');
   assert.match(sh, /gate "konkurrent-vagt roed/,
     'vagten koeres men spaerrer ikke - en udgivelse er praecis naar paastandene sendes ud');

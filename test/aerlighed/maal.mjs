@@ -26,6 +26,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFileSync } from 'node:fs';
+import { ikkeParret, IKKE_PARRET_BESKED, EXIT_IKKE_PARRET } from '../flow/parring-chrome.mjs';
 
 const her = dirname(fileURLToPath(import.meta.url));
 // Proevefilen skrives friskt hver koersel, saa maalingen ikke afhaenger af noget paa disken.
@@ -174,6 +175,8 @@ async function maalEn(noegle, url) {
     const foer = d.foerNavigate ? await d.foerNavigate(k.kald) : null;
     const [nn, na] = d.navigate(url, foer);
     const nav = await k.kald('tools/call', { name: nn, arguments: na });
+    // #188: uparret er ikke en dom over vaerktoejet - serveren svarer pairing-needed, og maalingen er IKKE foretaget.
+    if (noegle === 'os' && ikkeParret(tekst(nav))) return { navn: d.navn, dom: 'IKKE-PARRET', note: IKKE_PARRET_BESKED('aerlighed') };
     if (nav?.error) return { navn: d.navn, dom: 'KOM-IKKE-I-GANG', note: 'navigate: ' + tekst(nav).slice(0, 120) };
 
     const handtag = d.forbered ? await d.forbered(k.kald, foer) : foer;
@@ -292,5 +295,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`MAALT-COMMIT: ${commit}`);
     console.log(`AERLIGHED-DOM: ${dom}`);
     if (dom !== '0 LOEGN') process.exitCode = 1;
+    if (osResultat?.dom === 'IKKE-PARRET') process.exitCode = EXIT_IKKE_PARRET;   // en egen kode: ikke en LOEGN, men heller ikke en maaling
   }
 }

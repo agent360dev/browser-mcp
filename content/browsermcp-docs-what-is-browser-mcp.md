@@ -1,12 +1,12 @@
 # What Is Browser MCP?
 
-**Browser MCP is an MCP (Model Context Protocol) server that hands the AI agent in an MCP client that runs local servers - Claude Code, Cursor, and others - the wheel of your real, already-logged-in Chrome browser, instead of spinning up a fresh, unauthenticated headless browser.** It runs as a Chrome extension paired with a local MCP server (package: `@agent360/browser-mcp`), exposes 41 tools over the protocol, and sends nothing to Agent360 - what your agent reads goes only to your own AI client, like anything else you show it.
+**Browser MCP is an MCP (Model Context Protocol) server that hands the AI agent in an MCP client that runs local servers - Claude Code, Cursor, and others - the wheel of your real, already-logged-in Chrome browser, instead of spinning up a fresh, unauthenticated headless browser.** It runs as a Chrome extension paired with a local MCP server (package: `@agent360/browser-mcp`), exposes 47 tools over the protocol, and sends nothing to Agent360 - what your agent reads goes only to your own AI client, like anything else you show it.
 
 That one distinction - *your* browser versus *a* browser - is the whole reason it exists. A headless tool like Playwright or Puppeteer starts a browser with no cookies, no session, and no identity. Browser MCP starts from the browser you were already signed into. The agent inherits your logins, your 2FA-trusted device, and your session state, so it can act on sites that have no API and no tolerance for bots.
 
 ## What is an MCP server?
 
-The Model Context Protocol (MCP) is an open standard, published by Anthropic, that defines how an AI model connects to external tools and data sources through a common interface - instead of every integration needing its own custom, one-off wiring. An **MCP server** is a program that implements that standard on the "tool" side: it exposes a set of callable functions (in Browser MCP's case, 41 of them - navigate, click, fill, screenshot, solve a CAPTCHA, and so on) that any MCP-compatible client can call over a shared, structured protocol.
+The Model Context Protocol (MCP) is an open standard, published by Anthropic, that defines how an AI model connects to external tools and data sources through a common interface - instead of every integration needing its own custom, one-off wiring. An **MCP server** is a program that implements that standard on the "tool" side: it exposes a set of callable functions (in Browser MCP's case, 47 of them - navigate, click, fill, screenshot, solve a CAPTCHA, and so on) that any MCP-compatible client can call over a shared, structured protocol.
 
 The full specification is maintained at [modelcontextprotocol.io](https://modelcontextprotocol.io). Browser MCP is one implementation of that spec, scoped specifically to browser control.
 
@@ -17,7 +17,7 @@ Browser MCP is an MCP server for **browser automation through your real Chrome p
 - A **Chrome extension** (Manifest V3), which holds the tab groups, reads cookies/localStorage, and executes actions through Chrome's own APIs (including Chrome's `debugger` API / DevTools Protocol, so it can read, screenshot and run scripts in a tab you are not looking at. Mouse and keyboard are the exception: Chrome does not deliver those to a tab that is not the visible one in its window, and the tools say so rather than pretend).
 - A **local MCP server** (`npx @agent360/browser-mcp`) that your MCP client talks to over stdio, and that bridges to the extension over a local WebSocket connection (ports 9876-9895, one per concurrent session).
 
-An AI agent connected to it can navigate pages, read and fill forms, click by CSS or by visible text, take screenshots, run JavaScript in page context, manage tabs and iframes, read cookies and localStorage, make CORS-free fetch calls from the extension, wait for a specific network call to finish, try a reCAPTCHA checkbox or image grid, open a known provider's API page and get instructions for finding the token there (nine providers such as Stripe, HubSpot and Slack; for any other the agent navigates and reads the page itself), and hand control back to you mid-task for anything that needs a human (2FA code, a password, a judgment call). The full list of the 41 tools, grouped by category, is in the [tools reference](/docs/tools).
+An AI agent connected to it can navigate pages, read and fill forms, click by CSS or by visible text, take screenshots, run JavaScript in page context, manage tabs and iframes, read cookies and localStorage, make CORS-free fetch calls from the extension, wait for a specific network call to finish, capture a tab's requests and read the responses, save a page as a PDF, record the tab as a video, show a page the way a phone or tablet sees it, run several steps in one call, try a reCAPTCHA checkbox or image grid, open a known provider's API page and get instructions for finding the token there (nine providers such as Stripe, HubSpot and Slack; for any other the agent navigates and reads the page itself), and hand control back to you mid-task for anything that needs a human (2FA code, a password, a judgment call). From 1.35 the extension's popup also has a **Stop all agents** button. The full list of the 47 tools, grouped by category, is in the [tools reference](/docs/tools).
 
 ## How does Browser MCP work, mechanically?
 
@@ -26,7 +26,7 @@ An AI agent connected to it can navigate pages, read and fill forms, click by CS
 3. The Chrome extension's offscreen document polls that port range every ~2 seconds and opens a WebSocket connection once it finds a live server.
 4. From then on, tool calls flow: **your AI client → MCP server → Chrome extension → Chrome's extension/debugger APIs → the page.**
 5. Each conversation gets its own color-coded Chrome tab group and can only see and act on tabs it opened - so several agent sessions can run against the same Chrome instance without stepping on each other (up to 20 concurrent sessions).
-6. The server process exits on its own when the client disconnects (stdin-close detection) or after a 4-hour idle timeout - there's no daemon left running in the background.
+6. The server process exits on its own when the client disconnects (stdin-close detection) or after 4 hours without a browser call (the default; from 1.35, `BROWSER_MCP_IDLE_TIMEOUT_HOURS` sets a longer limit, or `0` turns that exit off) - there's no daemon left running in the background.
 
 ## What it looks like in practice
 
@@ -73,7 +73,7 @@ Browser MCP is MIT-licensed, free, and runs on your own machine. There is no clo
 
 In two parts, because it *is* two parts.
 
-**1. The Chrome extension** - one click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) (auto-updating, no Developer mode). Or run `npx @agent360/browser-mcp install` to drop the files in `~/.browser-mcp/extension/` and load them via `chrome://extensions` → Developer mode → Load unpacked.
+**1. The Chrome extension** - one click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) (no Developer mode; [updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated)). Or run `npx @agent360/browser-mcp install` to drop the files in `~/.browser-mcp/extension/` and load them via `chrome://extensions` → Developer mode → Load unpacked.
 
 **2. The MCP server** - registered with your client. Claude Code:
 
@@ -99,4 +99,4 @@ Not for testing your own app in a clean environment - that's still Playwright's 
 MCP clients that run local servers: Claude Code, Cursor, VS Code in agent mode, and others that implement the [Model Context Protocol](https://modelcontextprotocol.io) client side.
 
 **How many tools does it expose?**
-40, spanning navigation, page content, interaction (click/fill/select/date-pickers), tabs and iframes, cookies and storage, network waiting, CAPTCHA assistance, and human-in-the-loop handoff. Full reference: [/docs/tools](/docs/tools).
+47 tools, spanning navigation, page content, interaction (click/fill/select/date-pickers), tabs and iframes, cookies and storage, network waiting and capture, PDF, recording, device emulation, several steps in one call, CAPTCHA assistance, and human-in-the-loop handoff. Full reference: [/docs/tools](/docs/tools).

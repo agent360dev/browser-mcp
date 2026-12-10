@@ -4,6 +4,260 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
+## 1.35.0 (2026-12-10)
+
+**Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
+server knows, and the server proves it back, before the server sends it a single command; a program that merely answers on a port in
+9876-9895 no longer gets one. The first time, the agent's answer is `pairing-needed` with a code (12 characters, good for 10 minutes
+and once; asking again gives the same code) that the user pastes in the extension; after that every connection is a challenge and a
+reply with the port in the proof, and the keys live in `~/.browser-mcp/pairing` (one file per Chrome profile, `0600`, never uploaded
+or overwritten by the agent). An extension that cannot pair yet is still served, with a warning in every answer, until the machine has
+completed one pairing. The shared protocol is `extension/parring-protokol.js` (WebCrypto only).
+
+**Pairing: the extension side and the popup (#188, part 2b).** The extension now checks the server the same way: its first message holds
+only the installation id and a random number, and it sends the profile name, version and code fingerprint only after the server has proved the
+key, so a program that merely answers on a port gets nothing more and is answered `server-too-old` if it sends commands. A server that claims to be one it holds a
+key for, and cannot prove it, is closed and named in the popup once per port (the scanner leaves that port alone for 30 seconds). The
+key is kept in the extension's own IndexedDB as a key that cannot be read out, and is saved only after the server's receipt is checked.
+The popup has a field for the code (it goes through the background to the bridge page, and only popup.html is taken as its source), says
+why a pairing failed (also when Chrome cannot read or save the key), warns when an extension that is already paired is asked to pair again
+(the time of the last proof survives Remove), never pairs a server it already holds a key for (and never advises Remove while that server is
+connected), and lists the paired servers with Remove. As soon as nothing waits for a code, the status line at the top shows the
+connection again, without reopening the popup. While a program waits for a code and no connection is proved, the toolbar icon shows PAIR (the Stop all agents mark comes first). The icon's number and the
+release of a session count only proved connections, and the code fingerprint now also covers `parring-protokol.js`.
+
+**The extension only takes commands from its own bridge page, and Browser MCP's own folder is off limits (#188).** The 1.34 work below
+stops the agent from opening or running code on Browser MCP's own pages. Two more things from the same report: the extension runs a command
+only when it comes from its own bridge page (`offscreen.html`), never from a tab or another extension page, and that page takes
+pings, disconnects and profile changes only from the extension itself. And `browser_upload_file`, `browser_drop_file`,
+`browser_screenshot`, `browser_pdf` and `browser_recording` never read or write anything under `~/.browser-mcp`, where Browser MCP keeps its own files,
+even when the working directory is your home folder.
+
+**`browser_batch`: several steps in one call.** An agent that fills a form and submits it made one round trip per field. `steps` is a list of up to 25 `{ tool, args }`, each a browser_ tool with its own arguments, and each runs exactly as that tool
+called alone, on the same lane and with the same safeguards (Stop all agents, the dialog guard, the file path rules, each tool's
+deadline). The whole list is checked before anything is sent: an unknown or excluded tool, arguments that do not fit the tool,
+a path outside the working directory, more than 2 screenshots or a step that cannot fit `budget_ms` (default 50 s), and nothing
+runs. It stops at the first failure (an error, a dialog, a CAPTCHA, a field that does not show the value, a field the page's own
+state has not heard: `framework_did_not_hear`) and says which steps ran and which did not; a stopping step that answered
+`sent: false` never reached the page and is counted as not run. After an uncertain step (`maybe_landed`, `unknown`, `unverified`,
+`cleared_by_page`) only reading steps still run, and it stops before the next action. While a batch runs, other calls on its lane
+answer `lane-busy`, and a batch answers `lane-busy` while a single call is still running on its lane. The values you fill in
+are not repeated in the step lines, and a stopping step's answer (and the note kept when the client cancels) hides them: the
+fields `value`, `actual` and `expected` of the tools that write (fill, select_option, set_combobox, set_date, set_local_storage,
+set_cookies, the text of handle_dialog) are replaced by a marker, and so is a sent text of 3 or more characters in the answer's
+free text (`note`, `hint`, `message`) when it stands as a whole word. Error codes such as `paused-by-user` and the fields `url`,
+`selector` and `title` are never changed. A page you read can still show the values. If the client cancels a long batch, the note
+kept for the next answer leaves out the page text of the oldest reading steps first when it is over 80000 characters; the step
+lines, the closing lines and the stopping step's answer stay.
+`browser_ask_user`, `browser_solve_captcha`, `browser_partition`, `browser_extract_token`, `browser_about`,
+`browser_provide_feedback`, `browser_recording` and `browser_batch` itself cannot be steps, nor can `browser_handle_dialog` with
+`wait: true`. It needs the 1.35 extension, which says so when it
+connects; with an older one the answer is `batch-not-supported` and nothing runs. With `browser_recording`, `browser_emulate`,
+`browser_pdf` and `browser_network` below, that makes 47 tools.
+
+**`browser_recording`: record the session's tab as a video file (#133).** `action: "start"` records the tab that is the
+session's active tab at that moment, and only that tab, as an MP4 file (H.264, no sound) at `path`; `"stop"` finishes the file
+and `"status"` shows how far it has come. Chrome is not brought forward, and the user's own tabs are never recorded. `path`
+follows the same rules as `browser_pdf` and is checked before anything is sent: it ends in `.mp4`, stays inside the working
+directory (also through links), and an existing file is replaced only with `overwrite: true`. `max_fps` (default 2, at most 2),
+`max_width` (default 1280, at most 1280) and `max_duration_s` (default 600, at most 3600) set the limits. The file is written in
+pieces while the recording runs, so it stays playable if the recording ends early. The answer holds only numbers and the path,
+never pictures. While `browser_ask_user` waits for the user in the recorded tab, no frames are taken. The recording ends on stop,
+at `max_duration_s`, at 500 MB, when the tab closes, when the debugger is detached, when the connection to the extension ends,
+when the user clicks Stop all agents, when the extension updates, or when the disk is full; stop and status give the reason. One
+recording runs at a time. While it records, the tab group's name and the extension icon show REC, and Chrome shows a notification. It needs the 1.35 extension; with an older one the answer is `extension-too-old-for-recording`.
+
+**`browser_emulate`: see the page the way a phone sees it (#132).** Wished for by
+[@arasmileska](https://github.com/arasmileska). There was no way to look at a page at phone width: the extension cannot make
+the window narrower than Chrome allows, and a script in the page cannot reach DevTools' emulation. The tool sets Chrome's own
+overrides on the session's tab: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme.
+`preset: "phone"` is 390x844 at 3x with mobile and touch, `"tablet"` is 820x1180, `"desktop"` is 1280x800, or pass `width`
+and `height`. One call replaces the tab's whole emulation and the answer shows what is active, as does `browser_list_tabs`;
+`reset: true` clears it. Only the session's own tab is touched, never the user's tabs. It ends when the tab closes, when the
+chat's connection ends, and when the user presses "Stop all agents"; if Chrome detaches the debugger in between, it is put
+back by the next tool that uses the debugger on the tab.
+
+**`browser_pdf`: save the page as a PDF file.** The way Chrome's Print → Save as PDF does, without the dialog and without
+bringing Chrome forward; unlike the dialog's defaults there are no headers or footers, and backgrounds are printed. `path`
+is required and ends in `.pdf`; `format` (A4, Letter, Legal, A3), `landscape`, `scale`, `page_ranges`, `print_background` and
+`prefer_css_page_size` are optional. The file is written by the server under the same rules as a screenshot path: only inside
+the working directory (also through links), an existing file is replaced only with `overwrite: true`, and something that is
+not a regular file is never written to. The path is checked before Chrome makes the PDF and again right before the write, and
+only data that begins and ends as a PDF is written. The page is laid out for print, so it can look different from the screen.
+
+**One button stops every agent: "Stop all agents" in the extension popup.** While it is set, the extension answers every
+command from every agent in this Chrome profile with `paused-by-user` (`sent: false`) and sends nothing to the browser: no
+navigation, no click, no script, no screenshot, and no session is taken over. What an agent set up beforehand ends too: an
+armed `browser_handle_dialog` no longer answers a dialog, a `browser_network` capture stops, and a waiting `browser_ask_user`
+question is withdrawn. A long `browser_extract_list` stops at its next round with the rows it had; a short step that was
+already running may still finish. It holds across a restart of the extension, the extension's badge in the toolbar shows `II`, and only you end
+it, with **Resume agents**. If the extension cannot read whether you stopped, it does not run the command
+(`stop-state-unreadable`). The agent is told not to retry or work around it, and to carry on only after you resume.
+
+**`browser_network`: see what the page asked for, and what came back (#134).** Wished for by
+[@arasmileska](https://github.com/arasmileska). When a click or a save "does nothing", the reason is usually in a response that
+never reaches the page - a 4xx with an error message, a validation error in JSON. `action: "start"` captures the active tab's
+requests, `"read"` lists them (method, URL, status, type, size, time, failed) with filters (`url_contains`, `method`, `status`
+as a code, a comparison, a class or `"failed"`, `resource_type`, `since_id`, `limit`) and returns the response bodies of up to
+five chosen requests, and `"stop"` ends it. The capture holds the newest 500 requests and follows the tab across page loads;
+requests made by frames from another site and by workers may not be captured. Request bodies are not captured: that is where
+passwords travel. URLs and headers are redacted when a request is captured, so nothing raw is kept, and a response body is
+redacted before it is cut: `Authorization`, `Cookie`, `Set-Cookie` and other secret-looking headers, token-like parameters
+and keys - also inside `Location` and `Referer`, and in a URL inside a body - a value that repeats a secret-named field, and
+values shaped like a JWT, a Bearer token or a well-known API key show as `REDACTED`. In an error response a message under
+such a name stays readable when it stands in a list or under `error`, `errors` or `detail` (`"password": ["is too short"]`), or
+when it names the field itself (`"password": "Password fields didn't match."`). A JSON body with nothing to redact comes back as
+it was sent. The rules go by name and shape, so a secret under another name
+is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by
+accident, not a wall: `browser_get_cookies`, `browser_get_local_storage` and `browser_execute_script` return what they are
+asked for. **Changed:** `browser_wait_for_network` now redacts the URL and the body it returns by the same rules, and no longer
+returns a binary body or one over 400,000 characters; before, a token in the response it waited for came back as it was. A
+capture belongs to the chat that started it; a chat can hold two at a time and each of its partitions two more, and a capture ends with the chat's connection or
+when it has not been read for 10 minutes.
+
+**`browser_drop_file` and `browser_upload_file` take text selectors (#131).** Thanks to
+[@arasmileska](https://github.com/arasmileska), who found it retesting 1.33.0 on Windows. With `text=Add photo` or
+`button:text(Add photo)` the call failed with only `Error: Uncaught`: both tools put the selector straight into
+`document.querySelector`, which throws on a text selector, and the message was lost on the way back. A text selector now finds
+its target the way `browser_click` does. A text target that is not on the page answers `trigger-not-found` with the selector, and
+an invalid CSS selector answers `invalid-selector`, like the other tools.
+**A session's tabs can stay open when the connection ends (#95).** A client that stops the MCP server between replies -
+LM Studio does - ended a session on every reply, and the extension closed that session's tabs a moment later, because an
+unexpected disconnect is exactly the path that must close them (a chat that is gone may not leave tabs behind in a coloured
+group with no owner). `BROWSER_MCP_KEEP_TABS=1` sends that disconnect down the voluntary-release path that already exists:
+the tabs stay, the session is kept, and the next start adopts it (same client pid). Off by default, and never on for a
+partition, which greets with no pid and could never adopt the tabs back. The client is the process that started the
+server, also through `npx` (which puts a new `npm exec` process in between on every start) on macOS and Linux; on Windows
+through `npx` the client cannot be found, so the switch is off for that server and it says so on stderr. Another program or a partition that gets the port in
+between gets a session of its own; the kept tabs wait for their own client. Chats inside the same client share them - MCP
+gives the server no chat id. Recognising the client through `npx` also lets a chat whose server restarts find its own tabs
+again without the switch (not on Windows through `npx`), which until now worked only when the server was started with
+`node` directly.
+
+**A background-tab click that may have worked is no longer answered as a failure (#88).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on a real form and reproduced the double submit. In a tab that is
+not in front, `browser_click` falls back to a script click and judges it in the same instant as the click, so a page that
+reacts a moment later (a form that starts a request, a framework that renders after the event) looked unchanged. The answer
+was `ok: false` with an error saying to try again, and clicking again sent the form twice. Now that click answers like the
+fallback for a blocked debugger: `ok: true`, `landed: null`, `maybe_landed: true` and no `error`, with a note that it is
+unknown whether it worked, to check the page before clicking again, and to call `browser_switch_tab` and click once more only
+if nothing happened. A page that ignores script clicks gets the same answer, where it got `ok: false`. A click whose effect is
+seen at once is unchanged.
+
+**`browser_ask_user`: Done can be clicked while the page has a modal open (#83).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on Yahoo's app-password page and measured why. A page could shut
+the card out without touching it: a dialog that marks the rest of the page inert (Yahoo's Ariakit dialog marked the card
+too), a native `<dialog>` opened with `showModal()`, or a page popover in the top layer, which no z-index covers. Done could
+not be clicked, and the call ran to its timeout. Now the card is in the top layer and is raised again when the page opens or
+closes a dialog or a popover, moves inside the page's open modal dialog while it is open, and takes `inert`, `aria-hidden`
+and a changed style off itself. A page that keeps making the card inert, or keeps opening and closing dialogs or opening
+popovers, more than 20 times in 2 seconds ends the question with `removed_by_page`, as a page that keeps removing the card
+already did. A `<details>` that opens or closes, and a popover that closes (a tooltip after a hover), do not count: they
+cannot cover the card. Known limit: a page that stops every click on `window` before it reaches the card still swallows the click on Done.
+
+**`text=` and `tag:text()`: a no-break space, a tab or a double space counts as one space (#84).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who measured it on login.yahoo.com. Sites put a no-break space between the
+last two words of a label so the last word never wraps alone. It looks like a space, and `text=Create app password` answered
+"Element not found" with the button on screen. Now any run of whitespace counts as one space, in the page's text and in the
+selector, for every tool that takes a text selector and in `browser_wait`, which has its own matcher since 1.33. In a
+partial match a line break still separates: a phrase that only exists across a line break between two blocks of the page
+is not matched, so it cannot become a confident click on the box around both. A label broken over two lines in the page's
+source is found when it is an element's whole text (the exact match), by a click and by `browser_wait` alike.
+
+**A selector that is not valid CSS is answered as `invalid-selector` (#85).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who met it on login.yahoo.com. Agents mix `text=` into a comma-separated CSS
+list (`input[name="appName"], text=App name`), which is neither CSS nor a text selector. `browser_fill` answered a bare
+`null`; `browser_click`, `browser_hover`, `browser_double_click`, `browser_right_click` and `browser_scroll` answered
+"Element not found"; `browser_set_date` answered "Uncaught"; and `browser_wait` waited out its timeout. Now each answers
+`ok: false` with `error: "invalid-selector"`, the browser's message in `detail`, and a note that `text=` and
+`tag:text(...)` work only as the whole selector; `browser_wait` also says `found: false`, at once. Validity is checked only
+after a lookup found nothing, and in the extension's own isolated world: it needs no debugger, and the page cannot change
+the message. When `browser_fill`'s fallback comes back with no result at all, the answer is `ok: false` instead of `null`.
+
+**`text=` and `tag:text()` no longer match the page's source (#87).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who found it on nextjs.org. The text inside `<script>`, `<style>`,
+`<noscript>`, `<template>` and the page's `<title>` counted as text on the page. A label that was only in an inline script
+(Next.js ships its page data there) was "found" in the script, and `browser_click` answered "Element found but not visible
+(0x0)" with `tag: "SCRIPT"`, which sends an agent after an element that does not exist. Now those elements are no
+candidates and their text does not count in the elements around them - the rule `browser_wait` follows since 1.33 - so the
+answer is "Element not found". The `<title>` inside an SVG still counts, as in `browser_wait`.
+
+**`browser_set_group_label`: the agent names its tab group (#91).** With several agents working, every group said `Claude 1`,
+`Claude 2`, and no tool could change it; a rename in Chrome lasted only until the extension made a new group for the session,
+which it named `Claude N` again. The new tool sets the group's title, up to 30 characters (format and control characters
+removed), and optionally its colour; the name is saved and kept on restore once the session has a tab, a name like another
+session's `Claude N` is refused, and an empty name gives `Claude N` and its colour back. The popup now escapes session names
+and tab addresses. Default names are still rebuilt from the session number, as since 22/8.
+
+**`browser_get_new_tab` returns the tab your click opened (#89).** It looked up the most recent tab anywhere in Chrome, with
+no link to the agent's input. When a page opened its tab a moment after the click, the agent got an older tab with fields that
+looked like success, or "Tab no longer exists" if that older tab had closed. Now only a tab that one of the session's own tabs
+opened since its last click, key press, script or list choice counts. If none has opened yet, the call waits up to `wait_ms`
+(default 3 s, at most 10 s) and answers `no-new-tab-yet`, listing the session's earlier new tabs in `earlier_new_tabs`;
+`tab_id` takes one of them. A new tab the user opens with Ctrl/Cmd+T, a tab from the user's own tabs, or another session's -
+also one left on a port another chat used before - is never an answer, so there is no `not-ours` answer naming someone else's
+tab any more. Thanks to [@arasmileska](https://github.com/arasmileska) for the report and the direction of the fix.
+
+**The 4-hour idle exit is a setting: `BROWSER_MCP_IDLE_TIMEOUT_HOURS` (#99).** Thanks to
+[@a0972199950](https://github.com/a0972199950), who read the code, measured that most of their disconnects were this timer,
+and proposed the setting. The server exits on its own after 4 hours without a browser call, and a chat left running overnight
+came back with no browser tools until someone typed `/mcp`. Unset, the limit is still 4 hours. A number sets the hours (`24`;
+`12.5` works too), and `0` turns the idle exit off: the server then leaves only when the chat that owns it does (its stdin
+closes, or a process in its parent chain exits; on Windows only the nearest parent is watched). Anything under 2 hours, or
+anything that is not a plain number (`24h`, `-1`, `0x0`), is refused with a line on stderr, and the default is used, so a typo
+never turns the exit off or makes it short. The port is still released when the last tab closes.
+
+**Without a profile set, the server no longer picks one of several named Chrome profiles (#58).** Thanks to
+[@joseph-lewis](https://github.com/joseph-lewis), who ran three named profiles side by side and asked for this. Up to 1.33, a
+chat without `BROWSER_MCP_PROFILE` and with several installations connected ran its first command in the one the server
+picked, and a note in the answer said which afterwards. Now, when more than one connected installation has a name, that call
+answers `profile-not-chosen` with the names in `profiles` and the installations in `connected`, sends nothing and chooses
+nothing, so a chat never acts in a profile it did not choose. The same holds for every call that would choose, also the one
+after `profile-disconnected`. The answer says how to choose: set `BROWSER_MCP_PROFILE` and restart the client, or open a
+partition with `browser_partition` and `profile`. `browser_provide_feedback` reports it with verdict `conflict`. With one
+installation, or none named, nothing changes, and a chat that already drives an installation keeps it when another named one
+connects later. With exactly one named and one or more unnamed, the server also still chooses as in 1.33 (the newest
+version, then the one that connected last), and that can be an unnamed one; the README's table says so, and naming every
+profile gives `profile-not-chosen` instead. A partition without `profile` (`browser_partition` with `action: "new"`) and
+without `BROWSER_MCP_PROFILE` now drives the installation the chat already drives, so a sub-agent no longer lands in another
+Chrome profile than the agent that started it (up to 1.33 it chose by itself, and with two profiles it could pick the other
+account). If that installation does not connect to the partition's port, `new` answers `profile-not-connected` with
+`follows` and `partition_created: false`; if it goes away later, the partition answers `profile-disconnected` and waits for
+it instead of choosing anew. When the chat drives no installation yet, the partition follows the rule above: with more than
+one named installation connected, it answers `profile-not-chosen` with `partition_created: false`, and no partition is
+created. In a partition without `profile`, the note after `profile-disconnected` says so too, instead of promising a new
+choice.
+
+**On a Chrome Web Store page the error hands the step over instead of only refusing.** Chrome lets no extension script the
+store or its developer console, and the agent used to get Chrome's five words "The extensions gallery cannot be scripted." raw.
+The answer now says what still works from here (`browser_navigate`, `browser_list_tabs`, `browser_switch_tab`), that a
+desktop-level tool such as Computer MCP is not an extension and can take the page over, how it finds the right window, and that
+uploading a file there (a new package, a store image) also goes through that tool and the operating system's file dialog.
+
+**For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
+server works with the 1.33 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
+this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably
+serves that extension byte for byte, and only after the full browser test passed with the new server against that store extension on
+the same commit. The store submission is still a person's press in the console.
+
+### Also in 1.35.0: the 1.34 work (prepared as 1.34.0, never released on its own)
+
+**The agent can no longer open or run code on Browser MCP's own pages (#188).** An extension page has the extension's own rights,
+so code the agent ran there could list every tab and read every cookie, also for a page that had talked the agent into it.
+`browser_navigate` let this through: a relative address such as `popup.html` is resolved by Chrome to the extension's own page.
+Now `browser_navigate` takes only an absolute address (a relative one answers `relative-url`) and refuses every `chrome-extension:`
+address, whatever the host, letter case or number of slashes (`own-extension-page`). Every tool that attaches the debugger or
+injects code in a tab first reads both the tab's address and its pending address, and refuses a tab that shows an extension page.
+
+**Install pending store updates when idle.** When Chrome reports a downloaded extension update, the extension reloads
+itself once no command is running and 30 seconds have passed since the last command finished, without restarting Chrome.
+The pending update is remembered across service-worker suspensions, and the heartbeat retries it.
+
+**A clear answer when the extension's background part does not answer.** When Chrome says «Could not establish connection.
+Receiving end does not exist.», the command never reached the extension's service worker and was not run. The bridge now
+tries once more after half a second, and if that fails too, the agent is told that the command was not run and to reload the
+extension in chrome://extensions or restart Chrome, instead of only Chrome's own words. Other errors pass through unchanged.
+
 ## 1.33.0 (2026-11-27)
 
 Most of the 1.33 work in this first part answers a private report (thank you), checked item by item and reviewed in several rounds. The 1.32 work, never released on its own, follows below.

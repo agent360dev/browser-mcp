@@ -13,7 +13,7 @@
 1. **Remove the Chrome extension.** Open `chrome://extensions`, find Browser MCP, and click **Remove**. If you loaded it unpacked, delete the extension folder too.
 2. **Remove the MCP server from your client.** Delete the `browser-mcp` entry from your MCP config (e.g. `claude mcp remove browser-mcp`, or delete the block from your Cursor/VS Code/Codex config). If you installed globally, `npm uninstall -g @agent360/browser-mcp`.
 
-Then delete `~/.browser-mcp/` too: it holds a local log of problems your agent reported and, for an unpacked install, the extension files. There is no uninstaller to run, no account to close, and no data of yours on any server to delete.
+Then delete `~/.browser-mcp/` too: it holds a local log of problems your agent reported, the pairing keys (from 1.35) and, for an unpacked install, the extension files. There is no uninstaller to run, no account to close, and no data of yours on any server to delete.
 
 ## Checking it is really gone
 

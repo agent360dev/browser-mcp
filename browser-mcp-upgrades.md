@@ -1,6 +1,6 @@
 # Browser-MCP - Upgrades & Reliability Issues
 
-**Author:** Real-world Claude Code session 2026-05-19
+**Author:** Real-world Claude Code session 2026-05-19. Historiske observationer og forslag fra sessionerne dateret i dokumentet; genindlæsning og Chrome-genstart her er fejlfinding fra de sessioner, ikke generelle krav til butiksopdateringer i 1.34.
 **Context:** 6+ timer continuous use across Railway, Sentry, win.forbrugeragenten.dk, localhost dev-servers, Expo, admin UIs
 **Severity:** Workflow-blocking - forces fallback to "user clicks manually" pattern
 
@@ -667,7 +667,7 @@ fuld Chrome-genstart rydder tilstanden.
 
 **Forslag til README/onboarding:** gør recovery-trinnet til én linje øverst i fejlbeskeden -
 *"Quit Chrome helt (⌘Q) og åbn igen. Extension-reload er ikke nok."* Fejlbeskeden nævner
-i dag reload før Chrome-genstart, hvilket sender folk på den forkerte kur først.
+i sessionen 2026-08-10 reload før Chrome-genstart, hvilket sender folk på den forkerte kur først.
 
 ## Prioritering fra denne session
 

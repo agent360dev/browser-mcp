@@ -2,7 +2,7 @@
 
 # Browser MCP vs Playwright MCP
 
-*Suggested URL: `/compare/playwright-mcp` · Suggested title tag: "Browser MCP vs Playwright MCP (2026): Which One Can Ask You For The Code?" · Suggested meta description: "An honest comparison, corrected September 2026: Playwright MCP wins CI, scale and tool breadth, and it now drives your logged-in Chrome too. One difference is left, and it is measured." · Last verified: September 19, 2026*
+*Suggested URL: `/compare/playwright-mcp` · Suggested title tag: "Playwright MCP vs Browser MCP: signed-in Chrome or CI" · Suggested meta description: "Playwright MCP vs Browser MCP: Playwright wins CI and reproducibility. Browser MCP asks you for a 2FA code in the Chrome you are already signed into." · Last verified: September 19, 2026*
 
 ---
 
@@ -22,7 +22,7 @@ One difference is left, and it is the only one we will defend: **their 72 tools 
 | Logged-in state | A dedicated profile by default (persistent, or in-memory with `--isolated`), so not your logins; your own session in extension mode | Inherited (cookies, 2FA, extensions) |
 | CI / headless | Yes - core use case | No |
 | Parallel instances | Yes, and several clients share one browser in extension mode (one tab group each) | One browser, 20 concurrent sessions, one tab group each |
-| Tools | 72 documented (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | 41, including `browser_ask_user` for a 2FA code or a CAPTCHA mid-run |
+| Tools | 72 documented (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | 47 tools, including `browser_ask_user` for a 2FA code or a CAPTCHA mid-run |
 | Install | `npx @playwright/mcp` | Chrome extension + `claude mcp add` (two parts) |
 | Scale signal | 11,320,236 npm downloads, 15-21 Nov 2026 | 623 npm downloads, 15-21 Nov 2026 |
 | Maintenance (measured 2026-11-22) | Last commit on main 2026-11-18 · v0.0.86 (2026-11-18) | Last commit on main 2026-11-17 · v1.31.0 (2026-10-29) |

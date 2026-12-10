@@ -10,7 +10,7 @@
 
 ## The whole thing, in four steps
 
-**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); Chrome keeps it updated. No store? The unpacked install is further down.
+**1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); [Updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). No store? The unpacked install is further down.
 
 **2 - Add the MCP server to Codex.** Paste this in a terminal. Required - the extension does nothing on its own:
 
@@ -18,11 +18,13 @@
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-**3 - Restart your Codex session.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then; nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Restart your Codex session.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to Codex:
 
 > Open example.com and take a screenshot.
+
+The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#now-what-things-to-actually-say)
 
@@ -53,7 +55,7 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 **Recommended - Chrome Web Store (auto-updates, zero config):**
 
 1. [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
-2. Done. Chrome updates it in the background on its own.
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
 
@@ -63,7 +65,7 @@ The MCP server needs a companion Chrome extension to actually drive the browser 
 4. Click **Load unpacked** (top left) and select the unzipped folder
 5. The Agent360 Browser MCP icon appears in your toolbar
 
-With the manual route, Chrome won't auto-update the extension - re-download the zip and click **↻ reload** on `chrome://extensions` when you want the latest version.
+With the manual zip route, Chrome does not fetch store updates. Download a new zip, extract it into the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`.
 
 ### Step 3: Restart Codex and verify
 
@@ -81,7 +83,7 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 
 > Open example.com and take a screenshot.
 
-If you get an image back instead of *"I don't have browser access"*, both halves are talking. Then:
+If you get an image back instead of *"I don't have browser access"*, both halves are talking. The first time with extension 1.35 or newer, a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again. Then:
 
 > Open Gmail and tell me who sent my last 3 emails.
 
@@ -105,14 +107,14 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 This is what a fresh headless browser without your login can't do: Codex hits a login wall, reads the one-time code out of your own logged-in Gmail, and continues the sign-in - because it's driving *your* browser, not a fresh anonymous one. There is no email API to set up. Use it to operate platforms with no API, QA your own web app end-to-end against real auth, or work dashboards at human pace with you approving the sensitive steps.
 
-### 41 tools, no server-side moving parts
+### 47 tools, no server-side moving parts
 
 | Category | What it gives your agent |
 |---|---|
 | **Navigation & content** | `browser_navigate`, `browser_get_page_content`, `browser_screenshot`, `browser_execute_script`, `browser_extract_list` |
-| **Interaction** | `browser_click`, `browser_double_click`, `browser_right_click`, `browser_click_xy`, `browser_fill`, `browser_select_option`, `browser_set_combobox`, `browser_set_date`, `browser_dismiss_overlays`, `browser_hover`, `browser_scroll`, `browser_press_key`, `browser_wait`, `browser_handle_dialog` |
-| **Tabs & frames** | `browser_list_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_get_new_tab` (for OAuth popups), `browser_list_frames` / `browser_select_frame` |
-| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch` (bypasses CORS from the extension), `browser_wait_for_network`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
+| **Interaction** | `browser_click`, `browser_double_click`, `browser_right_click`, `browser_click_xy`, `browser_fill`, `browser_select_option`, `browser_set_combobox`, `browser_set_date`, `browser_dismiss_overlays`, `browser_hover`, `browser_scroll`, `browser_press_key`, `browser_wait`, `browser_handle_dialog`, `browser_batch` |
+| **Tabs & frames** | `browser_list_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_get_new_tab` (for OAuth popups), `browser_set_group_label`, `browser_list_frames` / `browser_select_frame` |
+| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch` (bypasses CORS from the extension), `browser_wait_for_network`, `browser_network`, `browser_pdf`, `browser_recording`, `browser_emulate`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
 | **CAPTCHA assistance** | `browser_solve_captcha` - detects reCAPTCHA v2/v3, hCaptcha, Turnstile and FunCaptcha; the agent can try the reCAPTCHA checkbox, click reCAPTCHA grid cells it chooses, or ask you to solve it with `browser_ask_user`, one step per call. No third-party solving service |
 | **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for a 2FA code, right inside the page |
 | **Meta & recovery** | `browser_about` - version and links to report a bug or wish · `browser_provide_feedback` - checks the install and drafts an issue · `browser_reattach_debugger` - recovery when actions start timing out |
@@ -144,7 +146,7 @@ Three steps the agent takes one call at a time: (1) `browser_solve_captcha` dete
 Yes - MIT-licensed, open source, no paywall, no account, no API key. Built by [Agent360](https://agent360.dk) as part of its developer-tools work.
 
 **How do I remove it?**
-`codex mcp remove browser-mcp` drops the entry from `config.toml`, then remove the extension from `chrome://extensions`. There's no global npm install to clean up - `npx` runs the server directly each time. Delete `~/.browser-mcp/` too: it holds a local problem log and, for an unpacked install, the extension files.
+`codex mcp remove browser-mcp` drops the entry from `config.toml`, then remove the extension from `chrome://extensions`. There's no global npm install to clean up - `npx` runs the server directly each time. Delete `~/.browser-mcp/` too: it holds a local problem log, the pairing keys (from 1.35) and, for an unpacked install, the extension files.
 
 **What if I already have Browser MCP set up for Claude Code?**
 The Chrome extension is shared - you only load it once, regardless of how many MCP clients point at it. You just need one more `codex mcp add` (or manual config.toml entry) so Codex starts its own copy of the server, and that copy finds the same extension.

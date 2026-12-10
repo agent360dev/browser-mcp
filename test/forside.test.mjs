@@ -156,14 +156,14 @@ test('privacy-teksten er last (hash af den synlige tekst: beviser stabilitet, ik
   const body = docs('privacy.html').match(/<body>([\s\S]*)<\/body>/)[1].replace(/<a class="skip"[\s\S]*?<\/header>/, '');
   const tekst = body.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
   // Aendres politikken med vilje, opdateres hashen i samme commit og begrundelsen staar i commit-beskeden.
-  assert.equal(createHash('sha256').update(tekst).digest('hex'), '2c869733d4f317fc1bdcd8c844b67d49691c08ab14f9486537796ddcb7c40849');
+  assert.equal(createHash('sha256').update(tekst).digest('hex'), 'cc2c9f803f16bc0156fb592ddba2eebc7bd325e960c1659cc9261e1538738b4f');
   assert.match(docs('404.html'), /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(readFileSync(join(rod, 'docs/sitemap.xml'), 'utf8'), /404\.html/);
 });
 
 test('udgivelsens tool-sweep omskriver vores tal men lader konkurrentens stå (Opus/Astra 2/10)', () => {
   // Samme tre regexes som runbrowsermcpupdate.sh trin 1d; scriptet tjekkes for at de stadig står der.
-  const script = readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+  const script = readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
   for (const r of ['s/\\b[0-9]+ browser tools\\b/${TOOL_COUNT} browser tools/g', 's/\\b[0-9]+ tools\\b/${TOOL_COUNT} tools/g']) {
     assert.ok(script.includes(r), `sweepet er aendret: ${r} findes ikke laengere, saa testens kopi er forkert`);
   }
@@ -293,7 +293,7 @@ test('docs/ indeholder ingen interne noter, kun offentlig markdown der hoerer ti
   md.sort();
   assert.deepEqual(md, ['docs/llms-install.md', 'docs/the-long-version.md'], `markdown i docs/ bliver serveret offentligt: ${md.join(', ')}`);
   for (const f of ['CWS_LISTING_TEXT.md', 'CWS_PUBLISH_SETUP.md', 'PERFORMANCE-2026-09-08.md']) {
-    assert.ok(existsSync(join(rod, 'noter', f)), `noter/${f} mangler - en henvisning peger paa en fil der ikke findes`);
+    assert.ok(existsSync(join(rod, '.internal/noter', f)), `.internal/noter/${f} mangler - en henvisning peger paa en fil der ikke findes`);
   }
 });
 
@@ -407,14 +407,17 @@ test('generatorens noeglefunktion retter den kanoniske form og intet andet', () 
 // aendret. Hver side skal bagefter have praecis de samme henvisninger som foer, i samme raekkefoelge, med de nye noegler -
 // laest med samme tokenizer som vagten ovenfor. Privacy-sidens sitemap-dato skal vaere i dag efter foerste koersel (R56:
 // omskrivningen skal ske foer sitemappet), og en anden koersel maa ikke aendre noget.
-test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitemappet ser det i samme koersel', async () => {
-  const { mkdtempSync, cpSync, appendFileSync, rmSync } = await import('node:fs');
+// Generatoren koeres kun paa Linux (docs-gate.yml) og Mac. Paa Windows tjekker git filerne ud med \r\n, og den ene side af
+// sammenligningen bar \r\n (MAALT 9/12, PR #153); aarsagen i generatoren er UMAALT.
+test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitemappet ser det i samme koersel',
+  { skip: process.platform === 'win32' && 'generatoren koeres ikke paa Windows (\\r\\n fra git-checkout)' }, async () => {
+  const { mkdtempSync, cpSync, appendFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const tmp = mkdtempSync(join(tmpdir(), 'gen-'));
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.hooksPath=/dev/null',
     '-c', 'commit.gpgsign=false', ...a], { cwd: tmp, stdio: 'pipe',
     env: { ...process.env, GIT_AUTHOR_DATE: '2020-01-01T12:00:00', GIT_COMMITTER_DATE: '2020-01-01T12:00:00' } });
-  const alle = (d) => readdirSync(d, { recursive: true }).filter((f) => /\.(html|xml)$/.test(f)).sort()
+  const alle = (d) => readdirSync(d, { recursive: true }).filter((f) => /\.(html|xml|md)$/.test(f)).sort()
     .map((f) => [f, readFileSync(join(d, f), 'utf8')]);
   try {
     for (const d of ['docs', 'content', 'scripts']) cpSync(join(rod, d), join(tmp, d), { recursive: true });
@@ -424,9 +427,18 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
     const foer = henvisninger(join(tmp, 'docs'));
     appendFileSync(join(tmp, 'docs/assets/docs.css'), '\n/* proeve */\n');
     appendFileSync(join(tmp, 'docs/assets/docs.js'), '\n// proeve\n');
+    // 1.34: opdateringskilderne skal faktisk naa begge Markdown-kopier og forsidens afsnit.
+    appendFileSync(join(tmp, 'content/llms-install.md'), '\nInstall source probe.\n');
+    appendFileSync(join(tmp, 'content/the-long-version.md'), '\nLong guide source probe.\n');
+    const hjemmekilde = join(tmp, 'content/home-extension.html');
+    writeFileSync(hjemmekilde, readFileSync(hjemmekilde, 'utf8').replace('</p>', ' Home source probe.</p>'));
     const ny = { css: noegle8(join(tmp, 'docs/assets/docs.css')), js: noegle8(join(tmp, 'docs/assets/docs.js')) };
     const gen = () => execFileSync('python3', [join(tmp, 'scripts/generate-docs.py')], { cwd: tmp, stdio: 'ignore', env: { ...process.env, PYTHONUTF8: '1' } });   // Windows: cp1252 uden
     gen();
+    assert.equal(readFileSync(join(tmp, 'docs/llms-install.md'), 'utf8'), readFileSync(join(tmp, 'content/llms-install.md'), 'utf8'));
+    assert.equal(readFileSync(join(tmp, 'llms-install.md'), 'utf8'), readFileSync(join(tmp, 'content/llms-install.md'), 'utf8'));
+    assert.equal(readFileSync(join(tmp, 'docs/the-long-version.md'), 'utf8'), readFileSync(join(tmp, 'content/the-long-version.md'), 'utf8'));
+    assert.ok(readFileSync(join(tmp, 'docs/index.html'), 'utf8').includes('Home source probe.'));
     const efter = henvisninger(join(tmp, 'docs'));
     assert.deepEqual(Object.keys(efter).sort(), Object.keys(foer).sort(), 'generatoren aendrede hvilke sider der findes');
     let set = 0;
@@ -561,4 +573,67 @@ test('tallene: reserven i HTML\'en har samme form som det scriptet skriver (saa 
   assert.match(html, /weekly users in Chrome/);
   assert.match(html, /downloads from npm/);
   assert.doesNotMatch(html, /npm downloads last month|Chrome users<\/span>/);
+});
+
+// ---- Hele filmen under heroens loop (24/11-2026). Filmen er den, Gustav har godkendt til gustavlouv.com; stemmen er
+// syntetisk (OpenAI), og OpenAI's vejledning kraever en tydelig oplysning om det. Proeverne laaser de tre filer til deres
+// indhold, at filmen kun spiller naar nogen trykker, at underteksterne er slaaet til, og at oplysningen staar under filmen.
+const FILM = { 'browser-mcp-film-en.mp4': '0b4d1b97847935f32854d653d7a938d16652e83bcb0a4b500d6e949732b70159', 'browser-mcp-film-en.vtt': 'c71c4fdfdf64ad9a83e7b1fd35042aef74209bbd2bd2ac1260b88f12a81c34ec', 'browser-mcp-film-en.jpg': 'b19a9135de9645e013e69c7eb0cdee458e72947acdee184b9be159f28036cfe5' };
+const fuldFigur = (html.match(/<figure class="film fuld" id="full-film">[\s\S]*?<\/figure>/) || [''])[0];
+
+test('hele filmen: de tre filer findes og er de godkendte', () => {
+  for (const [navn, sha] of Object.entries(FILM)) {
+    const sti = join(rod, 'docs/film', navn);
+    assert.ok(existsSync(sti), `docs/film/${navn} mangler`);
+    assert.equal(createHash('sha256').update(readFileSync(sti)).digest('hex'), sha, `docs/film/${navn} er ikke den godkendte fil`);
+  }
+  const vtt = readFileSync(join(rod, 'docs/film/browser-mcp-film-en.vtt'), 'utf8');
+  assert.ok(vtt.startsWith('WEBVTT'), 'underteksterne skal vaere WebVTT');
+  assert.equal((vtt.match(/-->/g) || []).length, 23, 'filmen har 23 undertekster');
+});
+
+test('hele filmen: spiller kun paa tryk, har knapper og undertekster, og henter ikke filmen, foer nogen trykker', () => {
+  assert.ok(fuldFigur, 'figuren #full-film mangler');
+  const video = (fuldFigur.match(/<video [^>]*>/) || [''])[0];
+  assert.match(video, /id="fuldfilm"/);
+  // Som loopet over den siger filmen, at den er en illustration (siderne i den er tegnede), ogsaa til en skaermlaeser.
+  assert.match(video, /aria-label="An illustration of Browser MCP, /);
+  assert.match(synlig((fuldFigur.match(/<figcaption>[\s\S]*?<\/figcaption>/) || [''])[0]), /^\s*Illustration, 1 min 53 s, /);
+  assert.match(video, /src="\/film\/browser-mcp-film-en\.mp4"/);
+  assert.match(video, /poster="\/film\/browser-mcp-film-en\.jpg"/);
+  assert.match(video, /\scontrols[\s>]/, 'filmen skal have browserens egne knapper');
+  assert.match(video, /preload="none"/, 'filmen maa ikke hentes, foer nogen trykker');
+  assert.doesNotMatch(video, /\s(autoplay|muted|loop)[\s>=]/, 'filmen med lyd maa ikke starte selv');
+  assert.match(fuldFigur, /<track kind="captions" src="\/film\/browser-mcp-film-en\.vtt" srclang="en" label="English" default>/);
+  assert.equal((html.match(/<video[\s>]/g) || []).length, 2, 'forsiden har to film: loopet og hele filmen');
+});
+
+test('hele filmen: en stor knap midt paa plakaten starter den og forsvinder, naar filmen spiller', () => {
+  // Chrome starter ikke en film med preload="none" ved et klik paa selve billedet, kun paa den lille knap i bjaelken (maalt i
+  // Chrome 25/11-2026 med film-tjek.mjs). Knappen er skjult uden script, saa siden uden script er som foer.
+  assert.match(fuldFigur, /<\/video>\s*<button type="button" class="spil" id="spilfilm" aria-label="Play the film" hidden><\/button>/, 'knappen skal staa lige efter filmen, skjult indtil scriptet viser den');
+  const regel = (html.match(/\.hero \.film \.spil\{[^}]*\}/) || [''])[0];
+  assert.ok(regel, 'stilen for knappen mangler');
+  assert.doesNotMatch(regel, /display\s*:/, 'en display-regel slaar hidden-attributten ud, saa knappen aldrig forsvinder og daekker filmen');
+  assert.match(regel, /padding:0 0 calc\(62\.5% - 4\.5rem\)/, 'knappen skal daekke billedet over browserens bjaelke, ikke bjaelken');
+  const kode = (html.match(/var ff = document\.getElementById\('fuldfilm'\), fk = document\.getElementById\('spilfilm'\);[\s\S]*?\n\}\n/) || [''])[0];
+  assert.ok(kode, 'scriptet for knappen mangler');
+  assert.match(kode, /fk\.hidden = false;/, 'scriptet skal vise knappen');
+  assert.match(kode, /fk\.addEventListener\('click', function \(\) \{[^\n]*ff\.play\(\)/, 'et tryk paa knappen skal starte filmen');
+  assert.match(kode, /ff\.addEventListener\('play', function \(\) \{ fk\.hidden = true; \}\);/, 'knappen skal forsvinde, naar filmen spiller');
+});
+
+test('hele filmen: oplysningen om AI-stemmen staar under filmen, og kun dér', () => {
+  const tekst = synlig((fuldFigur.match(/<figcaption>[\s\S]*?<\/figcaption>/) || [''])[0]);
+  assert.ok(tekst.includes('The voice is AI-generated.'), 'oplysningen mangler under filmen');
+  assert.equal(html.split('The voice is AI-generated.').length - 1, 1, 'oplysningen skal staa praecis ét sted');
+});
+
+test('README og npm-README peger paa hele filmen', () => {
+  for (const f of ['README.md', 'mcp-server/README.md']) {
+    const t = readFileSync(join(rod, f), 'utf8');
+    assert.ok(t.includes('(https://browsermcp.dev/#full-film)'), `${f} peger ikke paa #full-film`);
+    assert.ok(!t.includes('Watch the 15-second film'), `${f} naevner stadig den gamle film`);
+  }
+  assert.ok(html.includes('id="full-film"'), 'ankeret #full-film findes ikke paa forsiden');
 });

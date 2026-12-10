@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const POSIX = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const roegtest = join(rod, 'scripts/pakke-roegtest.mjs');
-const script = () => readFileSync(join(rod, 'runbrowsermcpupdate.sh'), 'utf8');
+const script = () => readFileSync(join(rod, '.internal/runbrowsermcpupdate.sh'), 'utf8');
 
 const HEMMELIGHEDER = {
   CWS_CLIENT_ID: 'h-cid', CWS_CLIENT_SECRET: 'h-sec', CWS_REFRESH_TOKEN: 'h-ref', CWS_EXTENSION_ID: 'h-ext', CWS_PUBLISHER_ID: 'h-pub',
@@ -203,7 +203,9 @@ test('workflow: genoptagelse passerer «kandidat» (testene koerer, scriptet koe
 
 test('workflow: «udgiv» venter paa kandidaten, koerer INGEN afhaengighedskode, ingen npm ci og ingen ufastlaast binaer', () => {
   const j = job('udgiv');
-  assert.match(j, /needs:\s*\[\s*spaerre,\s*kandidat\s*\]/, 'udgiv venter ikke paa kandidat-jobbet');
+  // 3/12: + «spaerre-butik» (1.35-undtagelsen, fjernes i 1.36); udgivs if kraever stadig spaerren og kandidaten groenne (test/npm-foerst-135.test.mjs)
+  assert.match(j, /needs:\s*\[\s*spaerre,\s*kandidat,\s*spaerre-butik\s*\]/, 'udgiv venter ikke paa kandidat-jobbet');
+  assert.match(j, /if: \$\{\{ !cancelled\(\) && needs\.spaerre\.result == 'success' && needs\.kandidat\.result == 'success' && /, 'udgiv kan starte uden en groen spaerre og kandidat');
   for (const flag of ['--skip-tests', '--skip-pack', '--skip-cold', '--registry-eget-job']) assert.match(j, new RegExp(flag), `udgiv-jobbet sender ikke ${flag}`);
   assert.match(j, /UDGIVELSE_ISOLERET:\s*'?1'?/, 'udgiv-jobbet siger ikke at de tunge tjek koerte isoleret');
   assert.doesNotMatch(j, /npm ci|npm install --prefix/, 'udgiv-jobbet installerer afhaengigheder med udgivelsesrettighederne');
