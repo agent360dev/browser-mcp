@@ -29,7 +29,8 @@ on:
 # 29/11: main kraever PR og 6 tjek, saa et direkte skub blev afvist hver dag (GH006, run 46153804696).
 # Jobbet laegger nu tallene paa en gren, aabner en PR med GITHUB_TOKEN og starter selv de paakraevede tjek
 # med workflow_dispatch (en PR aabnet af GITHUB_TOKEN starter ingen pull_request-koersler, men
-# workflow_dispatch gaar igennem). Naar alle 6 er groenne paa grenens commit, flettes PR'en (squash).
+# workflow_dispatch gaar igennem). Naar alle 6 er groenne paa grenens commit, flettes PR'en med en merge-commit:
+# en squash giver mains commit en ny dato, og sitemappens lastmod er commit-datoen (husets regel, maalt 9/12: squash 30 filer).
 # Kraever repo-indstillingen «Allow GitHub Actions to create and approve pull requests». Ingen hemmelighed.
 permissions:
   contents: write
@@ -131,7 +132,7 @@ jobs:
             if [ "$mangler" = 0 ]; then echo "alle 6 tjek groenne"; break; fi
             [ "$i" = 100 ] && { echo "::error::tjekkene blev ikke faerdige paa 50 min - PR'en $gren staar aaben"; exit 1; }
           done
-          gh pr merge "$gren" --repo "$REPO" --squash --delete-branch --match-head-commit "$sha"
+          gh pr merge "$gren" --repo "$REPO" --merge --delete-branch --match-head-commit "$sha"
       - name: byg siden (et skub med GITHUB_TOKEN starter ikke altid Pages)
         if: steps.diff.outputs.ny == '1'
         env:
