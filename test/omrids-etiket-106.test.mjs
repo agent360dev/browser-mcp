@@ -156,16 +156,26 @@ function sele({ omrids = { paa: true, pause: 0 }, side: s = null, lager = {}, sc
         const e = String(p?.expression || '');
         if (e.includes('function klikMaal')) return { result: { value: FUNDET } };
         if (e.includes("tagName === 'SELECT'")) return { result: { value: false } };   // et select med egen liste
+        // v2 (highlightNode): omridsets css-opslag giver en reference, som Chrome fremhaever. Uden den tegnes intet, og intet navn skrives.
+        if (e.includes('function omridsCss')) return { result: { type: 'object', subtype: 'node', objectId: 'obj-css' } };
+        if (e.includes('isContentEditable')) return { result: { value: false } };   // fill: feltet er ikke en redigerbar flade
         return { result: { value: { landed: true } } };
       }
       if (metode === 'DOM.getDocument') return { root: { nodeId: 1 } };
       if (metode === 'DOM.querySelector') return { nodeId: 2 };
+      // v2: rekt-vejen - rulningen (ikke rullet), saa peger Chrome paa en node i punktet, den faar en reference, og funktionen paa den
+      // giver elementet.
+      if (metode === 'Page.getLayoutMetrics') return { cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } };
+      if (metode === 'DOM.getNodeForLocation') return { backendNodeId: 7 };
+      if (metode === 'DOM.resolveNode') return { object: { type: 'object', objectId: 'obj-1' } };
+      if (metode === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor')) return { result: { type: 'boolean', value: false } };
+      if (metode === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('getBoundingClientRect')) return { result: { type: 'object', objectId: 'obj-2' } };
       return {};
     }),
     'scripting.executeScript': (o) => {
       const navn = String(o.func && o.func.name || 'kode');
       spor.push({ m: 'scripting:' + navn, p: o });
-      const egen = scripting && scripting(navn, o);
+      const egen = scripting ? scripting(navn, o) : undefined;   // `scripting && ...` gav null uden scripting, og null blev svaret (som i omrids-106)
       if (egen !== undefined) return egen;
       if (navn === 'klikMaal') return [{ result: FUNDET }];
       if (navn === 'omridsMaal') return [{ result: s ? koer(s, o.func, o.args) : null }];
@@ -183,7 +193,7 @@ function sele({ omrids = { paa: true, pause: 0 }, side: s = null, lager = {}, sc
   return { u, spor, bro, tilstand };
 }
 
-test('trin-log: med kontakten slaaet til faar kaldets post maalets navn, maalt ved midten af det, vaerktoejet fandt', { timeout: 15000 }, async () => {
+test('trin-log: med kontakten slaaet til faar kaldets post maalets navn, maalt i det klikpunkt, vaerktoejet fandt', { timeout: 15000 }, async () => {
   const knap = h('button', null, 'Place order');
   const s = side(knap); s.ved(knap);
   const t = sele({ side: s });
@@ -194,7 +204,8 @@ test('trin-log: med kontakten slaaet til faar kaldets post maalets navn, maalt v
   assert.equal(post.label, 'Place order');
   const maaling = t.spor.find((x) => x.m === 'scripting:omridsMaal');
   assert.equal(maaling.p.world, 'ISOLATED');
-  assert.deepEqual(ren(maaling.p.args), [null, { x: 50.4, y: 35.6 }]);
+  // Klikpunktet (klikMaal's x/y), samme punkt som fremhaevningen spoerger i (review 10/12, KAN-4) - ikke boksens midte.
+  assert.deepEqual(ren(maaling.p.args), [null, { x: FUNDET.x, y: FUNDET.y }]);
 });
 
 test('trin-log: fill skriver feltets label i loggen - aldrig vaerdien - og intet for et kodeordsfelt', { timeout: 15000 }, async () => {
@@ -230,7 +241,7 @@ test('trin-log: et select med egen liste faar udloeserens navn - ét navn pr. ka
   const t = sele({ scripting: (navn) => (navn === 'omridsMaal' ? [{ result: { rekt: REKT, etiket: ++n === 1 ? 'Country' : 'Danmark' } }] : undefined) });
   await t.bro('select_option', { selector: '#land', option: 'Danmark', wait: 1 });
   assert.equal(t.tilstand.actionLog[0].label, 'Country');
-  assert.equal(t.spor.filter((x) => x.m === 'Overlay.highlightRect').length, 2, 'valget blev aldrig naaet');
+  assert.equal(t.spor.filter((x) => x.m === 'Overlay.highlightNode').length, 2, 'valget blev aldrig naaet');
   assert.equal(n, 1, 'valget blev maalt for et navn, selv om kaldet allerede havde et');
 });
 

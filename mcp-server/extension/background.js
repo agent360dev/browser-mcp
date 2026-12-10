@@ -6282,8 +6282,15 @@ async function omridsNode(send, maal) {
     }
     const p = omridsPunkt(maal);
     if (!p) return null;
-    // Punktet er i CSS-pixels i vinduet, ogsaa ved devicePixelRatio 2 og under telefonvisningen (MAALT 10/12).
-    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x), y: Math.round(p.y) });
+    // Punktet er i vinduets CSS-pixels (getBoundingClientRect, click_xy), men DOM.getNodeForLocation tager DOKUMENTETS: Chrome
+    // traekker selv rulningen fra (DocumentToFrame). MAALT 10/12 12.29 i Chrome for Testing (b106v2/probe-tegning.mjs): punktet midt
+    // paa et element, der var rullet 747 px ned, svarede «No node found at given location», og intet blev tegnet - paa enhver rullet
+    // side. Rulningen laeses i Chrome (cssLayoutViewport, CSS-pixels), ikke sidens scrollX/scrollY, som siden selv kan aendre. Kan den
+    // ikke laeses, tegnes intet: et punkt uden rulning ville pege paa et andet element.
+    const lm = await send('Page.getLayoutMetrics', {});
+    const vp = lm && lm.cssLayoutViewport;
+    if (!vp || !Number.isFinite(vp.pageX) || !Number.isFinite(vp.pageY)) return null;
+    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x + vp.pageX), y: Math.round(p.y + vp.pageY) });
     if (!sted || !sted.backendNodeId) return null;
     if (maal.punkt) return { backendNodeId: sted.backendNodeId };   // click_xy: elementet under punktet
     const aaben = await send('DOM.resolveNode', { backendNodeId: sted.backendNodeId, objectGroup: OMRIDS_GRUPPE });
@@ -9235,7 +9242,18 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // R57: et andet element ligger over maalets midtpunkt (overlay, backdrop, en anden dialog) - musen ville ramme det.
         if (el.covered) return daekketSvar(params.selector, el);
 
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106 (N3: debuggerClick tilslutter lige efter)
+        // #106 (P1): pausen lader siden flytte sig foer klikket (rulning, et banner, en animation). Uden fremhaevningen var klikket gaaet
+        // til elementet, hvor det staar nu - saa maales det igen, naar fremhaevningen tog tid, og klikket gaar dertil; er det vaek, skjult
+        // eller daekket nu, svares som uden pause. MAALT 10/12 i Chrome for Testing (flowproevens trin 2): siden rullet 40 px under pausen
+        // gav «covered» af BODY og intet klik. (set_combobox skriver tekst uden maalvagt og afviser i stedet: S2.)
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106 (N3: debuggerClick tilslutter lige efter)
+          el = await resolveElement(tab.id, params.selector);
+          if (!el) return await ikkeFundet(tab.id, params.selector);
+          if (el.hidden) {
+            return { ok: false, error: 'Element found but not visible (0x0) - a click would hit the page corner: ' + params.selector, hidden: true, tag: el.tag };
+          }
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
         // Primary path: debugger mouse events (isTrusted=true, works on React/Angular SPAs)
         const clickResult = await debuggerClick(tab.id, el.x, el.y, true);
         if (clickResult && clickResult.blokeret) return vagtSvar(params.selector, el, clickResult);
@@ -9395,7 +9413,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
         // R61 (Opus, maalt i Chrome): fill text= klikkede paa overlayet og svarede ok:true.
         if (el.covered) return daekketSvar(params.selector, el);
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106
+        // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106
+          el = await resolveElement(tab.id, params.selector);
+          if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
         const fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
         if (fillKlik && fillKlik.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: fillKlik.fremmedRamme, iFremmedRamme: true, trykNaaet: fillKlik.trykNaaet });
@@ -10330,7 +10353,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
       // R61 (Opus, maalt i Chrome): select_option klikkede paa overlayet og svarede selected.
       if (trigger.covered) return daekketSvar(params.selector, trigger);
-      await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true });   // #106
+      // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+      if (await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true })) {   // #106
+        trigger = await resolveElement(tab.id, params.selector);
+        if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
+        if (trigger.covered) return daekketSvar(params.selector, trigger);
+      }
       const udloeserKlik = await debuggerClick(tab.id, trigger.x, trigger.y, true);
       // R66 (Opus, maalt i Chrome): en dropdown, der aabner paa mousedown med en usynlig backdrop (MUI), fik slippet paa
       // backdroppen, og svaret var covered, mens listen stod aaben. Naaede trykket udloeseren, fortsaettes til valget.

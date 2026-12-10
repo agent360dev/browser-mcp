@@ -62,7 +62,9 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       }
       if (metode === 'DOM.getDocument') return { root: { nodeId: 1 } };
       if (metode === 'DOM.querySelector') return { nodeId: 2 };
-      // Opslaget til omridset (rekt og punkt): Chrome peger paa en node, noden gives en reference, og funktionen paa den giver elementet.
+      // Opslaget til omridset (rekt og punkt): rulningen (standard: ikke rullet), saa peger Chrome paa en node, noden gives en reference,
+      // og funktionen paa den giver elementet.
+      if (metode === 'Page.getLayoutMetrics') return { cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } };
       if (metode === 'DOM.getNodeForLocation') return { backendNodeId: 7, frameId: 'F1' };
       if (metode === 'DOM.resolveNode') return { object: { type: 'object', objectId: 'obj-1' } };
       // css-vejen spoerger, om elementet ligger uden for vinduet (S1): standardsvaret er «inde».
@@ -189,16 +191,17 @@ test('omrids: elementets node og sessionens farve - fyld, polstring og kant med 
 });
 
 test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, intet rulles, og objektgruppen slippes', async () => {
+  // etiket: null - kaldet har allerede sit navn, saa her ses kun beskederne til Chrome (navnets maaling: omrids-etiket-106.test.mjs).
   const rekt = sele();
-  await rekt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT });
-  assert.deepEqual(metoder(rekt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
+  await rekt.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT });
+  assert.deepEqual(metoder(rekt.spor), ['DOM.enable', 'Overlay.enable', 'Page.getLayoutMetrics', 'DOM.getNodeForLocation', 'DOM.resolveNode', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
   assert.deepEqual(ren(rekt.spor.at(-1).p), { objectGroup: 'bmcp-omrids' });
-  assert.deepEqual(ren(rekt.spor[2].p), MIDT, 'uden klikpunkt: boksens midte');
+  assert.deepEqual(ren(rekt.spor[3].p), MIDT, 'uden klikpunkt: boksens midte');
   const klik = sele();
-  await klik.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, klik: { x: 12.4, y: 22.6 } });
+  await klik.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT, klik: { x: 12.4, y: 22.6 } });
   assert.deepEqual(ren(klik.spor.find((x) => x.m === 'DOM.getNodeForLocation').p), { x: 12, y: 23 }, 'med klikpunkt: klikpunktet (KAN-4)');
   const css = sele();
-  await css.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { css: '#felt' });
+  await css.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { css: '#felt' });
   assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'Runtime.evaluate', 'Runtime.callFunctionOn', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
   const ude = ren(css.spor[3].p);
   assert.equal(ude.objectId, 'obj-css', 'vindues-tjekket koerer paa det element, opslaget gav');
@@ -211,8 +214,43 @@ test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, in
   assert.equal(ev.returnByValue, false, 'opslaget skal give en reference, ikke en kopi');
   assert.ok(!css.spor.some((x) => x.m === 'DOM.getDocument' || x.m === 'DOM.querySelector'), 'omridset maa ikke kalde DOM.getDocument (det kasserer vaerktoejets nodeId\'er)');
   const punkt = sele();
-  await punkt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { punkt: { x: 100, y: 200 } });
-  assert.deepEqual(metoder(punkt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'Overlay.highlightNode']);
+  await punkt.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { punkt: { x: 100, y: 200 } });
+  assert.deepEqual(metoder(punkt.spor), ['DOM.enable', 'Overlay.enable', 'Page.getLayoutMetrics', 'DOM.getNodeForLocation', 'Overlay.highlightNode']);
+});
+
+// MAALT 10/12 12.29 i Chrome for Testing (b106v2/probe-tegning.mjs): DOM.getNodeForLocation tager DOKUMENTETS koordinater. Punktet i
+// vinduet midt paa et element, der var rullet 747 px ned, svarede «No node found at given location», og intet blev tegnet - flowproeven
+// saa ingen fremhaevning ved DSF 1 og 2. Rulningen laeses i Chrome (cssLayoutViewport) og laegges til; kan den ikke laeses, tegnes intet.
+test('omrids: paa en rullet side spoerges Chrome i dokumentets koordinater - vinduets punkt plus rulningen fra Chrome', async () => {
+  const rullet = (pageX, pageY) => (m) => (m === 'Page.getLayoutMetrics' ? { cssLayoutViewport: { pageX, pageY, clientWidth: 800, clientHeight: 600 } } : undefined);
+  const sted = (spor) => ren(spor.find((x) => x.m === 'DOM.getNodeForLocation').p);
+  const a = sele({ cdp: rullet(7, 747) });
+  await a.kald('click', { selector: '#knap' });
+  assert.deepEqual(sted(a.spor), { x: FUNDET.x + 7, y: FUNDET.y + 747 }, 'click: klikpunktet plus rulningen');
+  assert.equal(tegnede(a.spor).length, 1, 'click paa en rullet side skal tegne');
+  const b = sele({ cdp: rullet(0, 1200.5) });
+  await b.kald('click_xy', { x: 100, y: 200 });
+  assert.deepEqual(sted(b.spor), { x: 100, y: 1401 }, 'click_xy: punktet plus rulningen, rundet');
+  const c = sele({ cdp: rullet(0, 300) });
+  await c.u.hent('omridsVis')({ omrids: [], etiket: null }, 1, 9876, { rekt: REKT });
+  assert.deepEqual(sted(c.spor), { x: MIDT.x, y: MIDT.y + 300 }, 'rekt uden klikpunkt: boksens midte plus rulningen');
+  // Navnets maaling (elementFromPoint i udvidelsens verden) tager vinduets punkt: den faar IKKE rulningen lagt til.
+  const d = sele({ cdp: rullet(0, 747), omrids: { paa: true, pause: 0 } });
+  await d.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, klik: { x: 12, y: 23 } });
+  const maaling = d.spor.find((x) => x.m === 'scripting:omridsMaal');
+  assert.deepEqual(ren(maaling.p.args), [null, { x: 12, y: 23 }], 'navnet maales i vinduets punkt');
+});
+
+test('omrids: kan rulningen ikke laeses i Chrome, spoerges der ikke efter en node, og intet tegnes', async () => {
+  for (const [navn, svar] of [['intet svar', {}], ['uden cssLayoutViewport', { layoutViewport: { pageX: 0, pageY: 0 } }],
+    ['ikke et tal', { cssLayoutViewport: { pageX: 0, pageY: null } }], ['Chrome afviser', () => { throw new Error('Not attached'); }]]) {
+    for (const maal of [{ rekt: REKT, klik: { x: 12, y: 23 } }, { punkt: { x: 1, y: 2 } }]) {
+      const s = sele({ cdp: (m) => (m === 'Page.getLayoutMetrics' ? (typeof svar === 'function' ? svar() : svar) : undefined) });
+      const tegnet = await s.u.hent('omridsTegn')(1, maal, { r: 1, g: 2, b: 3 });
+      assert.equal(tegnet, false, `${navn} (${Object.keys(maal)[0]}): noget blev tegnet`);
+      assert.ok(!s.spor.some((x) => x.m === 'DOM.getNodeForLocation' || x.m === 'Overlay.highlightNode'), `${navn}: Chrome blev spurgt uden rulningen: ${metoder(s.spor).join(' ')}`);
+    }
+  }
 });
 
 test('omrids: Chrome kan ikke pege paa elementet - intet tegnes, ingen pause, og der sendes ingen fjernelse (rekt uden match, css uden node, punkt uden node)', async (t) => {
@@ -320,7 +358,8 @@ test('omrids: S1 - et css-element uden for vinduet tegnes, men pausen springes o
   const vent = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
   const kor = async (svar) => {
     const s = sele({ omrids: { paa: true, pause: 1000 },
-      cdp: (m, p) => (m === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor') ? svar : undefined),
+      // Et svar kan vaere en funktion: saa laves det foerst, naar Chrome spoerges (et afvist loefte maa ikke vente uden modtager).
+      cdp: (m, p) => (m === 'Runtime.callFunctionOn' && String(p?.functionDeclaration).includes('function omridsUdenfor') ? (typeof svar === 'function' ? svar() : svar) : undefined),
       scripting: (navn) => (navn === 'omridsMaal' ? [{ result: { rekt: { x: 0, y: 900, w: 100, h: 20 }, etiket: 'Email' } }] : undefined) });
     const k = {omrids: [] };
     let faerdig = false;
@@ -337,8 +376,8 @@ test('omrids: S1 - et css-element uden for vinduet tegnes, men pausen springes o
   assert.equal(ude.s.spor.filter((x) => x.m === 'Overlay.hideHighlight').length, 1, 'fremhaevningen skal fjernes igen');
   // I vinduet, eller kan det ikke afgoeres (fejl, intet svar, en undtagelse): pausen tages, som brugeren har bedt om.
   for (const [navn, svar] of [['i vinduet', { result: { type: 'boolean', value: false } }], ['en undtagelse', { result: { type: 'boolean', value: true }, exceptionDetails: { text: 'x' } }],
-    ['intet svar', {}], ['en fejl', Promise.reject(new Error('Cannot find context with specified id'))]]) {
-    if (svar instanceof Promise) svar.catch(() => {});
+    ['intet svar', {}], ['en fejl', () => Promise.reject(new Error('Cannot find context with specified id'))]]) {
+    // Fejlen laves foerst, naar Chrome spoerges - et afvist loefte, der ventede i listen, blev meldt som uhaandteret (MAALT 10/12 12.1x).
     const i = await kor(svar);
     assert.equal(i.faerdig(), false, `${navn}: pausen blev ikke taget`);
     t.mock.timers.tick(1000); await vent();
@@ -359,7 +398,9 @@ test('omrids: KAN-3 - kan fanen ikke tilsluttes, proever omridset ÉN gang og gi
   assert.equal(v.u.optager.antal('debugger.attach'), 3);
 });
 
-test('omrids: slaaet fra (standarden) - ingen besked til Overlay, intet opslag, og vaerktoejet handler som foer', { timeout: 30000 }, async () => {
+// Tidsgraensen er kun en vagt mod en haengning: proeven indlaeser udvidelsen ~40 gange og tog 17 s (MAALT 10/12) - og over 30 s, naar
+// Mac'en er belastet (load 73-83, ogsaa paa 084226aa foer P1). Den maaler ingen tid.
+test('omrids: slaaet fra (standarden) - ingen besked til Overlay, intet opslag, og vaerktoejet handler som foer', { timeout: 120000 }, async () => {
   for (const omrids of [null, { paa: false, pause: 1000 }, { paa: 'ja' }, 'til']) {
     for (const [metode, params, handler, ekstra] of VAERKTOEJER) {
       const { spor, kald } = sele({ ...(ekstra || {}), omrids });
@@ -399,7 +440,7 @@ test('omrids: vaerktoejer, der ikke handler paa et element i siden, tegner aldri
   }
 });
 
-test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoejet - svaret er det samme som uden omrids', { timeout: 30000 }, async () => {
+test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoejet - svaret er det samme som uden omrids', { timeout: 120000 }, async () => {
   const fra = sele({ omrids: null });
   const uden = ren(await fra.kald('click', { selector: '#knap' }));
   assert.equal(uden.ok, true, `grundlinjen klikkede ikke: ${JSON.stringify(uden)}`);
@@ -415,11 +456,12 @@ test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoeje
     const s = sele({ cdp: (m, p) => { const v = cdp(m, p); if (v instanceof Error) throw v; return v; } });
     // Fristen pr. besked til Chrome (cdpMs) saettes over proevens graense, saa det er omridsets EGEN frist (tegnMs/skjulMs), der
     // holder vaerktoejet fri. Med cdpMs 500 overlevede mutanterne «ingen frist paa tegningen» (MAALT 10/12 03.3x, M07/M08).
-    vm.runInContext('OMRIDS.cdpMs = 5000', s.u.ctx);
+    // Graensen 8 s og cdpMs 15 s (10/12 13.2x): et klik tog 4,4 s paa en belastet Mac (load 80) - uden fristerne tager det mindst 15 s.
+    vm.runInContext('OMRIDS.cdpMs = 15000', s.u.ctx);
     const start = Date.now();
     const med = ren(await s.kald('click', { selector: '#knap' }));
     assert.deepEqual(med, uden, `${hvad}: svaret aendrede sig`);
-    assert.ok(Date.now() - start < 2000, `${hvad}: omridset holdt vaerktoejet hen i ${Date.now() - start} ms`);
+    assert.ok(Date.now() - start < 8000, `${hvad}: omridset holdt vaerktoejet hen i ${Date.now() - start} ms`);
   }
   // css-vejen (set_date bruger intet DOM-opslag selv): et opslag, der fejler, aendrer ikke svaret.
   const opslag = sele({ cdp: (m, p) => { if (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) throw new Error('Cannot find default execution context'); } });
@@ -428,7 +470,7 @@ test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoeje
   assert.deepEqual(dato, datoUden, 'et opslag, der fejlede, aendrede set_date-svaret');
 });
 
-test('omrids: S5 - et sent omrids (opslaget svarer EFTER tegnMs og efter handlingen) bliver ikke staaende: sidste Overlay-besked er hideHighlight, efter highlightNode', { timeout: 20000 }, async () => {
+test('omrids: S5 - et sent omrids (opslaget svarer EFTER tegnMs og efter handlingen) bliver ikke staaende: sidste Overlay-besked er hideHighlight, efter highlightNode', { timeout: 60000 }, async () => {
   for (const [navn, metode, params, sen] of [
     ['rekt (click)', 'click', { selector: '#knap' }, 'DOM.getNodeForLocation'],
     ['css (fill)', 'fill', { selector: '#felt', value: 'x' }, 'omridsCss'],
@@ -438,15 +480,16 @@ test('omrids: S5 - et sent omrids (opslaget svarer EFTER tegnMs og efter handlin
       // Kun omridsets eget opslag er sent: getNodeForLocation (rekt) eller css-opslaget i sidens verden (fill's egne kald venter ikke).
       const omridsets = sen === 'omridsCss' ? (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) : m === sen;
       if (!omridsets || ++forsinket > 1) return undefined;
-      return new Promise((ok) => setTimeout(() => ok(sen === 'omridsCss' ? { result: { type: 'object', subtype: 'node', objectId: 'obj-css' } } : { backendNodeId: 7 }), 1200));
+      // 4 s (10/12 13.2x, var 1,2 s): paa en belastet Mac tog selve klikket over 1,2 s, saa opslaget ikke var sent nok til proeven.
+      return new Promise((ok) => setTimeout(() => ok(sen === 'omridsCss' ? { result: { type: 'object', subtype: 'node', objectId: 'obj-css' } } : { backendNodeId: 7 }), 4000));
     } });
-    vm.runInContext('OMRIDS.cdpMs = 5000', s.u.ctx);   // opslaget maa vare laengere end tegnMs (200) og skjulMs (200)
+    vm.runInContext('OMRIDS.cdpMs = 8000', s.u.ctx);   // opslaget maa vare laengere end tegnMs (200) og skjulMs (200)
     const svar = await s.kald(metode, params);
     assert.ok(svar && svar.kastet === undefined, `${navn}: ${JSON.stringify(svar)}`);
     const handling = idx(s.spor, (x) => x.m === 'Input.dispatchMouseEvent' || x.m === 'DOM.focus');
     assert.ok(handling >= 0, `${navn}: handlingen blev ikke udfoert`);
     assert.equal(tegnede(s.spor).length, 0, `${navn}: tegningen var allerede faerdig - opslaget var ikke sent nok til proeven`);
-    await venteMs(2200);
+    await venteMs(5000);   // opslaget svarer efter 4 s (se ovenfor)
     const ov = metoder(s.spor).filter((m) => m.startsWith('Overlay.'));
     assert.ok(ov.includes('Overlay.highlightNode'), `${navn}: det sene omrids blev aldrig tegnet: ${ov.join(' ')}`);
     assert.equal(ov.at(-1), 'Overlay.hideHighlight', `${navn}: sidste Overlay-besked skal vaere hideHighlight, men er ${ov.at(-1)} (${ov.join(' ')})`);
@@ -696,4 +739,54 @@ test('manifestet: ingen nye tilladelser til omridset', () => {
   const mf = JSON.parse(readFileSync(ROD + '/extension/manifest.json', 'utf8'));
   assert.deepEqual(mf.permissions, ['tabs', 'tabGroups', 'cookies', 'scripting', 'storage', 'alarms', 'offscreen', 'notifications', 'webNavigation', 'debugger']);
   assert.deepEqual(mf.host_permissions, ['<all_urls>']);
+});
+
+// #106 (P1): fremhaevningen maa ikke aendre handlingen. MAALT 10/12 i Chrome for Testing (flowproevens trin 2): siden rullede 40 px under
+// pausen, klikket gik til det gamle punkt, og vaerktoejets maalvagt svarede «covered» af BODY - intet klik. Nu maales elementet igen,
+// naar fremhaevningen tog tid, og klikket gaar dertil, hvor det staar; er det vaek eller daekket, svares som uden pause.
+test('omrids: P1 - flytter siden sig under pausen, klikkes elementet, hvor det staar nu (click, fill text=, select_option)', { timeout: 20000 }, async () => {
+  const FLYTTET = { ...FUNDET, y: FUNDET.y - 40, rekt: { ...REKT, y: REKT.y - 40 } };
+  const tryk = (spor) => spor.filter((x) => x.m === 'Input.dispatchMouseEvent' && x.p?.type === 'mousePressed').map((x) => [x.p.x, x.p.y]);
+  // click (css): anden maaling giver det flyttede element
+  let n = 0;
+  const a = sele({ scripting: (navn) => (navn === 'klikMaal' ? [{ result: ++n === 1 ? FUNDET : FLYTTET }] : undefined) });
+  const svarA = ren(await a.kald('click', { selector: '#knap' }));
+  assert.equal(n, 2, 'click: elementet blev ikke maalt igen efter fremhaevningen');
+  assert.deepEqual(tryk(a.spor), [[FLYTTET.x, FLYTTET.y]], `click: trykket gik ikke til elementets nye sted: ${JSON.stringify(tryk(a.spor))}`);
+  assert.notEqual(svarA.ok, false, JSON.stringify(svarA));
+  // select_option, en liste af egen slags: udloeseren maales igen
+  let m = 0;
+  const c = sele({ scripting: (navn) => (navn === 'klikMaal' ? [{ result: ++m === 1 ? FUNDET : FLYTTET }] : undefined) });
+  await c.kald('select_option', { selector: '#land', option: 'Danmark', wait: 1 });
+  assert.ok(m >= 2, 'select_option: udloeseren blev ikke maalt igen');
+  assert.deepEqual(tryk(c.spor)[0], [FLYTTET.x, FLYTTET.y], `select_option: udloeserens tryk gik ikke til det nye sted: ${JSON.stringify(tryk(c.spor))}`);
+  // fill text= (tekstmaal gaar gennem debuggeren): anden maaling giver det flyttede felt
+  let f = 0;
+  const b = sele({ cdp: (mm, p) => (mm === 'Runtime.evaluate' && String(p?.expression).includes('function klikMaal') ? { result: { value: ++f === 1 ? FUNDET : FLYTTET } } : undefined) });
+  await b.kald('fill', { selector: 'text=Email', value: 'x' });
+  assert.equal(f, 2, 'fill text=: feltet blev ikke maalt igen');
+  assert.deepEqual(tryk(b.spor)[0], [FLYTTET.x, FLYTTET.y], `fill text=: trykket gik ikke til feltets nye sted: ${JSON.stringify(tryk(b.spor))}`);
+  // Kontakten fra: ingen ekstra maaling, og trykket gaar til det foerste punkt.
+  let o = 0;
+  const fra = sele({ omrids: null, scripting: (navn) => (navn === 'klikMaal' ? [{ result: ++o === 1 ? FUNDET : FLYTTET }] : undefined) });
+  await fra.kald('click', { selector: '#knap' });
+  assert.equal(o, 1, 'kontakten fra: elementet blev maalt to gange');
+  assert.deepEqual(tryk(fra.spor), [[FUNDET.x, FUNDET.y]]);
+});
+
+test('omrids: P1 - er elementet vaek eller daekket efter pausen, klikkes der ikke, og svaret er det samme som uden pause', { timeout: 20000 }, async () => {
+  const tryk = (spor) => spor.filter((x) => x.m === 'Input.dispatchMouseEvent').length;
+  // klikMaal svarer null, naar elementet ikke findes, og { found: false, hidden: true } for et element uden boks (background.js, klikMaal).
+  for (const [navn, anden] of [['vaek', null], ['skjult', { found: false, hidden: true, tag: 'BUTTON', rect: { w: 0, h: 0 } }],
+    ['daekket', { ...FUNDET, covered: { tag: 'DIV', id: 'banner', text: 'Cookies' } }]]) {
+    let n = 0;
+    const s = sele({ scripting: (nv) => (nv === 'klikMaal' ? [{ result: ++n === 1 ? FUNDET : anden }] : undefined) });
+    const svar = ren(await s.kald('click', { selector: '#knap' }));
+    let u = 0;
+    const uden = sele({ omrids: null, scripting: (nv) => (nv === 'klikMaal' ? [{ result: ++u === 1 ? anden : anden }] : undefined) });
+    const svarUden = ren(await uden.kald('click', { selector: '#knap' }));
+    assert.equal(tryk(s.spor), 0, `${navn}: der blev klikket`);
+    assert.equal(svar.ok, false, `${navn}: ${JSON.stringify(svar)}`);
+    assert.equal(svar.error, svarUden.error, `${navn}: svaret efter pausen (${svar.error}) er ikke det samme som uden pause (${svarUden.error})`);
+  }
 });
