@@ -82,6 +82,10 @@
     .stopbar p { margin: 6px 0; font-size: 12px; color: #fecaca; }
     #stopAll { border: 1px solid #f87171; }
     #resumeAll { background: #15803d; color: #fff; }
+    /* #106 (1.36): the switch for the outline Chrome draws around what the agent is about to touch, and the pause before the action. */
+    .omrids { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: #1e293b; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 11px; }
+    .omrids label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .omrids select { padding: 3px 4px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 11px; }
     /* Stoetter-trappen (A1-A4): tre kort, hoejst ét ad gangen, set kun naar brugeren selv aabner popuppen. Samme stil som setup- og try-kortene.
        Kortene laeser den eksisterende handlingslog (actionLog); svarene gemmes lokalt i bmcpStoetter. Intet sendes nogen steder. */
     .stoetter-card { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #eab308; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
@@ -142,6 +146,16 @@
   <div class="star" id="starHint">
     <p>Browser MCP is free and open source. <a id="starLink" href="https://github.com/agent360dev/browser-mcp?ref=popup" target="_blank" rel="noopener">A GitHub star helps others find it.</a></p>
     <button id="dismissStar" type="button" aria-label="Dismiss">×</button>
+  </div>
+
+  <!-- #106 (1.36): Chrome draws an outline around the element a tool is about to act on, in its own inspection layer, not in the page. -->
+  <div class="omrids">
+    <label><input type="checkbox" id="omridsPaa"> Show what the agent touches</label>
+    <select id="omridsPause" aria-label="How long the outline shows before the action">
+      <option value="0">No pause</option>
+      <option value="300">0.3 s pause</option>
+      <option value="1000">1 s pause</option>
+    </select>
   </div>
 
   <!-- Stoetter-trappen (A1-A3): hoejst ét kort ad gangen. popup.js viser dem ud fra den eksisterende handlingslog og de svar, brugeren selv har givet. -->

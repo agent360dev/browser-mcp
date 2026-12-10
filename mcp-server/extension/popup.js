@@ -150,6 +150,38 @@ function renderLog() {
 
 renderLog();
 
+// ── #106 (1.36): «Show what the agent touches» ──────────────────────────────
+// When it is on, Chrome draws an outline around the element just before a tool acts on it, in its own inspection layer (the page
+// cannot see it), with the chosen pause before the action: none, 0.3 s or 1 s. The choice lives in chrome.storage.local
+// (bmcpOmrids), so it holds across navigation, tab switches and restarts. Off until the user turns it on. The popup paints what
+// storage says, never what it meant to write.
+const OMRIDS_KEY = 'bmcpOmrids';
+const OMRIDS_PAUSER = [0, 300, 1000];
+function paintOmrids() {
+  try {
+    chrome.storage.local.get({ [OMRIDS_KEY]: null }, (r) => {
+      const v = r && r[OMRIDS_KEY];
+      const paa = document.getElementById('omridsPaa');
+      const pause = document.getElementById('omridsPause');
+      if (paa) paa.checked = Boolean(v && v.paa === true);
+      if (pause) pause.value = String(v && OMRIDS_PAUSER.includes(v.pause) ? v.pause : 0);
+    });
+  } catch (e) { /* no storage in this context */ }
+}
+function writeOmrids() {
+  const paa = document.getElementById('omridsPaa');
+  const pause = document.getElementById('omridsPause');
+  const p = Number(pause && pause.value);
+  try {
+    chrome.storage.local.set({ [OMRIDS_KEY]: { paa: Boolean(paa && paa.checked), pause: OMRIDS_PAUSER.includes(p) ? p : 0 } }, paintOmrids);
+  } catch (e) { paintOmrids(); }
+}
+paintOmrids();
+for (const id of ['omridsPaa', 'omridsPause']) {
+  const n = document.getElementById(id);
+  if (n && n.addEventListener) n.addEventListener('change', writeOmrids);
+}
+
 // ── Stoetter-trappen (A1-A3) ────────────────────────────────────────────────
 // Tre kort, hoejst ét ad gangen, og kun naar brugeren selv aabner popuppen: ingen prik paa ikonet, ingen besked, ingen taeller.
 // Kortene laeser den handlingslog, udvidelsen allerede har (actionLog, de seneste 50 vaerktoejskald; logAction i background.js).

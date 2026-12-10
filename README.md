@@ -86,6 +86,8 @@ Nothing happens until you ask, and the hardest part of a new tool is knowing wha
 
 **Want everything to stop?** From 1.35 the extension popup has one button, **Stop all agents**. While it is set, every agent's browser call in this Chrome profile answers `paused-by-user` and nothing is sent to the browser - until you click **Resume agents**. A step that was already running may still finish; a long list read stops at its next round, and an armed dialog answer, a running network capture and a waiting question to you are ended.
 
+**Want to see what the agent touches?** From 1.36 the extension popup has a switch, **Show what the agent touches**. Turn it on, and Chrome outlines the element in the session's group colour just before the agent clicks it, hovers over it, types into it, picks from it or drops a file on it. Chrome draws the outline itself, nothing is added to the page, and it is gone before the agent gets its answer. It is off until you turn it on.
+
 The pattern: **many of the browser tasks you would do yourself, on sites you are already signed into.** It is strongest where there is no API - internal dashboards, admin panels, portals, LinkedIn. Built something good? [Add it to the gallery](USE_CASES.md).
 
 ## Why This Over Playwright MCP / BrowserMCP?

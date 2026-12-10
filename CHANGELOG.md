@@ -57,6 +57,18 @@ without `action`, so until Chrome has updated it, the server sends it no `browse
 alert either (`action-required`, `sent: false`, with `extension_version`). The new extension reports this in its handshake
 (`dialog_action_required`).
 
+**See what the agent touches (#106).** Thanks to [@LuisSantiagoBerrioRuiz](https://github.com/LuisSantiagoBerrioRuiz), who asked
+for a visible cursor and action overlay. The popup has a new switch, **Show what the agent touches**, off until you turn it on.
+When it is on, Chrome draws an outline in the session's tab-group colour around the element a tool is about to act on, just before
+`browser_click`, `browser_double_click`, `browser_right_click`, `browser_hover`, `browser_fill`, `browser_select_option`,
+`browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` gets a
+small square ring around the point. Chrome draws it in its own inspection layer, through the debugger connection the tools
+already use, so nothing is added to the page: the page's scripts cannot read, style or hide it. It is gone before the answer goes
+to the agent, so a screenshot taken afterwards does not show it, and no answer changes. Next to the switch you choose how long it
+shows before the action: no pause (the default), 0.3 s or 1 s. Nothing is drawn while **Stop all agents** is set, while that tab
+is being recorded, on a tab the debugger is not connected to, or when Chrome has not drawn it within 250 ms; the action then goes
+ahead as before. No new permission.
+
 **A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
 https://browsermcp.dev/welcome/ once, with nothing added to the address. The popup can show one card at a time, and only when you
 open it: a "Star on GitHub" card once the action log has 25 lines; after the star, a card to follow along by email; and on macOS,
