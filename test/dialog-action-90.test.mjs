@@ -130,7 +130,10 @@ test('#90: en armering uden action siger, at den kun svarer en alert (action_req
   f.ryd();
   assert.equal(r.ok, true, vis(r));
   assert.equal(r.armed, true);
-  assert.deepEqual(r.action_required_for, ['confirm', 'prompt'], vis(r));
+  // Listen skabes i udvidelsens vm-kontekst (en anden Array-prototype), saa den strenge sammenligning faar en kopi i proevens egen.
+  // MAALT 9/12 23.36: uden kopien var proeven roed med to lister, der saa ens ud.
+  assert.ok(Array.isArray(r.action_required_for), vis(r));
+  assert.deepEqual([...r.action_required_for], ['confirm', 'prompt'], vis(r));
   assert.match(r.note, /only the next alert/);
   assert.doesNotMatch(r.note, /alert, confirm or prompt on this tab is accepted/, 'noten lover stadig, at en confirm accepteres');
   const med = await fane().dialog({ action: 'accept', timeout: 2000 });

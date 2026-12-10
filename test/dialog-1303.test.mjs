@@ -439,6 +439,9 @@ test('T3: debuggeren kan ikke tilknyttes - mains vej, ok:true kun med bevist ind
 
 test('T3 (Astra: reservevej): debuggeren kan ikke tilknyttes, og intet indlaeses - navigation-unconfirmed, aldrig ok:true', async () => {
   const m = model({ beskyt: false, attachFejl: 'Cannot attach to this target', haengNav: true });
+  // Samme 750 ms faste tilknytningspauser som T3 ovenfor, og samme loft paa 3 s (R110). Med 900 ms var margenen ~50 ms, og
+  // proeven svarede tab-not-responding under belastning (MAALT 9/12 23.36 paa #90-grenen, der ikke roerer tilknytningen).
+  m.u.hent('NAV_FRISTER').loft = 3000;
   const r = await fang(m.nav());
   assert.equal(r.ok, false, vis(r));
   assert.equal(r.error, 'navigation-unconfirmed', vis(r));
