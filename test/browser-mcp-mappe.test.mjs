@@ -44,10 +44,13 @@ const hjemUden = realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-hjem2-')))
 
 const boern = [], sokler = [];
 after(() => {
-  rmSync(hjemUden, { recursive: true, force: true });
+  // Windows holder mappen laast, til processen der har den som arbejdsmappe er vaek. Uden gentagelser
+  // blev after() roed med EBUSY paa rmdir af bmcp-hjem2-... (PR #155, job 149372331749), selv om proeven var groen.
   for (const s of sokler) try { s.terminate(); } catch {}
   for (const b of boern) try { b.kill('SIGKILL'); } catch {}
-  rmSync(hjem, { recursive: true, force: true });
+  const ryd = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
+  rmSync(hjemUden, ryd);
+  rmSync(hjem, ryd);
 });
 
 /** En server med HOME og arbejdsmappe = hjem, og en falsk udvidelse, der optager metoderne og svarer. */

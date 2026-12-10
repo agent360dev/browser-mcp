@@ -589,11 +589,20 @@ else
 # ⛔ 26/9 (Fable, maalt i proevekoersel 36096109221): `ls -t` vaelger paa filtid, og paa en frisk
 # checkout har alle filer checkout-tiden. Det valgte en vilkaarlig, aeldre rapport - og i ship doer
 # gaten paa den. Nyeste vaelges nu efter den commit der sidst roerte filen.
-SENESTE_AERLIGHED=""; SENESTE_TID=0
+# 10/12 (udgivelse 1.35.0, koersel 48532587783): to rapporter sidst roert i SAMME commit (6de62423)
+# har samme commit-tid. `>` beholdt den foerste i glob-raekkefoelgen, og det var den aeldre
+# (RESULTAT-2026-11-12, maalt paa 34bb4d4). Lige tid: datoen YYYY-MM-DD i filnavnet vinder.
+# Sammenligningen er C-sortering, saa den ikke foelger lokaliteten. En nyere commit vinder stadig over en nyere dato.
+SENESTE_AERLIGHED=""; SENESTE_TID=0; SENESTE_DATO=""
 for f in test/aerlighed/RESULTAT-*.md; do
   [[ -f "$f" ]] || continue
   t="$(git log -1 --format=%ct -- "$f" 2>/dev/null)"; t="${t:-0}"
-  if (( t > SENESTE_TID )); then SENESTE_TID="$t"; SENESTE_AERLIGHED="$f"; fi
+  d="$(printf '%s' "$f" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1 || true)"
+  if (( t > SENESTE_TID )); then
+    SENESTE_TID="$t"; SENESTE_AERLIGHED="$f"; SENESTE_DATO="$d"
+  elif (( t == SENESTE_TID && t > 0 )) && [[ "$(printf '%s\n%s\n' "$SENESTE_DATO" "$d" | LC_ALL=C sort | tail -n 1)" == "$d" && "$d" != "$SENESTE_DATO" ]]; then
+    SENESTE_AERLIGHED="$f"; SENESTE_DATO="$d"
+  fi
 done
 if [[ -z "$SENESTE_AERLIGHED" ]]; then
   gate "der findes intet aerligheds-resultat i test/aerlighed/. Koer: node test/aerlighed/maal.mjs"
