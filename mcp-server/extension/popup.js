@@ -143,7 +143,9 @@ function renderLog() {
       const time = new Date(entry.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const cat = entry.category || 'safe';
       const cls = cat === 'sensitive' ? 'log-sensitive' : 'log-safe';
-      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${esc(entry.method)}</span><span class="log-session">${esc(entry.session)}</span></div>`;
+      // #106 (1.36): maalets synlige navn, naar «Show what the agent touches» er slaaet til - som tekst, aldrig som HTML.
+      const navn = typeof entry.label === 'string' && entry.label ? `<span class="log-label">${esc(entry.label)}</span>` : '';
+      return `<div class="log-entry"><span class="log-time">${time}</span><span class="log-method ${cls}">${esc(entry.method)}</span>${navn}<span class="log-session">${esc(entry.session)}</span></div>`;
     }).join('');
   });
 }
@@ -151,7 +153,7 @@ function renderLog() {
 renderLog();
 
 // ── #106 (1.36): «Show what the agent touches» ──────────────────────────────
-// When it is on, Chrome draws an outline around the element just before a tool acts on it, in its own inspection layer (the page
+// When it is on, Chrome highlights the element just before a tool acts on it, in its own inspection layer (the page
 // cannot see it), with the chosen pause before the action: none, 0.3 s or 1 s. The choice lives in chrome.storage.local
 // (bmcpOmrids), so it holds across navigation, tab switches and restarts. Off until the user turns it on. The popup paints what
 // storage says, never what it meant to write.
@@ -165,6 +167,8 @@ function paintOmrids() {
       const pause = document.getElementById('omridsPause');
       if (paa) paa.checked = Boolean(v && v.paa === true);
       if (pause) pause.value = String(v && OMRIDS_PAUSER.includes(v.pause) ? v.pause : 0);
+      // The pause only matters while the switch is on, so the choice is greyed out while it is off.
+      if (pause) pause.disabled = !(v && v.paa === true);
     });
   } catch (e) { /* no storage in this context */ }
 }

@@ -698,7 +698,7 @@ async function verifyAttachedWithChrome(tabId) {
   }
 }
 
-async function debuggerAttach(tabId) {
+async function debuggerAttach(tabId, { forsoeg = 3 } = {}) {
   // 1.34 (#188, F3): foerst, ogsaa foer hurtigstien - en fane, der allerede er tilsluttet, kan have navigeret til en udvidelsesside.
   await vagtEgenSide(tabId);
   // First check local cache — fast path
@@ -721,7 +721,8 @@ async function debuggerAttach(tabId) {
   // is a real user-canceled banner. (Previously we threw on the first ghost, which made
   // dev-server URLs unusable during their initial bundle.)
   let lastMsg = '';
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // forsoeg: omridset (#106) proever kun én gang - vaerktoejet tilslutter selv med alle tre lige efter.
+  for (let attempt = 0; attempt < forsoeg; attempt++) {
     try {
       await chrome.debugger.attach({ tabId }, '1.3');
       if (await verifyAttachedWithChrome(tabId)) {
@@ -758,10 +759,10 @@ async function debuggerAttach(tabId) {
       // "Cannot attach"/"canceled" can also be transient during navigation — retry too.
       lastMsg = e.message || String(e);
     }
-    if (attempt < 2) await new Promise(r => setTimeout(r, 250 + attempt * 250));
+    if (attempt < forsoeg - 1) await new Promise(r => setTimeout(r, 250 + attempt * 250));
   }
   throw new Error(
-    `Debugger attach failed after 3 attempts (tab ${tabId}). Last: ${lastMsg}. ` +
+    `Debugger attach failed after ${forsoeg} attempt${forsoeg === 1 ? '' : 's'} (tab ${tabId}). Last: ${lastMsg}. ` +
     `If persistent: the page may be continuously reloading (dev-server mid-build — wait, then retry), ` +
     `or the user canceled Chrome\'s debugger banner — reload Browser MCP (chrome://extensions/ → ↻) or restart Chrome.`
   );
@@ -6021,26 +6022,63 @@ const SENSITIVE = new Set(['get_cookies', 'get_local_storage', 'execute_script',
 // vaerdier og adresser med login-tokens — laa i klartekst i chrome.storage.local. Popuppen
 // viser kun tid, vaerktoej og session, saa parametrene tjente intet. De gemmes ikke laengere,
 // og poster gemt af aeldre udgaver renses ved opdatering (rensHandlingslog i onInstalled).
+// #106 (1.36): loggens skrivninger koeres efter hinanden. logEtiket skriver ind i en post, der allerede staar, og to samtidige
+// laes-og-skriv kunne ellers tabe hinandens poster. Hver post faar sin egen tid (et millisekund senere end den forrige, hvis to
+// kald kommer i samme millisekund), saa etiketten finder netop sit kalds post. logAction svarer med den tid.
+let logKoe = Promise.resolve();
+let sidsteLogTid = 0;
+function iLogKoe(fn) {
+  const p = logKoe.then(fn);
+  logKoe = p.catch(() => {});
+  return p;
+}
+
 async function logAction(port, method) {
   const category = SENSITIVE.has(method) ? 'sensitive' : 'safe';
   const session = sessions.get(port);
+  sidsteLogTid = Math.max(Date.now(), sidsteLogTid + 1);
   const entry = {
-    time: Date.now(),
+    time: sidsteLogTid,
     method,
     category,
     session: session?.label || `Port ${port}`,
     color: session?.color || 'grey',
   };
+  await iLogKoe(async () => {
+    try {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
+      // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
+      const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
+      renset.unshift(entry);
+      if (renset.length > 50) renset.length = 50;
+      await chrome.storage.local.set({ actionLog: renset });
+    } catch (e) {
+      console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    }
+  });
+  return entry.time;
+}
+
+// #106 (1.36): designets trin-log - popuppens log faar maalets synlige navn (fx en knaps tekst, hoejst seks ord), naar kontakten
+// «Show what the agent touches» er slaaet til. omridsVis finder det; her skrives det ind i kaldets egen post, naar kaldet er slut.
+// Aldrig det, der er skrevet i et felt, og intet for et kodeordsfelt (omridsMaal). Kaster aldrig.
+async function logEtiket(kald) {
   try {
-    const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
-    // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
-    // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
-    const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
-    renset.unshift(entry);
-    if (renset.length > 50) renset.length = 50;
-    await chrome.storage.local.set({ actionLog: renset });
-  } catch (e) {
-    console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    if (!kald || typeof kald.etiket !== 'string' || !kald.etiket || !kald.logTid) return;
+    const tid = await kald.logTid;
+    if (typeof tid !== 'number') return;
+    const etiket = kald.etiket;
+    await iLogKoe(async () => {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      if (!Array.isArray(actionLog)) return;
+      const post = actionLog.find((x) => x && x.time === tid);
+      if (!post || typeof post.label === 'string') return;   // posten er ryddet vaek, eller har allerede sit navn
+      post.label = etiket;
+      await chrome.storage.local.set({ actionLog: actionLog.filter(Boolean).map(({ params, ...resten }) => resten) });
+    });
+  } catch {
+    /* loggen fejler aldrig vaerktoejet */
   }
 }
 
@@ -6056,27 +6094,52 @@ async function rensHandlingslog() {
 
 // ── #106 «Show what the agent touches» (1.36) ──────────────────────────────────────────────────────────────────────────────
 // Designet, vi skrev i issuen 7/12-2026: lige foer et vaerktoej handler paa et element i siden (klik, dobbeltklik, hoejreklik, hover,
-// fill, select, dato, upload og drop af en fil), tegner Chrome et omrids om elementet i sessionens gruppefarve; browser_click_xy faar en
-// lille ring om punktet. Omridset tegnes i Chromes eget inspektionslag (Overlay, det lag DevTools fremhaever med) gennem den
+// fill, select, dato, upload og drop af en fil), faar elementet et omrids i sessionens gruppefarve; browser_click_xy fremhaever
+// elementet under punktet. Chrome tegner det selv i sit inspektionslag (Overlay, det lag DevTools fremhaever med) gennem den
 // debugger-forbindelse, vaerktoejerne allerede har. Det er ikke en del af siden: siden kan hverken laese det, style det, daekke det
-// eller se det med en MutationObserver, og layoutet aendres ikke. Det staar, mens handlingen koerer, og fjernes, foer svaret gaar til
-// agenten (omridsSkjul i onMessage), saa svaret og et efterfoelgende skaermbillede er de samme som uden.
+// eller se det med en MutationObserver, og layoutet aendres ikke. OPSLAGET af elementet (css-vejen og rekt-vejens funktion) koerer
+// derimod i sidens verden: en side, der overskriver querySelector eller getBoundingClientRect, kan styre, HVAD der fremhaeves - eller
+// at intet goer - men aldrig handlingen, som slaar sit maal op selv (review 10/12, KAN-2). Handlingslogens etiket maales i udvidelsens
+// egen verden (omridsMaal). Det staar, mens handlingen koerer, og fjernes, naar trinnet
+// slutter (omridsSkjul i onMessage): normalt foer svaret gaar til agenten; aabner trinnet en dialog, svarer Chrome foerst paa
+// fjernelsen, naar dialogen er besvaret.
+// Chrome faar en NODE (Overlay.highlightNode), ikke et rektangel: highlightRect tager enhedspixels, saa omridset stod dobbelt saa
+// langt nede og til hoejre ved devicePixelRatio 2 (en Retina-Mac) og tre gange ved telefonvisningen (#132) - MAALT 10/12 i Chrome
+// for Testing 153. highlightNode lander rigtigt ved begge dele og foelger elementet, naar siden ruller.
 // Kontakten staar i popuppen og i chrome.storage.local (bmcpOmrids = { paa, pause }), saa den holder over navigation, faneskift og
 // genstart. Standard: slaaet fra, ingen pause - det, vi skrev, vi ville goere, hvis brugeren ikke svarede (GODKENDELSE-BMCP-0612).
 // Det, designet ikke afgoer, er valgt, saa siden intet ekstra ser, og handlingen ikke kan blive vaesentligt langsommere:
-//  - omridset tilslutter aldrig selv debuggeren: er fanen ikke tilsluttet, tegnes intet (en blokeret debugger skal ikke koste
-//    handlingen et ekstra forsoeg paa at tilslutte), og hver kommando gaar forbi vagten mod udvidelsens egne sider;
+//  - omridset tilslutter kun selv debuggeren i de vaerktoejer, der alligevel tilslutter lige efter (maal.tilslut): den foerste
+//    handling paa en fane faar ogsaa sit omrids. Omridset proever ÉN gang, uden gentagelser: kan fanen ikke tilsluttes, proever
+//    vaerktoejet selv bagefter, og det koster ikke handlingen et ekstra helt forsoeg (KAN-3). I de andre tegnes intet paa en fane
+//    uden forbindelse. Hver kommando gaar forbi vagten mod udvidelsens egne sider;
 //  - mens fanen optages (#133), tegnes intet: optagelsens billeder er de samme som uden omridset;
-//  - er omridset ikke tegnet inden for OMRIDS.tegnMs, koerer handlingen uden det, og pausen springes over; en fejl i tegningen
-//    fejler aldrig vaerktoejet, og fjernelsen venter hoejst OMRIDS.skjulMs.
+//  - er omridset ikke tegnet inden for OMRIDS.tegnMs, venter handlingen ikke laengere paa det, og pausen springes over. Tegningen
+//    afbrydes ikke: kommer den senere, ses den under handlingen og fjernes ved trinnets slutning (S5). En fejl i tegningen fejler
+//    aldrig vaerktoejet, og fjernelsen venter hoejst OMRIDS.skjulMs;
+//  - Chrome kan ikke pege paa elementet (et skjult filfelt eller en skjult select har ingen boks, noget daekker punktet): intet
+//    tegnes, ingen pause;
+//  - ligger elementet uden for vinduet (css-vejen: et felt under folden, som vaerktoejet ruller frem bagefter), tegnes det, men pausen
+//    springes over - der er intet at se, foer handlingen ruller det frem (S1);
+//  - pausen tages ikke paa en fane, ingen kan se (en baggrundsfane, et minimeret vindue); omridset tegnes alligevel.
 const OMRIDS_NOEGLE = 'bmcpOmrids';
 const OMRIDS_PAUSER = [0, 300, 1000];   // popuppens tre valg: ingen pause, 0,3 s og 1 s
-const OMRIDS = { tegnMs: 250, skjulMs: 250, cdpMs: 1000, ringPx: 24 };   // i ét objekt, saa proeverne kan korte tiderne ned
+const OMRIDS = { tegnMs: 250, skjulMs: 250, cdpMs: 1000 };   // i ét objekt, saa proeverne kan korte tiderne ned
+const OMRIDS_GRUPPE = 'bmcp-omrids';   // Runtime-objektgruppen; slippes efter hvert opslag, ogsaa naar intet blev tegnet (KAN-1)
 // Chromes egne fanegruppefarver (lyst tema), under de navne chrome.tabGroups bruger.
 const OMRIDS_FARVER = {
   grey: [95, 99, 104], blue: [26, 115, 232], red: [217, 48, 37], yellow: [249, 171, 0], green: [24, 128, 56],
   pink: [208, 24, 132], purple: [161, 66, 244], cyan: [0, 123, 131], orange: [250, 144, 62],
 };
+// Fyld, polstring og kant i sessionens farve; lav alfa, saa elementet kan laeses gennem fremhaevningen (set paa hvid og moerk baggrund).
+function omridsUdseende([r, g, b]) {
+  return {
+    showInfo: false,
+    contentColor: { r, g, b, a: 0.18 },
+    paddingColor: { r, g, b, a: 0.1 },
+    borderColor: { r, g, b, a: 0.35 },
+  };
+}
 
 // null = intet tegnes: kontakten er slaaet fra, «Stop all agents» staar, eller lageret kan ikke laeses.
 async function omridsIndstilling() {
@@ -6093,62 +6156,230 @@ async function omridsIndstilling() {
   }
 }
 
-// Koerer i udvidelsens ISOLATED-verden (chrome.scripting): siden ser den ikke koere, og den aendrer intet i siden - den ruller ikke.
-// Selvstaendig, fordi chrome.scripting sender den som tekst.
-function omridsMaal(css) {
+// Koerer i SIDENS verden som en funktion paa noden, Chrome fandt i et punkt (Runtime.callFunctionOn; this = noden, der kan vaere en
+// tekstnode): gaar op til det foerste element, hvis boks passer med den maalte (rekt, CSS-pixels) inden for 2 px paa alle fire sider,
+// og giver det tilbage som en reference. Passer intet, ligger noget andet i punktet end det maalte, og intet tegnes. Op gennem en
+// shadow root til vaerten og ud af en iframe fra samme oprindelse til iframe-elementet (en fremmed iframe giver frameElement null: der
+// stopper den). Selvstaendig, fordi funktionen sendes som tekst, og den aendrer intet i siden.
+function omridsForfader(rekt) {
+  let n = this;   // en tekstnode springes over i loekken (nodeType 3), saa ogsaa tekst direkte i en shadow root naar vaerten
+  for (let i = 0; n && i < 64; i++) {
+    if (n.nodeType === 1 && typeof n.getBoundingClientRect === 'function') {
+      const r = n.getBoundingClientRect();
+      if (Math.abs(r.left - rekt.x) <= 2 && Math.abs(r.top - rekt.y) <= 2
+        && Math.abs(r.right - (rekt.x + rekt.w)) <= 2 && Math.abs(r.bottom - (rekt.y + rekt.h)) <= 2) return n;
+    }
+    const op = n.parentNode;
+    n = n.parentElement || (op && op.host)   // op gennem en shadow root til dens vaert
+      || (op && op.nodeType === 9 && op.defaultView ? op.defaultView.frameElement : null) || null;   // ud af en iframe
+  }
+  return undefined;
+}
+
+// ETIKETTEN til handlingsloggen (#106, privatlivssiden linje 37). Koerer i udvidelsens ISOLATED-verden (chrome.scripting): siden ser den
+// ikke koere, og den aendrer intet i siden - den ruller ikke. Selvstaendig, fordi chrome.scripting sender den som tekst. Elementet findes
+// ved CSS-vaelgeren eller ved punktet (det element, et klik paa punktet rammer). Ud kommer boksen og etiketten til loggen: elementets synlige navn - aria-label, en knaps tekst, et felts
+// label eller pladsholder - hoejst seks ord og 40 tegn. Aldrig det, der staar i et felt (value, et tekstfelts eller en redigerbar
+// flades tekst, et valgt punkt), og intet for et kodeordsfelt eller dets label.
+function omridsMaal(css, punkt) {
   let el = null;
-  try { el = document.querySelector(css); } catch (e) { return null; }
+  try { el = css != null ? document.querySelector(css) : document.elementFromPoint(punkt.x, punkt.y); } catch (e) { return null; }
   if (!el || typeof el.getBoundingClientRect !== 'function') return null;
   const r = el.getBoundingClientRect();
-  return { rekt: { x: r.left, y: r.top, w: r.width, h: r.height } };
+  let etiket = null;
+  try {
+    const kort = (s) => {
+      const hel = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+      if (!hel) return null;
+      let ud = hel.split(' ').slice(0, 6).join(' ');
+      if (ud.length > 40) ud = ud.slice(0, 40).trim();
+      return ud.length < hel.length ? ud + '\u2026' : ud;
+    };
+    const kodeord = (x) => !!x && x.tagName === 'INPUT' && String(x.type).toLowerCase() === 'password';
+    // Tekstnoderne, uden felters indhold: et tekstfelts tekst, et selects punkter og en redigerbar flade springes over.
+    const tekst = (rod) => {
+      const dele = [];
+      const gaa = document.createTreeWalker(rod, NodeFilter.SHOW_TEXT);
+      let n; let i = 0;
+      while ((n = gaa.nextNode()) && i++ < 200) {
+        const p = n.parentElement;
+        if (!p || p.isContentEditable || p.closest('script,style,noscript,template,textarea,select,[aria-hidden="true"]')) continue;
+        dele.push(n.nodeValue);
+        if (dele.join(' ').length > 120) break;
+      }
+      return dele.join(' ');
+    };
+    const m = el.closest('a,button,input,select,textarea,label,summary,[role="button"],[role="link"],[role="menuitem"],[role="option"],'
+      + '[role="tab"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"]') || el;
+    const tag = m.tagName;
+    const type = tag === 'INPUT' ? String(m.type).toLowerCase() : '';
+    const felt = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (!kodeord(m) && !(tag === 'LABEL' && kodeord(m.control)) && tag !== 'IFRAME') {
+      const billede = m.querySelector && m.querySelector('img[alt]');
+      etiket = kort(m.getAttribute('aria-label'))
+        || (['submit', 'button', 'reset'].includes(type) ? kort(m.value) : null)   // knappens egen tekst, ikke noget skrevet
+        || (type === 'image' ? kort(m.getAttribute('alt')) : null)
+        || (felt ? kort(m.labels && m.labels[0] ? tekst(m.labels[0]) : '') || kort(m.getAttribute('placeholder'))
+          : m.isContentEditable ? null
+          : kort(tekst(m)) || kort(m.getAttribute('title')) || kort(billede && billede.getAttribute('alt')));
+    }
+  } catch (e) {
+    etiket = null;
+  }
+  return { rekt: { x: r.left, y: r.top, w: r.width, h: r.height }, etiket };
 }
-async function omridsFind(tabId, css) {
-  const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: omridsMaal, args: [css] });
+async function omridsFind(tabId, { css = null, punkt = null } = {}) {
+  const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: omridsMaal, args: [css, punkt] });
   return (r && r.result) || null;
 }
 
-// Tre beskeder til Chrome paa den forbindelse, der allerede er der. Overlay kraever DOM-domaenet; begge er tomgang, naar de er slaaet til.
-async function omridsTegn(tabId, rekt, rgb, ring) {
+// Koerer i sidens verden (Runtime.evaluate) og giver elementet tilbage som en reference - kun naar det har en boks: et skjult filfelt,
+// en skjult select bag Select2/Chosen eller et skjult datofelt (display:none) giver null, saa intet tegnes, og pausen ikke tages, mens
+// intet kan ses (review 10/12, SKAL-2; Chrome kvitterer for highlightNode paa en node uden boks uden at tegne noget). Selvstaendig,
+// fordi den sendes som tekst; en ugyldig selector giver null, ikke en fejl. Den aendrer intet i siden og ruller ikke.
+function omridsCss(selector) {
+  try {
+    const el = document.querySelector(selector);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? el : null;
+  } catch (e) { return null; }
+}
+// Koerer i sidens verden som en funktion paa elementet fra omridsCss (this): true, naar boksen ligger helt uden for vinduet (et felt
+// under folden). Saa tegnes omridset, men pausen springes over: fill og de andre css-vaerktoejer ruller foerst feltet frem bagefter (S1).
+function omridsUdenfor() {
+  const r = this.getBoundingClientRect();
+  return r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth;
+}
+// Punktet, Chrome spoerges i: click_xy's punkt, ellers vaerktoejets klikpunkt (klik), ellers boksens midte. Et link brudt over to
+// linjer klikkes i foerste linjes boks; boksens midte ligger i hullet mellem linjerne og ville ramme afsnittet (review 10/12, KAN-4).
+function omridsPunkt(maal) {
+  if (maal.punkt) return maal.punkt;
+  if (maal.klik && typeof maal.klik.x === 'number' && typeof maal.klik.y === 'number') return maal.klik;
+  return maal.rekt ? { x: maal.rekt.x + maal.rekt.w / 2, y: maal.rekt.y + maal.rekt.h / 2 } : null;
+}
+
+// Finder det, Chrome skal fremhaeve: { backendNodeId } | { objectId, udenfor? }, eller null, naar Chrome ikke kan pege paa det.
+// Opslaget aendrer intet i siden. Fejl i opslaget er «ikke fundet»: der er ikke sendt noget til Chrome, der tegner.
+async function omridsNode(send, maal) {
+  try {
+    if (maal.css != null) {
+      // IKKE DOM.getDocument: det kasserer alle nodeId'er, Chrome har givet foer (MAALT 10/12 09.34 i Chrome for Testing,
+      // b106v2/probe-nodeid.mjs: DOM.focus med et nodeId fra foer et nyt getDocument svarer «Could not find node with given id»).
+      // fill og upload_file slaar selv feltet op med getDocument/querySelector og bruger nodeId'et bagefter; en sen tegning ind
+      // imellem ville faa deres eget kald til at fejle. En reference fra Runtime.evaluate roerer ingen nodeId'er.
+      const svar = await send('Runtime.evaluate', {
+        expression: `(${omridsCss})(${JSON.stringify(String(maal.css))})`,
+        objectGroup: OMRIDS_GRUPPE, returnByValue: false, silent: true,
+      });
+      const r = svar && !svar.exceptionDetails && svar.result;
+      if (!(r && r.subtype === 'node' && r.objectId)) return null;
+      // Uden for vinduet? Et fejlet svar er «inde»: saa tages pausen, som brugeren har bedt om.
+      const ude = await send('Runtime.callFunctionOn', {
+        objectId: r.objectId, functionDeclaration: String(omridsUdenfor), returnByValue: true, silent: true,
+      }).catch(() => null);
+      return { objectId: r.objectId, udenfor: !!(ude && !ude.exceptionDetails && ude.result && ude.result.value === true) };
+    }
+    const p = omridsPunkt(maal);
+    if (!p) return null;
+    // Punktet er i CSS-pixels i vinduet, ogsaa ved devicePixelRatio 2 og under telefonvisningen (MAALT 10/12).
+    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x), y: Math.round(p.y) });
+    if (!sted || !sted.backendNodeId) return null;
+    if (maal.punkt) return { backendNodeId: sted.backendNodeId };   // click_xy: elementet under punktet
+    const aaben = await send('DOM.resolveNode', { backendNodeId: sted.backendNodeId, objectGroup: OMRIDS_GRUPPE });
+    if (!aaben || !aaben.object || !aaben.object.objectId) return null;
+    const svar = await send('Runtime.callFunctionOn', {
+      objectId: aaben.object.objectId, functionDeclaration: String(omridsForfader), arguments: [{ value: maal.rekt }],
+      objectGroup: OMRIDS_GRUPPE, silent: true,
+    });
+    const id = svar && svar.result && svar.result.objectId;
+    return id ? { objectId: id } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Beskeder til Chrome paa den forbindelse, der allerede er der. Overlay kraever DOM-domaenet; begge er tomgang, naar de er slaaet til.
+// true = fremhaevningen er sendt; 'udenfor' = sendt, men elementet ligger uden for vinduet (ingen pause); false = intet at fremhaeve,
+// og intet er sendt til Overlay. Objektgruppen slippes efter hvert opslag, der kan have lagt en reference i den (css og rekt), ogsaa
+// naar intet tegnes - ellers holdt den fjernede noder i live til naeste tegning paa fanen (KAN-1).
+async function omridsTegn(tabId, maal, rgb) {
   await vagtEgenSide(tabId);   // som alle andre veje til debuggeren (#188, F3)
-  const [r, g, b] = rgb;
   const send = (metode, p) => cdpMedFrist(tabId, metode, p, null, OMRIDS.cdpMs);
   await send('DOM.enable', {});
   await send('Overlay.enable', {});
-  await send('Overlay.highlightRect', {
-    x: Math.round(rekt.x), y: Math.round(rekt.y), width: Math.max(1, Math.round(rekt.w)), height: Math.max(1, Math.round(rekt.h)),
-    color: { r, g, b, a: ring ? 0 : 0.12 }, outlineColor: { r, g, b, a: 1 },
-  });
-  return true;
+  const medGruppe = maal.css != null || !maal.punkt;   // click_xy's punkt laaner ingen reference
+  try {
+    const node = await omridsNode(send, maal);
+    if (!node) return false;
+    await send('Overlay.highlightNode', { [node.objectId ? 'objectId' : 'backendNodeId']: node.objectId || node.backendNodeId, highlightConfig: omridsUdseende(rgb) });
+    return node.udenfor ? 'udenfor' : true;
+  } finally {
+    if (medGruppe) await send('Runtime.releaseObjectGroup', { objectGroup: OMRIDS_GRUPPE }).catch(() => {});
+  }
+}
+
+// Kan nogen se fanen? Nej for en baggrundsfane og for et minimeret vindue: dér tages pausen ikke (omridset tegnes alligevel).
+// Kan det ikke afgoeres, antages fanen synlig - pausen er det, brugeren har bedt om.
+async function omridsFaneSynlig(tabId) {
+  try {
+    const fane = await chrome.tabs.get(tabId);
+    if (!fane || fane.active === false) return false;
+    if (fane.windowId != null) {
+      const vindue = await chrome.windows.get(fane.windowId);
+      if (vindue && vindue.state === 'minimized') return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 // Kaldes i vaerktoejet lige foer handlingen. maal: { rekt } (vaerktoejets eget opslag har lige maalt og rullet elementet frem),
-// { css } (elementet maales her, uden at rulle) eller { punkt } (click_xy: en ring om punktet). Kaster aldrig.
+// { css } (elementet slaas op her, uden at rulle) eller { punkt } (click_xy: elementet under punktet). tilslut: vaerktoejet
+// tilslutter alligevel lige efter, saa en fane uden forbindelse faar den nu. udenPause: tegn, men tag ikke pausen (set_combobox: kun
+// foerste vaerdi). Svarer true, naar omridset tog tid (tegning, evt. pause), saa kalderen kan maale igen; ellers false. Kaster aldrig.
 async function omridsVis(kald, tabId, port, maal) {
   try {
-    if (!kald || !Array.isArray(kald.omrids) || !maal) return;
+    if (!kald || !Array.isArray(kald.omrids) || !maal) return false;
     const ind = await omridsIndstilling();
-    if (!ind || pausetNu) return;
-    if (optagelse && !optagelse.slutter && optagelse.tabId === tabId) return;
-    if (!debuggerAttached.has(tabId)) return;
+    if (!ind || pausetNu) return false;
+    if (optagelse && !optagelse.slutter && optagelse.tabId === tabId) return false;
+    if (maal.tilslut && !debuggerAttached.has(tabId)) await debuggerAttach(tabId, { forsoeg: 1 });
+    if (!debuggerAttached.has(tabId)) return false;
+    await vagtEgenSide(tabId);   // ogsaa etikettens maaling (chrome.scripting) holdes ude af udvidelsens egne sider (#188, F3)
     const s = sessions.get(port);
     const rgb = OMRIDS_FARVER[s && s.color] || OMRIDS_FARVER.grey;
-    const ring = !maal.rekt && maal.css == null && !!maal.punkt;
-    const halv = OMRIDS.ringPx / 2;
-    const rektP = maal.rekt ? Promise.resolve(maal.rekt)
-      : ring ? Promise.resolve({ x: maal.punkt.x - halv, y: maal.punkt.y - halv, w: OMRIDS.ringPx, h: OMRIDS.ringPx })
-      : maal.css != null ? omridsFind(tabId, maal.css).then((f) => f && f.rekt) : Promise.resolve(null);
-    const tegning = rektP.then((rekt) => (rekt && rekt.w > 0 && rekt.h > 0 ? omridsTegn(tabId, rekt, rgb, ring) : false));
+    const tegning = omridsTegn(tabId, maal, rgb);
+    // Etiketten til loggen: én pr. kald, fra det foerste maal (et select med egen liste faar udloeserens), maalt i udvidelsens egen
+    // verden ved det samme element som tegningen: css-vaelgeren eller punktet (omridsPunkt). Den skrives kun, naar noget blev fremhaevet.
+    const vilEtiket = kald.etiket === undefined;
+    const punkt = omridsPunkt(maal);
+    const maaling = !vilEtiket ? Promise.resolve(null)
+      : maal.css != null ? omridsFind(tabId, { css: maal.css }) : punkt ? omridsFind(tabId, { punkt }) : Promise.resolve(null);
+    maaling.catch(() => {});
     tegning.catch(() => {});
+    const etiketP = Promise.all([maaling, tegning])
+      .then(([f, t]) => ((t === true || t === 'udenfor') && f && typeof f.etiket === 'string' && f.etiket ? f.etiket : null), () => null);
     kald.omrids.push({ tabId, tegning });   // fjernes ved kaldets slutning, ogsaa naar tegningen kommer efter fristen
+    const frist = Date.now() + OMRIDS.tegnMs;   // tegning og etiket deler den samme frist
     const tegnet = await venteMedFrist(tegning.catch(() => false), OMRIDS.tegnMs);
-    if (tegnet === true && ind.pause > 0 && !pausetNu) await new Promise((ok) => setTimeout(ok, ind.pause));
+    if (vilEtiket) {
+      const etiket = await venteMedFrist(etiketP, frist - Date.now());
+      kald.etiket = typeof etiket === 'string' ? etiket : null;
+    }
+    if (tegnet === true && ind.pause > 0 && !maal.udenPause && !pausetNu && await omridsFaneSynlig(tabId)) {
+      await new Promise((ok) => setTimeout(ok, ind.pause));
+    }
+    return true;
   } catch {
-    /* omridset fejler aldrig vaerktoejet */
+    return false;   // omridset fejler aldrig vaerktoejet
   }
 }
 
 // Ved kaldets slutning, foer svaret sendes: omridset fjernes paa hver fane, hvor det kan vaere tegnet - foerst naar tegningen er
-// afgjort, saa et sent omrids aldrig bliver staaende. Svaret venter hoejst OMRIDS.skjulMs; resten sker bagefter. Kaster aldrig.
+// afgjort, saa et sent omrids aldrig bliver staaende. Svaret venter hoejst OMRIDS.skjulMs; resten sker bagefter. Staar en dialog
+// aaben, svarer Chrome foerst paa fjernelsen, naar den er besvaret: da staar omridset, til dialogen er besvaret. Kaster aldrig.
 async function omridsSkjul(kald) {
   try {
     if (!kald || !Array.isArray(kald.omrids) || !kald.omrids.length) return;
@@ -6250,9 +6481,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // R133 (Astra): kaldets ur starter HER, naar udvidelsen modtager det - foer sessionsgendannelse og adoption.
     const modtaget = Date.now();
     kommandoFraDokument(msg.gen);   // R138: en kommando fra et nyt bro-dokument goer det gamle dokuments forbindelser lukkede
-    logAction(port, msg.method);
-    // #106: kaldets omrids (omridsVis) fjernes, foer svaret sendes.
-    const kald = { omrids: [] };
+    // #106: kaldets omrids (omridsVis) fjernes, foer svaret sendes; maalets navn skrives bagefter i kaldets post i loggen (logEtiket).
+    const kald = { omrids: [], logTid: logAction(port, msg.method) };
     // R134: agentkodens to vaerktoejer svarer altid inden for budgettet (se AGENTKODE_FRIST). Kun det foerste svar sendes.
     const vagt = AGENTKODE_METODER.has(msg.method) ? { sendt: false, lukket: false } : null;
     let svaret = false;
@@ -6277,7 +6507,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
         // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
         getSession(port, msg.pid, msg.gen, msg.keepTabs === true, msg.klient);
-        return dispatch(port, msg.method, msg.params, modtaget, vagt, kald).finally(() => omridsSkjul(kald));
+        return dispatch(port, msg.method, msg.params, modtaget, vagt, kald).finally(() => { logEtiket(kald); return omridsSkjul(kald); });
       });
     arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
     kommandoStart();   // 28/11: en ventende butiksopdatering genindlaeser kun udvidelsen, naar ingen kommando koerer
@@ -7647,6 +7877,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
     };
   }
 
+  let omridsPauseTaget = false;   // #106 (S2): pausen tages kun ved den foerste vaerdi
   for (const val of valueList) {
     // Review 30/11: «Stop all agents» midt i en raekke vaerdier - resten vaelges ikke.
     if (pausetNu) { results.push({ value: val, ok: false, error: 'paused-by-user', sent: false }); continue; }
@@ -7662,7 +7893,21 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       // Landede klikket ikke, gik soegeteksten i det felt der HAVDE fokus, og vi ventede
       // wait_ms for saa at sige 'no-options-rendered'. En bivirkning i et fremmed felt,
       // meldt som sidens skyld. Et UVIST klik stopper os ikke - kun et maalt nej.
-      if (opts.omrids) await opts.omrids(inputEl);   // #106
+      // #106 (S2): omridset og dets pause lader op til 1,25 s gaa mellem maalingen og klikket - og dette klik har ingen maalvagt. Et
+      // banner, der skubber siden ned, eller en navigation lader saa klikket (og soegeteksten) lande i et andet felt. Derfor maales
+      // feltet igen, naar omridset tog tid: har midtpunktet flyttet sig mere end 1 px, eller er feltet vaek, klikkes der ikke.
+      // Kun den foerste vaerdi tager pausen; de naeste tegner omridset igen uden.
+      const tog = opts.omrids ? await opts.omrids(inputEl, omridsPauseTaget) : false;
+      if (opts.omrids) omridsPauseTaget = true;
+      if (tog) {
+        const igen = await findElement(tabId, selector, true).catch(() => null);
+        if (!igen || igen.found !== true || Math.abs(igen.x - inputEl.x) > 1 || Math.abs(igen.y - inputEl.y) > 1) {
+          results.push({ value: val, ok: false, error: 'field-moved-before-click', sent: false,
+            note: 'The field moved or disappeared while the highlight was shown (a banner, a navigation, a page that re-rendered), ' +
+                  'so nothing was clicked and no text was typed. Call browser_set_combobox again.' });
+          continue;
+        }
+      }
       const aabneKlik = await debuggerClick(tabId, inputEl.x, inputEl.y);
       if (aabneKlik && aabneKlik.landed === false && !klikLandede(aabneKlik)) {
         results.push({ value: val, ok: false, error: 'click-did-not-open-list',
@@ -8990,7 +9235,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // R57: et andet element ligger over maalets midtpunkt (overlay, backdrop, en anden dialog) - musen ville ramme det.
         if (el.covered) return daekketSvar(params.selector, el);
 
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt });   // #106
+        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106 (N3: debuggerClick tilslutter lige efter)
         // Primary path: debugger mouse events (isTrusted=true, works on React/Angular SPAs)
         const clickResult = await debuggerClick(tab.id, el.x, el.y, true);
         if (clickResult && clickResult.blokeret) return vagtSvar(params.selector, el, clickResult);
@@ -9150,7 +9395,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
         // R61 (Opus, maalt i Chrome): fill text= klikkede paa overlayet og svarede ok:true.
         if (el.covered) return daekketSvar(params.selector, el);
-        await omridsVis(kald, tab.id, port, { rekt: el.rekt });   // #106
+        await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true });   // #106
         const fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
         if (fillKlik && fillKlik.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: fillKlik.fremmedRamme, iFremmedRamme: true, trykNaaet: fillKlik.trykNaaet });
@@ -9191,7 +9436,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
 
       // Always use debugger for input/textarea — React/Angular/Vue need real keyboard events
       try {
-        await omridsVis(kald, tab.id, port, { css: parsed.selector });   // #106
+        await omridsVis(kald, tab.id, port, { css: parsed.selector, tilslut: true });   // #106
         const efterFyld = await debuggerFill(tab.id, parsed.selector, params.value);
         if (efterFyld?.blocked) return fieldBlockedAnswer(efterFyld.blocked, 'debugger');
         return medLinjeskift(fyldSvar(efterFyld?.value, params.value, { method: 'debugger' },
@@ -9450,7 +9695,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // ventetiden stod altid paa standarden 3000 ms. En agent der bad om laengere
         // tid til en langsom liste fik den ikke, og fik ingen besked om det.
         wait_ms: params.wait_ms,
-        omrids: (el) => omridsVis(kald, tab.id, port, { rekt: el.rekt }),   // #106: foer hvert klik paa feltet
+        // #106: foer hvert klik paa feltet. Kun den foerste vaerdi tager pausen (S2); tilslut: debuggerClick tilslutter lige efter (N3).
+        omrids: (el, udenPause) => omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true, udenPause: !!udenPause }),
       });
       const visibleErrors = r.ok ? [] : await collectVisibleErrors(tab.id, params.selector);
       return r.ok ? r : { ...r, visible_errors: visibleErrors };
@@ -9465,7 +9711,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const v = await filVaelger(tab.id, params.selector || 'body', 'trigger-not-found');   // #131
       if (v.svar) return v.svar;
       try {
-        await omridsVis(kald, tab.id, port, { css: v.css });   // #106
+        await omridsVis(kald, tab.id, port, { css: v.css, tilslut: true });   // #106
         return await dropFileOnTarget(tab.id, v.css, files);
       } finally { await fjernFilMaerke(tab.id, v); }
     }
@@ -9861,7 +10107,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // MAALT 10/9: debuggerClick maaler om klikket landede, men svaret blev smidt vaek og
       // `ok: true` stod hardkodet — samme fejl som `click` havde (issue #19). Samme regel her.
       let klik;
-      await omridsVis(kald, tab.id, port, { punkt: { x: params.x, y: params.y } });   // #106: en ring om punktet
+      await omridsVis(kald, tab.id, port, { punkt: { x: params.x, y: params.y }, tilslut: true });   // #106: elementet under punktet
       try {
         klik = await debuggerClick(tab.id, params.x, params.y);
       } catch (e) {
@@ -9990,7 +10236,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           return el.options.length + '|' + (h >>> 0);
         })(document.querySelector(${JSON.stringify(params.selector)}))`;
 
-        await omridsVis(kald, tab.id, port, { css: params.selector });   // #106
+        await omridsVis(kald, tab.id, port, { css: params.selector, tilslut: true });   // #106
         const valg = await debuggerEval(tab.id, `
           (function() {
             const sel = document.querySelector(${JSON.stringify(params.selector)});
@@ -10084,7 +10330,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
       // R61 (Opus, maalt i Chrome): select_option klikkede paa overlayet og svarede selected.
       if (trigger.covered) return daekketSvar(params.selector, trigger);
-      await omridsVis(kald, tab.id, port, { rekt: trigger.rekt });   // #106
+      await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true });   // #106
       const udloeserKlik = await debuggerClick(tab.id, trigger.x, trigger.y, true);
       // R66 (Opus, maalt i Chrome): en dropdown, der aabner paa mousedown med en usynlig backdrop (MUI), fik slippet paa
       // backdroppen, og svaret var covered, mens listen stod aaben. Naaede trykket udloeseren, fortsaettes til valget.

@@ -26,6 +26,7 @@
     .log-time { color: #475569; min-width: 45px; }
     .log-method { font-weight: 500; }
     .log-session { font-size: 9px; color: #64748b; }
+    .log-label { color: #94a3b8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .log-safe { color: #22c55e; }
     .log-sensitive { color: #f59e0b; }
     button { width: 100%; padding: 7px; border: none; border-radius: 6px; background: #1e293b; color: #94a3b8; font-size: 11px; cursor: pointer; margin-top: 4px; }
@@ -82,10 +83,11 @@
     .stopbar p { margin: 6px 0; font-size: 12px; color: #fecaca; }
     #stopAll { border: 1px solid #f87171; }
     #resumeAll { background: #15803d; color: #fff; }
-    /* #106 (1.36): the switch for the outline Chrome draws around what the agent is about to touch, and the pause before the action. */
+    /* #106 (1.36): the switch for the highlight Chrome draws on what the agent is about to touch, and the pause before the action. */
     .omrids { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: #1e293b; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 11px; }
     .omrids label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .omrids select { padding: 3px 4px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 11px; }
+    .omrids select:disabled { opacity: 0.5; cursor: not-allowed; }
     /* Stoetter-trappen (A1-A4): tre kort, hoejst ét ad gangen, set kun naar brugeren selv aabner popuppen. Samme stil som setup- og try-kortene.
        Kortene laeser den eksisterende handlingslog (actionLog); svarene gemmes lokalt i bmcpStoetter. Intet sendes nogen steder. */
     .stoetter-card { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #eab308; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
@@ -148,10 +150,10 @@
     <button id="dismissStar" type="button" aria-label="Dismiss">×</button>
   </div>
 
-  <!-- #106 (1.36): Chrome draws an outline around the element a tool is about to act on, in its own inspection layer, not in the page. -->
+  <!-- #106 (1.36): Chrome highlights the element a tool is about to act on, in its own inspection layer, not in the page. -->
   <div class="omrids">
     <label><input type="checkbox" id="omridsPaa"> Show what the agent touches</label>
-    <select id="omridsPause" aria-label="How long the outline shows before the action">
+    <select id="omridsPause" aria-label="How long the highlight shows before the action" disabled>
       <option value="0">No pause</option>
       <option value="300">0.3 s pause</option>
       <option value="1000">1 s pause</option>
