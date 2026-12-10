@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const rod = new URL('..', import.meta.url).pathname;
+const rod = fileURLToPath(new URL('..', import.meta.url)); // .pathname gav D:\\D:\\... paa Windows
 const wf = readFileSync(join(rod, '.github/workflows/spaerre.yml'), 'utf8');
 
 test('spaerre.yml: Chrome-cachens noegle baerer den aktuelle stabile version, ikke ordet stable', () => {

@@ -121,7 +121,10 @@ test('F7: upload under ~/.browser-mcp afvises uanset arbejdsmappen (hjemmemappen
       'p/../server-id',                              // R2: link foerst, saa «..» - som tekst en fil i arbejdsmappen
       'p/../pairing/abcd.json',
       '.Browser-MCP/pairing/abcd.json',              // bogstavstoerrelse (macOS og Windows skelner ikke)
-    ].filter((f) => process.platform === 'darwin' || process.platform === 'win32' || !/Browser-MCP/.test(f));
+    ].filter((f) => process.platform === 'darwin' || process.platform === 'win32' || !/Browser-MCP/.test(f))
+      // Windows laeser «p\..\» som tekst, foer linket foelges, saa p/../ peger slet ikke ind i mappen dér (MAALT 9/12, PR #153:
+      // skaermbilledet landede i hjemmemappen). Det er kun et F7-tilfaelde paa POSIX.
+      .filter((f) => process.platform !== 'win32' || !f.startsWith('p/../'));
     for (const f of afvist) {
       const svar = await s.kald('browser_upload_file', { selector: 'input', files: [f] });
       assert.equal(svar.result?.isError, true, `${f} blev ikke afvist: ${tekst(svar).slice(0, 240)}`);
@@ -163,7 +166,7 @@ test('F7: skaermbillede og PDF kan hverken tage til eller overskrive noget under
       ['browser_pdf', 'pdf', 'mappe-genvej/ny.pdf'],
       ['browser_screenshot', 'png', 'p/../ny.png'],                   // R2: afvises for en sikkerheds skyld; serveren skrev til tekst-stien (arbejdsmappen), men systemet aabner den i mappen
       ['browser_pdf', 'pdf', 'p/../ny.pdf'],
-    ];
+    ].filter(([, , sti]) => process.platform !== 'win32' || !sti.startsWith('p/../'));   // se upload-proeven: kun POSIX
     for (const [vaerktoej, endelse, sti] of alle) {
       const svar = await s.kald(vaerktoej, { path: sti, overwrite: true });
       assert.equal(svar.result?.isError, true, `${vaerktoej} ${sti} blev ikke afvist: ${tekst(svar).slice(0, 240)}`);

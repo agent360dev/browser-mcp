@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { indlaesUdvidelse, OFFSCREEN_AFSENDER } from './hjaelp/udvidelses-sele.mjs';
 
 const ren = (x) => JSON.parse(JSON.stringify(x));
@@ -71,7 +72,7 @@ test('stop: ikonet viser «II», mens der er standset - ogsaa naar broen melder 
 });
 
 function popup(lager, { setFejler = false } = {}) {
-  const rod = new URL('..', import.meta.url).pathname;
+  const rod = fileURLToPath(new URL('..', import.meta.url)); // .pathname gav D:\\D:\\... paa Windows
   const el = new Map();
   const node = (id) => { if (!el.has(id)) el.set(id, { id, value: '', textContent: '', innerHTML: '', className: '', hidden: false, classList: { toggle() {} }, lyt: {}, addEventListener(t, fn) { this.lyt[t] = fn; } }); return el.get(id); };
   const runtime = { lastError: null, sendMessage: async () => ({ ok: true }) };

@@ -23,6 +23,10 @@ after(() => { for (const d of rydListe) if (/\/bmcp-lager-[A-Za-z0-9]+$/.test(d)
 const INSTANS = '0123456789abcdef', ANDEN = 'fedcba9876543210';
 const K = new Uint8Array(32).map((_, i) => i + 1);
 const tilstand = (sti) => statSync(sti).mode & 0o777;
+// Windows har ingen POSIX-filrettigheder eller uid: serveren springer ejer- og rettighedstjekket over dér (parring.js:43, SECURITY.md).
+// MAALT 9/12 (PR #153): Windows melder 0666 (438) for hver fil, og process.getuid findes ikke. Prøver af netop de tjek koerer kun paa POSIX.
+const POSIX = process.platform !== 'win32';
+const KUN_POSIX = POSIX ? false : 'Windows har ingen POSIX-filrettigheder eller uid (parring.js:43, SECURITY.md)';
 
 // Et fs, der noterer hvert kald og - ved FOERSTE skrivning til en fil - hvilken tilstand filen har paa det tidspunkt.
 function iagttagetFs() {
@@ -76,7 +80,7 @@ test('koden: samme kode ved hvert kald, mens den lever; ny foerst naar den er br
 
 // ── Mappen ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('mappen er 0700, ogsaa naar den fandtes med 0755, og nye mapper laves 0700', () => {
+test('mappen er 0700, ogsaa naar den fandtes med 0755, og nye mapper laves 0700', { skip: KUN_POSIX }, () => {
   const mappe = nyHjem();
   const l = lavLager({ mappe });
   assert.ok(l.serverId().id);
@@ -92,7 +96,7 @@ test('mappen er 0700, ogsaa naar den fandtes med 0755, og nye mapper laves 0700'
   assert.equal(tilstand(l2.dir), 0o700, 'strammet til 0700 selv om den fandtes');
 });
 
-test('mappen kan ikke vaere et link, og er den ejet af en anden, bruges den ikke', () => {
+test('mappen kan ikke vaere et link, og er den ejet af en anden, bruges den ikke', { skip: KUN_POSIX }, () => {
   const mappe = nyHjem();
   const maal = join(mappe, '..', 'andensteds');
   mkdirSync(maal, { recursive: true });
@@ -109,7 +113,7 @@ test('mappen kan ikke vaere et link, og er den ejet af en anden, bruges den ikke
 
 // ── Noeglefilerne ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('en noeglefil skrives som en NY fil med wx og 0600 fra foerste byte og omdoebes paa plads (aldrig chmod bagefter)', () => {
+test('en noeglefil skrives som en NY fil med wx og 0600 fra foerste byte og omdoebes paa plads (aldrig chmod bagefter)', { skip: KUN_POSIX }, () => {
   process.umask(0o022);   // saa en fil uden eksplicit tilstand ville blive 0644, og proeven ikke kan snydes af en streng umask
   const mappe = nyHjem();
   const { fs, kald, skrivninger } = iagttagetFs();
@@ -166,7 +170,7 @@ test('server-id: lavet i en midlertidig fil og lagt paa plads med link() (aldrig
   assert.match(link.a[0], /server-id\.[0-9a-f]+\.tmp$/);
   assert.equal(readFileSync(sti, 'utf8').trim(), a.id, 'hel fil');
   assert.equal(readdirSync(l.dir).filter((n) => n.endsWith('.tmp')).length, 0, 'den midlertidige fil er fjernet');
-  assert.equal(tilstand(sti), 0o600);
+  if (POSIX) assert.equal(tilstand(sti), 0o600);
   // En anden server, der kom foerst (EEXIST), faar dens id.
   const mappe2 = nyHjem();
   const forst = lavLager({ mappe: mappe2 }).serverId().id;
@@ -216,7 +220,7 @@ test('to processer, der parrer hver sin instans samtidig, beholder begge noegler
 
 // ── Laesning: lstat-tjek ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('en noeglefil, der ikke er til at stole paa, afvises og det siges: link, aabne bits, hardlink, mappe, fremmed ejer', () => {
+test('en noeglefil, der ikke er til at stole paa, afvises og det siges: link, aabne bits, hardlink, mappe, fremmed ejer', { skip: KUN_POSIX }, () => {
   const mappe = nyHjem();
   const log = [];
   const l = lavLager({ mappe, log: (t) => log.push(t) });
@@ -277,7 +281,7 @@ test('flaget «maskinen har parret» saettes kun af en fuldfoert parring (N3), o
   assert.equal(l.maskinenHarParret(), false, 'en parring, der ikke kunne gemmes, saetter intet');
   assert.equal(l.gemParring(INSTANS, K).ok, true);
   assert.equal(l.maskinenHarParret(), true);
-  assert.equal(tilstand(join(l.dir, 'machine-has-paired')), 0o600);
+  if (POSIX) assert.equal(tilstand(join(l.dir, 'machine-has-paired')), 0o600);
   // Flaget bliver, ogsaa naar noeglen fjernes (en bruger, der trykker «Remove», goer ikke maskinen uparret).
   rmSync(join(l.dir, `${INSTANS}.json`));
   assert.equal(l.maskinenHarParret(), true);
@@ -285,12 +289,14 @@ test('flaget «maskinen har parret» saettes kun af en fuldfoert parring (N3), o
   const m2 = nyHjem(); const l2 = lavLager({ mappe: m2 });
   l2.gemParring(INSTANS, K); rmSync(join(l2.dir, 'machine-has-paired'));
   assert.equal(l2.maskinenHarParret(), true);
-  // En flagfil, der er et link, taeller som sat (den sikre retning), og det siges.
-  const m3 = nyHjem(); const log = []; const l3 = lavLager({ mappe: m3, log: (t) => log.push(t) });
-  l3.serverId();
-  symlinkSync('/etc/hosts', join(l3.dir, 'machine-has-paired'));
-  assert.equal(l3.maskinenHarParret(), true);
-  assert.match(log.join('\n'), /not trusted/);
+  // En flagfil, der er et link, taeller som sat (den sikre retning), og det siges. (Kun POSIX: se KUN_POSIX.)
+  if (POSIX) {
+    const m3 = nyHjem(); const log = []; const l3 = lavLager({ mappe: m3, log: (t) => log.push(t) });
+    l3.serverId();
+    symlinkSync('/etc/hosts', join(l3.dir, 'machine-has-paired'));
+    assert.equal(l3.maskinenHarParret(), true);
+    assert.match(log.join('\n'), /not trusted/);
+  }
 });
 
 test('filerne laeses ved hvert kald: en parring lavet af en anden server virker med det samme', () => {

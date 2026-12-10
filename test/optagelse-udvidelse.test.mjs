@@ -290,13 +290,17 @@ test('B1/T6: kun én fangst i luften i hele browseren; pladsen holdes, til Chrom
 });
 
 test('B1: tempo-reglen - naeste fangst tidligst sidste slut + 3 x fangsttiden, og ellers 1/max_fps', async () => {
-  // De tre foerste fangster tager 250 ms (en tung side): afstanden er mindst 250 + 3 x 250 = 1000 ms. Derefter 0 ms: 500 ms (max_fps 2).
-  const s = sele({ fangst: (n) => (n <= 3 ? vent(250).then(() => ({ data: 'QUJD' })) : { data: 'QUJD' }) });
+  // De tre foerste fangster tager 300 ms (en tung side): afstanden er mindst 300 + 3 x 300 = 1200 ms = 2,4 pladser a 500 ms, saa hver
+  // springer netop én over. Derefter 0 ms: 500 ms (max_fps 2).
+  // 9/12-2026: med 250 ms laa afstanden PRAECIS paa 2 pladser (1000 ms). Maalte Date.now fangsten til 249 ms (et timer-kald, der
+  // runder ned), blev det 996 ms = 0 oversprungne, og proeven roed (CI paa 111dd349, Node 20: «sprang 2 billeder over»). 300 ms
+  // giver 50 ms luft til grænsen.
+  const s = sele({ fangst: (n) => (n <= 3 ? vent(300).then(() => ({ data: 'QUJD' })) : { data: 'QUJD' }) });
   try {
     await s.start();
     await venteTil(() => s.fangster.length >= 6, 8000, 'seks fangster');
     const t = s.fangster.map((f) => f.t);
-    for (let i = 1; i <= 3; i++) assert.ok(t[i] - t[i - 1] >= 960, `afstand ${i}: ${t[i] - t[i - 1]} ms efter en fangst paa 250 ms`);
+    for (let i = 1; i <= 3; i++) assert.ok(t[i] - t[i - 1] >= 1160, `afstand ${i}: ${t[i] - t[i - 1]} ms efter en fangst paa 300 ms`);
     for (let i = 4; i <= 5; i++) {
       assert.ok(t[i] - t[i - 1] >= 470 && t[i] - t[i - 1] < 800, `afstand ${i}: ${t[i] - t[i - 1]} ms, ventet ca. 500 (max_fps 2)`);
     }
