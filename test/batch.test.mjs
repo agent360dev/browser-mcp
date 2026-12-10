@@ -931,14 +931,43 @@ const json = (svar) => JSON.parse(svar.content[0].text);
 const SKJULT = '[hidden in browser_batch: run this step alone to see it]';   // teksten staar i agentens svar; proeven holder den fast
 const batch = (steps, ekstra = {}) => ({ steps: steps.map(([tool, args]) => ({ tool, args })), ...ekstra });
 
-test('server: et enkeltkald virker som foer (positiv kontrol af serveren og den falske udvidelse) - og varmer banen op', { timeout: 60000 }, async () => {
+/**
+ * Foerste kald paa en bane aabner porten, og den falske udvidelse scanner hver 300 ms. Paa en travl runner kan den misse serverens
+ * budget (CI paa 111dd349, Node 22, 9/12-2026: «Port N was opened ... has not connected yet» paa server B, og «profile-not-connected»
+ * paa en ny partition; to proever mere fejlede i kaede efter den foerste). Proeverne her handler om batch, ikke om forbindelsens tid,
+ * saa banen varmes op, som en agent goer efter serverens eget raad («try the command again in a moment»): hoejst tre forsoeg, og kun
+ * paa de to svar. Ethvert andet svar gaar direkte videre til proevens tjek.
+ */
+const IKKE_FORBUNDET_ENDNU = /has not connected yet|"error": "profile-not-connected"/;
+async function varmOp(kald, forsoeg = 3) {
+  let svar;
+  for (let i = 0; i < forsoeg; i++) {
+    svar = await kald();
+    if (!(svar.isError && IKKE_FORBUNDET_ENDNU.test(txt(svar)))) return svar;
+  }
+  return svar;
+}
+
+test('varmOp: proever igen kun paa «endnu ikke forbundet», hoejst tre gange, og giver alt andet videre straks', async () => {
+  const raekke = (...svar) => { let n = 0; const f = async () => svar[Math.min(n++, svar.length - 1)]; f.n = () => n; return f; };
+  const port = { isError: true, content: [{ type: 'text', text: 'Error: Port 19100 was opened 9 seconds ago, and the extension has not connected yet.' }] };
+  const profil = { isError: true, content: [{ type: 'text', text: '{\n  "error": "profile-not-connected",\n  "sent": false\n}' }] };
+  const anden = { isError: true, content: [{ type: 'text', text: '{\n  "error": "lane-busy"\n}' }] };
+  const ok = { content: [{ type: 'text', text: '{"tabs":[{"id":1}]}' }] };
+  let k = raekke(port, ok); assert.equal(await varmOp(k), ok); assert.equal(k.n(), 2);
+  k = raekke(profil, profil, ok); assert.equal(await varmOp(k), ok); assert.equal(k.n(), 3);
+  k = raekke(anden, ok); assert.equal(await varmOp(k), anden, 'et andet fejlsvar blev proevet igen'); assert.equal(k.n(), 1);
+  k = raekke(port); assert.equal(await varmOp(k), port); assert.equal(k.n(), 3, 'flere end tre forsoeg');
+});
+
+test('server: et enkeltkald virker som foer (positiv kontrol af serveren og den falske udvidelse) - og varmer banen op', { timeout: 120000 }, async () => {
   extA.nulstil();
-  const svar = await A.kald('browser_list_tabs', {});
+  const svar = await varmOp(() => A.kald('browser_list_tabs', {}));
   assert.equal(svar.isError, undefined, txt(svar));
   assert.equal(json(svar).tabs[0].id, 1);
   assert.deepEqual(extA.metoder(), ['list_tabs']);
   extB.nulstil();
-  const b = await B.kald('browser_list_tabs', {});
+  const b = await varmOp(() => B.kald('browser_list_tabs', {}));
   assert.equal(json(b).tabs[0].id, 1, 'serveren B (uden batch_safe) svarer ikke paa et enkeltkald');
 });
 
@@ -1205,7 +1234,7 @@ test('server: skifter udvidelsens forbindelse paa banen midt i batchen, stopper 
   assert.deepEqual(extA.metoder(), ['click', 'press_key']);
 });
 
-test('server: partition - trinnene gaar til batchens EGEN bane (aldrig standardbanen), og banelaasen gaelder kun den bane', { timeout: 90000 }, async () => {
+test('server: partition - trinnene gaar til batchens EGEN bane (aldrig standardbanen), og banelaasen gaelder kun den bane', { timeout: 150000 }, async () => {
   extA.nulstil();
   assert.ok(extA.port, 'standardbanens forbindelse kender ikke sin port');
   // Partitionens udvidelse er samme installation (samme instans) paa partitionens egen port - som den rigtige udvidelse.
@@ -1215,6 +1244,9 @@ test('server: partition - trinnene gaar til batchens EGEN bane (aldrig standardb
     assert.equal(ny.isError, undefined, txt(ny));
     const id = json(ny).partition;
     assert.match(id, /^p\d+$/);
+    // Partitionens port aabnes ved dens foerste kald; varm den op, saa batchen nedenfor maaler banen og ikke forbindelsens tid.
+    const varm = await varmOp(() => A.kald('browser_list_tabs', { partition: id }));
+    assert.equal(varm.isError, undefined, txt(varm));
     extA.nulstil(); extP.nulstil();
     const svar = await A.kald('browser_batch', batch([['browser_navigate', { url: 'https://x.dk/p' }], ['browser_click', { selector: 'a' }]], { partition: id }));
     assert.equal(svar.isError, undefined, txt(svar));

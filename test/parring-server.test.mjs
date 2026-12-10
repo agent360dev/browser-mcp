@@ -24,6 +24,8 @@ const pairingDir = (hjem) => join(hjem, '.browser-mcp', 'pairing');
 const noeglefil = (hjem, instans) => join(pairingDir(hjem), `${instans}.json`);
 const flagfil = (hjem) => join(pairingDir(hjem), 'machine-has-paired');
 const tilstand = (sti) => statSync(sti).mode & 0o777;
+// Windows har ingen POSIX-filrettigheder (serveren springer tjekket over dér, parring.js:43); MAALT 9/12: 0666 for hver fil.
+const POSIX = process.platform !== 'win32';
 const noegleIFil = (hjem, instans) => P.fraB64u(JSON.parse(readFileSync(noeglefil(hjem, instans), 'utf8')).k, 32);
 const lig = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 const fri = async () => ledigtSpaend(1);
@@ -95,8 +97,8 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.ok(P.fraB64u(ok.mac_ok, 32));
     // Serveren har gemt noeglen (0600, mappen 0700) og sat flaget; udvidelsen har samme noegle.
     assert.ok(lig(noegleIFil(s.hjem, INSTANS_A), u.noegler.get(tilbud.server_id)));
-    assert.equal(tilstand(noeglefil(s.hjem, INSTANS_A)), 0o600);
-    assert.equal(tilstand(pairingDir(s.hjem)), 0o700);
+    if (POSIX) assert.equal(tilstand(noeglefil(s.hjem, INSTANS_A)), 0o600);
+    if (POSIX) assert.equal(tilstand(pairingDir(s.hjem)), 0o700);
     assert.equal(existsSync(flagfil(s.hjem)), true);
     // Den fulde hilsen er kommet efter beviset, og nu gaar kommandoer til forbindelsen.
     await vent(80);
@@ -626,7 +628,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     await venteTil(() => u.parret);
     assert.equal(readFileSync(maal, 'utf8'), indhold, 'linkets maal er uroert: omdoebningen erstatter linket, ikke filen bag det');
     assert.equal(statSync(noeglefil(hjem, INSTANS_A)).isFile(), true);
-    assert.equal(tilstand(noeglefil(hjem, INSTANS_A)), 0o600);
+    if (POSIX) assert.equal(tilstand(noeglefil(hjem, INSTANS_A)), 0o600);
   });
 
   test('en noeglemappe, der ikke kan bruges, siges til agenten (pairing-store-unusable), og forbindelsen lukkes (§4.1: ellers afvises filen, og det siges)', async () => {

@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep, posix } from 'node:path';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const json = (p) => JSON.parse(readFileSync(join(rod, p), 'utf8'));
@@ -83,7 +83,7 @@ test('alle versionsfelter oplyser det samme tal', () => {
       let src;
       try { src = readFileSync(join(pakkeRod, relSti), 'utf8'); } catch { return; }
       for (const m of src.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
-        besoeg(join(dirname(relSti), m[1]).replace(/^\.\//, ''));
+        besoeg(posix.join(posix.dirname(relSti), m[1]).replace(/^\.\//, '')); // / paa alle platforme, som "files" i package.json
       }
     };
     besoeg('index.js');

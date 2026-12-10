@@ -4,7 +4,7 @@ Browser MCP lets Claude drive the Chrome you are already signed into. Reach for 
 
 The extension is a separate install from the Chrome Web Store. A plugin cannot install a Chrome extension, and the server does nothing in the browser until the extension is loaded.
 
-What the tools read (page text, screenshots, and the result of a click or a filled field) comes back as tool results in the Claude conversation you started. The plugin itself makes no analytics call and does not send an account, a key, or a usage report to Agent360. There is no account to create.
+What the tools read (page text, screenshots, and the result of a click or a filled field) comes back as tool results in the Claude conversation you started. There is no account to create.
 
 Inside Claude Code:
 

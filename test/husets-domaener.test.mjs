@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const rod = new URL('..', import.meta.url).pathname;
+const rod = fileURLToPath(new URL('..', import.meta.url)); // .pathname gav D:\\D:\\... paa Windows
 const HUS = ['agent360.dk', 'jesperai.com', 'forbrugeragenten.dk', 'computermcp.dev'];
 export const husets = (adr) => { try { const v = new URL(adr).hostname.toLowerCase(); return HUS.some((d) => v === d || v.endsWith('.' + d)); } catch { return false; } };
 const sider = (mappe) => readdirSync(mappe, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? sider(join(mappe, e.name)) : e.name.endsWith('.html') ? [join(mappe, e.name)] : []);

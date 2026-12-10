@@ -747,8 +747,12 @@ try {
     skalVaere(liste?.tabs?.some((t) => t.emulating?.width === 390), 'list_tabs viser ikke, at fanen emuleres');
     const nul = (await kald('browser_emulate', { reset: true })).data;
     skalVaere(nul?.was_emulating === true && nul.emulating === null, `nulstillingen svarede forkert: ${JSON.stringify(nul).slice(0, 160)}`);
-    const efter = await maal();
-    skalVaere(efter.w === foer.w && efter.sw === foer.sw && efter.dpr === foer.dpr && efter.dark === foer.dark, `siden kom ikke tilbage til sin egen stoerrelse: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
+    // MAALT 9/12 (PR #153, spaerren forsoeg 1): lige efter nulstillingen kan siden stadig melde den gamle bredde (innerWidth 390 mod
+    // screen.width 800), fordi Chrome laegger layoutet om efter svaret. Siden skal komme tilbage inden for 3 s - ikke i samme oejeblik.
+    const tilbage = (m) => m.w === foer.w && m.sw === foer.sw && m.dpr === foer.dpr && m.dark === foer.dark;
+    let efter = await maal();
+    for (const frist = Date.now() + 3000; !tilbage(efter) && Date.now() < frist;) { await new Promise((r) => setTimeout(r, 150)); efter = await maal(); }
+    skalVaere(tilbage(efter), `siden kom ikke tilbage til sin egen stoerrelse inden for 3 s: ${JSON.stringify(efter)} (foer: ${JSON.stringify(foer)})`);
   });
   await proev('browser_batch', 'koerer flere trin i et kald og stopper ved det foerste, der ikke lykkes', async () => {
     // 1.35: hvert trin koerer som det samme vaerktoej alene. Proeven laeser FELTET bagefter, ikke kun svaret, og trinnet efter et
