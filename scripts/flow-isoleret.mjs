@@ -29,6 +29,8 @@
  *
  *   node scripts/flow-isoleret.mjs            # henter browseren foerste gang
  *   node scripts/flow-isoleret.mjs --behold   # lad browseren koere bagefter (fejlsoegning)
+ *   BMCP_ISOLERET_DSF=2 node scripts/flow-isoleret.mjs --koer test/flow/omrids-106-placering.mjs
+ *                                             # browseren koerer med devicePixelRatio 2, som en Retina-Mac (tal fra 1 til 4)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, cpSync, existsSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
@@ -56,6 +58,13 @@ const SPAERRE = process.argv.includes('--spaerre');
 const KOER_I = process.argv.indexOf('--koer');
 const KOER = KOER_I > -1 ? process.argv.slice(KOER_I + 1) : null;
 const UDVIDELSENS_NAVN = 'Agent360 Browser MCP';
+// BMCP_ISOLERET_DSF=2: browseren koerer med devicePixelRatio 2 (--force-device-scale-factor), som en Retina-Mac eller en Windows-skaerm paa
+// 150 %. Uden variablen aendres intet. Findes, fordi en placering, der kun ses ved et andet tal end 1, ellers aldrig bliver proevet (#106, B1).
+const DSF_TEKST = process.env.BMCP_ISOLERET_DSF;
+if (DSF_TEKST !== undefined && !/^[1-4](\.[0-9]+)?$/.test(DSF_TEKST)) {
+  console.error(`⛔ BMCP_ISOLERET_DSF skal vaere et tal fra 1 til 4 (fx 2), ikke «${DSF_TEKST}».`);
+  process.exit(2);
+}
 
 /** Finder Chrome for Testing, og henter den hvis den mangler. */
 function findBrowser() {
@@ -177,6 +186,7 @@ async function main() {
     '--headless=new', `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${join(d, 'profil')}`, `--load-extension=${join(d, 'ext')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
+    ...(DSF_TEKST !== undefined ? [`--force-device-scale-factor=${DSF_TEKST}`] : []),
     // MAALT 24/11-2026: uden dette flag spoerger test-Chrome Mac'ens noeglering om noeglen til cookie-lageret.
     // Paa en Mac, hvor det opslag haenger, bliver cookie-lageret aldrig klar, og hvert kald fra offscreen-dokumentet
     // til 127.0.0.1 staar stille (de baerer cookies, fordi udvidelsen har adgang til vaerten): harServer() svarer
