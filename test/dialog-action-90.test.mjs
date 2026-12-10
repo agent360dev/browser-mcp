@@ -140,7 +140,7 @@ test('#90: en armering uden action siger, at den kun svarer en alert (action_req
   assert.equal(med.action_required_for, undefined, 'med action gaelder armeringen alle tre - feltet hoerer kun til uden action');
 });
 
-test('#90: en armering uden action svarer ikke en confirm - den ventende faar action-required, og armeringen tager naeste alert', async () => {
+test('#90: en armering uden action svarer ikke en confirm - den ventende faar action-required, og armeringen er brugt (én armering, ét svar)', async () => {
   const f = fane();
   await f.dialog({ timeout: 2000 });
   const loefte = f.loefte();
@@ -152,13 +152,14 @@ test('#90: en armering uden action svarer ikke en confirm - den ventende faar ac
   assert.equal(venter.error, 'action-required', `klikket/wait skal have besked med det samme: ${vis(venter)}`);
   assert.equal(venter.dialog_type, 'confirm');
   assert.equal(venter.message, 'Delete this item?');
-  assert.ok(f.armering(), 'armeringen skal staa til naeste alert, som 1.33\'s armering uden leave_page');
-  // Brugeren (eller agenten med action) lukker confirm'en; saa kommer en alert, som armeringen svarer.
+  // Review 10/12 (Opus S3): armeringen er brugt, da den ventende fik action-required. Blev den staaende, accepterede den den
+  // alert, der kom efter agentens svar paa confirm'en, i stilhed - og ingen fik alertens tekst.
+  assert.equal(f.armering(), null, 'armeringen blev staaende efter action-required');
   await f.menneskeLukker(false);
-  await f.aabn('alert', 'Done');
+  await f.aabn('alert', 'Could not delete');
   await sov(30);
-  assert.deepEqual(f.svar().map((p) => p.accept), [true], 'armeringen svarede ikke den naeste alert');
-  assert.equal(f.armering(), null, 'én dialog pr. armering');
+  assert.deepEqual(f.svar(), [], 'en gammel armering accepterede alerten efter confirm\'en');
+  assert.equal(f.boks() && f.boks().message, 'Could not delete', 'alerten skal staa aaben med sin tekst til agentens naeste kald');
 });
 
 test('#90: en armering uden action svarer heller ikke en prompt', async () => {

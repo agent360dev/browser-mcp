@@ -51,7 +51,8 @@ same holds for `confirm()` and `prompt()`. Without `action`, an `alert()` is sti
 the dialog stays open until the call comes again with `action: "accept"` or `"dismiss"` - the note says to ask the user first
 when the choice matters. An arming without `action` answers only the next `alert()`, and its reply says so
 (`action_required_for: ["confirm", "prompt"]`): a `confirm()` or `prompt()` that opens is left open, whoever waits on the arming
-(`wait: true`, or the click) is told `action-required` at once, and the arming stays for an alert until it expires. With
+(`wait: true`, or the click) is told `action-required` at once, and the arming is dropped: an alert that opens after it stays
+open, and the next call reports it with its text. With
 `leave_page: true` and no `action`, a "Leave site?" is accepted as before. An extension older than 1.36.0 accepts a `confirm()`
 without `action`, so until Chrome has updated it, the server sends it no `browser_handle_dialog` without `action` - not for an
 alert either (`action-required`, `sent: false`, with `extension_version`). The new extension reports this in its handshake
