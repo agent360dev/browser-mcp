@@ -405,9 +405,15 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     assert.match(forud.json.note, /waiting to pair on the same port/, forud.tekst);
     assert.doesNotMatch(forud.json.note, /already completed a pairing/, 'noten paastod en parring, der ikke var sket');
     assert.equal(gammel.kommandoer.length, 4, 'den gamle forbindelse fik ikke kaldet: en parringsklar forbindelse gaar forud');
+    // serverMedPort har allerede et kald i gang, og det vaelger 2,5 s efter porten bandt. Stod den gamle udvidelse alene i det
+    // vindue, gik kaldet til den og laaste banen - og kaldet herunder svarede extension-too-old-to-pair, fordi en ANDEN installation
+    // venter (koersel 48535127706; samme SHA var groen i 48532587783). Den parringsklare forbindelse kommer derfor foerst, og
+    // bind-kaldet skal have svaret pairing-needed, foer den gamle forbinder: saa kan det kald ikke laase banen til den gamle.
     const s2 = await serverMedPort({ hjem: s.hjem });
-    const gammel2 = await gammelUdvidelse(s2.port, { instans: INSTANS_A, fra: 'gammel2' });
     const forfalsket2 = await tilbudt(s2, { instans: INSTANS_B });
+    const bind2 = await s2.foerste;
+    assert.equal(bind2.json?.error, 'pairing-needed', `bind-kaldet saa den parringsklare forbindelse, foer nogen gammel laaste banen: ${bind2.tekst}`);
+    const gammel2 = await gammelUdvidelse(s2.port, { instans: INSTANS_A, fra: 'gammel2' });
     const krav2 = await s2.kald('browser_list_tabs');
     assert.equal(krav2.json?.error, 'pairing-needed', `paa en bane uden laas faar en parringsklar forbindelse en kode: ${krav2.tekst}`);
     assert.equal(gammel2.kommandoer.length, 0);
