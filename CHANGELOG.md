@@ -50,7 +50,7 @@ When it is on, Chrome highlights the element itself (a light fill and border in 
 `browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` highlights
 the element under the point. The highlight sits on the element on Retina screens and in the phone view too, and it follows the
 element if the page scrolls. Chrome draws it in its own inspection layer, through the debugger connection the tools already use, so
-nothing is added to the page: the page's scripts cannot read, style or hide it. It is removed when the step ends: normally before
+nothing is added to the page: the page's scripts cannot read or style it. It is removed when the step ends: normally before
 the answer, and if the step opened a dialog, when the dialog is answered. Next to the switch you choose how long it shows before the
 action: no pause (the default), 0.3 s or 1 s; the choice is greyed out while the switch is off. The pause adds up to 1 s for each
 element it highlights, and the pause is skipped on a tab nobody can see (a background tab, a minimised window).

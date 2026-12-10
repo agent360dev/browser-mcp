@@ -49,6 +49,8 @@ function sele({ omrids = TAENDT, lager = {}, cdp = null, scripting = null, tilsl
       if (metode === 'Runtime.evaluate') {
         const e = String(p?.expression || '');
         if (e.includes('function klikMaal')) return { result: { value: FUNDET } };          // et tekstmaal (text=)
+        // Omridsets css-opslag: Chrome svarer en reference til elementet (subtype node), som Overlay.highlightNode tager.
+        if (e.includes('function omridsCss')) return { result: { type: 'object', subtype: 'node', objectId: 'obj-css' } };
         // debuggerFill spoerger foerst, om feltet er contenteditable. Standardsvaret nedenfor er et objekt (sandt), saa uden denne linje
         // tog fill(#felt) contenteditable-vejen og naaede aldrig DOM.focus (MAALT 10/12 03.1x).
         if (e.includes('isContentEditable')) return { result: { value: false } };
@@ -172,10 +174,10 @@ test('omrids: elementets node og sessionens farve - fyld, polstring og kant med 
   assert.deepEqual(ren(b.spor.find((s) => s.m === 'DOM.getNodeForLocation').p), { x: 100, y: 200 });
   assert.deepEqual(ren(b.spor.find((s) => s.m === 'Overlay.highlightNode').p), { backendNodeId: 7, highlightConfig: UDSEENDE });
   assert.ok(!b.spor.some((s) => s.m === 'DOM.resolveNode' || s.m === 'Runtime.callFunctionOn'), 'click_xy skal ikke gaa gennem en funktion i siden');
-  // css: dokumentets rod, saa selectoren
+  // css: en reference fra sidens verden (ingen nodeId, saa vaerktoejets egne nodeId'er overlever)
   const c = sele();
   await c.kald('fill', { selector: '#felt', value: 'x' });
-  assert.deepEqual(ren(c.spor.find((s) => s.m === 'Overlay.highlightNode').p), { nodeId: 2, highlightConfig: UDSEENDE });
+  assert.deepEqual(ren(c.spor.find((s) => s.m === 'Overlay.highlightNode').p), { objectId: 'obj-css', highlightConfig: UDSEENDE });
   // en ukendt farve bliver graa; hver sessionsfarve bruges i alle tre lag
   const d = sele();
   d.u.hent('sessions').get(9876).color = 'ukendt';
@@ -190,9 +192,12 @@ test('omrids: de tre veje sender praecis de beskeder - ingen maaling i siden, in
   assert.deepEqual(ren(rekt.spor.at(-1).p), { objectGroup: 'bmcp-omrids' });
   const css = sele();
   await css.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { css: '#felt' });
-  assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getDocument', 'DOM.querySelector', 'Overlay.highlightNode']);
-  assert.deepEqual(ren(css.spor[2].p), { depth: 0 });
-  assert.deepEqual(ren(css.spor[3].p), { nodeId: 1, selector: '#felt' });
+  assert.deepEqual(metoder(css.spor), ['DOM.enable', 'Overlay.enable', 'Runtime.evaluate', 'Overlay.highlightNode', 'Runtime.releaseObjectGroup']);
+  const ev = ren(css.spor[2].p);
+  assert.match(ev.expression, /function omridsCss[\s\S]*\("#felt"\)$/, 'css-opslaget skal kalde omridsCss med selectoren som JSON');
+  assert.equal(ev.objectGroup, 'bmcp-omrids');
+  assert.equal(ev.returnByValue, false, 'opslaget skal give en reference, ikke en kopi');
+  assert.ok(!css.spor.some((x) => x.m === 'DOM.getDocument' || x.m === 'DOM.querySelector'), 'omridset maa ikke kalde DOM.getDocument (det kasserer vaerktoejets nodeId\'er)');
   const punkt = sele();
   await punkt.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { punkt: { x: 100, y: 200 } });
   assert.deepEqual(metoder(punkt.spor), ['DOM.enable', 'Overlay.enable', 'DOM.getNodeForLocation', 'Overlay.highlightNode']);
@@ -207,9 +212,10 @@ test('omrids: Chrome kan ikke pege paa elementet - intet tegnes, ingen pause, og
     ['rekt: Chrome har ingen node i punktet', { rekt: REKT }, (m) => (m === 'DOM.getNodeForLocation' ? {} : undefined)],
     ['rekt: Chrome afviser opslaget (punktet er uden for vinduet)', { rekt: REKT }, (m) => { if (m === 'DOM.getNodeForLocation') throw new Error('Node is not found at given location'); }],
     ['rekt: noden kan ikke omsaettes til en reference', { rekt: REKT }, (m) => (m === 'DOM.resolveNode' ? {} : undefined)],
-    ['css: ingen node (nodeId 0, f.eks. et skjult filfelt uden for dokumentet)', { css: '#skjult' }, (m) => (m === 'DOM.querySelector' ? { nodeId: 0 } : undefined)],
-    ['css: ugyldig selector kaster', { css: '##' }, (m) => { if (m === 'DOM.querySelector') throw new Error('DOM Error while querying'); }],
-    ['css: ingen rod', { css: '#felt' }, (m) => (m === 'DOM.getDocument' ? {} : undefined)],
+    ['css: intet element (selectoren rammer intet)', { css: '#skjult' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', subtype: 'null', value: null } } : undefined)],
+    ['css: siden kaster i opslaget', { css: '##' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', objectId: 'fejl-1' }, exceptionDetails: { text: 'Uncaught' } } : undefined)],
+    ['css: svaret er en reference, men ikke til et element', { css: '#felt' }, (m, p) => (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss') ? { result: { type: 'object', objectId: 'obj-9' } } : undefined)],
+    ['css: Chrome afviser opslaget', { css: '#felt' }, (m, p) => { if (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) throw new Error('Cannot find default execution context'); }],
     ['punkt: ingen node i punktet', { punkt: { x: 1, y: 2 } }, (m) => (m === 'DOM.getNodeForLocation' ? {} : undefined)],
   ];
   for (const [navn, maal, cdp] of tilfaelde) {
@@ -264,15 +270,22 @@ test('omrids: slaaet fra (standarden) - ingen besked til Overlay, intet opslag, 
       assert.ok(idx(spor, handler) >= 0, `${metode} handlede ikke med kontakten fra`);
     }
   }
-  // Heller ikke et ekstra opslag i dokumentet: fill paa en css-selector bruger DOM.getDocument/querySelector til sig selv, og praecis
-  // ét ekstra par kommer til, naar kontakten er til.
+  // Heller ikke et ekstra opslag i dokumentet: fill paa en css-selector bruger DOM.getDocument/querySelector til sig selv. Med kontakten
+  // til kommer ét css-opslag i sidens verden til - og ALDRIG et getDocument, som ville kassere fill's eget nodeId.
   const fra = sele({ omrids: null });
   await fra.kald('fill', { selector: '#felt', value: 'x' });
   const til = sele();
   await til.kald('fill', { selector: '#felt', value: 'x' });
   const tael = (sp, m) => sp.filter((x) => x.m === m).length;
-  assert.equal(tael(til.spor, 'DOM.getDocument'), tael(fra.spor, 'DOM.getDocument') + 1, 'kontakten fra skal ikke slaa noget op i dokumentet');
-  assert.equal(tael(til.spor, 'DOM.querySelector'), tael(fra.spor, 'DOM.querySelector') + 1);
+  const cssOpslag = (sp) => sp.filter((x) => x.m === 'Runtime.evaluate' && String(x.p?.expression).includes('omridsCss')).length;
+  assert.equal(cssOpslag(fra.spor), 0, 'kontakten fra skal ikke slaa noget op i dokumentet');
+  assert.equal(cssOpslag(til.spor), 1);
+  assert.equal(tael(til.spor, 'DOM.getDocument'), tael(fra.spor, 'DOM.getDocument'), 'omridset maa ikke kalde DOM.getDocument');
+  assert.equal(tael(til.spor, 'DOM.querySelector'), tael(fra.spor, 'DOM.querySelector'));
+  // Og fill's eget nodeId bruges efter omridset: intet getDocument mellem fill's querySelector og dets DOM.focus.
+  const q = til.spor.findIndex((x) => x.m === 'DOM.querySelector'), fo = til.spor.findIndex((x) => x.m === 'DOM.focus');
+  assert.ok(q >= 0 && fo > q, 'fill skulle slaa op og fokusere');
+  assert.ok(!til.spor.slice(q + 1, fo).some((x) => x.m === 'DOM.getDocument'), 'et getDocument kom mellem fill\'s opslag og fokus');
   // Og en fane uden forbindelse faar ingen tilslutning af omridset, naar kontakten er fra.
   const udenForbindelse = sele({ omrids: null, tilsluttet: false });
   await udenForbindelse.u.hent('omridsVis')({ omrids: [] }, 1, 9876, { rekt: REKT, tilslut: true });
@@ -311,7 +324,7 @@ test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoeje
     assert.ok(Date.now() - start < 2000, `${hvad}: omridset holdt vaerktoejet hen i ${Date.now() - start} ms`);
   }
   // css-vejen (set_date bruger intet DOM-opslag selv): et opslag, der fejler, aendrer ikke svaret.
-  const opslag = sele({ cdp: (m) => { if (m === 'DOM.getDocument') throw new Error('Document is not available'); } });
+  const opslag = sele({ cdp: (m, p) => { if (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) throw new Error('Cannot find default execution context'); } });
   const dato = ren(await opslag.kald('set_date', { selector: '#dato', date: '2026-12-09' }));
   const datoUden = ren(await sele({ omrids: null }).kald('set_date', { selector: '#dato', date: '2026-12-09' }));
   assert.deepEqual(dato, datoUden, 'et opslag, der fejlede, aendrede set_date-svaret');
@@ -320,14 +333,14 @@ test('omrids: en tegning, der fejler eller aldrig svarer, fejler ikke vaerktoeje
 test('omrids: S5 - et sent omrids (opslaget svarer EFTER tegnMs og efter handlingen) bliver ikke staaende: sidste Overlay-besked er hideHighlight, efter highlightNode', { timeout: 20000 }, async () => {
   for (const [navn, metode, params, sen] of [
     ['rekt (click)', 'click', { selector: '#knap' }, 'DOM.getNodeForLocation'],
-    ['css (fill)', 'fill', { selector: '#felt', value: 'x' }, 'DOM.querySelector'],
+    ['css (fill)', 'fill', { selector: '#felt', value: 'x' }, 'omridsCss'],
   ]) {
     let forsinket = 0;
-    const s = sele({ cdp: (m) => {
-      // Kun omridsets egen foerste kald af den metode er sent (fill bruger selv DOM.querySelector, og det skal ikke vente).
-      if (m !== sen) return undefined;
-      if (++forsinket > 1 && sen === 'DOM.querySelector') return undefined;
-      return new Promise((ok) => setTimeout(() => ok(m === 'DOM.getNodeForLocation' ? { backendNodeId: 7 } : { nodeId: 2 }), 1200));
+    const s = sele({ cdp: (m, p) => {
+      // Kun omridsets eget opslag er sent: getNodeForLocation (rekt) eller css-opslaget i sidens verden (fill's egne kald venter ikke).
+      const omridsets = sen === 'omridsCss' ? (m === 'Runtime.evaluate' && String(p?.expression).includes('omridsCss')) : m === sen;
+      if (!omridsets || ++forsinket > 1) return undefined;
+      return new Promise((ok) => setTimeout(() => ok(sen === 'omridsCss' ? { result: { type: 'object', subtype: 'node', objectId: 'obj-css' } } : { backendNodeId: 7 }), 1200));
     } });
     vm.runInContext('OMRIDS.cdpMs = 5000', s.u.ctx);   // opslaget maa vare laengere end tegnMs (200) og skjulMs (200)
     const svar = await s.kald(metode, params);

@@ -6108,17 +6108,27 @@ function omridsForfader(rekt) {
   return undefined;
 }
 
-// Finder det, Chrome skal fremhaeve: { nodeId } | { backendNodeId } | { objectId }, eller null, naar Chrome ikke kan pege paa det.
+// Koerer i sidens verden (Runtime.evaluate) og giver elementet tilbage som en reference. Selvstaendig, fordi den sendes som tekst; en
+// ugyldig selector giver null, ikke en fejl. Den aendrer intet i siden og ruller ikke.
+function omridsCss(selector) {
+  try { return document.querySelector(selector); } catch (e) { return null; }
+}
+
+// Finder det, Chrome skal fremhaeve: { backendNodeId } | { objectId }, eller null, naar Chrome ikke kan pege paa det.
 // Opslaget aendrer intet i siden. Fejl i opslaget er «ikke fundet»: der er ikke sendt noget til Chrome, der tegner.
 async function omridsNode(send, maal) {
   try {
     if (maal.css != null) {
-      // Som interceptFileChooser: dokumentets rod, saa selectoren. nodeId 0 = intet element.
-      const doc = await send('DOM.getDocument', { depth: 0 });
-      const rod = doc && doc.root && doc.root.nodeId;
-      if (!rod) return null;
-      const q = await send('DOM.querySelector', { nodeId: rod, selector: maal.css });
-      return q && q.nodeId ? { nodeId: q.nodeId } : null;
+      // IKKE DOM.getDocument: det kasserer alle nodeId'er, Chrome har givet foer (MAALT 10/12 09.34 i Chrome for Testing,
+      // b106v2/probe-nodeid.mjs: DOM.focus med et nodeId fra foer et nyt getDocument svarer «Could not find node with given id»).
+      // fill og upload_file slaar selv feltet op med getDocument/querySelector og bruger nodeId'et bagefter; en sen tegning ind
+      // imellem ville faa deres eget kald til at fejle. En reference fra Runtime.evaluate roerer ingen nodeId'er.
+      const svar = await send('Runtime.evaluate', {
+        expression: `(${omridsCss})(${JSON.stringify(String(maal.css))})`,
+        objectGroup: OMRIDS_GRUPPE, returnByValue: false, silent: true,
+      });
+      const r = svar && !svar.exceptionDetails && svar.result;
+      return r && r.subtype === 'node' && r.objectId ? { objectId: r.objectId } : null;
     }
     const p = maal.punkt || (maal.rekt ? { x: maal.rekt.x + maal.rekt.w / 2, y: maal.rekt.y + maal.rekt.h / 2 } : null);
     if (!p) return null;
