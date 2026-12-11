@@ -17,6 +17,7 @@ def _noegle(navn):
     return hashlib.sha256(open(os.path.join(REPO, 'assets', navn), 'rb').read()).hexdigest()[:8]
 CSS_V = _noegle('docs.css')
 JS_V = _noegle('docs.js')
+HOP_V = _noegle('hop.js')   # 30/11-2026: hop paa siden lander med indholdet i midten (samme regel som detdanskefolk.dk)
 
 # De haandskrevne sider (privacy, 404) faar samme noegle, saa de ikke halter efter de genererede. R56 (Astra, MAALT):
 # det skal ske FOER sitemappet beregnes - ellers saa sitemappet foerst privacy-sidens nye dato ved naeste koersel, og en
@@ -28,10 +29,14 @@ JS_V = _noegle('docs.js')
 _KANON = re.compile(r'(?<![\w-])((?:href|src)=")/assets/docs\.(css|js)(?:\?v=[0-9A-Za-z]*)?"')
 def _saet_noegle(t):
     return _KANON.sub(lambda m: '%s/assets/docs.%s?v=%s"' % (m.group(1), m.group(2), CSS_V if m.group(2) == 'css' else JS_V), t)
-for _haand in ('privacy.html', '404.html'):
+_KANON_HOP = re.compile(r'(?<![\w-])(src=")/assets/hop\.js(?:\?v=[0-9A-Za-z]*)?"')
+# 30/11-2026: hop.js faar sin egen noegle i samme kanoniske form (src="/assets/hop.js?v=<noegle>").
+def _saet_hop_noegle(t):
+    return _KANON_HOP.sub(lambda m: '%s/assets/hop.js?v=%s"' % (m.group(1), HOP_V), t)
+for _haand in ('privacy.html', '404.html', 'index.html'):
     _sti = REPO + _haand
     _t = open(_sti, encoding='utf-8').read()
-    _ny = _saet_noegle(_t)
+    _ny = _saet_hop_noegle(_saet_noegle(_t))
     if _ny != _t:
         open(_sti, 'w', encoding='utf-8').write(_ny)
 DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
@@ -586,7 +591,7 @@ for fn,grp,label,url in LIVE:
     # 2/10-2026: samme header som den nye forside (rigtigt logo, skip-link, <main id>, navigation med aria-label).
     page+='<a class="skip" href="#main">Skip to content</a><header class="top"><div class="top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span translate="no">Browser MCP</span></a><nav class="tn" aria-label="Main"><a href="/docs/install-claude-code/">Install</a><a class="opt" href="/compare/browser-automation-mcp-servers/">Compare</a><a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a><a class="star opt" href="https://github.com/agent360dev/browser-mcp">GitHub</a><a class="navcta" href="'+CWS_URL+'" target="_blank" rel="noopener">Add to Chrome</a></nav></div></header>'
     page+='<div class="shell"><main class="content" id="main">'+body+(installer() if url.startswith('/use-cases/') else '')+related(url)+'</main><nav class="side" aria-label="Documentation">'+sidebar(url)+'</nav></div>'
-    page+='<script src="/assets/docs.js?v=%s"></script></body></html>' % JS_V
+    page+='<script src="/assets/docs.js?v=%s"></script><script src="/assets/hop.js?v=%s"></script></body></html>' % (JS_V, HOP_V)
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
     open(disk,'w').write(page)
