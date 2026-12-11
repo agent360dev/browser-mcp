@@ -262,7 +262,9 @@ jobs:
     # laengere tilbage i kaeden med: «spaerre-butik» er sprunget over i hver almindelig udgivelse (1.35-undtagelsen, fjernes i 1.36),
     # og saa ville det kolde tjek og registret udeblive. Kravet er det samme som foer: udgiv lykkedes, rigtig udgivelse, ingen ventetid.
     if: ${{ !cancelled() && needs.udgiv.result == 'success' && inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
-    runs-on: macos-latest
+    # 11/12-2026 (plan 0.8): Linux, ikke Mac. Det kolde tjek er npx + node (scripts/koldt-tjek.sh, koldt-forsoeg.mjs) uden
+    # noget Mac-specifikt, og GitHubs Mac-maskiner kan mangle: spaerre-daglig ventede 15 min og blev opgivet 10/12 (run 48650860826).
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -287,7 +289,8 @@ jobs:
   registry:
     needs: [kandidat, udgiv, efter]
     if: ${{ !cancelled() && needs.udgiv.result == 'success' && needs.udgiv.outputs.venter_paa_butik != 'ja' && (!inputs.ship || needs.efter.result == 'success') }}
-    runs-on: macos-latest
+    # 11/12-2026 (plan 0.8): Linux, ikke Mac, af samme grund som `efter`. registry-udgiv.sh er bash + curl + node.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -304,16 +307,19 @@ jobs:
 
       # mcp-publisher er en tredjepartsbinaer med id-token til raadighed: fastlaast til en version og verificeret mod en kontrolsum
       # (beregnet 1/10-2026 af den officielle udgivelse v1.8.1 paa github.com/modelcontextprotocol/registry), ikke `brew install`.
+      # 11/12-2026: Linux-summerne er laest i udgivelsens egen registry_1.8.1_checksums.txt; dens Mac-summer er de samme som herunder.
       - name: installer mcp-publisher (fastlaast og verificeret)
         run: |
           set -euo pipefail
           VER=1.8.1
-          case "$(uname -m)" in
-            arm64)  ARCH=arm64; SUM=e45e520892460732a4bdf37255576415d4a53ec171f8b913faf15bb1aef7cb77 ;;
-            x86_64) ARCH=amd64; SUM=88126981225e7714fcc6b7a10cdba4a80ae5901e9740a8c06d0d5195c8bc294c ;;
-            *) echo "ukendt arkitektur $(uname -m): ingen kontrolsum at verificere mod"; exit 1 ;;
+          case "$(uname -s)/$(uname -m)" in
+            Darwin/arm64)   OS=darwin; ARCH=arm64; SUM=e45e520892460732a4bdf37255576415d4a53ec171f8b913faf15bb1aef7cb77 ;;
+            Darwin/x86_64)  OS=darwin; ARCH=amd64; SUM=88126981225e7714fcc6b7a10cdba4a80ae5901e9740a8c06d0d5195c8bc294c ;;
+            Linux/x86_64)   OS=linux;  ARCH=amd64; SUM=a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc ;;
+            Linux/aarch64)  OS=linux;  ARCH=arm64; SUM=8dd75a6cf6845688b5d4e46df58d3ca26d5c8d233bb0626606e1db82c5e883e4 ;;
+            *) echo "ukendt system $(uname -s)/$(uname -m): ingen kontrolsum at verificere mod"; exit 1 ;;
           esac
-          F="mcp-publisher_darwin_${ARCH}.tar.gz"
+          F="mcp-publisher_${OS}_${ARCH}.tar.gz"
           curl -fsSL -o "$RUNNER_TEMP/$F" "https://github.com/modelcontextprotocol/registry/releases/download/v${VER}/$F"
           echo "${SUM}  $RUNNER_TEMP/$F" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/mcp-publisher-bin"
