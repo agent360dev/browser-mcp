@@ -3802,8 +3802,15 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
     // enhedspixel og cssVisualViewport i CSS-pixel, begge uden rullebjaelke), og billedets CSS-stoerrelse
     // er billedets stoerrelse delt med forholdet.
     const png = pngSize(image);
-    const dpr = m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
-      : (png ? png.width / css.clientWidth : 0);
+    // #159 (finding 1, MAALT af en ekstern tester paa Windows, 1.35.0): under browser_emulate (phone, 390x844, taethed 3) giver Chrome
+    // SAMME 390x844 for visualViewport og cssVisualViewport, saa forholdet blev 1 og et billede paa 1170x2532 blev meldt som
+    // «1170x2532 CSS pixels, devicePixelRatio 1» - click_xy-omregningen var tre gange for stor. Et aktivt maal-tilsidesaettelse har sin
+    // EGEN taethed (den vi selv satte, og husker): den er forholdet. Kun naar Chrome faktisk har den paa (applied !== false) - en
+    // tilsidesaettelse, der er faldet af, giver et billede i sidens egen stoerrelse, og saa maales som foer.
+    const emu = emulering.get(tabId);
+    const emuDpr = emu && emu.width != null && emu.applied !== false && emu.device_scale_factor > 0 ? emu.device_scale_factor : 0;
+    const dpr = emuDpr || (m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
+      : (png ? png.width / css.clientWidth : 0));
     if (!dpr) return undefined;
     return {
       css_width: Math.round(png ? png.width / dpr : css.clientWidth),

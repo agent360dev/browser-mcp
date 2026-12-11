@@ -59,6 +59,56 @@ test('a screenshot still arrives when the layout metrics cannot be read', async 
   assert.equal(svar.viewport, undefined);
 });
 
+// #159 (finding 1, external tester, Windows, 1.35.0): under browser_emulate (preset phone, 390x844, device_scale_factor 3) the
+// reply said "Viewport: 1170x2532 CSS pixels, devicePixelRatio 1". The image (1170x2532 device pixels) was right, the numbers
+// were not, and the click_xy conversion built on them was off by a factor of 3. Chrome reports visualViewport and
+// cssVisualViewport as the same 390x844 under a device-metrics override, so the ratio of the two is 1; the real ratio is the
+// override's own deviceScaleFactor, which the extension itself set and remembers.
+test('#159: under browser_emulate the screenshot reports the emulated CSS viewport and devicePixelRatio', async () => {
+  const png = pngHoved(1170, 2532).replace('data:image/png;base64,', '');
+  const u = indlaesUdvidelse({ svar: {
+    'debugger.attach': undefined, 'debugger.detach': undefined,
+    'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'tabs.get': { id: 1, url: 'https://x.example', active: true, windowId: 9 },
+    'tabs.query': [{ id: 1, url: 'https://x.example', active: true, windowId: 9 }],
+    'debugger.sendCommand': (_m, metode) => {
+      if (metode === 'Page.captureScreenshot') return { data: png };
+      // What Chrome answered on the tester's machine: both viewports are the emulated 390x844.
+      if (metode === 'Page.getLayoutMetrics') return { cssVisualViewport: { clientWidth: 390, clientHeight: 844, scale: 1 }, visualViewport: { clientWidth: 390, clientHeight: 844, scale: 1 } };
+      return {};
+    },
+  } });
+  u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
+  const emu = await u.hent('dispatch')(9876, 'emulate', { preset: 'phone' });
+  assert.equal(emu.ok, true, JSON.stringify(emu));
+  const svar = await u.hent('dispatch')(9876, 'screenshot', {});
+  assert.ok(svar.viewport, `no viewport in the answer: ${JSON.stringify(svar).slice(0, 200)}`);
+  assert.equal(svar.viewport.css_width, 390, 'the image width in device pixels was reported as CSS pixels');
+  assert.equal(svar.viewport.css_height, 844);
+  assert.equal(svar.viewport.device_pixel_ratio, 3);
+  assert.equal(svar.viewport.image_width, 1170);
+  assert.equal(svar.viewport.image_height, 2532);
+});
+
+test('#159: a fractional emulated device_scale_factor, and an emulation that is not on, are measured the right way', async () => {
+  const u = indlaesUdvidelse();
+  // 412 x 915 at 2.625 (a Pixel): the image is 1082 x 2402 device pixels.
+  u.ctx.cdpSend = async () => ({ visualViewport: { clientWidth: 412, clientHeight: 915 }, cssVisualViewport: { clientWidth: 412, clientHeight: 915 } });
+  u.hent('emulering').set(1, { width: 412, height: 915, device_scale_factor: 2.625, mobile: true, touch: true, applied: true });
+  const vp = await u.hent('screenshotViewport')(1, pngHoved(1082, 2402));
+  assert.equal(vp.device_pixel_ratio, 2.625);
+  assert.equal(vp.css_width, 412);
+  assert.equal(vp.css_height, 915);
+  // Chrome dropped the override (applied: false) and the image is the page's own size: the emulation must not be used.
+  u.hent('emulering').set(1, { width: 412, height: 915, device_scale_factor: 2.625, mobile: true, touch: true, applied: false });
+  u.ctx.cdpSend = async () => ({ visualViewport: { clientWidth: 1968, clientHeight: 1200 }, cssVisualViewport: { clientWidth: 984, clientHeight: 600 } });
+  const utenEmu = await u.hent('screenshotViewport')(1, pngHoved(2000, 1200));
+  assert.equal(utenEmu.device_pixel_ratio, 2, 'an emulation that is not on changed the measurement');
+  // A tab with only a colour scheme emulated has no size and no ratio of its own.
+  u.hent('emulering').set(1, { color_scheme: 'dark', applied: true });
+  assert.equal((await u.hent('screenshotViewport')(1, pngHoved(2000, 1200))).device_pixel_ratio, 2);
+});
+
 // ── server: the agent is told, next to the image, how to convert ────────────────────────
 
 const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));
