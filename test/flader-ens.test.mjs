@@ -169,7 +169,19 @@ def falsk(req, timeout=None):
         return Svar(json.dumps({'servers': [{'server': {'name': a, 'version': v}} for a, v in S['register'] if soeg.lower() in a.lower()]}).encode())
     if 'api.github.com' in u:
         if S.get('github_fejl'): fejl(u, S['github_fejl'], S.get('vent'))
-        return Svar(json.dumps({'tag_name': 'v' + S['github'], 'name': 'Browser MCP ' + S['github']}).encode())
+        if u.endswith('/releases/latest'):
+            filer = S.get('filer', ['agent360-browser-mcp-%s.zip' % S['github'], 'browser-mcp-%s.mcpb' % S['github']])
+            return Svar(json.dumps({'tag_name': 'v' + S['github'], 'name': 'Browser MCP ' + S['github'], 'assets': [{'name': n} for n in filer]}).encode())
+        # 11/12: repoet selv (beskrivelsen)
+        return Svar(json.dumps({'description': S.get('beskrivelse', 'The browser tool that can stop and ask you. %s tools, MIT.' % TAL)}).encode())
+    if 'raw.githubusercontent.com' in u:
+        # 11/12: organisationens profil, plugin.json og markedspladsen
+        if u.endswith('/profile/README.md'):
+            return Svar(S.get('profil', '| **[browser-mcp](x)** | Drives Chrome. %s tools. | y |\\n| **[computer-mcp](z)** | Mac. 32 tools. | w |' % TAL).encode())
+        p = S.get('plugin', [S['github'], S['github']])
+        if u.endswith('/plugin/.claude-plugin/plugin.json'): return Svar(json.dumps({'name': 'browser-mcp', 'version': p[0]}).encode())
+        if u.endswith('/.claude-plugin/marketplace.json'): return Svar(json.dumps({'plugins': [{'name': 'browser-mcp', 'version': p[1]}]}).encode())
+        fejl(u, 404)
     if S.get('side_fejl'): fejl(u, S['side_fejl'])
     html = re.sub(r'"softwareVersion": "[^"]+"', '"softwareVersion": "%s"' % S['side'], forside)
     if S.get('oedelaeg'): html = html.replace('"@type": "SoftwareApplication",', '"@type": "SoftwareApplication",,')
@@ -270,6 +282,28 @@ print(json.dumps({'exit': ud, 'sov': sov}))`;
     assert.equal(s.exit, 1, JSON.stringify(raa) + '\n' + s.tekst);
     assert.match(s.tekst, /✗ UMAALT: MCP-registret kunne ikke laeses\s*\n\s*aarsag: uventet form paa registrets raekker/, JSON.stringify(raa));
   }
+  // 18-22 (11/12, plan 0.9): de fire nye flader. Maalt 11/12 00.2x: beskrivelsen og profilen sagde 41 tools, 1.35.0 har 47,
+  // og udgivelsen havde kun zip'en, saa Gemini-kommandoen hentede den forkerte fil.
+  const ok = { npm: [gammel], register: [[VOR, '1.31.0']], github: '1.31.0', side: '1.31.0' };
+  const s18 = koer({ ...ok, beskrivelse: 'The browser tool. 41 tools, MIT.', profil: '| **[browser-mcp](x)** | 41 tools. |\n| **[computer-mcp](z)** | 32 tools. |' });
+  assert.equal(s18.exit, 1, s18.tekst);
+  assert.match(s18.tekst, /✗ vaerktoejstal i GitHub-beskrivelsen viser 41 tools \(npm latest har \d+\)/);
+  assert.match(s18.tekst, /✗ vaerktoejstal i organisationens profil viser 41 tools \(npm latest har \d+\)/);
+  assert.match(s0.tekst, /✓ vaerktoejstal i organisationens profil 1\.31\.0/, 'Computer MCP\'s 32 i samme profil maa ikke taelle');
+  const s19 = koer({ ...ok, plugin: ['1.31.0', '1.30.3'] });
+  assert.equal(s19.exit, 1, s19.tekst);
+  assert.match(s19.tekst, /✗ Claude Code-plugin viser plugin\.json 1\.31\.0, markedspladsen 1\.30\.3/);
+  const s20 = koer({ ...ok, plugin: ['1.30.3', '1.30.3'] });
+  assert.equal(s20.exit, 1, s20.tekst);
+  assert.match(s20.tekst, /✗ Claude Code-plugin viser 1\.30\.3, men npm latest er 1\.31\.0/);
+  const s21 = koer({ ...ok, filer: ['agent360-browser-mcp-1.31.0.zip'] });
+  assert.equal(s21.exit, 1, s21.tekst);
+  assert.match(s21.tekst, /✗ Gemini-installationen viser 1 fil\(er\) paa v1\.31\.0 uden browser-mcp-1\.31\.0\.mcpb/);
+  // 22: profilen uden en browser-mcp-raekke er UMAALT med aarsag, aldrig groen
+  const s22 = koer({ ...ok, profil: '| **[computer-mcp](z)** | 32 tools. |' });
+  assert.equal(s22.exit, 1, s22.tekst);
+  assert.match(s22.tekst, /✗ UMAALT: vaerktoejstal i organisationens profil kunne ikke laeses\s*\n\s*aarsag: ingen entydig browser-mcp-raekke/);
+  assert.equal(s0.exit, 0, 'alle fire nye flader er groenne, naar de er ens: ' + s0.tekst);
 });
 
 test('flader-ens: en fejlaarsag, der skifter fra dag til dag, giver ikke en ny besked hver morgen', () => {
@@ -295,5 +329,5 @@ test('flader-ens: sidens vaerktoejstal skal vaere npm latest\'s, ellers roed eft
   assert.equal(py(`print(f.dom('1.33.0', ${tid('2026-11-20T09:00:00+00:00')}, {**${alle("'1.33.0'")}, f.TAL_NAVN: f.tal_flade(41, 40, '1.33.0')}, ${NU})[0])`), 'False', 'under udgivelsen (3 timer)');
   assert.equal(py(`print(f.dom('1.31.0', ${tid('2026-10-29T12:00:00+00:00')}, {**${alle("'1.31.0'")}, f.TAL_NAVN: f.tal_flade(None, 40, '1.31.0')}, ${NU})[0])`), 'True', 'ukendt tal er roedt');
   const kilde = readFileSync(SKRIPT, 'utf8');
-  assert.match(kilde, /def hent_flader\(\):[\s\S]*?TAL_NAVN: tal\}/, 'hent_flader skal maale vaerktoejstallet');
+  assert.match(kilde, /def hent_flader\(\):[\s\S]*?TAL_NAVN: tal[,}]/, 'hent_flader skal maale vaerktoejstallet');
 });

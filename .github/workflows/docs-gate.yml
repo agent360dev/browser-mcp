@@ -28,6 +28,8 @@ on:
   # Jobbet er et python-script over 39 filer uden browser, saa det koster sekunder at
   # lade det koere paa hver PR. Det er billigere end en PR ingen kan flette.
   pull_request:
+  # 29/11: tal.yml starter tjekkene paa sin egen PR-gren (en PR fra GITHUB_TOKEN starter ingen pull_request-koersler).
+  workflow_dispatch:
 
 jobs:
   gate:
