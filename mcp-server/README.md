@@ -8,6 +8,7 @@ Your agent in the Chrome you're already signed into. It can stop and ask you for
 [![GitHub stars](https://img.shields.io/github/stars/agent360dev/browser-mcp)](https://github.com/agent360dev/browser-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-live-green)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+[![Glama](https://glama.ai/mcp/servers/agent360dev/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/agent360dev/browser-mcp)
 
 ## Install
 
