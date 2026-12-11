@@ -6,6 +6,3 @@ contact_links:
   - name: 🎯 Browse use-cases
     url: https://github.com/agent360dev/browser-mcp/blob/main/USE_CASES.md
     about: See what others built with Browser MCP for inspiration.
-  - name: 💬 General discussion
-    url: https://github.com/agent360dev/browser-mcp/discussions
-    about: For questions and broader conversation (if Discussions are enabled).
