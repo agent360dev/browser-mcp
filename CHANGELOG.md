@@ -106,6 +106,14 @@ had its extension is gone from the release script and the release workflow.
 `browser_click_xy` conversion built on it was off by a factor of 3. While an emulation is on, the reply now uses its own
 `device_scale_factor` as the ratio: "390x844 CSS pixels, devicePixelRatio 3, image 1170x2532 pixels".
 
+**`browser_execute_script` and `browser_switch_tab` answer at once when a dialog is open on the tab (#159).** A call on a tab with
+an open `confirm()` or "Leave site?" waited for the full 30 s: `browser_execute_script` ended with "The code was sent to the page, but
+no answer came back ... It MAY already have run", and `browser_switch_tab` with "Command timed out after 30000ms". They now use
+what `browser_navigate` already knows: `browser_execute_script` answers `dialog-open` with `sent: false`, the dialog's type and its
+message, and sends nothing; `browser_switch_tab` still switches, skips the question to the page, and answers with `dialog_open` and
+`visibility: null`. A dialog the extension never saw open is still met by a page that does not answer: `browser_switch_tab` then
+gives up after 8 s with `visibility: null` and a note, instead of waiting for the server's limit.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
