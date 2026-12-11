@@ -1094,6 +1094,36 @@ test('aerligheds-resultatet vaelges efter git-tid, ikke efter filtid', { skip: P
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test('lige commit-tid: datoen i filnavnet vinder, og en nyere commit vinder over en nyere dato', { skip: POSIX_SKRIPT }, () => {
+  const s = script();
+  const fra = s.indexOf('SENESTE_AERLIGHED=""; SENESTE_TID=0');
+  const til = s.indexOf('done', fra) + 4;
+  const valg = s.slice(fra, til);
+  const d = mkdtempSync(join(tmpdir(), 'aerlighed-lige-'));
+  try {
+    const git = (...a) => execFileSync('git', a, { cwd: d, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    git('init', '-q');
+    mkdirSync(join(d, 'test/aerlighed'), { recursive: true });
+    // Samme commit, samme tid. Glob-raekkefoelgen er 11-12, saa 11-21, saa vindueshypotesen (v > 2).
+    // Datoen i navnet skal vaelge 11-21, ikke den foerste og ikke den sidste i alfabetet.
+    writeFileSync(join(d, 'test/aerlighed/RESULTAT-2026-11-12-133-gh.md'), 'a');
+    writeFileSync(join(d, 'test/aerlighed/RESULTAT-2026-11-21-133-gh.md'), 'b');
+    writeFileSync(join(d, 'test/aerlighed/RESULTAT-vindueshypotesen-2026-09-19.md'), 'c');
+    git('add', '.');
+    // %ct er hele sekunder: to commit i samme sekund er lige tid, saa datoerne saettes eksplicit.
+    execFileSync('bash', ['-c', `cd '${d}' && GIT_AUTHOR_DATE=2026-01-01T00:00:00 GIT_COMMITTER_DATE=2026-01-01T00:00:00 git -c user.name=t -c user.email=t@t commit -q -m samme`]);
+    execFileSync('touch', ['-t', '203001010000', join(d, 'test/aerlighed/RESULTAT-2026-11-12-133-gh.md')]);
+    execFileSync('touch', ['-t', '203001020000', join(d, 'test/aerlighed/RESULTAT-vindueshypotesen-2026-09-19.md')]);
+    const valgt = () => execFileSync('bash', ['-c', `cd '${d}' && ${valg}\nprintf '%s' "$SENESTE_AERLIGHED"`], { encoding: 'utf8' });
+    assert.equal(valgt(), 'test/aerlighed/RESULTAT-2026-11-21-133-gh.md');
+    // En nyere commit med en AELDRE dato i navnet vinder stadig: commit-tiden gaar forud for datoen.
+    writeFileSync(join(d, 'test/aerlighed/RESULTAT-2020-01-01.md'), 'd');
+    git('add', '.');
+    execFileSync('bash', ['-c', `cd '${d}' && GIT_AUTHOR_DATE=2026-06-01T00:00:00 GIT_COMMITTER_DATE=2026-06-01T00:00:00 git -c user.name=t -c user.email=t@t commit -q -m nyere-commit`]);
+    assert.equal(valgt(), 'test/aerlighed/RESULTAT-2020-01-01.md');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test('udgivelses-workflowet: én ad gangen, genoptag springer kun butikken over, spaerrens resultat sendes med', () => {
   const wf = readFileSync(join(rod, '.github/workflows/udgivelse.yml'), 'utf8');
   // Forankret ved linjestart: `x-concurrency:` indeholder ordet og slap igennem mutationsbeviset.

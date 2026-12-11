@@ -11,6 +11,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 29/11: tal.yml starter tjekkene paa sin egen PR-gren (en PR fra GITHUB_TOKEN starter ingen pull_request-koersler).
+  workflow_dispatch:
 
 # MAALT 11/9: pakken lover Node 18+ ("engines"), men kun Node 20 blev testet, og aldrig paa macOS
 # eller Windows. README'en giver Windows-instruktioner. actions/*@v4 koerer paa Node 20, som GitHub

@@ -8,6 +8,11 @@ Your agent in the Chrome you're already signed into. It can stop and ask you for
 [![GitHub stars](https://img.shields.io/github/stars/agent360dev/browser-mcp)](https://github.com/agent360dev/browser-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-live-green)](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+[![Glama](https://glama.ai/mcp/servers/agent360dev/browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/agent360dev/browser-mcp)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.agent360dev%2Fbrowser--mcp-blue)](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.agent360dev%2Fbrowser-mcp/versions/latest)
+[![PulseMCP](https://img.shields.io/badge/PulseMCP-Agent360_Browser-blue)](https://www.pulsemcp.com/servers/agent360dk-browser)
+[![mcp.so](https://img.shields.io/badge/mcp.so-Agent360_Browser-blue)](https://mcp.so/servers/browser-mcp-agent360dk)
+[![mcpservers.org](https://img.shields.io/badge/mcpservers.org-Browser_MCP-blue)](https://mcpservers.org/servers/agent360dk/browser-mcp)
 
 ## Install
 
@@ -95,7 +100,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
 | **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension | Your real Chrome |
-| **Maintained** | Actively - latest release v1.35.0 (2026-12-03) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
+| **Maintained** | Actively - latest release v1.35.0 (2026-12-10) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |
 | **Human-in-the-loop** | `browser_ask_user` - 2FA, CAPTCHA, credential input | 72 documented tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) | A pairing click at setup; no mid-task prompt documented |

@@ -17,6 +17,7 @@ def _noegle(navn):
     return hashlib.sha256(open(os.path.join(REPO, 'assets', navn), 'rb').read()).hexdigest()[:8]
 CSS_V = _noegle('docs.css')
 JS_V = _noegle('docs.js')
+HOP_V = _noegle('hop.js')   # 30/11-2026: hop paa siden lander med indholdet i midten (samme regel som detdanskefolk.dk)
 
 # De haandskrevne sider (privacy, 404) faar samme noegle, saa de ikke halter efter de genererede. R56 (Astra, MAALT):
 # det skal ske FOER sitemappet beregnes - ellers saa sitemappet foerst privacy-sidens nye dato ved naeste koersel, og en
@@ -42,11 +43,15 @@ def follow_form(kilde='browsermcp.dev'):
 _FOLLOW_MAERKE = re.compile(r'(<!--follow-form source="([^"]+)"-->)(.*?)(<!--/follow-form-->)', re.S)
 def _fyld_formularer(t):
     return _FOLLOW_MAERKE.sub(lambda m: m.group(1) + '\n' + follow_form(m.group(2)) + '\n' + m.group(4), t)
+_KANON_HOP = re.compile(r'(?<![\w-])(src=")/assets/hop\.js(?:\?v=[0-9A-Za-z]*)?"')
+# 30/11-2026: hop.js faar sin egen noegle i samme kanoniske form (src="/assets/hop.js?v=<noegle>").
+def _saet_hop_noegle(t):
+    return _KANON_HOP.sub(lambda m: '%s/assets/hop.js?v=%s"' % (m.group(1), HOP_V), t)
 FOLLOW_SIDER = ('follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html')
-for _haand in ('privacy.html', '404.html') + FOLLOW_SIDER:
+for _haand in ('privacy.html', '404.html', 'index.html') + FOLLOW_SIDER:
     _sti = REPO + _haand
     _t = open(_sti, encoding='utf-8').read()
-    _ny = _fyld_formularer(_saet_noegle(_t))
+    _ny = _fyld_formularer(_saet_hop_noegle(_saet_noegle(_t)))
     if _ny != _t:
         open(_sti, 'w', encoding='utf-8').write(_ny)
 # 1.34: de offentlige Markdown-filer og forsidens opdateringsafsnit har ogsaa kilder i content/.
@@ -139,14 +144,27 @@ def front_matter(md):
             return fm, md[end+4:].lstrip('\n')
     return {}, md
 
+def _citatfelt(v):
+    # Front matter gemmer vaerdien som skrevet, med eller uden anfoerselstegn.
+    v=(v or '').strip()
+    if len(v)>=2 and v[0]==v[-1] and v[0] in '"\'':
+        v=v[1:-1].strip()
+    return v
+
 TODAY=datetime.date.today().isoformat()
-SOURCES={}; LIVE=[]
+SOURCES={}; LIVE=[]; FM={}
 for _fn,_grp,_label,_url in PAGES:
     _fm,_body=front_matter(open(DRAFTS+_fn).read())
     if _fm.get('publish_date','')>TODAY:
         print('  %-32s scheduled %s - held back' % (_url,_fm['publish_date']))
         continue
-    SOURCES[_url]=_body; LIVE.append((_fn,_grp,_label,_url))
+    _sti=_citatfelt(_fm.get('path','')).rstrip('/')
+    if _sti and _sti!=_url:
+        raise SystemExit('content/%s path %s matcher ikke ruten %s' % (_fn,_sti,_url))
+    _kanon=_citatfelt(_fm.get('canonical',''))
+    if _kanon and _kanon!='https://browsermcp.dev%s/'%_url:
+        raise SystemExit('content/%s canonical %s matcher ikke ruten %s' % (_fn,_kanon,_url))
+    SOURCES[_url]=_body; FM[_url]=_fm; LIVE.append((_fn,_grp,_label,_url))
 LABELS={url:label for _,_,label,url in LIVE}
 # <title> overrides (SEO length fixes applied directly to the tag; H1/og:title keep the draft's long form).
 # 8/10-2026: synlige h1 er kortet til <=7 ord (Gustav: «mindre tekst i h1»). Sider der ikke havde en title-override,
@@ -155,10 +173,12 @@ LABELS={url:label for _,_,label,url in LIVE}
 # retter KILDEN kan tro at titlen foelger med. browsermcp-io-titlen sagde «which is maintained?» laenge efter
 # at tesen var doed (browsermcp.io udgav igen fra 26/10-2026) - paa den flade Google og enhver AI laeser FOERST.
 # Retter du en sides vinkel, saa ret dens linje HER i samme commit.
-TITLE_TAG={'/compare/browsermcp-io':'browsermcp.io alternative: Browser MCP vs BrowserMCP/mcp',
+# 10/12-2026: en eksplicit front matter `seo_title` er sidens titel og vinder over tabellen. Den gamle
+# kursivlinje «Suggested title tag» er stadig kun et forslag og vinder ikke.
+TITLE_TAG={'/compare/browsermcp-io':'Looking for BrowserMCP.io? Two projects, one name',
  '/compare/browser-automation-mcp-servers':'Best Browser Automation MCP Servers (2026) - Compared',
  '/docs/install-claude-code':'Browser MCP for Claude Code - Give Claude Your Real, Logged-In Chrome',
- '/compare/playwright-mcp':'Playwright MCP vs Browser MCP: signed-in Chrome or CI',
+ '/compare/playwright-mcp':'Playwright MCP vs Browser MCP: your logged-in Chrome',
  '/compare/mcp-chrome':'Browser MCP vs mcp-chrome (2026): Is mcp-chrome Still Maintained?',
  '/docs/uninstall':'Uninstall Browser MCP + Exactly What Data It Touches (2026)',
  '/docs/when-not-to-use':'When NOT to Use Browser MCP (Honest Guide, 2026)',
@@ -201,7 +221,9 @@ def _husets(adr):
     return any(vaert == d or vaert.endswith('.' + d) for d in HUSETS_DOMAENER)
 def inline(t):
     t=html.escape(t,quote=False)
-    t=re.sub(r'`([^`]+)`',r'<code translate="no">\1</code>',t); t=re.sub(r'\*\*([^*]+)\*\*',r'<b>\1</b>',t)
+    # Enkelt-stjerner inde i fed skrift (fx «**Chrome *and* Playwright**») maa ikke efterlade stjernerne.
+    t=re.sub(r'`([^`]+)`',r'<code translate="no">\1</code>',t)
+    t=re.sub(r'\*\*((?:[^*]|\*(?!\*))+?)\*\*',r'<b>\1</b>',t)
     t=re.sub(r'(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)',r'<i>\1</i>',t)
     # Sitet serverer hver side paa en adresse der ender paa skraastreg; uden den svarer
     # serveren 301 og sender laeser og crawler et ekstra hop. Maalt 8/9-2026: 18 links paa
@@ -288,12 +310,15 @@ def title_of(lines):
         m=re.match(r'^#\s+(.*)$',l)
         if m: return strip_md(m.group(1))
     return 'Browser MCP'
-def meta_desc(lines, raw=''):
-    # A source may state its own meta description in the front-matter line
-    # (*Suggested ... meta description: "..."*). Honour it - it is hand-written for
-    # search snippets, and clean_lines() has already dropped that line from `lines`,
-    # so it must be read from the raw source. Otherwise fall back to the first real
-    # paragraph after the H1 (which is whatever the page happens to open with).
+def meta_desc(lines, raw='', fm=None):
+    # A source may state its own meta description in front matter (`meta_description`)
+    # or in the older italic line (*Suggested ... meta description: "..."*). Honour it -
+    # it is hand-written for search snippets. clean_lines() has already dropped the
+    # italic line from `lines`, so that form must be read from the raw source. Otherwise
+    # fall back to the first real paragraph after the H1.
+    eksplicit=_citatfelt((fm or {}).get('meta_description',''))
+    if eksplicit:
+        return ' '.join(eksplicit.split())
     m = re.search(r'meta description:\s*"(.*?)"', raw, re.S)
     if m:
         d = ' '.join(m.group(1).split())
@@ -319,7 +344,7 @@ def extract_faq(lines):
             in_faq = bool(re.search(r'FAQ|Ofte stillede|Frequently', l, re.I))
             continue
         if not in_faq: continue
-        m=re.match(r'^\*\*(.+?)\*\*\s*$', l.strip())
+        m=re.match(r'^\*\*(.+?)\*\*\s*$', l.strip()) or re.match(r'^###\s+(.+?)\s*$', l.strip())
         if m:
             if q: faq.append((q,' '.join(a).strip()))
             q=strip_md(m.group(1)); a=[]
@@ -336,11 +361,12 @@ def extract_faq(lines):
 # En side her SKAL vaere ude af sitemap.xml - check-docs haandhaever begge veje.
 NOINDEX = {'/learn/check-if-ai-mentions-your-brand'}
 
-def head(title, desc, url):
+def head(title, desc, url, seo_title=''):
     can='https://browsermcp.dev'+url+'/'
     t=html.escape(title); d=html.escape(desc)
+    vis=seo_title or TITLE_TAG.get(url, '')
     h=['<meta charset="utf-8">','<meta name="viewport" content="width=device-width,initial-scale=1">',
-      (('<title>%s</title>'%html.escape(TITLE_TAG[url])) if url in TITLE_TAG else ('<title>%s &middot; Browser MCP</title>'%t)),
+      (('<title>%s</title>'%html.escape(vis)) if vis else ('<title>%s &middot; Browser MCP</title>'%t)),
       '<meta name="description" content="%s">'%d,
       '<link rel="canonical" href="%s">'%can,
       *(['<meta name="robots" content="noindex,follow">'] if url in NOINDEX else []),
@@ -582,17 +608,18 @@ def follow_efter_trin(body):
 nfaq=0
 for fn,grp,label,url in LIVE:
     lines=clean_lines(SOURCES[url])
-    title=title_of(lines); desc=meta_desc(lines, SOURCES[url]); faq=extract_faq(lines); nfaq+=1 if faq else 0
+    fm=FM.get(url, {})
+    title=title_of(lines); desc=meta_desc(lines, SOURCES[url], fm); faq=extract_faq(lines); nfaq+=1 if faq else 0
     body=md_to_html(lines)
     body=subhero(url,grp,body)
     if url.startswith('/docs/install-'):
         body=follow_efter_trin(body)
-    page='<!doctype html><html lang="en"><head>\n'+head(title,desc,url)+'\n'+jsonld(title,desc,url,grp,faq,git_datoer(fn))+'\n</head><body>'
+    page='<!doctype html><html lang="en"><head>\n'+head(title,desc,url,_citatfelt(fm.get('seo_title','')))+'\n'+jsonld(title,desc,url,grp,faq,git_datoer(fn))+'\n</head><body>'
     # 2/10-2026: samme header som den nye forside (rigtigt logo, skip-link, <main id>, navigation med aria-label).
     page+='<a class="skip" href="#main">Skip to content</a><header class="top"><div class="top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span translate="no">Browser MCP</span></a><nav class="tn" aria-label="Main"><a href="/docs/install-claude-code/">Install</a><a class="opt" href="/compare/browser-automation-mcp-servers/">Compare</a><a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a><a class="star opt" href="https://github.com/agent360dev/browser-mcp">GitHub</a><a class="navcta" href="'+CWS_URL+'" target="_blank" rel="noopener">Add to Chrome</a></nav></div></header>'
     page+='<div class="shell"><main class="content" id="main">'+body+(installer() if url.startswith('/use-cases/') else '')+related(url)+'</main><nav class="side" aria-label="Documentation">'+sidebar(url)+'</nav></div>'
     page+='<footer class="sitefoot"><div class="sitefoot-in"><h2>Follow what we build</h2>'+follow_form()+'</div></footer>'
-    page+='<script src="/assets/docs.js?v=%s"></script></body></html>' % JS_V
+    page+='<script src="/assets/docs.js?v=%s"></script><script src="/assets/hop.js?v=%s"></script></body></html>' % (JS_V, HOP_V)
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
     open(disk,'w').write(page)

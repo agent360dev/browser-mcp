@@ -41,6 +41,15 @@ LDJSON = re.compile(r'<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][
 FREMTID = datetime.timedelta(hours=1)
 VAERKTOEJ = re.compile(r'\b(\d+) tools\b')
 TAL_NAVN = 'vaerktoejstal paa browsermcp.dev'
+# 11/12-2026 (plan 0.9, kort P2/P6): fire flader mere. GitHub-beskrivelsen og organisationens profil sagde «41 tools», da 1.35.0
+# havde 47; pluginets version og Gemini-installationen havde ingen vagt (FUND-S1).
+BESKRIVELSE_NAVN = 'vaerktoejstal i GitHub-beskrivelsen'
+ORG_NAVN = 'vaerktoejstal i organisationens profil'
+ORG_README = 'https://raw.githubusercontent.com/agent360dev/.github/main/profile/README.md'
+PLUGIN_NAVN = 'Claude Code-plugin'
+PLUGIN_URL = f'https://raw.githubusercontent.com/{REPO}/main/plugin/.claude-plugin/plugin.json'
+MARKED_URL = f'https://raw.githubusercontent.com/{REPO}/main/.claude-plugin/marketplace.json'
+GEMINI_NAVN = 'Gemini-installationen'
 GRUND = {}                  # navn -> hvorfor kilden ikke kunne laeses (fx «HTTP 403»), saa en roed besked siger aarsagen
 
 
@@ -81,6 +90,44 @@ def vaerktoejstal(tekst):
     Udgivelsens egen fejning (runbrowsermcpupdate.sh, TOOLCOUNT_FILES) bygger paa samme antagelse: hvert «N tools» er produktets tal."""
     tal = set(VAERKTOEJ.findall(tekst or ''))
     return int(tal.pop()) if len(tal) == 1 else None
+
+
+def org_vaerktoejstal(tekst):
+    """Tallet i Browser MCP's raekke i organisationens profil. Profilen har ogsaa Computer MCP's tal, saa kun linjen med
+    «[browser-mcp](» taeller. Ingen saadan linje, flere, eller intet entydigt tal i den -> None (UMAALT)."""
+    linjer = [l for l in (tekst or '').splitlines() if '[browser-mcp](' in l]
+    return vaerktoejstal(linjer[0]) if len(linjer) == 1 else None
+
+
+def plugin_flade(plugin, marked):
+    """Pluginets version, naar plugin.json og markedspladsens raekke for browser-mcp siger det samme. To forskellige -> en
+    tekst, som dom() doemmer som en afvigelse. Ulaeseligt eller ingen raekke -> None (UMAALT)."""
+    try:
+        a = ren(plugin['version'])
+        raekker = [p for p in marked['plugins'] if p.get('name') == 'browser-mcp']
+        b = ren(raekker[0]['version']) if len(raekker) == 1 else None
+    except Exception:
+        return None
+    if a is None or b is None:
+        return None
+    return a if a == b else f'plugin.json {a}, markedspladsen {b}'
+
+
+def gemini_flade(udgivelse):
+    """Gemini CLI tager en udgivelse med EN fil som selve udvidelsen og fejler (maalt 11/12-2026 00.29: «Configuration file not
+    found ... gemini-extension.json», for zip'en er Chrome-udvidelsen). Med .mcpb-pakken ved siden af tager den kildekoden, hvor
+    gemini-extension.json ligger. Versionen, naar browser-mcp-<v>.mcpb staar paa udgivelsen; ellers en tekst (afvigelse);
+    ulaeseligt -> None (UMAALT)."""
+    try:
+        v = ren(udgivelse['tag_name'])
+        navne = [a['name'] for a in udgivelse['assets']]
+    except Exception:
+        return None
+    if v is None:
+        return None
+    if f'browser-mcp-{v}.mcpb' in navne and len(navne) >= 2:
+        return v
+    return f'{len(navne)} fil(er) paa v{v} uden browser-mcp-{v}.mcpb (Gemini henter den forkerte fil)'
 
 
 def tal_flade(side_tal, npm_tal, npm):
@@ -148,6 +195,24 @@ def selvtest():
                     ((None, 40, '1.31.0'), None), ((41, None, '1.31.0'), None), ((41, 41, 'latest'), None)]:
         if tal_flade(*ind) != ud:
             fejl.append(f'tal_flade{ind!r} = {tal_flade(*ind)!r}, forventet {ud!r}')
+    # 11/12: de fire nye flader
+    profil = '| **[browser-mcp](x)** | ... 41 tools. | y |\n| **[computer-mcp](z)** | ... 32 tools: ... |'
+    for ind, ud in [(profil, 41), (profil.replace('[browser-mcp](', '[andet]('), None), (profil + '\n' + profil, None), ('', None)]:
+        if org_vaerktoejstal(ind) != ud:
+            fejl.append(f'org_vaerktoejstal({ind[:30]!r}...) = {org_vaerktoejstal(ind)!r}, forventet {ud!r}')
+    m = lambda v: {'plugins': [{'name': 'browser-mcp', 'version': v}]}
+    for ind, ud in [(({'version': '1.35.0'}, m('1.35.0')), '1.35.0'), (({'version': '1.35.0'}, m('1.33.0')), 'plugin.json 1.35.0, markedspladsen 1.33.0'),
+                    (({}, m('1.35.0')), None), (({'version': '1.35.0'}, {'plugins': []}), None), ((None, None), None)]:
+        if plugin_flade(*ind) != ud:
+            fejl.append(f'plugin_flade{ind!r} = {plugin_flade(*ind)!r}, forventet {ud!r}')
+    u = lambda *n: {'tag_name': 'v1.35.0', 'assets': [{'name': x} for x in n]}
+    for ind, ud in [(u('agent360-browser-mcp-1.35.0.zip', 'browser-mcp-1.35.0.mcpb'), '1.35.0'),
+                    (u('agent360-browser-mcp-1.35.0.zip'), '1 fil(er) paa v1.35.0 uden browser-mcp-1.35.0.mcpb (Gemini henter den forkerte fil)'),
+                    (u('agent360-browser-mcp-1.35.0.zip', 'browser-mcp-1.33.0.mcpb'),
+                     '2 fil(er) paa v1.35.0 uden browser-mcp-1.35.0.mcpb (Gemini henter den forkerte fil)'),
+                    ({'tag_name': 'v1.35.0'}, None), (None, None)]:
+        if gemini_flade(ind) != ud:
+            fejl.append(f'gemini_flade({ind!r}) = {gemini_flade(ind)!r}, forventet {ud!r}')
     # 26/11: siden lover 41, npm 1.31.0 (29/10) har 40 -> roed
     if not dom('1.31.0', t(1), {**alle('1.31.0'), TAL_NAVN: tal_flade(41, 40, '1.31.0')}, nu)[0]:
         fejl.append('siden med 41 tools mod npm 1.31.0 med 40 blev ikke roed')
@@ -215,8 +280,8 @@ def hent_register():
     return umaalt(f'hverken {REGISTER_NAVN} eller {REGISTER_NAVN_FOER} staar i registret')
 
 
-def hent_github():
-    d = hent(f'https://api.github.com/repos/{REPO}/releases/latest', 'GitHub release')
+def hent_github(d=None):
+    d = d if d is not None else hent(f'https://api.github.com/repos/{REPO}/releases/latest', 'GitHub release')
     try:
         return ren(d['tag_name'])
     except Exception:
@@ -249,7 +314,22 @@ def hent_flader():
     tal = tal_flade(side_tal, npm_tal, npm_v)
     if tal is None:
         GRUND.setdefault(TAL_NAVN, f'siden: {side_tal}, npm README: {npm_tal} (et entydigt «N tools» hvert sted kraeves)')
-    return {'MCP-registret': hent_register(), 'GitHub release': hent_github(), 'browsermcp.dev': side_v, TAL_NAVN: tal}
+    udgivelse = hent(f'https://api.github.com/repos/{REPO}/releases/latest', 'GitHub release')
+    repo = hent(f'https://api.github.com/repos/{REPO}', BESKRIVELSE_NAVN)
+    beskrivelse = tal_flade(vaerktoejstal((repo or {}).get('description') if isinstance(repo, dict) else None), npm_tal, npm_v)
+    if beskrivelse is None:
+        GRUND.setdefault(BESKRIVELSE_NAVN, 'intet entydigt «N tools» i beskrivelsen eller i npm-README\'en')
+    org = tal_flade(org_vaerktoejstal(hent(ORG_README, ORG_NAVN, json_svar=False)), npm_tal, npm_v)
+    if org is None:
+        GRUND.setdefault(ORG_NAVN, 'ingen entydig browser-mcp-raekke med «N tools» i profile/README.md')
+    plugin = plugin_flade(hent(PLUGIN_URL, PLUGIN_NAVN), hent(MARKED_URL, PLUGIN_NAVN))
+    if plugin is None:
+        GRUND.setdefault(PLUGIN_NAVN, 'plugin.json eller markedspladsens browser-mcp-raekke kunne ikke laeses')
+    gemini = gemini_flade(udgivelse)
+    if gemini is None:
+        GRUND.setdefault(GEMINI_NAVN, 'udgivelsens filer kunne ikke laeses')
+    return {'MCP-registret': hent_register(), 'GitHub release': hent_github(udgivelse), 'browsermcp.dev': side_v, TAL_NAVN: tal,
+            BESKRIVELSE_NAVN: beskrivelse, ORG_NAVN: org, PLUGIN_NAVN: plugin, GEMINI_NAVN: gemini}
 
 
 def maal(hent_npm_f, hent_flader_f, nu_f):

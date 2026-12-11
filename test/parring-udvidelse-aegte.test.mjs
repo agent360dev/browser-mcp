@@ -63,6 +63,29 @@ async function scanHeltIgennem(b) {
 }
 const paaPorten = (b, port) => b.kort().get(port);
 
+/**
+ * En WebSocket-server paa en ANDEN port i udvidelsens spaend end den aegte servers.
+ * 10/12 (Node 20): den foerste ledige plads i spaendet var ikke ledig, da listen kom (EADDRINUSE paa 24884).
+ * Hver plads proeves, og den, der faktisk kan lytte, bruges. Paastandene er de samme: porten ligger i spaendet.
+ */
+async function falskTjeneste(base, optaget) {
+  const kandidater = [];
+  for (let p = base; p < base + 5; p++) if (p !== optaget) kandidater.push(p);
+  let sidste;
+  for (const p of kandidater) {
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: p });
+    try {
+      await new Promise((ok, fejl) => { wss.once('listening', ok); wss.once('error', fejl); });
+      return { wss, port: p };
+    } catch (e) {
+      sidste = e;
+      await new Promise((ok) => wss.close(ok));
+      if (e.code !== 'EADDRINUSE') throw e;
+    }
+  }
+  throw sidste || new Error(`ingen ledig port i ${base}-${base + 4} ud over ${optaget}`);
+}
+
 /** Det, brugeren goer: indsaetter koden fra agentens svar i popuppen (popup -> baggrund -> bro). */
 async function indsaet(b, krav, port = null) {
   assert.equal(krav.json?.error, 'pairing-needed', krav.tekst);
@@ -131,10 +154,8 @@ test('nr. 1 forskerens proeve, fra udvidelsens side: en falsk 426-tjeneste paa e
 
   // Den falske tjeneste: en WebSocket-server paa en anden port i spaendet. Den kender serverens id (det staar i hvert svar), ikke noeglen, og
   // bruger det, den kan: en forfalsket udfordring, en kommando med det samme, og senere et tilbud om en ny parring.
-  const falskPort = [s.base, s.base + 1, s.base + 2, s.base + 3, s.base + 4].find((p) => p !== port);
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: falskPort });
+  const { wss, port: falskPort } = await falskTjeneste(s.base, port);
   lukkes.push(() => { for (const c of wss.clients) c.terminate(); wss.close(); });
-  await new Promise((ok, fejl) => { wss.once('listening', ok); wss.once('error', fejl); });
   const fik = [];
   wss.on('connection', (ws, req) => {
     const forbindelse = { beskeder: [], lukket: false, origin: req.headers.origin };
@@ -186,10 +207,8 @@ test('nr. 3 forskerens proeve (review 2b): en falsk 426-tjeneste, der TILBYDER p
 
     // Den falske tjeneste: tilbyder en parring med en ægte offentlig noegle (saa udvidelsen kan regne), og naar den hoerer pair_ready, goer den, hvad den kan,
     // uden koden: et bevis, en kvittering, et auth_ok og en kommando.
-    const falskPort = [s.base, s.base + 1, s.base + 2, s.base + 3, s.base + 4].find((p) => p !== port);
-    const wss = new WebSocketServer({ host: '127.0.0.1', port: falskPort });
+    const { wss, port: falskPort } = await falskTjeneste(s.base, port);
     lukkes.push(() => { for (const c of wss.clients) c.terminate(); wss.close(); });
-    await new Promise((ok, fejl) => { wss.once('listening', ok); wss.once('error', fejl); });
     const fik = [];
     wss.on('connection', (ws) => {
       const f = { beskeder: [], lukket: false };
