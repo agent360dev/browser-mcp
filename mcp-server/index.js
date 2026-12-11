@@ -223,6 +223,8 @@ function lavBane(navn, medPid = true) {
     // ventede, da det skete, faar samme fejl - det maa ikke vaelge en ny installation, foer klienten har set fejlen.
     laasGen: 0,
     sidsteMistet: null,
+    // #159 (fund 4): sidste gang serveren lukkede en udvidelses forbindelse som afvist ({ grund, kode, tid }) - se AFVIST_VINDUE_MS.
+    sidsteAfvisning: null,
     sidsteVisteForbindelsesAdvarsel: '',
     sidsteKonfliktNoegle: '',
     sidsteProfilAdvarsel: '',
@@ -860,6 +862,7 @@ function createWSS(bane, port = BASE_PORT) {
     // Uden den er valget vilkaarligt naar ingen af dem oplyser en version.
     if (PINNET_UDVIDELSE && fraOrigin && fraOrigin !== PINNET_UDVIDELSE) {
       process.stderr.write(`[MCP] Afviser udvidelse ${fraOrigin} - bundet til ${PINNET_UDVIDELSE}\n`);
+      bane.sidsteAfvisning = { grund: 'not the pinned extension', kode: 1008, tid: Date.now() };   // #159 (fund 4)
       try { ws.close(1008, 'not the pinned extension'); } catch {}
       return;
     }
@@ -1085,6 +1088,9 @@ function createWSS(bane, port = BASE_PORT) {
     ws.on('close', () => {
       bane.connections.delete(conn);
       parring.lukket(conn);
+      // #159 (fund 4): lukkede SERVEREN forbindelsen som afvist (parring.js luk), huskes grunden, saa et kald, der ikke finder nogen aaben
+      // udvidelse, kan sige at en var der. Kun serverens egne lukninger: en udvidelse, der selv gaar, efterlader intet.
+      if (conn.afvist) bane.sidsteAfvisning = { ...conn.afvist, tid: Date.now() };
       afvisVentende('the extension disconnected');
       optagelser.forbindelseLukket(conn);   // #133: optagelsen slutter med connection-closed, filen lukkes ved sidste hele fragment
       process.stderr.write(`[MCP] Chrome extension disconnected (${liveConnections(bane).length} tilbage)\n`);
@@ -1209,6 +1215,9 @@ function proeveFrist(navn, standard) {
   return Number.isFinite(v) && v > 0 ? v : standard;
 }
 let KALD_FRIST_MS = proeveFrist('BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 30000);
+// #159 (fund 4): saa laenge efter en afvisning siger svaret «an extension connected but was refused» i stedet for «not connected». En afvist
+// udvidelse forbinder igen hvert par sekunder; er den ikke kommet igen inden for vinduet, er den forsvundet, og saa er det en anden sag.
+const AFVIST_VINDUE_MS = proeveFrist('BROWSER_MCP_TEST_REFUSED_WINDOW_MS', 60000);
 
 // R137 (maalt 19/10, ogsaa paa 1.30.3): paa en side med 50-200 navigationer i sekundet lammes Chromes browsertraad. Udvidelsen
 // svarer agentkodens to vaerktoejer til tiden (budgettet SERVER_FRIST_MS - SVARETS_HJEMREJSE_MS = 29,5 s efter at den modtog
@@ -1340,6 +1349,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   }
   // Retry if extension is temporarily disconnected (reconnects every 2s)
   const conn = activeConnection(bane);
+  if (conn) bane.sidsteAfvisning = null;   // #159 (fund 4): en brugbar forbindelse er der nu; en gammel afvisning skal ikke staa tilbage
+
   // 1.35 (#188, N2): kan ingen BEVIST forbindelse tage kaldet (heller ikke med kaldets profilvalg), og staar en uparret, parringsklar
   // forbindelse paa banen, er svaret pairing-needed med koden - foer et eventuelt profilsvar og uden at slippe en laas. Et kald, som en
   // bevist forbindelse kan tage, faar aldrig en kode (T9).
@@ -1397,6 +1408,26 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     if (valg.mistet && !bane.bindFejl && !bane.alleePorteOptaget) throw mistetFejl(bane);
     // En vaelger uden match, naar der ER en port (ellers siger fejlene nedenfor hvorfor ingen kunne forbinde).
     if (valg.vaelger && !bane.bindFejl && !bane.alleePorteOptaget) throw ingenProfilFejl(bane);
+    // #159 (fund 4): en udvidelse forbandt og blev lukket af serveren (parring.js luk, eller BROWSER_MCP_EXTENSION_ID), og den er ikke aaben nu.
+    // «Not connected» og «has not connected yet» er forkerte svar: udvidelsen er der, og serveren afviste den. Grunden og koden er dem,
+    // forbindelsen blev lukket med.
+    const afvist = bane.sidsteAfvisning;
+    if (afvist && Date.now() - afvist.tid < AFVIST_VINDUE_MS && !bane.bindFejl && !bane.alleePorteOptaget) {
+      const sek = Math.round((Date.now() - afvist.tid) / 1000);
+      const fastholdt = afvist.grund === 'not the pinned extension';
+      throw new ProfilFejl({ ok: false, error: 'extension-refused', sent: false, port: bane.activePort,
+        reason: afvist.grund, close_code: afvist.kode, refused_seconds_ago: sek,
+        note: `A Browser MCP extension connected to this server (port ${bane.activePort}) and the server refused it ${sek} s ago ` +
+          `(${afvist.grund}; close code ${afvist.kode}). It is not connected now, so nothing was sent. ` +
+          (fastholdt
+            ? 'BROWSER_MCP_EXTENSION_ID in the MCP client configuration ties this server to one extension, and this was another: ' +
+              'remove it, or set it to the id of the extension that should be used, then restart the client. '
+            : 'Reload the extension: open chrome://extensions in that Chrome profile, find "Agent360 Browser MCP" and press its reload ' +
+              'arrow, wait 2-3 seconds, then call again. (An unpacked copy can show the new version in its popup while its service ' +
+              'worker still runs the old code, until it is reloaded.) If it is refused again, the reason above is what the server ' +
+              'saw. ') +
+          'Tell the user that. More: https://browsermcp.dev/docs/troubleshooting/' });
+    }
     if (doerAabnetNu) {
       throw new Error(
         `Port ${bane.activePort} was opened ${Math.round((Date.now() - bane.portBundetTid) / 1000)} ` +

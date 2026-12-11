@@ -114,6 +114,14 @@ message, and sends nothing; `browser_switch_tab` still switches, skips the quest
 `visibility: null`. A dialog the extension never saw open is still met by a page that does not answer: `browser_switch_tab` then
 gives up after 8 s with `visibility: null` and a note, instead of waiting for the server's limit.
 
+**An extension that connected and was refused is no longer reported as "not connected" (#159).** After the unpacked folder was
+switched, the popup showed the new version while the service worker still ran the old code; the server answered only "Chrome
+extension not connected after 5 retries" while connections opened and closed in a loop on its port. The server already closes a
+refused connection with a reason and a close code (a handshake that fails, or `BROWSER_MCP_EXTENSION_ID` naming another extension).
+It now keeps the last one for a minute, and a call that finds no open connection answers `extension-refused` with `reason`,
+`close_code` and `refused_seconds_ago`, and says to reload the extension at `chrome://extensions` (for a pinned id: to fix the pin).
+Without any refusal the answers are the same as before.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
