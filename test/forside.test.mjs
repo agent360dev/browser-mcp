@@ -318,7 +318,7 @@ test('css og js hentes kun i den kanoniske form med en noegle, der passer til fi
       assert.equal(n, v[endelse], `${s}: docs.${endelse} hentes med en foraeldet noegle (${n}) - koer scripts/generate-docs.py`);
     }
   }
-  assert.equal(set, 86, `${set} kanoniske henvisninger - 44 sider henter css og 42 js; et andet tal betyder at noget er faldet ud`);
+  assert.equal(set, 88, `${set} kanoniske henvisninger - 45 sider henter css og 43 js (404 og privacy er kun css); et andet tal betyder at noget er faldet ud`);
 });
 
 // Vagten maa ikke kunne snydes af de former, der slap igennem R58-R60. Hver skal give en omtale.
@@ -449,7 +449,7 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
         `${s}: henvisningerne efter generering er ikke de samme som foer med de nye noegler`);
       set += h.kanon.length;
     }
-    assert.equal(set, 86);
+    assert.equal(set, 88);
     const idag = execFileSync('python3', ['-c', 'import datetime; print(datetime.date.today().isoformat())'], { encoding: 'utf8' }).trim();
     assert.match(readFileSync(join(tmp, 'docs/sitemap.xml'), 'utf8'),
       new RegExp(`privacy\\.html</loc><lastmod>${idag}</lastmod>`), 'sitemappet saa ikke privacy-sidens nye dato i samme koersel');
