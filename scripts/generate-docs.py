@@ -76,6 +76,7 @@ PAGES=[
  ('browsermcp-docs-when-not-to-use.md','Docs','When NOT to use','/docs/when-not-to-use'),
  ('browsermcp-docs-capability-matrix.md','Docs','What it can get past','/docs/capability-matrix'),
  ('browsermcp-docs-troubleshooting.md','Docs','Troubleshooting','/docs/troubleshooting'),
+ ('browsermcp-faq.md','Docs','FAQ','/faq'),
  ('browsermcp-migrate-from-browsermcp-io.md','Compare','Migrate from browsermcp.io','/migrate/from-browsermcp-io'),
  ('browsermcp-compare-browsermcp-io.md','Compare','vs browsermcp.io','/compare/browsermcp-io'),
  ('browsermcp-compare-playwright-mcp.md','Compare','vs Playwright MCP','/compare/playwright-mcp'),
@@ -224,6 +225,8 @@ def inline(t):
         return '<a href="%s"%s>%s</a>' % (adr, ' rel="nofollow"' if _husets(adr) else '', tekst)
     t=re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _sti, t); return t
 def strip_md(t):
+    # {#anker} paa en overskrift er sidens stabile id. Det maa ikke med i synlig tekst eller i FAQPage.
+    t=re.sub(r'\s*\{#[a-z0-9-]+\}\s*$','',t)
     t=re.sub(r'`([^`]+)`',r'\1',t); t=re.sub(r'\*\*([^*]+)\*\*',r'\1',t)
     t=re.sub(r'\*([^*\n]+)\*',r'\1',t)
     t=re.sub(r'\[([^\]]+)\]\([^)]+\)',r'\1',t); return t.strip()
@@ -272,9 +275,15 @@ def md_to_html(lines):
         if m:
             # GitHub-style slug so in-page links like [x](#some-heading) resolve. Sources
             # already used such links; without ids they silently did nothing.
-            lvl=len(m.group(1)); txt=m.group(2)
-            slug=re.sub(r'[^a-z0-9 -]','',strip_md(txt).lower()).strip().replace(' ','-')
-            slug=re.sub(r'-+','-',slug).strip('-')  # collapse runs left by dashes in the title
+            # A trailing {#id} is an explicit anchor (FAQ). It is not shown.
+            lvl=len(m.group(1)); raw=m.group(2)
+            eksplicit=re.match(r'^(.*?)\s*\{#([a-z0-9-]+)\}\s*$', raw)
+            if eksplicit:
+                txt=eksplicit.group(1).rstrip(); slug=eksplicit.group(2)
+            else:
+                txt=raw
+                slug=re.sub(r'[^a-z0-9 -]','',strip_md(txt).lower()).strip().replace(' ','-')
+                slug=re.sub(r'-+','-',slug).strip('-')  # collapse runs left by dashes in the title
             out.append('<h%d id="%s">%s</h%d>'%(lvl,slug,inline(txt),lvl));i+=1;continue
         if re.match(r'^\s*---+\s*$',line): out.append('<hr>');i+=1;continue
         if line.strip().startswith('>'):
@@ -335,6 +344,31 @@ def extract_faq(lines):
             if q: faq.append((q,' '.join(a).strip()))
             q=strip_md(m.group(1)); a=[]
         elif l.strip() and q:
+            a.append(strip_md(l.strip()))
+    if q: faq.append((q,' '.join(a).strip()))
+    return [(qq,aa) for qq,aa in faq if qq.endswith('?') and aa]
+
+def faq_fra_overskrifter(lines, level=2):
+    # Hele siden er spoergsmaalene (front matter faq_headings: h2). Hver overskrift paa
+    # det niveau, der ender paa ?, er et FAQ-spoergsmaal, og teksten under den til naeste
+    # overskrift er svaret. Kodehegn taelles ikke med, saa et indledende eksempel ikke
+    # bliver en del af et svar. {#id} er allerede fjernet af strip_md.
+    faq=[]; q=None; a=[]; i_kode=False
+    for l in lines:
+        if l.strip().startswith('```'):
+            i_kode=not i_kode
+            continue
+        if i_kode: continue
+        m=re.match(r'^(#{1,4})\s+(.*)$', l)
+        if m:
+            if q: faq.append((q,' '.join(a).strip()))
+            q=None; a=[]
+            if len(m.group(1))==level:
+                tekst=strip_md(m.group(2))
+                if tekst.endswith('?'):
+                    q=tekst
+            continue
+        if q and l.strip():
             a.append(strip_md(l.strip()))
     if q: faq.append((q,' '.join(a).strip()))
     return [(qq,aa) for qq,aa in faq if qq.endswith('?') and aa]
@@ -549,7 +583,9 @@ def _figur(url, grp, body):
     afsnit=[(i,html.unescape(re.sub(r'<[^>]+>','',t)).strip()) for i,t in re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', body)]
     afsnit=[(i,t) for i,t in afsnit if t and t not in ('Related','FAQ','Frequently asked questions')]
     if len(afsnit)<3: return None
-    return 'On this page', '<ol class="toc">'+''.join('<li><a href="#%s">%s</a></li>'%(i,html.escape(t)) for i,t in afsnit[:7])+'</ol>'
+    # FAQ-siden er en liste af spoergsmaal. De foerste syv er ikke nok: hvert anker skal kunne naas fra toppen.
+    vist=afsnit if url=='/faq' else afsnit[:7]
+    return 'On this page', '<ol class="toc">'+''.join('<li><a href="#%s">%s</a></li>'%(i,html.escape(t)) for i,t in vist)+'</ol>'
 
 def installer():
     # 8/10 (ekspertpanel R1, CRO 4): use case-siderne er hvor soegetrafikken lander, og flere havde ingen vej til
@@ -584,7 +620,9 @@ nfaq=0
 for fn,grp,label,url in LIVE:
     lines=clean_lines(SOURCES[url])
     fm=FM.get(url, {})
-    title=title_of(lines); desc=meta_desc(lines, SOURCES[url], fm); faq=extract_faq(lines); nfaq+=1 if faq else 0
+    title=title_of(lines); desc=meta_desc(lines, SOURCES[url], fm)
+    faq=faq_fra_overskrifter(lines, 2) if _citatfelt(fm.get('faq_headings',''))=='h2' else extract_faq(lines)
+    nfaq+=1 if faq else 0
     body=md_to_html(lines)
     body=subhero(url,grp,body)
     page='<!doctype html><html lang="en"><head>\n'+head(title,desc,url,_citatfelt(fm.get('seo_title','')))+'\n'+jsonld(title,desc,url,grp,faq,git_datoer(fn))+'\n</head><body>'
