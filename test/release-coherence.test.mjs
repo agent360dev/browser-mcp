@@ -222,10 +222,12 @@ test('gemini-manifestet baerer samme version og vaerktoejstal som resten', () =>
   assert.equal(g.version, pkg.version,
     `gemini-manifestet siger ${g.version}, pakken siger ${pkg.version} - galleriet ville vise en version der ikke findes`);
   const antal = (readFileSync(join(rod, 'mcp-server/tools.js'), 'utf8').match(/name: ['"]browser_/g) || []).length;
+  // 7.1b: the description is now the approved short sentence (BMCP-R1) and carries no count; test/beskrivelse-ens-71.test.mjs
+  // holds that wording against ONE source. A count may come back in some later wording - then it must still be right.
   const paastand = /(\d+) tools/.exec(g.description || '');
-  assert.ok(paastand, 'manifestets beskrivelse naevner intet vaerktoejstal - saa kan intet holde det i takt');
-  assert.equal(Number(paastand[1]), antal,
+  if (paastand) assert.equal(Number(paastand[1]), antal,
     `manifestet lover ${paastand[1]} vaerktoejer, serveren har ${antal}`);
+  assert.equal(typeof g.description, 'string', 'gemini-manifestet har ingen beskrivelse');
   assert.equal(g.mcpServers?.['browser-mcp']?.args?.[0], '@agent360/browser-mcp@latest',
     'manifestet peger ikke paa den udgivne pakke');
 });
