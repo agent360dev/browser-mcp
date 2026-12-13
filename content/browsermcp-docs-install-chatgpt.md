@@ -7,7 +7,7 @@ meta_description: Register Browser MCP for a Codex or Work thread in the ChatGPT
 
 **Use the ChatGPT desktop app (Codex or Work thread), not ChatGPT on the web.** Browser MCP runs locally over stdio. The web connection uses remote SSE/HTTP servers and cannot launch this local stdio server from your configuration file.
 
-**You need:** Chrome, Node.js 20 or newer, and the desktop app with MCP server settings. Open the app and start a Codex or Work thread before installing. The automatic registration described here is included from Browser MCP 1.36.
+**You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus the desktop app with MCP server settings. Open the app and start a Codex or Work thread before installing. The automatic registration described here is included from Browser MCP 1.36.
 
 ## 1. Install the Chrome extension
 

@@ -7,7 +7,7 @@ meta_description: Register Browser MCP with Claude Desktop using one terminal co
 
 **Connect Claude Desktop to your real, signed-in Chrome.** Browser MCP needs both a Chrome extension and a local MCP server. One terminal command registers the server; you still install the extension and complete the first pairing.
 
-**You need:** Chrome, Node.js 20 or newer, and Claude Desktop opened at least once so its configuration folder already exists. These instructions use the CLI registration included from Browser MCP 1.36.
+**You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus Claude Desktop opened at least once so its configuration folder already exists. These instructions use the CLI registration included from Browser MCP 1.36.
 
 ## 1. Install the Chrome extension
 
