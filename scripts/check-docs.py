@@ -369,30 +369,38 @@ for doc in ['WISHLIST.md', 'README.md', 'CHANGELOG.md', 'llms-install.md',
                 continue
             break
 
-# ---- 8. tilmeldingen (Stoetter-trappen, A2) ---------------------------------
-# Formularen er en almindelig HTML-formular, der sender til vores egen modtager (Eget OS, kontrakten M09). Siderne har intet script og sætter ingen
-# cookie; hver kopi har de fire felter fra kontrakten (email, releases, freelance, source), et J1-kryds der SKAL sættes og ikke er sat på forhånd,
-# og under knappen kun linket «Privacy» til /privacy.html#sign-up. De fire sider, der hører til tilmeldingen, holdes ude af indekset og af sitemappet.
+# ---- 8. Follow pages and the dormant M09 form ------------------------------
+# Landing pages use the shared docs.js copy button. Response pages stay noindex
+# and script-free. Keep the existing form contract checks for M09 activation.
 FOLLOW_SIDER = ['follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html']
 FOLLOW_KILDER = {'browsermcp.dev', 'browser-mcp-popup'}
+FOLLOW_FORM_ENABLED = bool(re.search(r'^FOLLOW_FORM_ENABLED\s*=\s*True\b', gen_src, re.M))
+LANDING_PAGES = {'follow/index.html', 'welcome/index.html'}
 for rel in FOLLOW_SIDER:
     f = os.path.join(DOCS, rel)
     if not os.path.isfile(f):
         fail('tilmeldingens side mangler: docs/%s' % rel); continue
     txt = open(f, encoding='utf-8').read()
-    if re.search(r'<script\b', txt, re.I):
-        fail('docs/%s har et script - tilmeldingens sider har intet' % rel)
+    script_check = txt
+    if rel in LANDING_PAGES:
+        script_check = re.sub(r'<script src="/assets/docs\.js\?v=[0-9a-f]{8}"></script>', '', txt, count=1)
+    if re.search(r'<script\b', script_check, re.I):
+        fail('docs/%s has an unexpected script' % rel)
     if re.search(r'document\.cookie|set-cookie', txt, re.I):
-        fail('docs/%s sætter en cookie' % rel)
+        fail('docs/%s sets a cookie' % rel)
     if '<link rel="canonical" href="https://browsermcp.dev/%s"' % rel.replace('index.html', '') not in txt:
         fail('docs/%s har ikke den rigtige canonical' % rel)
-    if 'name="robots" content="noindex' not in txt:
-        fail('docs/%s er ikke noindex' % rel)
+    if rel not in LANDING_PAGES and 'name="robots" content="noindex' not in txt:
+        fail('docs/%s is not noindex' % rel)
     if 'https://browsermcp.dev/%s' % rel.replace('index.html', '') in locs:
         fail('docs/%s står i sitemap.xml, men er noindex' % rel)
 _actions = set()
 for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
     txt = open(f, encoding='utf-8').read()
+    if not FOLLOW_FORM_ENABLED and re.search(r'<form\b', txt, re.I):
+        fail('%s: follow forms are disabled until M09' % os.path.relpath(f, ROOT))
+    if re.search(r'<!--\s*/?follow-form\b', txt, re.I):
+        fail('%s: follow form marker in published HTML' % os.path.relpath(f, ROOT))
     for form in re.findall(r'<form class="follow"[^>]*>.*?</form>', txt, re.S):
         navn = os.path.relpath(f, ROOT)
         _actions.add(re.search(r'action="([^"]*)"', form).group(1))

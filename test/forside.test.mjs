@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const rod = dirname(dirname(fileURLToPath(import.meta.url)));
+const rod = process.env.SITE_ROOT || dirname(dirname(fileURLToPath(import.meta.url)));
 const docs = (f) => readFileSync(join(rod, 'docs', f), 'utf8');
 const html = docs('index.html');
 const VAERKTOEJER = (readFileSync(join(rod, 'mcp-server/tools.js'), 'utf8').match(/name: ['"]browser_/g) || []).length;
@@ -318,8 +318,8 @@ test('css og js hentes kun i den kanoniske form med en noegle, der passer til fi
       assert.equal(n, v[endelse], `${s}: docs.${endelse} hentes med en foraeldet noegle (${n}) - koer scripts/generate-docs.py`);
     }
   }
-  // Stoetter-trappen: de fire nye sider (/follow/, /follow/sent/, /follow/error/, /welcome/) henter docs.css, men ikke docs.js: 48 css + 42 js.
-  assert.equal(set, 90, `${set} kanoniske henvisninger - 48 sider henter css og 42 js; et andet tal betyder at noget er faldet ud`);
+  // The landing pages share docs.js for the copy button: 48 CSS + 44 JS references.
+  assert.equal(set, 92, `${set} canonical references; expected 48 CSS and 44 JS`);
 });
 
 // Vagten maa ikke kunne snydes af de former, der slap igennem R58-R60. Hver skal give en omtale.
@@ -450,7 +450,7 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
         `${s}: henvisningerne efter generering er ikke de samme som foer med de nye noegler`);
       set += h.kanon.length;
     }
-    assert.equal(set, 90);
+    assert.equal(set, 92);
     const idag = execFileSync('python3', ['-c', 'import datetime; print(datetime.date.today().isoformat())'], { encoding: 'utf8' }).trim();
     assert.match(readFileSync(join(tmp, 'docs/sitemap.xml'), 'utf8'),
       new RegExp(`privacy\\.html</loc><lastmod>${idag}</lastmod>`), 'sitemappet saa ikke privacy-sidens nye dato i samme koersel');

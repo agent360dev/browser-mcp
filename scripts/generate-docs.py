@@ -29,19 +29,21 @@ HOP_V = _noegle('hop.js')   # 30/11-2026: hop paa siden lander med indholdet i m
 _KANON = re.compile(r'(?<![\w-])((?:href|src)=")/assets/docs\.(css|js)(?:\?v=[0-9A-Za-z]*)?"')
 def _saet_noegle(t):
     return _KANON.sub(lambda m: '%s/assets/docs.%s?v=%s"' % (m.group(1), m.group(2), CSS_V if m.group(2) == 'css' else JS_V), t)
-# Stoetter-trappen (A2): tilmeldingen. EN skabelon (content/follow-form.html) er kilden til hver kopi af formularen - paa /follow/, i forsidens fod, paa velkomstsiden,
-# i foden af hver genereret side og efter installationsguidens fire trin. Siden er HTML uden script og uden cookie. Kilden til en tilmelding baeres af kopien
-# (browsermcp.dev eller browser-mcp-popup), aldrig af noget, brugeren taster. De haandskrevne sider har en markoer, som generatoren fylder:
-#   <!--follow-form source="browsermcp.dev"--><!--/follow-form-->
+# Keep the shared template dormant until the M09 recipient is ready.
+FOLLOW_FORM_ENABLED = False
 DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
 _FORM = pathlib.Path(DRAFTS, 'follow-form.html').read_text(encoding='utf-8').strip()
 FOLLOW_KILDER = ('browsermcp.dev', 'browser-mcp-popup')   # kontrakten (M09) tillader fire kilder; de to andre hoerer til computermcp.dev
 def follow_form(kilde='browsermcp.dev'):
+    if not FOLLOW_FORM_ENABLED:
+        return ''
     if kilde not in FOLLOW_KILDER:
         raise ValueError('ukendt kilde til tilmeldingen: %r' % kilde)
     return _FORM.replace('{{SOURCE}}', kilde)
 _FOLLOW_MAERKE = re.compile(r'(<!--follow-form source="([^"]+)"-->)(.*?)(<!--/follow-form-->)', re.S)
 def _fyld_formularer(t):
+    if not FOLLOW_FORM_ENABLED:
+        return _FOLLOW_MAERKE.sub('', t)
     return _FOLLOW_MAERKE.sub(lambda m: m.group(1) + '\n' + follow_form(m.group(2)) + '\n' + m.group(4), t)
 _KANON_HOP = re.compile(r'(?<![\w-])(src=")/assets/hop\.js(?:\?v=[0-9A-Za-z]*)?"')
 # 30/11-2026: hop.js faar sin egen noegle i samme kanoniske form (src="/assets/hop.js?v=<noegle>").
@@ -595,11 +597,12 @@ def subhero(url, grp, body):
             %(tekst, html.escape(titel), indhold))+rest
 
 def follow_efter_trin(body):
-    # Installationsguidens trin staar under overskriften «... four steps ...» og slutter ved den naeste h2. Formularen staar lige efter det sidste trin
-    # (foer den streg, der skiller afsnittene), saa den, der netop er blevet faerdig, moeder den lige dér. En guide uden det afsnit faar den ikke.
+    if not FOLLOW_FORM_ENABLED:
+        return body
+    # Guides without this optional section must still build when M09 is enabled.
     m = re.search(r'<h2[^>]*>[^<]*four steps[^<]*</h2>', body, re.I)
     if not m:
-        raise ValueError('installationsguiden har ikke et afsnit med «four steps» - formularen kan ikke placeres efter det sidste trin')
+        return body
     n = re.compile(r'(?:<hr>\s*)*<h2[ >]').search(body, m.end())
     ind = n.start() if n else len(body)
     kasse = '<div class="follow-inline"><h2>Follow what we build</h2>' + follow_form() + '</div>'
@@ -618,7 +621,8 @@ for fn,grp,label,url in LIVE:
     # 2/10-2026: samme header som den nye forside (rigtigt logo, skip-link, <main id>, navigation med aria-label).
     page+='<a class="skip" href="#main">Skip to content</a><header class="top"><div class="top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span translate="no">Browser MCP</span></a><nav class="tn" aria-label="Main"><a href="/docs/install-claude-code/">Install</a><a class="opt" href="/compare/browser-automation-mcp-servers/">Compare</a><a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a><a class="star opt" href="https://github.com/agent360dev/browser-mcp">GitHub</a><a class="navcta" href="'+CWS_URL+'" target="_blank" rel="noopener">Add to Chrome</a></nav></div></header>'
     page+='<div class="shell"><main class="content" id="main">'+body+(installer() if url.startswith('/use-cases/') else '')+related(url)+'</main><nav class="side" aria-label="Documentation">'+sidebar(url)+'</nav></div>'
-    page+='<footer class="sitefoot"><div class="sitefoot-in"><h2>Follow what we build</h2>'+follow_form()+'</div></footer>'
+    if FOLLOW_FORM_ENABLED:
+        page+='<footer class="sitefoot"><div class="sitefoot-in"><h2>Follow what we build</h2>'+follow_form()+'</div></footer>'
     page+='<script src="/assets/docs.js?v=%s"></script><script src="/assets/hop.js?v=%s"></script></body></html>' % (JS_V, HOP_V)
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
