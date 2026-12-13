@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.36.0 (not released yet)
 
+Request coverage:
+
+- **F17: Per-program tab groups.** Commands carry the program's name through the bridge to the tab group ([group names](test/gruppenavn.test.mjs), [bridge](test/klient-gennem-broen.test.mjs)).
+- **F14: Popup support funnel.** The star hint and the three support cards share dismissal state and appear at the intended thresholds ([cards](test/stoetter-kort.test.mjs), [star hint](test/popup-star-hint.test.mjs)).
+- **Welcome tab:** A fresh installation opens https://browsermcp.dev/welcome/ once; updates and agent commands do not ([installation](test/velkomst-aabning.test.mjs)).
+- **F26: Project identity.** Startup instructions, `browser_about` and the connection error identify browsermcp.dev and distinguish browsermcp.io ([identity](test/ikke-browsermcp-io.test.mjs)).
+
 **A plugin folder for Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same server with
 `npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each format
 reads, and `.cursor-plugin/marketplace.json` lists it. Claude Code keeps the plugin from 1.35 (`/plugin marketplace add
@@ -100,6 +107,34 @@ privacy page, "Email sign-up". The software itself still collects nothing.
 
 **The release goes store first again, with no exception.** The route that let 1.35.0 alone reach npm before the Chrome Web Store
 had its extension is gone from the release script and the release workflow.
+
+**`browser_screenshot` under `browser_emulate` reports the real viewport (#159).** Thanks to the tester behind #159. With the
+`phone` preset (390x844, `device_scale_factor` 3) the reply said "Viewport: 1170x2532 CSS pixels, devicePixelRatio 1", so the
+`browser_click_xy` conversion built on it was off by a factor of 3. While an emulation is on, the reply now uses its own
+`device_scale_factor` as the ratio: "390x844 CSS pixels, devicePixelRatio 3, image 1170x2532 pixels".
+
+**`browser_execute_script` and `browser_switch_tab` answer at once when a dialog is open on the tab (#159).** A call on a tab with
+an open `confirm()` or "Leave site?" waited for the full 30 s: `browser_execute_script` ended with "The code was sent to the page, but
+no answer came back ... It MAY already have run", and `browser_switch_tab` with "Command timed out after 30000ms". They now use
+what `browser_navigate` already knows: `browser_execute_script` answers `dialog-open` with `sent: false`, the dialog's type and its
+message, and sends nothing; `browser_switch_tab` still switches, skips the question to the page, and answers with `dialog_open` and
+`visibility: null`. A dialog the extension never saw open is still met by a page that does not answer: `browser_switch_tab` then
+gives up after 8 s with `visibility: null` and a note, instead of waiting for the server's limit.
+
+**An extension that connected and was refused is no longer reported as "not connected" (#159).** After the unpacked folder was
+switched, the popup showed the new version while the service worker still ran the old code; the server answered only "Chrome
+extension not connected after 5 retries" while connections opened and closed in a loop on its port. The server already closes a
+refused connection with a reason and a close code (a handshake that fails, or `BROWSER_MCP_EXTENSION_ID` naming another extension).
+It now keeps the last one for a minute, and a call that finds no open connection answers `extension-refused` with `reason`,
+`close_code` and `refused_seconds_ago`, and says to reload the extension at `chrome://extensions` (for a pinned id: to fix the pin).
+Without any refusal the answers are the same as before.
+
+**Three descriptions say what the code does (#159).** `browser_recording` now says that a tab that is not the active tab in its
+window records at about 0.4 frames a second (measured on Windows with Chrome 158), and that a second `stop` on a recording that has
+already ended answers the same final result again, not an error: `not-recording` means this server has not started any recording
+(the code already did this; the description listed `not-recording` without saying when). `browser_network` no longer says "a value
+that repeats a secret-named field", which read as "the same value anywhere else in the body": it says "a value given for a
+secret-named field (`{"field":"password","value":...}`)", in the tool description and in the note that comes with `read`.
 
 ## 1.35.0 (2026-12-10)
 

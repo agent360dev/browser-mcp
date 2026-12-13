@@ -708,8 +708,9 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     // R5: en klamme-opslag (process.env[navn]) ser en navnemoenster-proeve ikke. Den eneste, der findes, er proeveFrist's, og hver
     // proeveFrist-kald har en kendt bogstavelig tekst som navn (kun frister: ingen af dem er en parrings-kontakt).
     // #133: optagelsens loft paa filens stoerrelse i proeverne (et loft, ingen parrings-kontakt).
+    // #159: hvor laenge efter en afvisning svaret siger «afvist» (et vindue, ingen parrings-kontakt).
     const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 'BROWSER_MCP_TEST_PDF_MAX_BASE64',
-      'BROWSER_MCP_TEST_RECORDING_MAX_BYTES'];
+      'BROWSER_MCP_TEST_RECORDING_MAX_BYTES', 'BROWSER_MCP_TEST_REFUSED_WINDOW_MS'];
     const klammer = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env\s*\[\s*([^\]]*?)\s*\]/g)].map((m) => `${f}: process.env[${m[1]}]`));
     assert.deepEqual(klammer, ['index.js: process.env[navn]'], 'et opslag med klamme findes kun i proeveFrist');
     assert.match(kilder['index.js'], /function proeveFrist\(navn, standard\) \{\s*const v = Number\(process\.env\[navn\]\);/, 'og det er proeveFrist, der laeser det');

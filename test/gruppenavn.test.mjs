@@ -11,6 +11,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 
+test('1.36: each of the four requests has one changelog line linked to its regression tests', async () => {
+  const { readFileSync } = await import('node:fs');
+  const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  const release = changelog.split(/^## 1\.36\.0\b/m)[1]?.split(/^## /m)[0];
+  assert.ok(release, 'The 1.36 changelog section is missing');
+  for (const [request, files] of [
+    ['F17', ['gruppenavn', 'klient-gennem-broen']],
+    ['F14', ['stoetter-kort', 'popup-star-hint']],
+    ['Welcome tab', ['velkomst-aabning']],
+    ['F26', ['ikke-browsermcp-io']],
+  ]) {
+    const lines = release.split('\n').filter((line) => line.startsWith(`- **${request}:`));
+    assert.equal(lines.length, 1, `${request} needs exactly one request coverage line`);
+    for (const file of files) {
+      assert.ok(lines[0].includes(`](test/${file}.test.mjs)`), `${request} must link to ${file}.test.mjs`);
+    }
+  }
+});
+
 function sele(groupId = 5) {
   const u = indlaesUdvidelse({ svar: {
     'tabs.get': (id) => ({ id, url: `https://fane${id}.example`, windowId: 1 }),

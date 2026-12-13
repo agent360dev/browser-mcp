@@ -2117,7 +2117,7 @@ function netUdPost(post, medHeaders) {
   return ud;
 }
 const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
-  'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
+  'token-like parameters and keys, also inside Location and Referer; a value given for a secret-named field ({"field":"password","value":...}); and values shaped ' +
   'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
   'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +
   'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.';
@@ -2670,6 +2670,13 @@ function dialogFaneMistet(tabId, fanenLukket) {
 function dialogFelter(boks) {
   return { dialog_type: boks.type, message: boks.message };
 }
+
+// #159 (fund 2, MAALT af en ekstern tester paa 1.35.0): en side bag en aaben JavaScript-boks svarer ikke et script, saa
+// browser_execute_script ventede hele sit budget (30 s) og switch_tab til en fane, hvis lukning holdt en «Leave site?», ventede paa
+// sit synlighedsspoergsmaal, til serveren gav op. Koordinatoren kender boksen fra Page.javascriptDialogOpening - navigate, pdf og
+// emulate svarer allerede derfra - og de to vaerktoejer gor det nu ogsaa. Raadet er det samme som navigate's dialog-open.
+const DIALOG_AABEN_RAAD = 'Answer it with browser_handle_dialog (action "accept" or "dismiss"; for "Leave site?", dialog_type ' +
+  'beforeunload, the page may hold unsaved work: ask the user with browser_ask_user first, and accept also needs leave_page: true).';
 
 // #90 (1.36): svaret, naar en confirm eller prompt staar aaben, og agenten ikke valgte action. Intet er sendt; boksen staar.
 function handlingKraevet(boks, armeret = false) {
@@ -3802,8 +3809,15 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
     // enhedspixel og cssVisualViewport i CSS-pixel, begge uden rullebjaelke), og billedets CSS-stoerrelse
     // er billedets stoerrelse delt med forholdet.
     const png = pngSize(image);
-    const dpr = m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
-      : (png ? png.width / css.clientWidth : 0);
+    // #159 (finding 1, MAALT af en ekstern tester paa Windows, 1.35.0): under browser_emulate (phone, 390x844, taethed 3) giver Chrome
+    // SAMME 390x844 for visualViewport og cssVisualViewport, saa forholdet blev 1 og et billede paa 1170x2532 blev meldt som
+    // «1170x2532 CSS pixels, devicePixelRatio 1» - click_xy-omregningen var tre gange for stor. Et aktivt maal-tilsidesaettelse har sin
+    // EGEN taethed (den vi selv satte, og husker): den er forholdet. Kun naar Chrome faktisk har den paa (applied !== false) - en
+    // tilsidesaettelse, der er faldet af, giver et billede i sidens egen stoerrelse, og saa maales som foer.
+    const emu = emulering.get(tabId);
+    const emuDpr = emu && emu.width != null && emu.applied !== false && emu.device_scale_factor > 0 ? emu.device_scale_factor : 0;
+    const dpr = emuDpr || (m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
+      : (png ? png.width / css.clientWidth : 0));
     if (!dpr) return undefined;
     return {
       css_width: Math.round(png ? png.width / dpr : css.clientWidth),
@@ -9212,6 +9226,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot execute scripts on chrome:// pages');
+      // #159 (fund 2): en kendt aaben boks svares straks, og intet sendes - siden bag den kan ikke svare et script.
+      const aabenBoks = dialogFaner.get(tab.id)?.boks;
+      if (aabenBoks) {
+        return { ok: false, error: 'dialog-open', sent: false, tab_id: tab.id, ...dialogFelter(aabenBoks),
+          note: 'A JavaScript dialog is open on this tab, and the code was not run (nothing was sent): a page behind a dialog cannot answer a script. ' + DIALOG_AABEN_RAAD + ' Then call again.' };
+      }
       // 1.31.0: kun gennem debuggeren, i hovedsidens standardkontekst (sidens egne globale variabler, som MAIN foer).
       // Til og med 1.30.3 stod her to forsoeg gennem chrome.scripting med strengkompilering (ISOLATED og MAIN) foer
       // debuggeren - se koerAgentKode for hvorfor de er vaek, og for beskyttelsen mod at koere koden to gange.
@@ -11401,12 +11421,25 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       skiftAktiv(session, tab.id);
       persistSessions();
+      // #159 (fund 2): en side bag en aaben boks svarer ikke - spoergsmaalet om synlighed blev ved at vente, til serveren gav op efter 30 s.
+      // En kendt boks spoerges der slet ikke bag; en boks, vi ikke saa aabne, afsloeres af at siden ikke svarer inden navigates port.
       let synlighed = null;
-      try {
-        const [r] = await indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState });
-        synlighed = r?.result ?? null;
-      } catch { /* en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt */ }
-      const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed };
+      let aabenBoks = dialogFaner.get(tab.id)?.boks || null;
+      let sideTav = false;
+      if (!aabenBoks) {
+        const probe = await venteMedFrist(
+          indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState })
+            .then(([r]) => r?.result ?? null, () => null),   // en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt
+          NAV_FRISTER.port);
+        if (probe === FRIST_UDLOEB) {
+          aabenBoks = dialogFaner.get(tab.id)?.boks || null;   // koordinatoren kan have set den aabne, mens vi ventede
+          sideTav = !aabenBoks;
+        } else {
+          synlighed = probe;
+        }
+      }
+      const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed,
+        ...(aabenBoks ? { dialog_open: { type: aabenBoks.type, message: aabenBoks.message } } : {}) };
       // Husets maaling (README «The agent keeps pulling a tab in front of me»): taster, hover, koordinatklik og udfyldning
       // af et felt fundet ved tekst lander kun, naar Chrome har styresystemets fokus. Uden den saetning sender vaerktoejernes
       // «call browser_switch_tab and try again» agenten i ring.
@@ -11421,6 +11454,15 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           'clicks by selector work like this. Key presses, hover, coordinate clicks and fields found by text may not land ' +
           'while Chrome is not in front: read landed in their answers. If one of them answers that nothing landed, ask the ' +
           'user (browser_ask_user) and only then call again with bring_to_front: true.';
+      }
+      if (aabenBoks) {
+        svar.note = `A JavaScript dialog (${aabenBoks.type}) is open on this tab. The tab is your active tab now, but the page behind a dialog ` +
+          'answers nothing, so its visibility was not asked and a script would not run. ' + DIALOG_AABEN_RAAD + (svar.note ? ' ' + svar.note : '');
+      } else if (sideTav) {
+        svar.note = `The page did not answer within ${Math.round(NAV_FRISTER.port / 1000)} s, so its visibility is unknown: it is busy, or a dialog ` +
+          'is open that the extension did not see open (one that opened before anything listened). The tab is your active tab now. ' +
+          'Ask the user (browser_ask_user) to look at the tab, or answer a dialog with browser_handle_dialog.' +
+          (svar.note ? ' ' + svar.note : '');
       }
       return svar;
     }

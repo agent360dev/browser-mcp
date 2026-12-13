@@ -115,6 +115,8 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 **Symptom:** every tool call fails with this error even though Chrome is open and the extension is installed.
 
+From 1.36, an extension that did connect and was refused answers `extension-refused` instead of this error (see [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below), so this section is for a server that saw no extension at all.
+
 **Cause:** a stale MCP server process (or its socket) from a previous session - common after a reboot or when several agent sessions have started servers. The extension keeps trying to reach a bridge that is no longer the live one, and after long outages its reconnect loop can give up entirely.
 
 **Fix:**
@@ -139,12 +141,13 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 ## `pairing-needed`, `extension-too-old-to-pair` or `server-too-old` (1.35)
 
-**Symptom:** a browser call answers one of these, and nothing is run in Chrome.
+**Symptom:** a browser call answers one of these (or, from 1.36, `extension-refused`), and nothing is run in Chrome.
 
 - `pairing-needed`: the extension has to be paired with this computer once for this Chrome profile. The answer carries a one-time `code`: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
 - `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and either this computer has already completed a pairing or a newer extension (likely in another Chrome profile) is waiting to pair on the same port, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
 - `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server; if your client's MCP config pins an older version (such as `@1.34.0`), change it to `@latest` first. If this message stays, the new server is not on npm yet.
 - `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.
+- `extension-refused` (1.36): an extension connected to the server and the server closed its connection, and it was not connected when the call came (the answer is given for a minute after the refusal; `reason` and `close_code` are what the server closed it with, for example that the extension could not prove its key). Before 1.36 this looked like "Chrome extension not connected after 5 retries". Reload the extension at `chrome://extensions` in that Chrome profile: an unpacked copy can show the new version in its popup while its service worker still runs the old code until it is reloaded. With `reason` "not the pinned extension", `BROWSER_MCP_EXTENSION_ID` ties the server to another extension: fix or remove it and restart the client.
 
 ## The debugger detaches after 2-3 actions on one tab
 

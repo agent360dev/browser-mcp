@@ -22,6 +22,8 @@ import { startServer, nytHjem } from './hjaelp/aegte-server.mjs';
 import { mp4Skriver } from './hjaelp/optagelse-blokke.mjs';
 import { tjekMp4 } from './hjaelp/mp4-laeser.mjs';
 import { UDELUKKEDE } from '../mcp-server/batch.js';
+import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+import { runInContext } from 'node:vm';
 
 const WebSocket = createRequire(new URL('../mcp-server/package.json', import.meta.url))('ws');
 const vent = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,6 +132,9 @@ test('start -> skub -> status -> stop: filen er gyldig med laengden i hovedet, o
     const antal = u.optagelsesKald().length;
     const igen = await s.kald('browser_recording', { action: 'stop' });
     assert.equal(igen.json.saved, fil);
+    // #159: a repeated stop returns the entire final result without sending another command.
+    assert.deepEqual([igen.isError, igen.json.ok, igen.json.recording, igen.json.reason], [false, true, false, 'stop'], igen.tekst);
+    assert.deepEqual(igen.json, stop.json);
     assert.equal(u.optagelsesKald().length, antal, 'et andet stop blev sendt til udvidelsen');
   } finally { await s.stop(); }
 });
@@ -318,6 +323,11 @@ test('F10: stop under «Stop all agents», foer offscreen har skubbet resten - s
     assert.equal(stop.json.reason, 'stopped-by-user');
     assert.equal(stop.json.fragments, 2, 'de sidste stykker naaede ikke filen');
     assert.equal(tjekMp4(readFileSync(join(arbejd, 'hale.mp4'))).fragmenter, 2);
+    const calls = u.optagelsesKald().length;
+    const repeated = await s.kald('browser_recording', { action: 'stop' });
+    assert.equal(repeated.isError, false, repeated.tekst);
+    assert.deepEqual(repeated.json, stop.json, 'A recording ended by the user must keep its final result too');
+    assert.equal(u.optagelsesKald().length, calls, 'Repeated stop sent another command after the user ended recording');
   } finally { await s.stop(); }
 });
 
@@ -332,6 +342,52 @@ test('F8: beskrivelsen siger det maalte - minimeret giver billeder, 6-8 animatio
   assert.match(d, /up to about a quarter of its time on a heavy page/);
   assert.match(d, /cannot draw the tab \(for example under heavy load\)/);
   assert.match(d, /when the debugger is detached/, 'F3 goer den sand: reattach_debugger afslutter optagelsen');
+});
+
+test('#159: recording descriptions disclose the measured inactive-tab frame rate', async () => {
+  const { TOOLS } = await import('../mcp-server/tools.js');
+  const descriptions = [
+    ['tool', TOOLS.find((t) => t.name === 'browser_recording').description],
+    ...['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html', 'CHANGELOG.md']
+      .map((file) => [file, readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+        .replace(/<[^>]+>/g, '').replace(/`/g, '').replace(/\s+/g, ' ')]),
+  ];
+  for (const [source, text] of descriptions) {
+    assert.match(text, /not the active tab in its window records at (?:a much lower rate \(about|about) 0\.4 frames a second/, source);
+    assert.match(text, /measured on Windows with Chrome 158/, source);
+  }
+});
+
+test('#159: recording descriptions explain repeated stop and when not-recording applies', async () => {
+  const { TOOLS } = await import('../mcp-server/tools.js');
+  const description = TOOLS.find((t) => t.name === 'browser_recording').description;
+  assert.match(description, /already ended .*same final result again/);
+  assert.match(description, /not-recording is the answer only when this server has not started any recording/);
+  for (const file of ['content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html', 'CHANGELOG.md']) {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+      .replace(/<[^>]+>/g, '').replace(/`/g, '').replace(/\s+/g, ' ');
+    assert.match(text, /already ended.*same final result again/, file);
+    assert.match(text, /not-recording.*this server has not started any/, file);
+  }
+});
+
+test('#159: network descriptions explain field-value redaction without promising value matching everywhere', async () => {
+  const { TOOLS } = await import('../mcp-server/tools.js');
+  const description = TOOLS.find((t) => t.name === 'browser_network').description;
+  for (const source of ['extension/background.js', 'mcp-server/extension/background.js']) {
+    const extension = indlaesUdvidelse({ kilde: source });
+    const note = runInContext('NET_NOTE_RENSET', extension.ctx);
+    for (const text of [description, note]) {
+      assert.match(text, /a value given for a secret-named field/);
+      assert.match(text, /\{"field":"password","value":\.\.\.\}/);
+      assert.doesNotMatch(text, /a value that repeats a secret-named field/);
+    }
+    const redacted = extension.hent('netRensJson')({
+      field: 'password', value: 'sample-phrase', elsewhere: 'sample-phrase',
+    });
+    assert.equal(redacted.value, 'REDACTED');
+    assert.equal(redacted.elsewhere, 'sample-phrase', 'Redaction is based on field names and value shapes');
+  }
 });
 
 test('optagelsen er ikke et trin i browser_batch (UDELUKKEDE)', () => {

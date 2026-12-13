@@ -248,6 +248,9 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   function send(conn, o) { try { conn.ws.send(JSON.stringify(o)); } catch {} }
   function luk(conn, grund, kode = 1008) {
     log(`Pairing connection closed: ${grund}`);
+    // #159 (fund 4): grunden og lukkekoden bliver paa forbindelsen. Naar en afvist udvidelse forbinder igen og igen, er den ikke aaben, naar
+    // et kald leder efter den; index.js laeser dem, naar soklen er lukket, og kan sige, at en udvidelse VAR der og blev afvist.
+    conn.afvist = { grund, kode };
     ryd(conn);
     try { conn.ws.close(kode, grund.slice(0, 100)); } catch {}
   }
