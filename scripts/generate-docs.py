@@ -70,6 +70,8 @@ _forside.write_text(_fyld_formularer(_ny), encoding='utf-8')
 OG='https://browsermcp.dev/og-image.jpg'
 PAGES=[
  ('browsermcp-docs-install-claude-code.md','Docs','Claude Code','/docs/install-claude-code'),
+ ('browsermcp-docs-install-claude-desktop.md','Docs','Claude Desktop','/docs/install-claude-desktop'),
+ ('browsermcp-docs-install-chatgpt.md','Docs','ChatGPT desktop app','/docs/install-chatgpt'),
  ('browsermcp-docs-install-codex.md','Docs','Codex','/docs/install-codex'),
  ('browsermcp-docs-install-cursor.md','Docs','Cursor','/docs/install-cursor'),
  ('browsermcp-docs-install-vscode.md','Docs','VS Code','/docs/install-vscode'),
