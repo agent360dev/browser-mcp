@@ -1291,6 +1291,7 @@ function parringsKrav(bane, medKode = true) {
       note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
         'Nothing was sent. Tell the user to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
         `${k.tekst}. The code works once and for ${k.sekunder} more seconds, and asking again before then gives the same code. ` +
+        'If the icon is not in the toolbar, they can pin it from Chrome\'s puzzle-piece menu. ' +
         'When the user has pasted it, call again.' });
   }
   const lagerFejl = parring.lagerFejl();
