@@ -20,8 +20,8 @@ const tekst = (s) => s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/
 const bg = readFileSync(join(rod, 'extension/background.js'), 'utf8');
 
 test('alle genererede undersider aabner med en topsektion og en figur', () => {
-  // 8/10-2026: 42 (to nye use case-sider). Tallet skal foelge PAGES i generate-docs.py.
-  assert.equal(sider.length, 42);
+  // 8/10-2026: 42 (to nye use case-sider); 14/12-2026: 44 (Claude Desktop og ChatGPT, del 1.3). Tallet skal foelge PAGES i generate-docs.py.
+  assert.equal(sider.length, 44);
   const uden = sider.filter(([, h]) => !/<header class="subhero">[\s\S]*?<figure class="viz">/.test(h)).map(([s]) => s);
   assert.deepEqual(uden, []);
 });

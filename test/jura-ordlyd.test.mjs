@@ -62,7 +62,10 @@ test('J1: hver genereret formular paa browsermcp.dev baerer samme ordlyd, og ing
       assert.equal(tekst(m[0]), FORM_TEKST, `${relative(rod, f)}: formularen har anden synlig tekst end skabelonen`);
     }
   }
-  assert.ok(formularer >= 40, `kun ${formularer} formularer fundet - er generatoren holdt op med at saette dem ind?`);
+  // 1.1b: the form stays out of every page until its recipient (M09) exists; scripts/generate-docs.py FOLLOW_FORM_ENABLED switches it.
+  const slaaetTil = /^FOLLOW_FORM_ENABLED\s*=\s*True\b/m.test(laes('scripts/generate-docs.py'));
+  if (slaaetTil) assert.ok(formularer >= 40, `kun ${formularer} formularer fundet - er generatoren holdt op med at saette dem ind?`);
+  else assert.equal(formularer, 0, `${formularer} formularer paa siderne, men FOLLOW_FORM_ENABLED er slaaet fra`);
 });
 
 test('JP1: privatlivssiden har afsnittet «Email sign-up» med id sign-up og den godkendte tekst ordret', () => {
