@@ -11,7 +11,8 @@ for (const page of ['welcome', 'follow']) {
     assert.doesNotMatch(html, /<form\b|\[MODTAGER\]|<!--follow-form-->/i);
     assert.match(html, /<header class="top">/);
     assert.match(html, /<nav class="tn" aria-label="Main">/);
-    assert.match(html, /href="\/assets\/docs\.css\?v=9d131697"/);
+    // The key itself is checked against docs.css by forside.test.mjs; here only the canonical form.
+    assert.match(html, /href="\/assets\/docs\.css\?v=[0-9a-f]{8}"/);
     assert.match(html, /<footer[\s>]/);
     for (const label of ['Use it', 'Learn', 'Project']) assert.ok(html.includes(`<h2>${label}</h2>`));
     assert.match(html, /name="viewport"/);
