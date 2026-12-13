@@ -183,3 +183,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "Pages-bygget kunne ikke bestilles; det naeste skub bygger"
+
+  besked:
+    needs: tal
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Notify the guard owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' 'The daily stats job failed.' > "$RUNNER_TEMP/fund.txt"
+          bash scripts/vagt-besked.sh tal "${{ needs.tal.result == 'success' && 'ok' || 'roed' }}" "$RUNNER_TEMP/fund.txt"
