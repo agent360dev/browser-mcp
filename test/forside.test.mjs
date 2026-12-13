@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const rod = dirname(dirname(fileURLToPath(import.meta.url)));
+const rod = process.env.SITE_ROOT || dirname(dirname(fileURLToPath(import.meta.url)));
 const docs = (f) => readFileSync(join(rod, 'docs', f), 'utf8');
 const html = docs('index.html');
 const VAERKTOEJER = (readFileSync(join(rod, 'mcp-server/tools.js'), 'utf8').match(/name: ['"]browser_/g) || []).length;
@@ -318,8 +318,8 @@ test('css og js hentes kun i den kanoniske form med en noegle, der passer til fi
       assert.equal(n, v[endelse], `${s}: docs.${endelse} hentes med en foraeldet noegle (${n}) - koer scripts/generate-docs.py`);
     }
   }
-  // Stoetter-trappen: de fire sider (/follow/, /follow/sent/, /follow/error/, /welcome/) henter docs.css, men ikke docs.js; /faq/ (main #167) henter begge: 49 css + 43 js.
-  assert.equal(set, 92, `${set} kanoniske henvisninger - 49 sider henter css og 43 js; et andet tal betyder at noget er faldet ud`);
+  // The four follow pages load docs.css; the two landing pages (/follow/, /welcome/) also load docs.js for the copy button; /faq/ (main #167) loads both: 49 CSS + 45 JS.
+  assert.equal(set, 94, `${set} canonical references; expected 49 CSS and 45 JS`);
 });
 
 // Vagten maa ikke kunne snydes af de former, der slap igennem R58-R60. Hver skal give en omtale.
@@ -450,7 +450,7 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
         `${s}: henvisningerne efter generering er ikke de samme som foer med de nye noegler`);
       set += h.kanon.length;
     }
-    assert.equal(set, 92);
+    assert.equal(set, 94);
     const idag = execFileSync('python3', ['-c', 'import datetime; print(datetime.date.today().isoformat())'], { encoding: 'utf8' }).trim();
     assert.match(readFileSync(join(tmp, 'docs/sitemap.xml'), 'utf8'),
       new RegExp(`privacy\\.html</loc><lastmod>${idag}</lastmod>`), 'sitemappet saa ikke privacy-sidens nye dato i samme koersel');

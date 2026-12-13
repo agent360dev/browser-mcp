@@ -143,33 +143,3 @@ tr:last-child td{border-bottom:0}
 .install2 p{margin:0 0 .5rem}
 .install2 .alt{color:var(--muted);font-size:.9rem;margin-top:.5rem}
 .install2 .code{margin:0}
-/* follow-form */
-.follow{display:grid;gap:.8rem;max-width:26rem;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.2rem;color:var(--ink);font-size:1rem;line-height:1.45}
-.follow label{display:block}
-.follow .f-email span{display:block;font-weight:600;font-size:.95rem;margin-bottom:.3rem}
-.follow input[type=email]{width:100%;min-height:2.75rem;padding:.55rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit}
-.follow .f-ck{display:flex;gap:.6rem;align-items:flex-start;font-size:.9rem;color:var(--muted)}
-.follow .f-ck input{flex:none;width:1.1rem;height:1.1rem;margin-top:.12rem}
-.follow button{justify-self:start;min-height:2.75rem;padding:.6rem 1.3rem;border:0;border-radius:999px;background:var(--ink);color:var(--paper);font:600 1rem var(--sans);cursor:pointer;touch-action:manipulation}
-.follow .priv{justify-self:start;font-size:.85rem;color:var(--muted)}
-/* /follow-form */
-.sitefoot{border-top:1px solid var(--line);padding:2rem 0 3rem}
-.sitefoot-in{width:min(100% - 2.5rem,70rem);margin:0 auto}
-.sitefoot h2,.follow-inline h2{border:0;padding:0;margin:0 0 .75rem;font-size:1.1rem}
-.follow-inline{margin:2rem 0}
-.popup-copy{display:none}
-.popup-copy:target{display:block}
-.popup-copy:target~.plain-copy{display:none}
-.welcome{width:min(100% - 2.5rem,72rem);margin:0 auto;padding:2.5rem 0 4rem}
-.welcome h1{margin-bottom:.4rem}
-.welcome .lead{color:var(--muted);font-size:1.15rem;margin:0 0 1.5rem}
-.welcome figure{margin:0 0 1.25rem}
-.welcome video{display:block;width:100%;aspect-ratio:16/10;border-radius:14px;border:1px solid var(--line);background:var(--tint)}
-.welcome figcaption{color:var(--muted);font-size:.9rem;margin-top:.5rem}
-.welcome .try{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin-bottom:1.25rem}
-.welcome .try b{display:block;font-size:.85rem;color:var(--muted);margin-bottom:.2rem}
-.welcome .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
-.welcome .grid>div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1rem 1.1rem}
-.welcome .grid h2{border:0;padding:0;margin:0 0 .5rem;font-size:1.05rem}
-.welcome .grid p{margin:0 0 .75rem;color:var(--muted);font-size:.95rem}
-.welcome .grid .follow{max-width:none;border:0;padding:0;background:none}
