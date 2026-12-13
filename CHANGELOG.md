@@ -6,6 +6,13 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 ## 1.36.0 (not released yet)
 
+Request coverage:
+
+- **F17: Per-program tab groups.** Commands carry the program's name through the bridge to the tab group ([group names](test/gruppenavn.test.mjs), [bridge](test/klient-gennem-broen.test.mjs)).
+- **F14: Popup support funnel.** The star hint and the three support cards share dismissal state and appear at the intended thresholds ([cards](test/stoetter-kort.test.mjs), [star hint](test/popup-star-hint.test.mjs)).
+- **Welcome tab:** A fresh installation opens https://browsermcp.dev/welcome/ once; updates and agent commands do not ([installation](test/velkomst-aabning.test.mjs)).
+- **F26: Project identity.** Startup instructions, `browser_about` and the connection error identify browsermcp.dev and distinguish browsermcp.io ([identity](test/ikke-browsermcp-io.test.mjs)).
+
 **A plugin folder for Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same server with
 `npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each format
 reads, and `.cursor-plugin/marketplace.json` lists it. Claude Code keeps the plugin from 1.35 (`/plugin marketplace add

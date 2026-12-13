@@ -13,16 +13,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tomtHjem } from './hjaelp/tomt-hjem.mjs';
-import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const vent = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function server() {
-  const spaend = await ledigtSpaend();
-  const p = spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
+  // These identity requests use stdio only. Reject any TCP listener rather than
+  // probing for free ports, so the real server can be tested without network access.
+  const noListen = `import { Server } from 'node:net';
+    Server.prototype.listen = function () { throw new Error('Identity requests must not open a TCP listener'); };`;
+  const guard = `data:text/javascript,${encodeURIComponent(noListen)}`;
+  const p = spawn(process.execPath, ['--import', guard, join(rod, 'mcp-server', 'index.js')], {
     env: { ...process.env, ...tomtHjem(), BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
-      BROWSER_MCP_BASE_PORT: String(spaend), BROWSER_MCP_MAX_PORT: String(spaend + 4) },
+      BROWSER_MCP_BASE_PORT: '27000', BROWSER_MCP_MAX_PORT: '27004' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const ud = []; let rest = '';
