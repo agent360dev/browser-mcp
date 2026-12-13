@@ -122,6 +122,13 @@ It now keeps the last one for a minute, and a call that finds no open connection
 `close_code` and `refused_seconds_ago`, and says to reload the extension at `chrome://extensions` (for a pinned id: to fix the pin).
 Without any refusal the answers are the same as before.
 
+**Three descriptions say what the code does (#159).** `browser_recording` now says that a tab that is not the active tab in its
+window records at about 0.4 frames a second (measured on Windows with Chrome 158), and that a second `stop` on a recording that has
+already ended answers the same final result again, not an error: `not-recording` means this server has not started any recording
+(the code already did this; the description listed `not-recording` without saying when). `browser_network` no longer says "a value
+that repeats a secret-named field", which read as "the same value anywhere else in the body": it says "a value given for a
+secret-named field (`{"field":"password","value":...}`)", in the tool description and in the note that comes with `read`.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

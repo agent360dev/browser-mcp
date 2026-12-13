@@ -22,11 +22,11 @@ const ren = (x) => JSON.parse(JSON.stringify(x));
 
 // En fane (1), hvis side aldrig svarer et script - som en side bag en aaben boks. `evalSvar` svarer Runtime.evaluate, naar siden
 // ikke haenger; `probe` svarer chrome.scripting.executeScript.
-function sele({ sideHaenger = true } = {}) {
+function sele({ sideHaenger = true, active = true } = {}) {
   const u = indlaesUdvidelse({ svar: {
     'debugger.attach': undefined, 'debugger.detach': undefined,
     'debugger.getTargets': [{ tabId: 1, attached: true }, { tabId: 2, attached: true }],
-    'tabs.get': (id) => ({ id, url: 'https://x.example', title: 'Side', windowId: 9, active: true }),
+    'tabs.get': (id) => ({ id, url: 'https://x.example', title: 'Side', windowId: 9, active }),
     'tabs.update': (id) => ({ id, url: 'https://x.example', title: 'Side', windowId: 9, active: true }),
     'tabs.query': [{ id: 1, url: 'https://x.example', title: 'Side', windowId: 9, active: true }],
     'debugger.sendCommand': (_m, metode) => {
@@ -91,7 +91,7 @@ test('#159: a box on ANOTHER tab does not stop execute_script, and neither does 
 });
 
 test('#159: switch_tab to a tab with an open dialog switches, says the dialog is open, and does not wait for the page', async () => {
-  const s = sele();
+  const s = sele({ active: false });
   await s.aabn(1, 'beforeunload', '');
   const { svar, ms } = await s.kald('switch_tab', { tab_id: 1 });
   assert.equal(svar.id, 1, JSON.stringify(svar));
@@ -100,6 +100,8 @@ test('#159: switch_tab to a tab with an open dialog switches, says the dialog is
   assert.match(svar.note, /browser_handle_dialog/);
   assert.ok(ms < 1000, `the answer took ${ms} ms (the tester saw 30 s)`);
   assert.equal(s.scripting(), 0, 'a script was sent to a page held by a dialog');
+  assert.deepEqual(ren(s.u.optager.til('tabs.update').map((call) => call.args)), [[1, { active: true }]],
+    'The destination tab must become active even when its dialog is open');
 });
 
 test('#159: switch_tab to a page that does not answer (a dialog the extension never saw) gives up after the gate, not after 30 s', async () => {

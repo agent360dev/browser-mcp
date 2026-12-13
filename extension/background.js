@@ -2117,7 +2117,7 @@ function netUdPost(post, medHeaders) {
   return ud;
 }
 const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
-  'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
+  'token-like parameters and keys, also inside Location and Referer; a value given for a secret-named field ({"field":"password","value":...}); and values shaped ' +
   'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
   'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +
   'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.';
