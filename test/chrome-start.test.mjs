@@ -370,7 +370,7 @@ describe('the source: the wiring is where the error is built, and starts nothing
     assert.equal(index.split('maaskeStartChrome(').length - 1, 1, 'one call site');
     const hjaelper = index.slice(index.indexOf('function forsoegChromeStart() {'), index.indexOf('// 9.3: every process, one line each'));
     assert.ok(hjaelper.includes('maaskeStartChrome('), 'the call is inside the helper');
-    assert.match(hjaelper, /miljoe: process\.env, platform: process\.platform, psUd: laesProcesliste, spawn, nu: Date\.now\(\)/);
+    assert.match(hjaelper, /miljoe: chromeStartMiljoe\(\), platform: process\.platform, psUd: laesProcesliste, spawn, nu: Date\.now\(\)/);
     assert.doesNotMatch(hjaelper, /tilstand/, 'the state of the minute is the module\'s own; a caller that passed its own would reset it');
     assert.equal(index.split('forsoegChromeStart()').length - 1, 3, 'the declaration and exactly two uses');
   });
@@ -409,7 +409,7 @@ describe('the source: the wiring is where the error is built, and starts nothing
     const { index, chromeStart } = kilder();
     assert.match(index, /import \{ execFileSync, execFile, spawn \} from 'child_process';/);
     assert.match(index, /import \{ maaskeStartChrome, startChromeTilbud \} from '\.\/chrome-start\.js';/);
-    assert.match(index, /startChromeTilbud\(process\.env, process\.platform\) \+/, 'the offer line is given the platform');
+    assert.match(index, /startChromeTilbud\(chromeStartMiljoe\(\), process\.platform\) \+/, 'the offer line is given the platform');
     assert.match(index, /\['-axo', 'pid=,command='\]/);
     assert.equal(/(^|[^.\w])spawn\(/.test(index), false, 'index.js hands `spawn` over and never calls it');
     assert.equal(/shell\s*:\s*true|\bexec\(|\bexecSync\(/.test(chromeStart), false, 'chrome-start.js never uses a shell');

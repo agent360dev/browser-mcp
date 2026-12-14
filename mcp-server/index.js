@@ -3368,7 +3368,7 @@ function laesArgs(pid) {
   }
 }
 
-// 9.3: only the two named settings go to chrome-start.js, never the whole environment: process.env as a whole is read
+// 9.3: only the two named settings go to chrome-start.js, never the whole environment. The whole environment is read
 // only in bin/cli.js, so no code can find a switch that skips pairing (test/parring-server.test.mjs, F13).
 function chromeStartMiljoe() {
   return { BROWSER_MCP_START_CHROME: process.env.BROWSER_MCP_START_CHROME, BROWSER_MCP_CHROME_PROFILE_DIR: process.env.BROWSER_MCP_CHROME_PROFILE_DIR };
