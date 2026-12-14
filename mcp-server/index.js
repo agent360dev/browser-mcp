@@ -2649,6 +2649,84 @@ function forklarSkaevhed(besked, bane) {
 const REPO_URL = 'https://github.com/agent360dev/browser-mcp';
 const ISSUE_TEMPLATES = { wish: 'wish.yml', use_case: 'use-case.yml', bug: 'bug.yml' };
 
+// 9.1: GitHub issue forms (.github/ISSUE_TEMPLATE/*.yml) read only their own field ids from the query string (plus
+// template, title and labels). `body` is ignored for a form, so a text sent as `&body=` never reached the user's screen.
+// A report is therefore laid onto the ids below. The ids mirror the .yml files; test/issue-link-felter.test.mjs reads the
+// files and fails when the two drift apart. 'area' = textarea, 'line' = single-line input, 'option' = dropdown (its value
+// must be one of the form's option labels, or GitHub leaves it empty).
+const FORMULAR_FELTER = {
+  'bug.yml': { expected: 'area', actual: 'area', reproduce: 'area', version: 'line', os: 'option', chrome: 'line', logs: 'area' },
+  'wish.yml': { what: 'area', why: 'area', example: 'area', alternatives: 'line' },
+  'use-case.yml': { name: 'line', how: 'area', why_browser_mcp: 'area', handle: 'line', company: 'line', link: 'line' },
+};
+
+// Lays a report (what the agent or the user gave us) onto the ids of one form. A field with no source stays out: the form
+// asks the user for it, and nothing is invented. The server only builds the link; the user clicks it and submits.
+//   r: { title, what, tool, url, attempted, worked, version, platform, logs } - every part optional.
+function rapportFelter(skabelon, r) {
+  const linjer = (...dele) => dele.filter(Boolean).join('\n');
+  if (skabelon === ISSUE_TEMPLATES.bug) {
+    return {
+      actual: [r.what, r.worked && `What worked: ${r.worked}`].filter(Boolean).join('\n\n'),
+      reproduce: linjer(r.tool && `Tool: \`${r.tool}\``, r.url && `URL: ${r.url}`, r.attempted && `Already tried: ${r.attempted}`),
+      version: r.version,
+      os: r.platform === 'darwin' ? 'macOS' : r.platform === 'win32' ? 'Windows' : r.platform === 'linux' ? 'Linux' : r.platform ? 'Other' : '',
+      logs: r.logs,
+    };
+  }
+  if (skabelon === ISSUE_TEMPLATES.wish) {
+    return {
+      what: r.what || r.title,
+      why: linjer(r.tool && `Tool: \`${r.tool}\``, r.url && `URL: ${r.url}`),
+      alternatives: linjer(r.attempted && `Tried: ${r.attempted}`, r.worked && `What worked: ${r.worked}`),
+    };
+  }
+  if (skabelon === ISSUE_TEMPLATES.use_case) {
+    return {
+      name: r.title,
+      how: linjer(r.what, r.tool && `Tool: \`${r.tool}\``, r.worked && `What worked: ${r.worked}`),
+    };
+  }
+  return {};
+}
+
+// Builds the "new issue" link for one template. `felter` is keyed by form id; keys the form does not have are dropped,
+// as are empty values, and a single-line field loses its line breaks. title goes in as before. `&body=` is only the
+// reserve, for a template this server has no ids for. The link stays under MAKS_ISSUE_LINK characters: logs go first,
+// then the longest value is cut by a quarter until it fits (whole characters, so no half emoji breaks the encoding).
+const MAKS_ISSUE_LINK = 7000;
+function issueLink(skabelon, felter, valg) {
+  const { title = '', reserve = '' } = valg ?? {};
+  const bygUrl = (par) => `${REPO_URL}/issues/new?` +
+    par.map(([nogle, vaerdi]) => `${nogle}=${encodeURIComponent(String(vaerdi).toWellFormed())}`).join('&');
+  const hoved = [['template', skabelon]];
+  // 256 = GitHub's own limit for an issue title. browser_about passed any length before; the report's title is 90 already.
+  if (title) hoved.push(['title', skaerTegn(String(title).toWellFormed(), 256)]);
+  const typer = Object.hasOwn(FORMULAR_FELTER, skabelon) ? FORMULAR_FELTER[skabelon] : null;
+  if (!typer) return bygUrl(reserve ? [...hoved, ['body', reserve]] : hoved);
+
+  const felt = [];
+  for (const [id, vaerdi] of Object.entries(felter ?? {})) {
+    if (!Object.hasOwn(typer, id) || vaerdi == null) continue;
+    const hel = String(vaerdi).toWellFormed();
+    const tekst = typer[id] === 'area' ? hel.trim() : hel.replace(/\s+/g, ' ').trim();
+    if (tekst) felt.push([id, tekst]);
+  }
+  let url = bygUrl([...hoved, ...felt]);
+  while (url.length > MAKS_ISSUE_LINK && felt.length) {
+    const log = felt.findIndex(([id]) => id === 'logs');
+    if (log !== -1) felt.splice(log, 1);
+    else {
+      const laengst = felt.reduce((l, f, i) => (encodeURIComponent(f[1]).length > encodeURIComponent(felt[l][1]).length ? i : l), 0);
+      const tegn = Array.from(felt[laengst][1]);
+      if (tegn.length <= 20) break;
+      felt[laengst][1] = tegn.slice(0, Math.floor(tegn.length * 0.75)).join('') + '…';
+    }
+    url = bygUrl([...hoved, ...felt]);
+  }
+  return url;
+}
+
 function installationsNote(bane = standardBane) {
   if (bane.activePort === null) {
     return 'The browser has not been used in this chat yet, so no extension is connected to it. Any browser tool connects it.';
@@ -2677,11 +2755,14 @@ function handleAbout(args) {
   const title = args?.title || '';
   const body = args?.body || '';
 
+  // 9.1: the text lands in the form's own fields (body is the form's reserve only), with the server's version and the OS.
   const submit_url = intent === 'info' || !ISSUE_TEMPLATES[intent]
     ? `${REPO_URL}/issues/new/choose`
-    : `${REPO_URL}/issues/new?template=${ISSUE_TEMPLATES[intent]}` +
-      (title ? `&title=${encodeURIComponent(title)}` : '') +
-      (body ? `&body=${encodeURIComponent(body)}` : '');
+    : issueLink(
+        ISSUE_TEMPLATES[intent],
+        rapportFelter(ISSUE_TEMPLATES[intent], { title, what: body, version: PKG_VERSION, platform: process.platform }),
+        { title, reserve: body },
+      );
 
   const instruction =
     intent === 'wish'
@@ -2999,9 +3080,18 @@ async function handleProvideFeedback(args) {
                  : kind === 'use_case' ? ISSUE_TEMPLATES.use_case
                  : ISSUE_TEMPLATES.bug;
   const issueTitle = skaerTegn(what.split('\n')[0], 90) || 'Browser MCP feedback';
-  const submit_url = `${REPO_URL}/issues/new?template=${template}` +
-    // toWellFormed: ogsaa en enlig halvdel i tool eller url maa ikke faa linket til at kaste (R47).
-    `&title=${encodeURIComponent(issueTitle.toWellFormed())}&body=${encodeURIComponent(issueBody.toWellFormed())}`;
+  // 9.1: the report is laid onto the form's own ids (issueLink); issueBody is only the reserve for a form without ids.
+  // issueLink makes every value well-formed: a lone half in tool or url must not make the link throw (R47).
+  const submit_url = issueLink(
+    template,
+    rapportFelter(template, {
+      title: issueTitle, what, tool, url: afkortUrl(url), attempted, worked,
+      version: extVersion && extVersion !== PKG_VERSION ? `${PKG_VERSION} (extension ${extVersion})` : PKG_VERSION,
+      platform: process.platform,
+      logs: JSON.stringify(environment, null, 2),
+    }),
+    { title: issueTitle, reserve: issueBody },
+  );
 
   const instruction =
     verdict === 'idle'
