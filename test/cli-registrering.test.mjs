@@ -150,6 +150,14 @@ test('en Cursor-fil der ikke kan laeses, overskrives ikke', () => {
 
 // #124: Claude Desktop har ingen kommando; dens claude_desktop_config.json flettes som Cursors fil.
 const SERVEREN = { command: 'npx', args: ['@agent360/browser-mcp@latest'] };
+// On Windows the Claude Desktop entry also carries env.APPDATA (the installer's environment sets it; test/cli-desktop-appdata.test.mjs
+// holds that key). These tests compare the rest of the entry.
+const udenAppdata = (post) => {
+  if (process.platform !== 'win32') return post;
+  const { env, ...rest } = post;
+  assert.equal(typeof env?.APPDATA, 'string', 'on Windows the Claude Desktop entry should carry env.APPDATA');
+  return rest;
+};
 
 test('#124: install fletter serveren ind i Claude Desktops fil og bevarer appens egne indstillinger og de andre servere', () => {
   const foer = { preferences: { sidebarMode: 'chat', menuBarEnabled: false }, mcpServers: { anden: { command: 'x', args: ['y'] } } };
@@ -159,7 +167,7 @@ test('#124: install fletter serveren ind i Claude Desktops fil og bevarer appens
   const d = JSON.parse(desktopEfter);
   assert.deepEqual(d.preferences, foer.preferences, 'appens egne indstillinger blev aendret');
   assert.deepEqual(d.mcpServers.anden, foer.mcpServers.anden, 'en eksisterende server blev fjernet');
-  assert.deepEqual(d.mcpServers['browser-mcp'], SERVEREN);
+  assert.deepEqual(udenAppdata(d.mcpServers['browser-mcp']), SERVEREN);
   assert.match(ud, /^✅ Registered with Claude Desktop \(.*claude_desktop_config\.json\)$/m);
 });
 
@@ -172,7 +180,10 @@ test('#124: er browser-mcp allerede i Claude Desktops fil, roeres filen ikke, og
 
 test('#124: findes Claude Desktops mappe men ingen fil, oprettes en gyldig fil med kun denne server', () => {
   const { desktopEfter } = installer({ desktop: true });
-  assert.deepEqual(JSON.parse(desktopEfter || '{}'), { mcpServers: { 'browser-mcp': SERVEREN } });
+  const fil = JSON.parse(desktopEfter || '{}');
+  assert.deepEqual(Object.keys(fil), ['mcpServers']);
+  assert.deepEqual(Object.keys(fil.mcpServers), ['browser-mcp']);
+  assert.deepEqual(udenAppdata(fil.mcpServers['browser-mcp']), SERVEREN);
 });
 
 test('#124: en Claude Desktop-fil der ikke kan laeses, overskrives ikke, og der siges ikke «Registered»', () => {
