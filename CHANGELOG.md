@@ -136,7 +136,7 @@ already ended answers the same final result again, not an error: `not-recording`
 that repeats a secret-named field", which read as "the same value anywhere else in the body": it says "a value given for a
 secret-named field (`{"field":"password","value":...}`)", in the tool description and in the note that comes with `read`.
 
-A read call while the session's active tab is a chrome:// page no longer opens a new tab, which at the 20-tab limit could close the session's oldest tab. It answers with the session's tabs instead.
+A call without an address (a read or an action) while the session's active tab is a chrome:// page and the session has tabs with content no longer opens a new tab, which at the 20-tab limit could close the session's oldest tab. It answers with the session's tabs instead, or uses the session's own blank tab.
 
 ## 1.35.0 (2026-12-10)
 
