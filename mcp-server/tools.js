@@ -472,7 +472,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        count: { type: 'number', description: 'Number of recent messages to return (default: 50)' },
+        count: { type: 'number', description: 'Number of recent messages to return, 1-200 (default: 50)' },
       },
     },
   },
