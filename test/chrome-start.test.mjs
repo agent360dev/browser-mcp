@@ -8,16 +8,17 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { startServer } from './hjaelp/aegte-server.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { startServer, nytHjem } from './hjaelp/aegte-server.mjs';
 import {
   chromeKoerer, chromeStartKommando, maaskeStartChrome, startChromeTilbud, START_CHROME_TILBUD, START_CHROME_VINDUE_MS,
 } from '../mcp-server/chrome-start.js';
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const laes = (sti) => readFileSync(join(rod, sti), 'utf8');
+const FALSK = pathToFileURL(join(rod, 'test', 'hjaelp', 'falsk-chrome-start.mjs')).href;
 
 // `ps -axo pid=,command=` texts (fixed). The first line is the user's own Chrome, as measured on 14/12 (pid 666); the second a
 // helper of it; the headless one is a copy another program started (pid 63839: same binary, so `pgrep -x` cannot tell them apart).
@@ -95,13 +96,13 @@ describe('chromeStartKommando: the one command, or nothing', () => {
 
   test('koerer: false on darwin gives one command with --profile-directory', () => {
     assert.deepEqual(chromeStartKommando({ koerer: false, profilMappe: 'Profile 1', platform: 'darwin' }),
-      { cmd: 'open', args: ['-g', '-a', 'Google Chrome', '--args', '--profile-directory=Profile 1'] });
+      { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome', '--args', '--profile-directory=Profile 1'] });
     assert.deepEqual(chromeStartKommando({ koerer: false, profilMappe: 'Default', platform: 'darwin' }).args.slice(-1), ['--profile-directory=Default']);
   });
 
   test('without a profile folder: the same command without --args (Chrome opens its last used profile)', () => {
     for (const profilMappe of [undefined, null, '']) {
-      assert.deepEqual(chromeStartKommando({ koerer: false, profilMappe, platform: 'darwin' }), { cmd: 'open', args: ['-g', '-a', 'Google Chrome'] });
+      assert.deepEqual(chromeStartKommando({ koerer: false, profilMappe, platform: 'darwin' }), { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome'] });
     }
   });
 
@@ -155,7 +156,7 @@ describe('maaskeStartChrome: the wiring', () => {
       assert.deepEqual([r.startet, r.grund], [true, 'startet']);
       assert.equal(spawn.kald.length, 1);
       assert.deepEqual(spawn.kald[0], {
-        cmd: 'open',
+        cmd: '/usr/bin/open',
         args: ['-g', '-a', 'Google Chrome', '--args', '--profile-directory=Profile 1'],
         opts: { stdio: 'ignore', detached: true },
       });
@@ -218,9 +219,12 @@ describe('maaskeStartChrome: the wiring', () => {
 
   test('ps cannot be read: Chrome might be running, so nothing is started', () => {
     const spawn = falskSpawn();
-    const r = maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1' }, platform: 'darwin', psUd: () => { throw new Error('ps not found'); }, spawn, nu: 1000, tilstand: ny() });
+    const linjer = [];
+    const r = maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1' }, platform: 'darwin', psUd: () => { throw new Error('ps not found'); }, spawn, nu: 1000, tilstand: ny(), logg: (m) => linjer.push(m) });
     assert.deepEqual([r.startet, r.grund], [false, 'ps-fejlede']);
     assert.equal(spawn.kald.length, 0);
+    assert.equal(linjer.length, 1, 'one line on stderr: a silent failure looks like a setting that does nothing');
+    assert.match(linjer[0], /process list \(ps\)/);
   });
 
   test('spawn throws: the call is not lost (it answers as before), and the attempt counts', () => {
@@ -229,6 +233,27 @@ describe('maaskeStartChrome: the wiring', () => {
     const r = maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1' }, platform: 'darwin', psUd: taelPs(ANDET), spawn, nu: 1000, tilstand });
     assert.deepEqual([r.startet, r.grund], [false, 'spawn-fejlede']);
     assert.equal(maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1' }, platform: 'darwin', psUd: taelPs(ANDET), spawn, nu: 2000, tilstand }).grund, 'for-nylig');
+  });
+
+  test('spaces around the profile folder in the environment are trimmed: "  Profile 1 " opens Profile 1, not a new folder', () => {
+    const spawn = falskSpawn();
+    maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1', BROWSER_MCP_CHROME_PROFILE_DIR: '  Profile 1 ' }, platform: 'darwin', psUd: taelPs(ANDET), spawn, nu: 1000, tilstand: ny() });
+    assert.deepEqual(spawn.kald.map((k) => k.args), [['-g', '-a', 'Google Chrome', '--args', '--profile-directory=Profile 1']]);
+    const blank = falskSpawn();
+    maaskeStartChrome({ miljoe: { BROWSER_MCP_START_CHROME: '1', BROWSER_MCP_CHROME_PROFILE_DIR: '   ' }, platform: 'darwin', psUd: taelPs(ANDET), spawn: blank, nu: 1000, tilstand: ny() });
+    assert.deepEqual(blank.kald.map((k) => k.args), [['-g', '-a', 'Google Chrome']], 'only spaces means no folder, not an invalid one');
+  });
+
+  test('the module\'s own state (the server passes none): a second call within a minute is "for-nylig", so a failed start can never loop', async () => {
+    // A fresh copy of the module (?n=) has its own state, so no other test's attempt counts here.
+    const frisk = await import(`../mcp-server/chrome-start.js?n=${Math.random()}`);
+    const spawn = falskSpawn();
+    const alt = { miljoe: { BROWSER_MCP_START_CHROME: '1' }, platform: 'darwin', psUd: taelPs(ANDET), spawn };   // no `tilstand`
+    assert.equal(frisk.maaskeStartChrome({ ...alt, nu: 5000 }).startet, true);
+    const igen = frisk.maaskeStartChrome({ ...alt, nu: 5000 + 8000 });
+    assert.deepEqual([igen.startet, igen.grund], [false, 'for-nylig']);
+    assert.equal(spawn.kald.length, 1);
+    assert.equal(frisk.maaskeStartChrome({ ...alt, nu: 5000 + START_CHROME_VINDUE_MS }).startet, true, 'and after the minute, one more');
   });
 
   test('the start is reported on stderr in one line', () => {
@@ -268,26 +293,102 @@ describe('the error text', () => {
   });
 });
 
+// A REAL server with the setting ON, but with ps and spawn swapped for fakes by a preload (test/hjaelp/falsk-chrome-start.mjs): `ps`
+// returns a fixed text, and `spawn` appends what it was asked to a log file and starts nothing. No Chrome, no `open`, no net.
+async function serverMedFalskChrome({ ps, env = {} }) {
+  const hjem = nytHjem();
+  const psFil = join(hjem, 'ps.txt');
+  const logFil = join(hjem, 'spawn.log');
+  writeFileSync(psFil, ps);
+  writeFileSync(logFil, '');
+  const s = await startServer({ hjem, env: {
+    BROWSER_MCP_START_CHROME: '1', BROWSER_MCP_CHROME_PROFILE_DIR: 'Profile 1',
+    FALSK_PS_FIL: psFil, FALSK_SPAWN_LOG: logFil, NODE_OPTIONS: `--import=${FALSK}`, ...env } });
+  const startede = () => readFileSync(logFil, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  return { s, startede };
+}
+
+describe('a real server with the setting on (fake ps, fake spawn: nothing is started)', { concurrency: 3 }, () => {
+  test('the FIRST call after a new port starts Chrome once (B1), and no later call inside the minute starts it again', { timeout: 240000 }, async () => {
+    const { s, startede } = await serverMedFalskChrome({ ps: ANDET });
+    try {
+      const { foerste } = await s.bind();
+      const f = await foerste;   // the port is new: this call used to end in "Port N was opened ..." without ever reaching the start
+      assert.equal(f.isError, true, f.tekst);
+      assert.match(f.tekst, /was opened \d+ seconds ago, and the extension has not connected yet/, f.tekst);
+      assert.deepEqual(startede(), [{
+        cmd: '/usr/bin/open',
+        args: ['-g', '-a', 'Google Chrome', '--args', '--profile-directory=Profile 1'],
+        opts: { stdio: 'ignore', detached: true },
+      }], 'exactly one start, for the first call');
+      assert.match(s.log(), /Chrome was not running; started it \(profile folder "Profile 1"\)/);
+      const andet = await s.kald('browser_list_tabs');   // the port is older than 10 s now: the ordinary way
+      assert.equal(andet.isError, true, andet.tekst);
+      assert.match(andet.tekst, /Chrome extension not connected after 5 retries/, andet.tekst);
+      assert.ok(!andet.tekst.includes(START_CHROME_TILBUD.trim()), 'the setting is on: no line about it');
+      assert.equal(startede().length, 1, 'still one start: at most one a minute for this server process');
+    } finally { await s.stop(); }
+  });
+
+  test('Chrome\'s own process is in the list: the first call starts nothing', { timeout: 240000 }, async () => {
+    const { s, startede } = await serverMedFalskChrome({ ps: GUSTAV + HELPER });
+    try {
+      const { foerste } = await s.bind();
+      const f = await foerste;
+      assert.match(f.tekst, /was opened \d+ seconds ago, and the extension has not connected yet/, f.tekst);
+      assert.deepEqual(startede(), [], 'a new window is never opened in a Chrome that runs');
+      assert.doesNotMatch(s.log(), /started it/);
+    } finally { await s.stop(); }
+  });
+
+  test('BROWSER_MCP_PROFILE is set and no profile matches: profile-not-connected, and nothing is started', { timeout: 240000 }, async () => {
+    const { s, startede } = await serverMedFalskChrome({ ps: ANDET, env: { BROWSER_MCP_PROFILE: 'work' } });
+    try {
+      const { foerste } = await s.bind();
+      const f = await foerste;
+      assert.equal(f.json?.error, 'profile-not-connected', f.tekst);
+      assert.deepEqual(startede(), [], 'a profile answer never starts Chrome');
+    } finally { await s.stop(); }
+  });
+});
+
 describe('the source: the wiring is where the error is built, and starts nothing else', () => {
   const kilder = () => ({ index: laes('mcp-server/index.js'), chromeStart: laes('mcp-server/chrome-start.js') });
 
-  test('index.js calls maaskeStartChrome once, right before the not-connected error, and re-enters the retries when it started Chrome', () => {
+  test('index.js calls maaskeStartChrome in ONE place (a helper), with no state of its own passed in; the helper is used at the two places a "not connected" answer is built', () => {
     const { index } = kilder();
     assert.equal(index.split('maaskeStartChrome(').length - 1, 1, 'one call site');
+    const hjaelper = index.slice(index.indexOf('function forsoegChromeStart() {'), index.indexOf('// 9.3: every process, one line each'));
+    assert.ok(hjaelper.includes('maaskeStartChrome('), 'the call is inside the helper');
+    assert.match(hjaelper, /miljoe: process\.env, platform: process\.platform, psUd: laesProcesliste, spawn, nu: Date\.now\(\)/);
+    assert.doesNotMatch(hjaelper, /tilstand/, 'the state of the minute is the module\'s own; a caller that passed its own would reset it');
+    assert.equal(index.split('forsoegChromeStart()').length - 1, 3, 'the declaration and exactly two uses');
+  });
+
+  test('the generic answer: the start sits after the bind-error and all-ports-taken answers, right before the error, and re-enters the retries', () => {
+    const { index } = kilder();
     const fra = index.indexOf('if (bane.alleePorteOptaget) {');
     const til = index.indexOf("'Chrome extension not connected after 5 retries.\\n'");
     assert.ok(fra > -1 && til > fra, 'the block is found');
     const blok = index.slice(fra, til);
-    assert.ok(blok.includes('maaskeStartChrome('), 'the call sits after the bind-error and all-ports-taken answers, right before the error');
-    assert.match(blok, /miljoe: process\.env, platform: process\.platform, psUd: laesProcesliste, spawn, nu: Date\.now\(\)/);
-    assert.match(blok, /\.startet\) \{\s*return sendTilBane\(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode\);\s*\}/,
+    assert.match(blok, /if \(forsoegChromeStart\(\)\) \{\s*return sendTilBane\(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode\);\s*\}/,
       'the existing 5 retries are used again (the extra round), with the same call');
-    assert.equal(index.indexOf('maaskeStartChrome(') > index.indexOf('async function sendTilBane('), true);
+    assert.ok(index.indexOf('if (forsoegChromeStart()) {') > index.indexOf('async function sendTilBane('));
   });
 
-  test('profile-not-connected and the other answers before it are untouched: no start in front of them', () => {
+  test('B1: the first call after a new port (the "Port N was opened" way) also tries the start, before the extra round, and only when the answer would be a general one', () => {
     const { index } = kilder();
-    const til = index.indexOf('maaskeStartChrome(');
+    const fra = index.indexOf('if (doerAabnetNu && !_ekstraRunde) {');
+    const til = index.indexOf('// Budgettet er brugt.');
+    assert.ok(fra > -1 && til > fra, 'the block is found');
+    const blok = index.slice(fra, til);
+    assert.match(blok, /if \(!valg\.mistet && !valg\.vaelger && !afvistNu && !bane\.bindFejl && !bane\.alleePorteOptaget\) forsoegChromeStart\(\);\s*return sendTilBane\(bane, method, params, timeoutMs, 5, true, doerAabnetNu/);
+    assert.ok(index.indexOf("`Port ${bane.activePort} was opened") > til, 'the "Port N was opened" answer comes after the extra round');
+  });
+
+  test('profile-not-connected and the other answers are built before the generic start, and none of them starts anything', () => {
+    const { index } = kilder();
+    const til = index.indexOf('if (forsoegChromeStart()) {');
     for (const kode of ['throw mistetFejl(bane)', 'throw ingenProfilFejl(bane)', "error: 'extension-refused'", 'has not connected yet', 'could not open a port', 'All ports ${BASE_PORT}']) {
       const k = index.indexOf(kode);
       assert.ok(k > -1 && k < til, `${kode} comes before the start`);

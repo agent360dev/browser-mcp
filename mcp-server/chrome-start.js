@@ -50,9 +50,9 @@ export function chromeStartKommando({ koerer, profilMappe, platform } = {}) {
   if (koerer) return null;                  // never a new window in a Chrome that is running
   if (platform !== 'darwin') return null;   // Windows and Linux are not measured
   const udenMappe = profilMappe === undefined || profilMappe === null || profilMappe === '';
-  if (udenMappe) return { cmd: 'open', args: ['-g', '-a', 'Google Chrome'] };   // Chrome opens its last used profile
+  if (udenMappe) return { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome'] };   // Chrome opens its last used profile
   if (!mappeGyldig(profilMappe)) return null;
-  return { cmd: 'open', args: ['-g', '-a', 'Google Chrome', '--args', `--profile-directory=${profilMappe}`] };
+  return { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome', '--args', `--profile-directory=${profilMappe}`] };
 }
 
 export const START_CHROME_VINDUE_MS = 60_000;
@@ -96,7 +96,9 @@ export function maaskeStartChrome({ miljoe, platform, psUd, spawn, nu, tilstand 
   try {
     koerer = chromeKoerer(psUd());
   } catch {
-    return { startet: false, grund: 'ps-fejlede' };   // cannot tell whether Chrome runs: start nothing
+    // Cannot tell whether Chrome runs: start nothing, and say so (a silent failure looks like "the setting does nothing").
+    logg('Could not read the process list (ps), so it is not known whether Chrome is running; Chrome was not started.');
+    return { startet: false, grund: 'ps-fejlede' };
   }
   if (koerer) return { startet: false, grund: 'koerer' };
   const profilMappe = String(miljoe.BROWSER_MCP_CHROME_PROFILE_DIR || '').trim();
