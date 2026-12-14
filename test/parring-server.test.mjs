@@ -387,7 +387,8 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
     for (const r of svar) {
       assert.equal(r.isError, false, r.tekst);
       assert.equal(r.dele.filter((t) => GAMMEL_NOTE.test(t)).length, 1, 'advarslen staar i hvert svar, én gang');
-      assert.match(r.dele.find((t) => GAMMEL_NOTE.test(t)), /Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates a store install by itself, and an unpacked copy needs the new files and a reload at chrome:\/\/extensions\./);
+      // 1.36.1 (8.3): «virkede», listen fra tools.js og Chrome-sætningen - hele ordlyden holdes i gammel-udvidelse-advarsel.test.mjs.
+      assert.match(r.dele.find((t) => GAMMEL_NOTE.test(t)), /^\n⚠️ Notice, not an error: your Browser MCP extension is older than this server\. This call worked\. Tools that need the newer extension: .*Chrome activates a store update when it restarts; restarting Chrome, or Reload at chrome:\/\/extensions, applies one it has already downloaded\. An unpacked copy needs the new files and a reload at chrome:\/\/extensions\.$/s);
     }
     assert.equal(gammel.kommandoer.length, 4);
     // 2) En forfalsket hilsen med pairing:1: flaget saettes ikke (N3), men den parringsklare forbindelse gaar forud for den gamle.

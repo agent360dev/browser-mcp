@@ -16,7 +16,10 @@ import { test as nodeTest, after } from 'node:test';
 // 1.35 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
 // «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
 // ikke en attrap - modellen skal opfoere sig som serveren.
-import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+import { tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+// 1.36.1 (8.3): advarslen om en gammel udvidelse (medForbindelsesNote) navngiver de vaerktoejer, der kraever en nyere, ud fra TOOLS - den
+// AEGTE liste fra tools.js, som kildeudsnittet ellers ikke ser (importen staar uden for udsnittet).
+import { TOOLS } from '../../mcp-server/tools.js';
 // 1.35 (#188, del 2a): broens blok bruger parringen (gaten i liveConnections, pairing-needed). Modellen faar den AEGTE parring, men med
 // en midlertidig noeglemappe: en proeve maa aldrig laese eller skrive Gustavs egen ~/.browser-mcp/pairing - og et flag, som hans egen
 // parring har sat, ville ellers afvise de gamle falske udvidelser i alle de proever, der ikke handler om parring.
@@ -67,7 +70,7 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, par
     optagelser: optagelser || lavOptagelser({ log: (t) => log.push(`[MCP] ${t}\n`) }),
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
-    tomgangMs, beholdFaner, klientPid, beholdVirker,
+    tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker, TOOLS,
     // 1.36 (fanenavne efter programmet, e7dfa780): broens blok kalder klientOrd(), som laeser mcpServer.getClientVersion().
     // mcpServer oprettes UDEN FOR udsnittet (efter `// ── MCP Server`), saa uden den her kastede hver sendToExtension i modellen
     // «mcpServer is not defined» (94 roede i hele suiten 8/12, f0e). En attrap som process: svarer som en server, hvis klient ikke

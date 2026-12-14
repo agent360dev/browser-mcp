@@ -42,20 +42,22 @@ test('kontakten er slukket som standard og taendes kun af et ja', async () => {
   for (const d of [undefined, null, '', '   ']) {
     assert.equal(beholdFaner(d), false, `"${d}" taendte kontakten - standarden skal vaere slukket`);
   }
-  for (const d of ['1', 'true', 'TRUE', ' yes ', 'Yes']) {
+  for (const d of ['1', 'true', 'TRUE', ' yes ', 'Yes', 'on']) {
     assert.equal(beholdFaner(d), true, `"${d}" taendte ikke kontakten`);
   }
-  for (const d of ['0', 'false', 'NO', ' no ']) {
+  for (const d of ['0', 'false', 'NO', ' no ', 'off']) {
     assert.equal(beholdFaner(d), false, `"${d}" slukkede ikke kontakten`);
   }
-  // En stavefejl maa ALDRIG se ud som taendt - og brugeren skal have det at vide.
-  for (const d of ['ja', 'on', '2', 'keep', 'tru']) {
+  // En vaerdi, der hverken er ja, nej eller et NAVN (1.36.1: et navn taender og binder fanerne til navnet, se keep-tabs-navn.test.mjs),
+  // maa ALDRIG se ud som taendt - og brugeren skal have det at vide. 1.36.1: «on» er nu et ja og «off» et nej; «ja», «keep» og «tru» er
+  // gyldige navne og er flyttet til keep-tabs-navn.test.mjs.
+  for (const d of ['2', 'keep tabs', 'a/b', '-x', 'æøå']) {
     const sagt = [];
     assert.equal(beholdFaner(d, (m) => sagt.push(m)), false, `"${d}" blev laest som et ja`);
     assert.equal(sagt.length, 1, `"${d}" blev kasseret i tavshed`);
     assert.match(sagt[0], /BROWSER_MCP_KEEP_TABS/, 'linjen skal naevne kontakten ved navn');
   }
-  for (const d of [undefined, '', '1', 'true', '0', 'no']) {
+  for (const d of [undefined, '', '1', 'true', '0', 'no', 'on', 'off', 'lmstudio']) {
     const sagt = [];
     beholdFaner(d, (m) => sagt.push(m));
     assert.equal(sagt.length, 0, `"${d}" blev brugt som den var og skal ikke advare`);
@@ -277,7 +279,9 @@ test('#95 review: klientPid falder tilbage til foraelderen, naar processerne ikk
 
 test('#95 review: serveren sender klientens pid, ikke process.ppid', () => {
   assert.match(srv, /const KLIENT_PID = klientPid\(process\.ppid, \(p\) => laesPpid\(p\), \(p\) => laesArgs\(p\)\);/, 'klientens pid beregnes ikke ved start');
-  assert.match(srv, /pid: bane\.medPid \? KLIENT_PID : null/, 'sendelinjen bruger stadig process.ppid - npx giver en ny pid ved hver start');
+  // 1.36.1 (#95): med et navn i BROWSER_MCP_KEEP_TABS er noeglen navnets tal (navnTilNoegle), ellers stadig klientens pid.
+  assert.match(srv, /const SESSION_NOEGLE = BEHOLD_NAVN \? navnTilNoegle\(BEHOLD_NAVN\) : KLIENT_PID;/, 'noeglen vaelges ikke mellem navnet og klientens pid');
+  assert.match(srv, /pid: bane\.medPid \? SESSION_NOEGLE : null/, 'sendelinjen bruger ikke noeglen - npx giver en ny pid ved hver start');
 });
 
 // ── Final review (30/11 11.0x): to parkeringer paa samme port, og sessionen slutter med sin sidste fane ──────────────────

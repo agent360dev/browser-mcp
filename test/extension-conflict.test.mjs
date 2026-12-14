@@ -38,21 +38,24 @@ function udtraek(navn) {
 // 1.35 (#188, del 2a): gaten i liveConnections er parringens. Den udtrukne kilde faar den AEGTE parring, men med en midlertidig
 // noeglemappe (en proeve maa ikke laese Gustavs egen), og den konstant, medForbindelsesNote bruger til de gamle udvidelser.
 import { parringTilProeve } from './hjaelp/parring-sele.mjs';
+// 1.36.1 (8.3): advarslen er en funktion af TOOLS (de vaerktoejer, en aeldre udvidelse ikke kender); den udtrukne kilde faar den AEGTE liste.
+import { TOOLS } from '../mcp-server/tools.js';
 const GAMMEL_ADVARSEL = /const GAMMEL_UDVIDELSE_ADVARSEL = ('[^\n]*');/.exec(kilde)?.[1];
 if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i index.js');
 
 function byg() {
   const parring = parringTilProeve();
-  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'kraeverNyUdvidelse', 'gammelUdvidelseAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.
-  const fabrik = new Function('parring', `
+  const fabrik = new Function('parring', 'TOOLS', `
     // PARRINGSNOEGLE er ogsaa en modul-konstant i index.js, og liveConnections laeser den.
     // Den skal erklaeres her, ellers koerer den udtrukne kilde i en scope der ikke findes
     // i produktionen. null = ingen noegle, som er standarden.
     const PARRINGSNOEGLE = null;
     const GAMMEL_UDVIDELSE_ADVARSEL = ${GAMMEL_ADVARSEL};
+    let kraeverNyUdvidelseListe = null;   // modul-variablen, kraeverNyUdvidelse() husker listen i
     ${src}
     const standardBane = lavBane('default');
     return {
@@ -66,7 +69,7 @@ function byg() {
       },
       nyForbindelse: () => { if (!standardBane.laas) standardBane.laastForbindelse = null; },
     };`);
-  return fabrik(parring);
+  return fabrik(parring, TOOLS);
 }
 
 const AABEN = 1, LUKKET = 3;

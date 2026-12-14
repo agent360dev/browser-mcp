@@ -121,21 +121,54 @@ export function tomgangMs(raa, advar = () => {}) {
  * adopterer den (samme klient-pid).
  *
  *   (ingen/tom)      slukket - en chat der er forbi, skal ikke efterlade faner
- *   1 / true / yes   taendt (ogsaa med store bogstaver og mellemrum omkring)
- *   0 / false / no   slukket, udtrykkeligt
+ *   1 / true / yes / on   taendt (ogsaa med store bogstaver og mellemrum omkring); fanerne bindes til klientens proces-id
+ *   0 / false / no / off  slukket, udtrykkeligt
+ *   et navn          taendt, og fanerne bindes til NAVNET (1.36.1, #95): bogstaver, tal, punktum, bindestreg og understreg, starter med
+ *                    et bogstav, hoejst 64 tegn. Navnet virker ens paa alle styresystemer, ogsaa naar klienten ikke kan findes
  *   alt andet        slukket, med en linje paa stderr - en stavefejl maa ikke se ud som taendt
  *
  * @param raa    vaerdien af BROWSER_MCP_KEEP_TABS (eller undefined)
  * @param advar  injicerbar; kaldes med en engelsk linje til brugeren
  * @returns true naar fanerne skal blive staaende
  */
+const BEHOLD_JA = new Set(['1', 'true', 'yes', 'on']);
+const BEHOLD_NEJ = new Set(['0', 'false', 'no', 'off']);
+const BEHOLD_NAVN = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 export function beholdFaner(raa, advar = () => {}) {
   if (raa === undefined || raa === null || String(raa).trim() === '') return false;
   const t = String(raa).trim().toLowerCase();
-  if (t === '1' || t === 'true' || t === 'yes') return true;
-  if (t === '0' || t === 'false' || t === 'no') return false;
-  advar(`BROWSER_MCP_KEEP_TABS="${String(raa).trim()}" is not a yes/no value. Tabs will be closed when a connection ends. Use 1 to keep them.`);
+  if (BEHOLD_JA.has(t)) return true;
+  if (BEHOLD_NEJ.has(t)) return false;
+  if (BEHOLD_NAVN.test(String(raa).trim())) return true;
+  advar(`BROWSER_MCP_KEEP_TABS="${String(raa).trim()}" is not 1, 0 or a name (a letter first, then letters, digits, dot, dash or underscore; up to 64 characters). Tabs will be closed when a connection ends. Use 1 to keep them, or a name of your choice.`);
   return false;
+}
+
+/**
+ * Navnet i BROWSER_MCP_KEEP_TABS, hvis vaerdien er et navn (og ikke et ja/nej). Smaa bogstaver, saa «LMStudio» og «lmstudio» er ét navn.
+ * @returns navnet, eller null
+ */
+export function beholdNavn(raa) {
+  if (raa === undefined || raa === null) return null;
+  const t = String(raa).trim();
+  if (BEHOLD_JA.has(t.toLowerCase()) || BEHOLD_NEJ.has(t.toLowerCase())) return null;
+  return BEHOLD_NAVN.test(t) ? t.toLowerCase() : null;
+}
+
+/**
+ * Noeglen, et navn bliver til i stedet for klientens proces-id (1.36.1, #95). Udvidelsen bruger pid'en som et tal, den kun sammenligner
+ * (extension/background.js: getSession, adoptOrphanedSession, parkerBeholdtVedFremmed, husketPlads) - den slaar aldrig en proces op. Et
+ * navn bliver derfor et fast NEGATIVT heltal (FNV-1a af navnet): samme navn giver samme tal ved hver start, paa alle styresystemer, og
+ * et rigtigt proces-id er aldrig negativt, saa et navn aldrig rammer en anden klient.
+ * @returns et heltal under 0
+ */
+export function navnTilNoegle(navn) {
+  let h = 0x811c9dc5;
+  for (const b of Buffer.from(`browser-mcp-keep-tabs:${String(navn).toLowerCase()}`, 'utf8')) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return -((h % 2147483647) + 1);
 }
 
 /**
@@ -177,14 +210,18 @@ export function klientPid(start, laesPpid, laesArgs) {
  * FRA for denne server, og det siges. `npm_command` alene beviser intet - den arves af en klient, der selv blev startet
  * med npx og starter serveren med node direkte - derfor kun naar processerne IKKE kan laeses.
  *
+ * @param navn  navnet i BROWSER_MCP_KEEP_TABS (beholdNavn), eller null naar vaerdien er et ja
  * @returns { virker, advarsel } - advarsel er en engelsk linje til stderr eller null
  */
-export function beholdVirker(behold, npmCommand, kanLaeseProcesser) {
+export function beholdVirker(behold, npmCommand, kanLaeseProcesser, navn = null) {
   if (!behold) return { virker: false, advarsel: null };
+  // 1.36.1 (#95): med et navn skal klienten ikke findes - navnet er noeglen. Virker ens overalt, ogsaa gennem npx paa Windows.
+  if (navn) return { virker: true, advarsel: null };
   if (npmCommand === 'exec' && !kanLaeseProcesser) {
     return { virker: false, advarsel: 'BROWSER_MCP_KEEP_TABS is off for this server: it was started through npx on a system ' +
-      'where the client cannot be found, so kept tabs could never be picked up again. Start the server with node directly ' +
-      'to keep tabs across replies.' };
+      'where the client cannot be found, so kept tabs could never be picked up again. Set BROWSER_MCP_KEEP_TABS to a name of your ' +
+      'choice (for example lmstudio) instead of 1: tabs are then kept under that name on every system. Or start the server with ' +
+      'node directly.' };
   }
   return { virker: true, advarsel: null };
 }

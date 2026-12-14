@@ -59,7 +59,7 @@ const hilst = (m, antal) => venteTil(() => m.k('liveConnections(standardBane).fi
 
 // 1.35 (#188, del 2a): en gammel udvidelse (en falsk, der hilser uden `pairing`) faar sin egen advarsel i HVERT svar. Proeverne her
 // handler om valget af installation, ikke om parringen: de ser noterne uden den.
-const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/older than this server and cannot pair yet/.test(c.text));
+const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/Notice, not an error: your Browser MCP extension is older than this server/.test(c.text));
 
 test('BROWSER_MCP_PROFILE ugyldig: profile-invalid, sent:false - intet sendes, heller ikke til en forbundet udvidelse', async () => {
   for (const vaerdi of ['har mellemrum', 'x'.repeat(33), 'æøå', 'a/b']) {

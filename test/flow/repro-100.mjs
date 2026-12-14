@@ -83,7 +83,8 @@ for (const [variant, nr] of runder) {
   if (variant === 'B' && (!skift || skift.fejl || skift.data?.ok === false || skift.data?.error)) trinfejl.push('switch_tab');
   // Klikket kan svare ok:false, fordi confirm holder siden. Kun den konkrete dialogmelding er forventet.
   const forventetDialog = klik.data?.ok === false && klik.data?.maybe_landed === true && klik.data?.dialog_open?.type === 'confirm';
-  const klikFrist = klik.fejl && klik.tekst === 'Error: Command timed out after 30000ms: click';
+  // 1.36.1 (7.7a): the timeout answer carries error "timeout" and a note that starts with the old sentence.
+  const klikFrist = klik.fejl && /Command timed out after 30000ms: click/.test(klik.tekst);
   if (!klikFrist && (klik.fejl || klik.data?.error || !(klik.data?.ok === true || forventetDialog))) trinfejl.push('click');
   if (dlg.fejl || dlg.data?.error || dlg.data?.ok !== true || dlg.data?.dialog_type !== 'confirm') trinfejl.push('handle_dialog');
   const besvaret = titel === 'RESULT false';
