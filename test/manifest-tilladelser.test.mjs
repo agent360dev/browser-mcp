@@ -20,7 +20,9 @@ test('manifestet beder ikke om activeTab, og den korte beskrivelse lover kun det
   assert.doesNotMatch(m.description, /asks you/, 'det er agenten der kan spoerge - ikke et loefte');
   assert.match(m.description, /can ask you/);
   assert.doesNotMatch(m.description, /any client/, 'kun MCP-klienter der kan koere en lokal server');
-  assert.match(m.description, /MCP client/);
+  assert.match(m.description, /Needs a local MCP server\./, 'siger at der skal en lokal server til');
+  // Plan-del 5.6 (Q6b, Godkend 13/12 19.43): butiksteksten i 1.36, ordret.
+  assert.equal(m.description, 'Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code or a decision. Needs a local MCP server.');
 });
 
 test('ingen side, README eller sidekilde naevner activeTab som tilladelse', async () => {

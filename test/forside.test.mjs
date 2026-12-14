@@ -270,7 +270,7 @@ test('manifestets korte beskrivelse siger «the Chrome you\'re signed into», ik
   for (const f of ['extension/manifest.json', 'mcp-server/extension/manifest.json']) {
     const d = JSON.parse(readFileSync(join(rod, f), 'utf8')).description;
     assert.ok(d.length <= 132, `${f}: ${d.length} tegn - Chrome Web Store tillader 132`);
-    assert.match(d, /the Chrome you're signed into/, `${f}: siger ikke at det er brugerens Chrome`);
+    assert.match(d, /(?:the Chrome you're signed into|your signed-in Chrome)/, `${f}: siger ikke at det er brugerens Chrome`);
     assert.doesNotMatch(d, /the tab you were already signed into|carries on in the tab/, `${f}: kan laeses som brugerens egen fane`);
   }
   // R62 (Opus): npm-beskrivelsen og to sider havde stadig samme formulering.
