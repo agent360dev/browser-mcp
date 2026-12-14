@@ -27,14 +27,10 @@ const { TOOLS } = await import(pathToFileURL(join(mcpDir, 'tools.js')).href);
 // readOnlyHint: true, destructiveHint: false - the tool only observes.
 const READ_ONLY = {
   browser_get_page_content: 'reads the page text or HTML through a script; nothing is changed',
-  browser_screenshot: 'reads the pixels of the tab; with `path` it also saves a PNG inside the working directory and never replaces a file unless overwrite is true',
   browser_wait: 'polls the page for a selector or a text; it sends no input',
   browser_wait_for_network: 'listens for a response on the tab; it sends no request',
   browser_network: 'an observer: start, read and stop only control the capture of what the page already requests; the page is untouched',
   browser_list_tabs: 'lists the tabs the session owns',
-  browser_get_cookies: 'reads cookies (only for sites the session has open); it sets none',
-  browser_get_local_storage: 'reads localStorage; it writes none',
-  browser_console_logs: 'returns recent console messages; the one thing it adds is a passive interceptor that only collects them',
   browser_list_frames: 'lists the frames of the page',
   browser_about: 'answers from the server alone: info, links and the connected installations; no browser involved',
 };
@@ -51,11 +47,15 @@ const VIEW_ONLY = {
   browser_switch_tab: 'makes another of the session\'s tabs the active one',
   browser_set_group_label: 'renames and recolours the session\'s tab group; an empty label puts the default back',
   browser_provide_feedback: 'checks the install and appends one line to ~/.browser-mcp/feedback.jsonl on this machine; it uploads nothing',
+  browser_get_cookies: 'hands the raw session cookies of a site the session has open (its logins) to the agent, so the client must be able to ask first; it sets none and writes nothing',
+  browser_get_local_storage: 'hands the raw localStorage of the page (often tokens) to the agent, so the client must be able to ask first; it writes none',
+  browser_console_logs: 'on its first call it replaces the page\'s own console.log, warn, error and info with collectors, so it changes the page and is not read-only; it writes no page data or file',
 };
 
 // readOnlyHint: false, destructiveHint: true - can change or send something.
 const ACTS = {
   browser_navigate: 'loads another address in the tab; unsaved work on the page can be lost',
+  browser_screenshot: 'with `path` it writes a PNG inside the working directory, and replaces an existing file when overwrite is true; the picture itself only reads',
   browser_execute_script: 'runs any JavaScript in the page',
   browser_double_click: 'clicks twice on an element; the page decides what that does',
   browser_right_click: 'right-clicks an element; the page decides what that does',
@@ -124,6 +124,25 @@ test('each tool carries the hints its list says', () => {
     assert.ok(forventet, `${t.name}: in no list`);
     assert.equal(t.annotations?.readOnlyHint, forventet.readOnlyHint, `${t.name}: readOnlyHint (${REASONS[t.name]})`);
     assert.equal(t.annotations?.destructiveHint, forventet.destructiveHint, `${t.name}: destructiveHint (${REASONS[t.name]})`);
+  }
+});
+
+// Codex's review of 7.7b (fund/6-1361-gennemgang-codex.md) did not approve these four: a screenshot with `path` writes a file,
+// console_logs swaps the page's console functions, and get_cookies and get_local_storage hand out sessions and tokens - a client
+// must be able to ask before each. If one of them turns read-only again, this test names it.
+test('screenshot, console_logs, get_cookies and get_local_storage are never read-only', () => {
+  const vent = {
+    browser_screenshot: { readOnlyHint: false, destructiveHint: true },
+    browser_console_logs: { readOnlyHint: false, destructiveHint: false },
+    browser_get_cookies: { readOnlyHint: false, destructiveHint: false },
+    browser_get_local_storage: { readOnlyHint: false, destructiveHint: false },
+  };
+  for (const [navn, hint] of Object.entries(vent)) {
+    const t = TOOLS.find((x) => x.name === navn);
+    assert.ok(t, `${navn} is not a tool any more`);
+    assert.equal(t.annotations?.readOnlyHint, false, `${navn} is read-only again`);
+    assert.deepEqual(t.annotations, hint, `${navn}: the hints are not the reviewed ones`);
+    assert.ok(!Object.keys(READ_ONLY).includes(navn), `${navn} stands on the read-only list`);
   }
 });
 
