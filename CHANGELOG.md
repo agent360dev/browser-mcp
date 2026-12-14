@@ -136,6 +136,8 @@ already ended answers the same final result again, not an error: `not-recording`
 that repeats a secret-named field", which read as "the same value anywhere else in the body": it says "a value given for a
 secret-named field (`{"field":"password","value":...}`)", in the tool description and in the note that comes with `read`.
 
+A read call while the session's active tab is a chrome:// page no longer opens a new tab, which at the 20-tab limit could close the session's oldest tab. It answers with the session's tabs instead.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
