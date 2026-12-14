@@ -309,7 +309,7 @@ function forbindelsesAdvarsel(bane = standardBane) {
     'this server cannot tell which profile that is. To drive a chosen profile, keep the extension enabled in that profile only.';
 }
 
-const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates a store install by itself, and an unpacked copy needs the new files and a reload at chrome://extensions.';
+const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet. Chrome activates a store update when it restarts; restarting Chrome, or Reload at chrome://extensions, applies one it has already downloaded. An unpacked copy needs the new files and a reload at chrome://extensions.';
 // Det agenten ser: stderr naar ingen agent. Advarslen lægges i det naeste vaerktoejssvar, én gang pr. aendring.
 function medForbindelsesNote(svar, bane = standardBane) {
   // 1.31 (S3): her stod en note om at kommandoerne «nu gaar til en anden» forbindelse - sagt EFTER at kommandoen var koert

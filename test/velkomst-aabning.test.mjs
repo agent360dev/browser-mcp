@@ -1,6 +1,7 @@
 /**
- * Stoetter-trappen, velkomstsiden: den aabnes EN gang ved installation (chrome.runtime.onInstalled, reason «install») og fra popuppen
- * («See what's new»), aldrig ellers. Planen: STOETTER-TRAPPEN-BMCP-PLAN.md, afsnittet «Fuldskaermssiden». Proeverne koerer den AEGTE background.js i selen.
+ * Stoetter-trappen, velkomstsiden: den aabnes EN gang ved installation (chrome.runtime.onInstalled, reason «install»), aldrig ellers.
+ * Planen: STOETTER-TRAPPEN-BMCP-PLAN.md, afsnittet «Fuldskaermssiden». Proeverne koerer den AEGTE background.js i selen.
+ * (Popuppens «See what's new» peger siden 1.36 paa udgivelsessiden paa GitHub, ikke paa velkomstsiden; se smaa-rettelser-136-r5.test.mjs.)
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,14 +52,14 @@ test('en fane, der ikke kan aabnes, vaelter ikke installationen: broen er bygget
   assert.equal(u.optager.antal('tabs.create'), 1, 'der blev proevet praecis én gang, ikke i en lokke');
 });
 
-test('velkomstsiden staar kun to steder i udvidelsen: installationsgrenen og popuppens link, og popup.js aabner den ikke selv', () => {
+test('velkomstsiden staar kun ét sted i udvidelsen: installationsgrenen; popup.js aabner den ikke, og popuppens «See what\'s new» peger paa udgivelsessiden', () => {
   const bg = laes('extension/background.js');
   assert.equal((bg.match(/browsermcp\.dev\/welcome/g) || []).length, 1, 'adressen staar ikke paa praecis ét sted i background.js');
   assert.equal((bg.match(/VELKOMST_SIDE/g) || []).length, 2, 'konstanten bruges et andet sted end installationsgrenen');
   const grene = bg.slice(bg.indexOf('chrome.runtime.onInstalled.addListener'), bg.indexOf('\n});', bg.indexOf('chrome.runtime.onInstalled.addListener')));
   const inst = grene.indexOf("reason === 'install'");
   assert.ok(inst > -1 && grene.indexOf('VELKOMST_SIDE') > inst && grene.indexOf('VELKOMST_SIDE') < grene.indexOf('return;', inst), 'faneoprettelsen staar uden for installationsgrenen');
-  assert.doesNotMatch(laes('extension/popup.js'), /welcome/, 'popup.js aabner selv velkomstsiden - den maa kun naas fra linket, brugeren klikker paa');
-  assert.match(laes('extension/popup.html'), /<a href="https:\/\/browsermcp\.dev\/welcome\/"[^>]*>See what's new<\/a>/);
-  assert.equal((laes('extension/popup.html').match(/browsermcp\.dev\/welcome/g) || []).length, 1);
+  assert.doesNotMatch(laes('extension/popup.js'), /welcome/, 'popup.js aabner selv velkomstsiden');
+  assert.match(laes('extension/popup.html'), /<a href="https:\/\/github\.com\/agent360dev\/browser-mcp\/releases"[^>]*>See what's new<\/a>/);
+  assert.equal((laes('extension/popup.html').match(/browsermcp\.dev\/welcome/g) || []).length, 0);
 });
