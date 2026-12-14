@@ -233,18 +233,26 @@ export function normaliserKode(tekst) {
 //
 //  - The session key is AES-256-GCM (the only authenticated cipher WebCrypto has), derived from the same K as the handshake key
 //    but with its own HKDF info string, so the two keys are unrelated. It is not extractable.
-//  - Every value gets its own random 96-bit nonce, generated in here. A caller cannot pass a nonce, so a nonce cannot be reused
-//    on purpose or by mistake.
+//  - Every value gets its own random 96-bit nonce, generated in here; a caller cannot pass one. Random nonces make a repeat very
+//    unlikely, not impossible (NIST SP 800-38D 8.3 caps random-nonce use at 2^32 calls per key). Nothing in here counts or limits
+//    the number of SEALS, across connections or directions: that stays a limit of how the session key is used (one key object per
+//    connection, a handful of human-approved values), not something this module enforces.
 //  - Additional authenticated data = label, protocol version, the SENDER's role and a caller-chosen binding (the request id, see
-//    design A6). A sealed value therefore cannot be replayed under another request, nor reflected back to its own sender.
+//    design A6). A sealed value therefore cannot be replayed under another request. The role is only checked against what the
+//    RECEIVER passes in: the receiver must choose the expected sender role itself (the server opens with the extension's role, the
+//    extension with the server's), never take it from the message. The role in the authenticated data does not replace that choice.
+//  - Strings (the value, the binding) must be well-formed Unicode: a lone surrogate would be silently turned into U+FFFD by the
+//    UTF-8 encoder, so it is refused instead. A byte array is taken as it is.
 //  - Opening is strict: the envelope must have exactly the expected fields, the right label and version, a 12-byte nonce and a
-//    ciphertext of a sane length. Anything else throws a fixed message that never contains the value. A failed open returns
-//    nothing and records nothing.
+//    ciphertext of a sane length. Every field is read ONCE, up front, and only those local copies are used from then on (checking,
+//    decrypting, recording), so an envelope object that changes while the decryption is waiting cannot change what is recorded.
+//    Anything else throws a fixed message that never contains the value. A failed open returns nothing and records nothing.
 //  - An envelope opens at most once per session key object (a replayed envelope throws). That state lives as long as the key
-//    object, so a caller derives the session key ONCE per connection and keeps it; it must not re-derive it per call.
-//    The key must come from afledSessionsnoegle in this realm: a key from anywhere else is refused.
+//    object, so a caller derives the session key ONCE per connection and keeps it; it must not re-derive it per call. Re-deriving
+//    from the same K gives the same key material, so it is not a key rotation. The limit of 1024 counts OPENINGS (the size of the
+//    replay record), not seals. The key must come from afledSessionsnoegle in this realm: a key from anywhere else is refused.
 
-/** The sender's role is part of what is authenticated: the extension never accepts its own envelope back, nor the server its own. */
+/** The sender's role is part of what is authenticated. The receiver passes the sender role it expects; it never reads it from the message. */
 export const ROLLE_VAERDI_UDVIDELSE = 'value-extension';
 export const ROLLE_VAERDI_SERVER = 'value-server';
 const VAERDI_ROLLER = new Set([ROLLE_VAERDI_UDVIDELSE, ROLLE_VAERDI_SERVER]);
@@ -275,22 +283,30 @@ function aabnedeNonces(noegle) {
   return set;
 }
 
+// A lone UTF-16 surrogate (not part of a pair). TextEncoder turns it into U+FFFD without an error, which would change the value
+// or the binding silently. Written out here, instead of String.prototype.isWellFormed, so one code path runs in every runtime
+// the module is loaded in (server and extension) and the test exercises exactly that path.
+const LOES_SURROGAT = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 function vaerdiAad(rolle, bindelse) {
   if (!VAERDI_ROLLER.has(rolle)) throw new Error('unknown value role');
   if (typeof bindelse !== 'string' || bindelse.length < 1 || bindelse.length > BINDELSE_MAKS_TEGN) {
     throw new Error('the binding must be 1 to 128 characters');
   }
+  if (LOES_SURROGAT.test(bindelse)) throw new Error('the binding is not well-formed Unicode text');
   return kod(MAERKE_SESSION, 'v' + PROTOKOL_VERSION, rolle, bindelse);
 }
 
 /**
  * Seals a value for the paired party. `rolle` is the SENDER's role (ROLLE_VAERDI_UDVIDELSE or ROLLE_VAERDI_SERVER), `bindelse` the
- * request the value belongs to, `vaerdi` a string or a byte array of 1 to 2048 bytes (an empty value is refused).
+ * request the value belongs to, `vaerdi` a string or a byte array of 1 to 2048 bytes (an empty value is refused). A string must be
+ * well-formed Unicode (a lone surrogate is refused, never replaced). The nonce is random and made in here; seals are not counted.
  * Returns a plain object of strings, safe to put in a JSON message: { v, mk, n, c }.
  */
 export async function krypterVaerdi(sessNoegle, rolle, bindelse, vaerdi) {
   aabnedeNonces(sessNoegle);
   const aad = vaerdiAad(rolle, bindelse);
+  if (typeof vaerdi === 'string' && LOES_SURROGAT.test(vaerdi)) throw new Error('the value is not well-formed Unicode text');
   const klar = typeof vaerdi === 'string' ? tekstTilBytes(vaerdi) : vaerdi;
   if (!(klar instanceof Uint8Array)) throw new Error('the value must be a string or a byte array');
   if (klar.length < 1 || klar.length > VAERDI_MAKS_BYTES) throw new Error('the value must be 1 to 2048 bytes');
@@ -301,9 +317,10 @@ export async function krypterVaerdi(sessNoegle, rolle, bindelse, vaerdi) {
 }
 
 /**
- * Opens a sealed value. `rolle` is the SENDER's role, `bindelse` the request the caller expects the value for. Returns the value as
- * bytes (so the caller can overwrite them with zeros when done); never an empty array. Throws, with a fixed text that does not contain
- * the value, for a wrong key, role, binding, label, version, field, length or byte, and for an envelope that was already opened.
+ * Opens a sealed value. `rolle` is the SENDER's role that the RECEIVER expects (chosen by the caller, never read from the message),
+ * `bindelse` the request the caller expects the value for. Returns the value as bytes (so the caller can overwrite them with zeros
+ * when done); never an empty array. Throws, with a fixed text that does not contain the value, for a wrong key, role, binding,
+ * label, version, field, length or byte, and for an envelope that was already opened.
  */
 export async function dekrypterVaerdi(sessNoegle, rolle, bindelse, kuvert) {
   const set = aabnedeNonces(sessNoegle);
@@ -311,14 +328,17 @@ export async function dekrypterVaerdi(sessNoegle, rolle, bindelse, kuvert) {
   if (!kuvert || typeof kuvert !== 'object' || Array.isArray(kuvert) || Object.keys(kuvert).sort().join(',') !== 'c,mk,n,v') {
     throw new Error('the sealed value is malformed');
   }
-  if (kuvert.v !== PROTOKOL_VERSION) throw new Error('the sealed value has an unsupported version');
-  if (kuvert.mk !== MAERKE_SESSION) throw new Error('the sealed value has the wrong label');
-  const nonce = fraB64u(kuvert.n, VAERDI_NONCE_BYTES);
-  const chiffer = fraB64u(kuvert.c);
+  // Each field is read exactly once. Everything below, including the check and the record after the await, uses only these locals:
+  // a getter, a proxy or a caller that changes `kuvert` while the decryption waits cannot change what was authenticated.
+  const { v, mk, n, c } = kuvert;
+  if (v !== PROTOKOL_VERSION) throw new Error('the sealed value has an unsupported version');
+  if (mk !== MAERKE_SESSION) throw new Error('the sealed value has the wrong label');
+  const nonce = fraB64u(n, VAERDI_NONCE_BYTES);
+  const chiffer = fraB64u(c);
   if (!nonce || !chiffer || chiffer.length < VAERDI_TAG_BYTES + 1 || chiffer.length > VAERDI_MAKS_BYTES + VAERDI_TAG_BYTES) {
     throw new Error('the sealed value has the wrong length');
   }
-  if (set.has(kuvert.n)) throw new Error('the sealed value was already used');
+  if (set.has(n)) throw new Error('the sealed value was already used');
   let klar;
   try {
     klar = new Uint8Array(await kryptering().subtle.decrypt(
@@ -328,8 +348,8 @@ export async function dekrypterVaerdi(sessNoegle, rolle, bindelse, kuvert) {
   // The empty check cannot be reached while the length check above holds (a ciphertext of at least tag + 1 byte opens to at least
   // 1 byte); it stays so that "never an empty result" does not depend on a check far away.
   if (klar.length === 0) throw new Error('the sealed value is empty');
-  if (set.has(kuvert.n)) { klar.fill(0); throw new Error('the sealed value was already used'); }
+  if (set.has(n)) { klar.fill(0); throw new Error('the sealed value was already used'); }
   if (set.size >= MAKS_AABNEDE) { klar.fill(0); throw new Error('this session key has opened too many values; derive a new one'); }
-  set.add(kuvert.n);
+  set.add(n);
   return klar;
 }

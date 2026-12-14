@@ -205,6 +205,62 @@ test('an envelope opens once: a replay is refused, a failed attempt uses nothing
   assert.equal(tekst(await P.dekrypterVaerdi(andenForbindelse, UDV, 'req-r', k4)), 'other-connection');
 });
 
+test('an envelope object that changes while the opening waits cannot be opened twice: the authenticated nonce is the one recorded', async () => {
+  const { K, sess } = await nyNoegle();
+  const falsk = P.tilB64u(P.tilfaeldige(12));
+  // (a) the caller changes the object right after starting the call, while the decryption waits (review finding, review of e3ac5488).
+  const k1 = await P.krypterVaerdi(sess, UDV, 'req-m', 'mutated-during-await');
+  const levende = { ...k1 };
+  const aaben = P.dekrypterVaerdi(sess, UDV, 'req-m', levende);
+  levende.n = falsk;
+  levende.c = falsk;
+  assert.equal(tekst(await aaben), 'mutated-during-await');
+  await assert.rejects(P.dekrypterVaerdi(sess, UDV, 'req-m', { ...k1 }), /already used/, 'the original envelope opened a second time');
+  // The changed nonce was never authenticated, so it is not recorded: a genuine envelope that really carries it still opens.
+  const medFalskNonce = nodeSeal(nodeNoegle(K, SESSION_INFO), aadFor(UDV, 'req-m'), enc('carries-the-other-nonce'), P.fraB64u(falsk, 12));
+  assert.equal(tekst(await P.dekrypterVaerdi(sess, UDV, 'req-m', medFalskNonce)), 'carries-the-other-nonce');
+  // (b) a getter that gives the real nonce the first time and another one afterwards: every field is read once, and the real one is recorded.
+  const k2 = await P.krypterVaerdi(sess, UDV, 'req-m', 'getter-value');
+  const falsk2 = P.tilB64u(P.tilfaeldige(12));
+  const laest = { v: 0, mk: 0, c: 0, n: 0 };
+  const medGetter = {
+    get v() { laest.v++; return k2.v; }, get mk() { laest.mk++; return k2.mk; }, get c() { laest.c++; return k2.c; },
+    get n() { return laest.n++ === 0 ? k2.n : falsk2; },
+  };
+  assert.equal(tekst(await P.dekrypterVaerdi(sess, UDV, 'req-m', medGetter)), 'getter-value');
+  assert.deepEqual(laest, { v: 1, mk: 1, c: 1, n: 1 }, 'a field of the envelope was read more than once');
+  await assert.rejects(P.dekrypterVaerdi(sess, UDV, 'req-m', { ...k2 }), /already used/, 'the original envelope opened a second time');
+  // (c) a failed opening of a changing object records nothing either.
+  const k3 = await P.krypterVaerdi(sess, UDV, 'req-m', 'third-value');
+  const daarlig = { ...k3 };
+  const fejler = P.dekrypterVaerdi(sess, UDV, 'req-wrong-binding', daarlig);
+  daarlig.n = falsk2;
+  await assert.rejects(fejler, /authenticated/);
+  assert.equal(tekst(await P.dekrypterVaerdi(sess, UDV, 'req-m', { ...k3 })), 'third-value');
+});
+
+test('a string with a lone surrogate is refused for the value and for the binding, never changed silently', async () => {
+  const { sess } = await nyNoegle();
+  const hoej = String.fromCharCode(0xD800), lav = String.fromCharCode(0xDC00);
+  const forkerte = [hoej, lav, 'ab' + hoej, hoej + 'ab', 'a' + lav + 'b', lav + hoej, String.fromCharCode(0xD83D) + 'x'];
+  // TextEncoder does not throw for these: it would hand back U+FFFD, a different value (the reason for the check).
+  for (const s of forkerte) assert.notEqual(new TextDecoder().decode(new TextEncoder().encode(s)), s);
+  const ok = await P.krypterVaerdi(sess, UDV, 'req-u', 'fine-value');
+  for (const s of forkerte) {
+    await assert.rejects(P.krypterVaerdi(sess, UDV, 'req-u', s), /the value is not well-formed/);
+    await assert.rejects(P.krypterVaerdi(sess, UDV, s, 'fine-value'), /the binding is not well-formed/);
+    await assert.rejects(P.dekrypterVaerdi(sess, UDV, s, ok), /the binding is not well-formed/);
+  }
+  // Pairs are fine, in the value and in the binding, and come back exactly.
+  const nogle = 'key-\u{1F511}-ÆØÅ';
+  const k = await P.krypterVaerdi(sess, UDV, 'req-\u{1F511}', nogle);
+  assert.equal(tekst(await P.dekrypterVaerdi(sess, UDV, 'req-\u{1F511}', k)), nogle);
+  // A byte array is taken as it is (bytes are not text), and a refusal above used nothing up.
+  const raa = new Uint8Array([0xEF, 0xBF, 0xBD, 0xFF]);
+  assert.deepEqual(await P.dekrypterVaerdi(sess, UDV, 'req-b', await P.krypterVaerdi(sess, UDV, 'req-b', raa)), raa);
+  assert.equal(tekst(await P.dekrypterVaerdi(sess, UDV, 'req-u', ok)), 'fine-value');
+});
+
 test('a session key opens at most 1024 values, then refuses (it never forgets a nonce to make room)', async () => {
   const { sess } = await nyNoegle();
   const alle = [];
