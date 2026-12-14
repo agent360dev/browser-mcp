@@ -122,7 +122,8 @@ From 1.36, an extension that did connect and was refused answers `extension-refu
 **Fix:**
 1. `pkill -f browser-mcp` (kills stale servers; your MCP client restarts a fresh one on the next call)
 2. If calls still fail: open `chrome://extensions` and hit the reload icon on Browser MCP - this restarts the extension's service worker and its reconnect loop
-3. Retry the tool call
+3. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.
+4. Retry the tool call
 
 ## `profile-not-connected`, `profile-ambiguous` or `profile-disconnected` (1.31)
 
