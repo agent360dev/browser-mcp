@@ -107,7 +107,7 @@ test('A4: «Missing something? Make a wish» staar i bunden af popuppen og peger
   assert.match(html, /<a href="https:\/\/github\.com\/agent360dev\/browser-mcp\/issues\/new\?template=wish\.yml"[^>]*>Make a wish<\/a>/);
   assert.ok(existsSync(join(ROD, '.github/ISSUE_TEMPLATE/wish.yml')), 'ønske-skabelonen findes ikke');
   assert.ok(html.indexOf('id="fod"') > html.indexOf('id="clearLog"'), 'linket staar ikke nederst');
-  assert.match(html, /<a href="https:\/\/browsermcp\.dev\/welcome\/"[^>]*>See what's new<\/a>/, '«See what\'s new» peger ikke paa velkomstsiden');
+  assert.match(html, /<a href="https:\/\/github\.com\/agent360dev\/browser-mcp\/releases"[^>]*>See what's new<\/a>/, '«See what\'s new» peger ikke paa udgivelsessiden paa GitHub');
 });
 
 test('hvert id, som popup.js lytter paa eller skifter, findes praecis én gang i popup.html (DOM-attrappen i proeverne kender ikke html\'en)', () => {

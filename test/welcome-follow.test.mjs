@@ -24,6 +24,7 @@ test('welcome leads with the server and provides the setup command', () => {
   const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1];
   assert.ok(main);
   assert.match(main, /One more step: add the server/);
-  assert.ok(main.indexOf('One more step') < main.indexOf('claude mcp add'));
+  assert.match(main, /npx @agent360\/browser-mcp install --skip-extension/);
+  assert.ok(main.indexOf('One more step') < main.indexOf('npx @agent360/browser-mcp install --skip-extension'));
   assert.match(main, /class="copy"/);
 });

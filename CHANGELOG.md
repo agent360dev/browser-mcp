@@ -101,7 +101,7 @@ https://browsermcp.dev/welcome/ once, with nothing added to the address. The pop
 open it: a "Star on GitHub" card once the action log has 25 lines; after the star, a card to follow along by email; and on macOS,
 after "No thanks" on that card and once all 50 lines in the log are newer than that answer, a card about Computer MCP. "Not now"
 hides a card for 30 days, and "Don't ask again" hides all three. The only thing kept is your answer, in `chrome.storage.local`;
-nothing is sent. The popup's footer links to "Make a wish" (a GitHub issue template) and "See what's new" (the welcome page).
+nothing is sent. The popup's footer links to "Make a wish" (a GitHub issue template) and "See what's new" (the releases page on GitHub).
 
 **Email sign-up on browsermcp.dev.** Pages on the site carry a "Follow along" form: an email address and two tick boxes, one
 required and one optional. It is plain HTML, without a script or a cookie, and its "Privacy" link goes to a new section of the
