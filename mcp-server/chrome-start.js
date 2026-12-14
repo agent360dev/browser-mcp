@@ -65,11 +65,13 @@ export function startChromeTilsluttet(miljoe) {
 
 /**
  * The line the "not connected" error carries while the setting is off, so the agent can tell the user it exists.
- * Empty when the setting is on (then the server has already tried, or found Chrome running).
+ * Empty when the setting is on (then the server has already tried, or found Chrome running), and empty off macOS (the setting
+ * does nothing there, so the line would send the user to a switch that does not work).
  */
 export const START_CHROME_TILBUD = 'Browser MCP can start Chrome for you when it is closed: set BROWSER_MCP_START_CHROME=1 ' +
   '(and BROWSER_MCP_CHROME_PROFILE_DIR to the profile folder, e.g. "Profile 1").\n';
-export function startChromeTilbud(miljoe) {
+export function startChromeTilbud(miljoe, platform = process.platform) {
+  if (platform !== 'darwin') return '';
   return startChromeTilsluttet(miljoe) ? '' : START_CHROME_TILBUD;
 }
 

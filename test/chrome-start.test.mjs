@@ -8,7 +8,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer, nytHjem } from './hjaelp/aegte-server.mjs';
@@ -265,16 +265,20 @@ describe('maaskeStartChrome: the wiring', () => {
 });
 
 describe('the error text', () => {
-  test('the line is shown while the setting is off, and not when it is on', () => {
-    assert.equal(startChromeTilbud({}), START_CHROME_TILBUD);
-    assert.equal(startChromeTilbud({ BROWSER_MCP_START_CHROME: '0' }), START_CHROME_TILBUD);
-    assert.equal(startChromeTilbud({ BROWSER_MCP_START_CHROME: '1' }), '');
+  test('the line is shown while the setting is off on macOS, and not when it is on, and never on Linux or Windows (the setting does nothing there)', () => {
+    assert.equal(startChromeTilbud({}, 'darwin'), START_CHROME_TILBUD);
+    assert.equal(startChromeTilbud({ BROWSER_MCP_START_CHROME: '0' }, 'darwin'), START_CHROME_TILBUD);
+    assert.equal(startChromeTilbud({ BROWSER_MCP_START_CHROME: '1' }, 'darwin'), '');
+    for (const platform of ['linux', 'win32', 'freebsd']) {
+      assert.equal(startChromeTilbud({}, platform), '', platform);
+      assert.equal(startChromeTilbud({ BROWSER_MCP_START_CHROME: '0' }, platform), '', platform);
+    }
     assert.equal(START_CHROME_TILBUD,
       'Browser MCP can start Chrome for you when it is closed: set BROWSER_MCP_START_CHROME=1 ' +
       '(and BROWSER_MCP_CHROME_PROFILE_DIR to the profile folder, e.g. "Profile 1").\n');
   });
 
-  test('a real server (setting off) with no extension: the not-connected answer carries the line once, after step 4 and before the link; nothing is started', { timeout: 180000 }, async () => {
+  test('a real server (setting off) with no extension: the not-connected answer carries the line once on macOS (after step 4, before the link) and not elsewhere; nothing is started', { timeout: 180000 }, async () => {
     // The setting is switched off explicitly, so a variable in the shell running this test cannot make the server start a Chrome.
     const s = await startServer({ env: { BROWSER_MCP_START_CHROME: '' } });
     try {
@@ -284,10 +288,14 @@ describe('the error text', () => {
       assert.equal(svar.isError, true, svar.tekst);
       assert.match(svar.tekst, /Chrome extension not connected after 5 retries/, svar.tekst);
       const i = svar.tekst.indexOf(START_CHROME_TILBUD.trim());
-      assert.ok(i > -1, `the line is missing:\n${svar.tekst}`);
-      assert.equal(svar.tekst.split(START_CHROME_TILBUD.trim()).length - 1, 1, 'once');
-      assert.ok(svar.tekst.indexOf('  4. Chrome Web Store says installed') < i, 'after step 4');
-      assert.ok(i < svar.tekst.indexOf('Still stuck: https://browsermcp.dev/docs/troubleshooting/'), 'before the link');
+      if (process.platform === 'darwin') {
+        assert.ok(i > -1, `the line is missing:\n${svar.tekst}`);
+        assert.equal(svar.tekst.split(START_CHROME_TILBUD.trim()).length - 1, 1, 'once');
+        assert.ok(svar.tekst.indexOf('  4. Chrome Web Store says installed') < i, 'after step 4');
+        assert.ok(i < svar.tekst.indexOf('Still stuck: https://browsermcp.dev/docs/troubleshooting/'), 'before the link');
+      } else {
+        assert.equal(i, -1, `the setting does nothing off macOS, so the answer must not offer it:\n${svar.tekst}`);
+      }
       assert.doesNotMatch(s.log(), /started it/, 'nothing was started');
     } finally { await s.stop(); }
   });
@@ -308,7 +316,9 @@ async function serverMedFalskChrome({ ps, env = {} }) {
   return { s, startede };
 }
 
-describe('a real server with the setting on (fake ps, fake spawn: nothing is started)', { concurrency: 3 }, () => {
+// macOS only: off macOS `maaskeStartChrome` never starts anything (the setting does nothing on Linux and Windows), so a start cannot be
+// expected there. The ubuntu CI job runs this file; these three would be red on it.
+describe('a real server with the setting on (fake ps, fake spawn: nothing is started)', { concurrency: 3, skip: process.platform !== 'darwin' }, () => {
   test('the FIRST call after a new port starts Chrome once (B1), and no later call inside the minute starts it again', { timeout: 240000 }, async () => {
     const { s, startede } = await serverMedFalskChrome({ ps: ANDET });
     try {
@@ -399,6 +409,7 @@ describe('the source: the wiring is where the error is built, and starts nothing
     const { index, chromeStart } = kilder();
     assert.match(index, /import \{ execFileSync, execFile, spawn \} from 'child_process';/);
     assert.match(index, /import \{ maaskeStartChrome, startChromeTilbud \} from '\.\/chrome-start\.js';/);
+    assert.match(index, /startChromeTilbud\(process\.env, process\.platform\) \+/, 'the offer line is given the platform');
     assert.match(index, /\['-axo', 'pid=,command='\]/);
     assert.equal(/(^|[^.\w])spawn\(/.test(index), false, 'index.js hands `spawn` over and never calls it');
     assert.equal(/shell\s*:\s*true|\bexec\(|\bexecSync\(/.test(chromeStart), false, 'chrome-start.js never uses a shell');
@@ -424,6 +435,16 @@ describe('the documentation says the same on every surface', () => {
     test(`${sti} names both variables`, () => {
       const t = laes(sti);
       for (const o of ORD) assert.ok(t.includes(o), `${sti} lacks ${o}`);
+    });
+  }
+
+  for (const sti of ['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-troubleshooting.md', 'content/browsermcp-faq.md',
+    'docs/docs/troubleshooting/index.html', 'docs/faq/index.html', 'CHANGELOG.md']) {
+    test(`${sti} says in one sentence that nothing starts while BROWSER_MCP_PROFILE is set (the profile guard)`, () => {
+      const t = laes(sti).replace(/<\/?code[^>]*>/g, '').replace(/`/g, '');
+      // The generated FAQ page carries each answer twice: as text and in its FAQPage JSON-LD.
+      const antal = sti === 'docs/faq/index.html' ? 2 : 1;
+      assert.equal(t.split('It does not start Chrome while BROWSER_MCP_PROFILE is set.').length - 1, antal, sti);
     });
   }
 

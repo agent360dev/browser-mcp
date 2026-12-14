@@ -1565,8 +1565,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // 9.2: the store can list the extension as installed while chrome://extensions does not (user report 11/12; measured
       // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
       '  4. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.\n' +
-      // 9.3: one line, only while the setting is off (chrome-start.js).
-      startChromeTilbud(process.env) +
+      // 9.3: one line, only on macOS and only while the setting is off (chrome-start.js).
+      startChromeTilbud(process.env, process.platform) +
       'Still stuck: https://browsermcp.dev/docs/troubleshooting/'
     );
   }
