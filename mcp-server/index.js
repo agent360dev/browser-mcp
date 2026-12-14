@@ -109,23 +109,37 @@ const BROWSER_MCP_MAPPE_NOTE = 'It is inside ~/.browser-mcp, which holds Browser
   'uploaded, and nothing is saved there.';
 
 // 1.36.1 (K10): a coding agent's working directory is the repo, and the repo holds .env. A page with hidden instructions can ask the
-// agent to upload it, so a file is refused by NAME, whatever else the guard says: .env and .env.*, *.pem, *.key, .npmrc, and anything
-// under a folder called .ssh, .aws or .gnupg. Checked on the path as given AND on the real path (a link called notes.txt -> .env),
+// agent to upload it, so a file is refused by NAME, whatever else the guard says: .env and .env.*, .envrc, *.pem, *.key, *.p12, *.pfx,
+// .npmrc, .netrc, and anything under a folder called .ssh, .aws or .gnupg. Checked on the path as given AND on the real path (a link called notes.txt -> .env),
 // lower case on every system (a name that differs only in case is refused too, which is the safe side).
 const NOEGLE_MAPPER = new Set(['.ssh', '.aws', '.gnupg']);
 function erNoeglefil(sti) {
   const dele = String(sti).split(/[\\/]+/).filter(Boolean).map((d) => d.toLowerCase());
   if (dele.some((d) => NOEGLE_MAPPER.has(d))) return true;
   const navn = dele[dele.length - 1] || '';
-  return navn === '.env' || navn.startsWith('.env.') || navn.endsWith('.pem') || navn.endsWith('.key') || navn === '.npmrc';
+  return navn === '.env' || navn.startsWith('.env.') || navn === '.envrc' || navn === '.npmrc' || navn === '.netrc' ||
+    navn.endsWith('.pem') || navn.endsWith('.key') || navn.endsWith('.p12') || navn.endsWith('.pfx');
 }
-const NOEGLEFIL_NOTE = 'Its name or folder marks it as a key or credentials file (.env, .env.*, *.pem, *.key, .npmrc, or anything under ' +
-  '.ssh, .aws or .gnupg). Those files are never uploaded.';
+const NOEGLEFIL_NOTE = 'Its name or folder marks it as a key or credentials file (.env, .env.*, .envrc, *.pem, *.key, *.p12, *.pfx, .npmrc, ' +
+  '.netrc, or anything under .ssh, .aws or .gnupg). Those files are never uploaded.';
 // 1.36.1 (K9): with a file system root («/», «C:\») as working directory, every absolute path is «inside» it, so the guards below
 // would say yes to everything. A root cannot limit anything: uploads and saved files are refused until the server is started in a folder.
 const erFilsystemRod = (r) => dirname(r) === r;
 const FILSYSTEMROD_NOTE = (rod) => `The working directory is the file system root (${rod}), so it cannot limit which files are used. ` +
   'Start the server in the folder the files belong in (the project folder).';
+
+// 1.36.1 (review of 1bc67db0): the extension puts `count` into JavaScript that it runs in the page (window.__mcpConsoleLogs.slice(-<count>)),
+// so a value that is not a number would be code. The server therefore accepts only a whole number from 1 to 200 and refuses everything
+// else BEFORE anything is sent: 200 is what the page keeps (the interceptor drops the oldest message past 200), and an absent count
+// stays absent, so the extension's own default (50) applies. The answer is fixed text and never repeats the value.
+const CONSOLE_LOGS_MAKS = 200;
+function consoleLogsCountFejl(args) {
+  if (!args || typeof args !== 'object' || !Object.hasOwn(args, 'count') || args.count === undefined) return null;
+  const c = args.count;
+  if (typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= CONSOLE_LOGS_MAKS) return null;
+  return jsonFejl({ ok: false, error: 'invalid-argument', sent: false,
+    note: `count must be a whole number from 1 to ${CONSOLE_LOGS_MAKS} (default 50). Nothing was sent.` });
+}
 
 function skaermStiInde(sti) {
   const rod = resolve(process.cwd());
@@ -346,6 +360,17 @@ function kraeverNyUdvidelse() {
   }
   return kraeverNyUdvidelseListe;
 }
+// «This call worked» is said only about an answer that is neither an error (isError) nor a JSON answer saying ok:false or carrying an
+// error code or text (a click on a missing element answers {ok:false, error} without isError; console_logs answers {logs:[], error}).
+function svarLykkedes(svar) {
+  if (svar.isError === true) return false;
+  for (const del of svar.content || []) {
+    if (!del || del.type !== 'text') continue;
+    let j; try { j = JSON.parse(del.text); } catch { continue; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && (j.ok === false || (j.error !== undefined && j.error !== null && j.error !== false))) return false;
+  }
+  return true;
+}
 function gammelUdvidelseAdvarsel(lykkedes) {
   return GAMMEL_UDVIDELSE_ADVARSEL + (lykkedes ? 'This call worked. ' : '') +
     `Tools that need the newer extension: ${kraeverNyUdvidelse().join(', ')}. They do not work until it is updated. ` +
@@ -364,7 +389,7 @@ function medForbindelsesNote(svar, bane = standardBane) {
   // 1.35 (#188, afsnit 6 raekke 3): en udvidelse uden parring tages imod, men siges i HVERT svar - ikke kun paa stderr, ikke kun én gang.
   // En forbindelse, der lige er aabnet og ikke har hilst, tæller ikke endnu (den kan vaere en ny udvidelse om et oejeblik): erGammel.
   if (liveConnections(bane).some(parring.erGammel)) {
-    svar.content.push({ type: 'text', text: '\n⚠️ ' + gammelUdvidelseAdvarsel(svar.isError !== true) });
+    svar.content.push({ type: 'text', text: '\n⚠️ ' + gammelUdvidelseAdvarsel(svarLykkedes(svar)) });
   }
   const a = forbindelsesAdvarsel(bane);
   if (!a) { bane.sidsteVisteForbindelsesAdvarsel = ''; return svar; }
@@ -2130,6 +2155,9 @@ function stiTjek(name, method, args) {
       }
     }
   }
+
+  // 1.36.1: count of browser_console_logs ends up in page JavaScript (see consoleLogsCountFejl): checked here, before anything is sent.
+  if (name === 'browser_console_logs') { const fejl = consoleLogsCountFejl(args); if (fejl) return fejl; }
 
   // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
   // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.

@@ -45,7 +45,7 @@ if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i i
 
 function byg() {
   const parring = parringTilProeve();
-  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'kraeverNyUdvidelse', 'gammelUdvidelseAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'kraeverNyUdvidelse', 'svarLykkedes', 'gammelUdvidelseAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.

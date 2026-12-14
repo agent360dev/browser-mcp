@@ -24,7 +24,7 @@ const svar = (...content) => ({ result: { content } });
 test('serverens advarsel er den, flowet skiller fra (ordlyden og formen)', () => {
   assert.ok(serverTekst, 'fandt ikke GAMMEL_UDVIDELSE_ADVARSEL i mcp-server/index.js');
   assert.ok(serverTekst.startsWith(GAMMEL_ADVARSEL), `serverens tekst begynder ikke med flowets: ${serverTekst}`);
-  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svar\.isError !== true\) \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
+  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svarLykkedes\(svar\)\) \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
   assert.equal(erGammelAdvarsel(advarsel), true);
 });
 

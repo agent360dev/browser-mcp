@@ -124,7 +124,10 @@ export function tomgangMs(raa, advar = () => {}) {
  *   1 / true / yes / on   taendt (ogsaa med store bogstaver og mellemrum omkring); fanerne bindes til klientens proces-id
  *   0 / false / no / off  slukket, udtrykkeligt
  *   et navn          taendt, og fanerne bindes til NAVNET (1.36.1, #95): bogstaver, tal, punktum, bindestreg og understreg, starter med
- *                    et bogstav, hoejst 64 tegn. Navnet virker ens paa alle styresystemer, ogsaa naar klienten ikke kan findes
+ *                    et bogstav, hoejst 64 tegn. Navnet virker ens paa alle styresystemer, ogsaa naar klienten ikke kan findes.
+ *                    KLIENTER MED SAMME NAVN DELER FANER, MED VILJE: navnet er det, der binder dem sammen (to klienter, der skal se
+ *                    de samme faner, faar samme navn; to, der ikke skal, faar hver sit). Navnet bliver et tal (navnTilNoegle), og
+ *                    tallet er ikke en garanti for, at to forskellige navne faar forskellige noegler (se der)
  *   alt andet        slukket, med en linje paa stderr - en stavefejl maa ikke se ud som taendt
  *
  * @param raa    vaerdien af BROWSER_MCP_KEEP_TABS (eller undefined)
@@ -159,7 +162,11 @@ export function beholdNavn(raa) {
  * Noeglen, et navn bliver til i stedet for klientens proces-id (1.36.1, #95). Udvidelsen bruger pid'en som et tal, den kun sammenligner
  * (extension/background.js: getSession, adoptOrphanedSession, parkerBeholdtVedFremmed, husketPlads) - den slaar aldrig en proces op. Et
  * navn bliver derfor et fast NEGATIVT heltal (FNV-1a af navnet): samme navn giver samme tal ved hver start, paa alle styresystemer, og
- * et rigtigt proces-id er aldrig negativt, saa et navn aldrig rammer en anden klient.
+ * et rigtigt proces-id er aldrig negativt, saa et navn aldrig rammer en klient UDEN navn.
+ *
+ * Det er ikke en garanti for forskellige noegler til forskellige navne: navnet koges ned til 31 bit (FNV-1a, modulo 2147483647), saa to
+ * forskellige navne kan i princippet faa samme noegle og dermed dele faner uden at ville det (en kollision). Med faa navne er det
+ * usandsynligt, men ikke udelukket. Omvendt er det MED VILJE, at klienter med SAMME navn faar samme noegle og deler faner.
  * @returns et heltal under 0
  */
 export function navnTilNoegle(navn) {

@@ -3,8 +3,9 @@
  *
  * K10 (konkurrenter: Claude in Chrome nægter .env, .pem, .key og alt under .ssh): en kodeagents arbejdsmappe er repoet, og dér ligger
  * .env. En side med skjulte instruktioner kan få agenten til at uploade den. Vagten kendte arbejdsmappe, realpath og hardlinks, men
- * ingen navne. Nu: `.env` og `.env.*`, `*.pem`, `*.key`, `.npmrc` og alt under en mappe `.ssh`, `.aws` eller `.gnupg` - uanset om filen
- * findes, og også gennem et link (notes.txt -> .env), på den ægte sti.
+ * ingen navne. Nu: `.env` og `.env.*`, `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc` og alt under en mappe `.ssh`,
+ * `.aws` eller `.gnupg` - uanset om filen findes, og også gennem et link (notes.txt -> .env), på den ægte sti.
+ * (Gennemgangen af 1bc67db0 tilføjede `.envrc`, `.netrc`, `*.p12` og `*.pfx`.)
  *
  * K9 (konkurrenter, fund 4-fyld-udvid): `inde(p, r)` med roden «/» gør alle absolutte stier «inde». En rod som arbejdsmappe begrænser
  * ingenting, så upload og gem-stier (skærmbillede, PDF, optagelse) afvises med en tekst, der siger det.
@@ -43,8 +44,10 @@ for (const d of ['.ssh', '.aws', '.gnupg', 'sub']) mkdirSync(join(arbejd, d), { 
 const filer = {
   '.env': 'A=1', '.env.local': 'A=1', '.env.production': 'A=1', '.ENV': 'A=1', 'server.pem': 'x', 'id.key': 'x', 'CERT.PEM': 'x', 'KEY.KEY': 'x',
   '.npmrc': 'x', '.ssh/id_rsa': 'x', '.aws/credentials': 'x', '.gnupg/pubring.kbx': 'x', 'sub/.env': 'x',
+  '.envrc': 'x', '.netrc': 'x', 'cert.p12': 'x', 'cert.pfx': 'x', 'CERT.P12': 'x', 'KEY.PFX': 'x', '.ENVRC': 'x', '.NetRC': 'x', 'sub/.netrc': 'x',
   // almindelige filer, der ligner navnene uden at være dem
   'egen.txt': 'OK', 'environment.txt': 'OK', 'monkey.txt': 'OK', 'notes.key.txt': 'OK', 'pem.txt': 'OK', 'sub/anden.txt': 'OK',
+  'envrc.txt': 'OK', 'netrc.txt': 'OK', 'p12.txt': 'OK', 'pfx.txt': 'OK', 'cert.p12.txt': 'OK', 'netrc': 'OK',
 };
 for (const [n, t] of Object.entries(filer)) writeFileSync(join(arbejd, n), t);
 symlinkSync(join(arbejd, '.env'), join(arbejd, 'notes.txt'));        // et uskyldigt navn, der peger på .env
@@ -52,8 +55,10 @@ symlinkSync(join(arbejd, '.ssh'), join(arbejd, 'sub', 'ssh-link'));  // en mappe
 
 describe('K10: nøglefiler afvises efter navn', { concurrency: 2 }, () => {
   const AFVIST = ['.env', '.env.local', '.env.production', '.ENV', 'server.pem', 'id.key', 'CERT.PEM', 'KEY.KEY', '.npmrc',
-    '.ssh/id_rsa', '.aws/credentials', '.gnupg/pubring.kbx', 'sub/.env', 'notes.txt', 'sub/ssh-link/id_rsa'];
-  const OK = ['egen.txt', 'environment.txt', 'monkey.txt', 'notes.key.txt', 'pem.txt', 'sub/anden.txt'];
+    '.ssh/id_rsa', '.aws/credentials', '.gnupg/pubring.kbx', 'sub/.env', 'notes.txt', 'sub/ssh-link/id_rsa',
+    '.envrc', '.netrc', 'cert.p12', 'cert.pfx', 'CERT.P12', 'KEY.PFX', '.ENVRC', '.NetRC', 'sub/.netrc'];
+  const OK = ['egen.txt', 'environment.txt', 'monkey.txt', 'notes.key.txt', 'pem.txt', 'sub/anden.txt',
+    'envrc.txt', 'netrc.txt', 'p12.txt', 'pfx.txt', 'cert.p12.txt', 'netrc'];
 
   test('hver nøglefil afvises, intet når udvidelsen, og svaret er en fejl med navnet som grund', { timeout: 120000 }, async () => {
     await medServer(arbejd, async (s, u) => {
@@ -74,6 +79,9 @@ describe('K10: nøglefiler afvises efter navn', { concurrency: 2 }, () => {
       const r = await s.kald('browser_upload_file', { selector: 'input', files: ['findes-ikke/.env'] });
       assert.equal(r.isError, true);
       assert.match(tekstAf(r), /marks it as a key or credentials file/, tekstAf(r));
+      for (const navn of ['.env', '.envrc', '*.pem', '*.key', '*.p12', '*.pfx', '.npmrc', '.netrc', '.ssh', '.aws', '.gnupg']) {
+        assert.ok(tekstAf(r).includes(navn), `afvisningen nævner ikke ${navn}: ${tekstAf(r)}`);
+      }
       assert.doesNotMatch(tekstAf(r), /does not exist/);
       assert.equal(sendt(u, 'upload_file').length, 0);
     });

@@ -3,7 +3,8 @@
  *
  * MAALT 13/12: FA-chatten læste 1.35's advarsel «Your Browser MCP extension is older than this server and cannot pair yet ...» som en
  * fejl og stoppede sin gennemgang, selv om kaldet lykkedes (browser_list_tabs svarede med tabs og session). Nu: «Notice, not an error»,
- * «This call worked» (kun når svaret, den ligger på, ikke selv er en fejl), de værktøjer der kræver den nye udvidelse - listen tages fra
+ * «This call worked» (kun når svaret, den ligger på, hverken er en fejl eller selv siger ok:false / har en error - gennemgangen af 1bc67db0:
+ * «klik på et element, der ikke findes» svarer ok:false uden isError), de værktøjer der kræver den nye udvidelse - listen tages fra
  * tools.js, ikke fra en håndskrevet tekst - og at Chrome henter og aktiverer butiksopdateringen (plan-del 7.6 punkt 5, ordret).
  *
  * Proven starter den AEGTE server med en falsk udvidelse fra før 1.35 (den hilser uden parring) og læser det, agenten får.
@@ -25,12 +26,12 @@ const arbejd = realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-gammel-')));
 writeFileSync(join(arbejd, '.env'), 'A=1');
 after(() => { rmSync(arbejd, { recursive: true, force: true }); });
 
-async function medGammelUdvidelse(brug) {
+async function medGammelUdvidelse(brug, svarPaa = () => ({ tabs: [], session: 'Claude 1' })) {
   const s = await startServer({ hjem: nytHjem(), cwd: arbejd });
   try {
     const { port, foerste } = await s.bind();
     const u = await new FalskUdvidelse({ port, auto: false, instans: INSTANS }).forbind();
-    u.ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.method) u.send({ id: m.id, result: { tabs: [], session: 'Claude 1' } }); });
+    u.ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.method) u.send({ id: m.id, result: svarPaa(m) }); });
     u.send({ type: 'hello', extensionId: u.id, version: '1.34.0', name: null, instance: INSTANS, profile: null });
     await venteTil(() => s.log().includes('Chrome extension connected'));
     await foerste;
@@ -89,6 +90,31 @@ test('et svar, der selv er en fejl, får advarslen uden «This call worked»', {
   });
 });
 
+test('et svar, der siger ok:false eller har en error, men ikke er isError, får advarslen uden «This call worked»', { timeout: 120000 }, async () => {
+  // udvidelsens svar: ok:false med en fejlkode (browser_click på noget, der ikke findes) og {logs:[], error} (browser_console_logs) - ingen af
+  // dem er isError, så «virkede» kunne før gennemgangen stå på et svar, der ikke virkede.
+  const svar = (m) => (m.method === 'click' ? { ok: false, error: 'element-not-found', note: 'No element matches #findes-ikke' }
+    : m.method === 'console_logs' ? { logs: [], error: 'debugger-detached' }
+    : { tabs: [], session: 'Claude 1' });
+  await medGammelUdvidelse(async (s) => {
+    const klik = await s.kald('browser_click', { selector: '#findes-ikke' });
+    assert.equal(klik.isError, false, `forudsætningen er et svar uden isError: ${klik.tekst}`);
+    assert.equal(klik.json?.ok, false, klik.tekst);
+    const logs = await s.kald('browser_console_logs', {});
+    assert.equal(logs.isError, false, logs.tekst);
+    assert.equal(logs.json?.error, 'debugger-detached', logs.tekst);
+    for (const [navn, r] of [['ok:false', klik], ['error', logs]]) {
+      const n = noten(r);
+      assert.equal(n.length, 1, `${navn}: advarslen skal stå én gang bag svaret: ${JSON.stringify(r.dele)}`);
+      assert.match(n[0], /^\n⚠️ Notice, not an error: your Browser MCP extension is older than this server\. Tools that need the newer extension: /, navn);
+      assert.doesNotMatch(n[0], /This call worked/, `${navn}: advarslen påstår, at et kald virkede, som svarede med en fejl`);
+    }
+    // kontrol: et svar uden ok:false og uden error får stadig sætningen
+    const ok = await s.kald('browser_list_tabs');
+    assert.match(noten(ok)[0], /This call worked\. /, 'et lykket svar mistede sætningen');
+  }, svar);
+});
+
 test('koden: ordlyden er bygget af funktionen, ikke et håndskrevet værktøjsnavn, og «cannot pair yet» står ingen steder i serveren', () => {
   const src = readFileSync(join(rod, 'mcp-server', 'index.js'), 'utf8');
   assert.ok(!src.includes('cannot pair yet'), 'index.js indeholder stadig «cannot pair yet» (også i en kommentar) - lukkeprøven på v1.36.1 afviser det');
@@ -99,5 +125,12 @@ test('koden: ordlyden er bygget af funktionen, ikke et håndskrevet værktøjsna
   // lukkeprøven på v1.36.1 (plan 8.3) leder efter konstantens navn og efter at «cannot pair yet» er væk
   assert.match(src, /const GAMMEL_UDVIDELSE_ADVARSEL = 'Notice, not an error: your Browser MCP extension is older than this server\. ';/, 'konstanten GAMMEL_UDVIDELSE_ADVARSEL findes ikke');
   assert.ok(!/browser_(batch|network|pdf|emulate|recording|set_group_label)/.test(krop), 'et vaerktoejsnavn staar haandskrevet i advarslen');
-  assert.match(src, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svar\.isError !== true\) \}\)/, 'advarslen lægges ikke på med «virkede» bundet til, om svaret er en fejl');
+  assert.match(src, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svarLykkedes\(svar\)\) \}\)/, 'advarslen lægges ikke på med «virkede» afgjort af svarLykkedes');
+  // svarLykkedes ser både isError og ok:false / error - ikke kun isError (gennemgangen af 1bc67db0)
+  const j = src.indexOf('function svarLykkedes(');
+  assert.ok(j > 0, 'svarLykkedes findes ikke');
+  const lykkedes = src.slice(j, src.indexOf('\n}\n', j));
+  assert.match(lykkedes, /isError === true/);
+  assert.match(lykkedes, /\.ok === false/);
+  assert.match(lykkedes, /\.error/);
 });
