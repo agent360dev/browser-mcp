@@ -1566,7 +1566,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
       '  4. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.\n' +
       // 9.3: one line, only on macOS and only while the setting is off (chrome-start.js).
-      startChromeTilbud(process.env, process.platform) +
+      startChromeTilbud(chromeStartMiljoe(), process.platform) +
       'Still stuck: https://browsermcp.dev/docs/troubleshooting/'
     );
   }
@@ -3368,10 +3368,16 @@ function laesArgs(pid) {
   }
 }
 
+// 9.3: only the two named settings go to chrome-start.js, never the whole environment: process.env as a whole is read
+// only in bin/cli.js, so no code can find a switch that skips pairing (test/parring-server.test.mjs, F13).
+function chromeStartMiljoe() {
+  return { BROWSER_MCP_START_CHROME: process.env.BROWSER_MCP_START_CHROME, BROWSER_MCP_CHROME_PROFILE_DIR: process.env.BROWSER_MCP_CHROME_PROFILE_DIR };
+}
+
 // 9.3: one attempt to start Chrome (chrome-start.js decides: setting on, Chrome's main process not running, at most once a minute
 // for this server process). The one place `maaskeStartChrome` is called; the state of the minute is the module's own.
 function forsoegChromeStart() {
-  return maaskeStartChrome({ miljoe: process.env, platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
+  return maaskeStartChrome({ miljoe: chromeStartMiljoe(), platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
     logg: (m) => process.stderr.write(`[MCP] ${m}\n`) }).startet;
 }
 
