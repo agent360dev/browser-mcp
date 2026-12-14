@@ -111,8 +111,70 @@ test('et svar, der siger ok:false eller har en error, men ikke er isError, får 
     }
     // kontrol: et svar uden ok:false og uden error får stadig sætningen
     const ok = await s.kald('browser_list_tabs');
-    assert.match(noten(ok)[0], /This call worked\. /, 'et lykket svar mistede sætningen');
+    assert.match(noten(ok)[0], /This call worked\. /, 'a worked answer lost the sentence');
   }, svar);
+});
+
+test('an expired browser_wait ({found:false}) gets the notice without «This call worked»', { timeout: 120000 }, async () => {
+  // 1.36.1 round 2 (Codex): a wait that ran out answers {found:false} - not isError, no ok:false, no error - and used to get the sentence.
+  const svar = (m) => (m.method === 'wait' ? { found: false } : { tabs: [], session: 'Claude 1' });
+  await medGammelUdvidelse(async (s) => {
+    const vent = await s.kald('browser_wait', { selector: '#findes-ikke', timeout: 100 });
+    assert.equal(vent.isError, false, `the premise is an answer without isError: ${vent.tekst}`);
+    assert.equal(vent.json?.found, false, vent.tekst);
+    const n = noten(vent);
+    assert.equal(n.length, 1, `the notice must stand once behind the answer: ${JSON.stringify(vent.dele)}`);
+    assert.match(n[0], /^\n⚠️ Notice, not an error: your Browser MCP extension is older than this server\. Tools that need the newer extension: /);
+    assert.doesNotMatch(n[0], /This call worked/, 'the notice says a call worked whose wait condition was never met');
+    // control: found:true is a wait that worked
+    const fundet = await s.kald('browser_list_tabs');
+    assert.match(noten(fundet)[0], /This call worked\. /, 'a worked answer lost the sentence');
+  }, svar);
+});
+
+// medForbindelsesNote and svarLykkedes are not exported (index.js starts a server when it is loaded), so the proof cuts the two functions
+// out of index.js (the copy SV_MCP_DIR points at, when it is set) and runs them with stand-ins for what they read.
+const kildeFor = () => readFileSync(join(process.env.SV_MCP_DIR || join(rod, 'mcp-server'), 'index.js'), 'utf8');
+function funktion(kilde, navn) {
+  const i = kilde.indexOf(`function ${navn}(`);
+  assert.ok(i >= 0, `${navn} is not in index.js`);
+  return kilde.slice(i, kilde.indexOf('\n}\n', i) + 2);
+}
+
+test('svarLykkedes: {found:false} is a failed answer; {found:true}, {} and an answer without content are not', () => {
+  const svarLykkedes = new Function(`${funktion(kildeFor(), 'svarLykkedes')}\nreturn svarLykkedes;`)();
+  const tekst = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }] });
+  assert.equal(svarLykkedes(tekst({ found: false })), false);
+  assert.equal(svarLykkedes(tekst({ found: false, on_page_but_hidden: true })), false);
+  assert.equal(svarLykkedes(tekst({ found: true, visible: true })), true);
+  assert.equal(svarLykkedes(tekst({})), true);
+  assert.equal(svarLykkedes(tekst({ tabs: [] })), true);
+  assert.equal(svarLykkedes(tekst({ ok: false })), false, 'ok:false is still a failure');
+  assert.equal(svarLykkedes({}), true, 'an answer without content is not a failure by itself');
+});
+
+test('medForbindelsesNote does not throw when the answer has no content, and puts the note in a new list', () => {
+  const kilde = kildeFor();
+  const bygg = (staend) => new Function('liveConnections', 'parring', 'forbindelsesAdvarsel', 'svarLykkedes', 'gammelUdvidelseAdvarsel', 'standardBane',
+    `${funktion(kilde, 'medForbindelsesNote')}\nreturn medForbindelsesNote;`)(
+    () => staend.forbindelser, { erGammel: () => staend.gammel }, () => staend.advarsel, () => true, () => 'OLD-EXTENSION-NOTE', {});
+  const tilfaelde = [
+    ['a choice note', { forbindelser: [], gammel: false, advarsel: '' }, { valgNote: 'two installations' }, '\n⚠️ two installations'],
+    ['an older extension', { forbindelser: [{}], gammel: true, advarsel: '' }, {}, '\n⚠️ OLD-EXTENSION-NOTE'],
+    ['a connection warning', { forbindelser: [], gammel: false, advarsel: 'profile warning' }, {}, '\n⚠️ profile warning'],
+  ];
+  for (const [navn, staend, bane, forventet] of tilfaelde) {
+    for (const svar of [{}, { isError: false }, { content: undefined }, { content: null }]) {
+      const medNote = bygg({ ...staend });
+      const ud = medNote({ ...svar }, { ...bane, sidsteVisteForbindelsesAdvarsel: '' });
+      assert.ok(Array.isArray(ud.content), `${navn}: ${JSON.stringify(svar)} got no list`);
+      assert.deepEqual(ud.content.map((d) => d.text), [forventet], `${navn}: ${JSON.stringify(svar)}`);
+    }
+  }
+  // a normal answer keeps its own parts and the note comes after them
+  const medNote = bygg({ forbindelser: [], gammel: false, advarsel: '' });
+  const normal = medNote({ content: [{ type: 'text', text: 'svar' }] }, { valgNote: 'x', sidsteVisteForbindelsesAdvarsel: '' });
+  assert.deepEqual(normal.content.map((d) => d.text), ['svar', '\n⚠️ x']);
 });
 
 test('koden: ordlyden er bygget af funktionen, ikke et håndskrevet værktøjsnavn, og «cannot pair yet» står ingen steder i serveren', () => {
@@ -133,4 +195,5 @@ test('koden: ordlyden er bygget af funktionen, ikke et håndskrevet værktøjsna
   assert.match(lykkedes, /isError === true/);
   assert.match(lykkedes, /\.ok === false/);
   assert.match(lykkedes, /\.error/);
+  assert.match(lykkedes, /\.found === false/, 'a JSON answer with found:false (a wait that ran out) is not a worked call');
 });
