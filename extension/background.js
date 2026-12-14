@@ -10831,7 +10831,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, error: 'invalid-action', action: handling == null ? null : String(handling).slice(0, 40), note: 'action is "start", "read" or "stop".' };
       }
       // read og stop slaar optagelsen op, ikke fanen: det sete skal kunne laeses, ogsaa naar fanen er lukket eller endt paa
-      // en chrome://-side - og et opslag maa ikke oprette en tom fane (getSessionTab goer det, naar den aktive er chrome://).
+      // en chrome://-side - og et opslag maa ikke oprette en tom fane. getSessionTab is not called here: with a chrome:// active tab
+      // it creates a placeholder only when the session has no tab with content and no blank tab of its own.
       const tabIdOensket = params.tab_id == null || params.tab_id === '' ? null : Number(params.tab_id);
       if (tabIdOensket != null && !Number.isInteger(tabIdOensket)) {
         return { ok: false, error: 'invalid-tab-id', note: 'tab_id is the number that action "start" answered with.' };

@@ -50,9 +50,9 @@ export function chromeStartKommando({ koerer, profilMappe, platform } = {}) {
   if (koerer) return null;                  // never a new window in a Chrome that is running
   if (platform !== 'darwin') return null;   // Windows and Linux are not measured
   const udenMappe = profilMappe === undefined || profilMappe === null || profilMappe === '';
-  if (udenMappe) return { cmd: 'open', args: ['-g', '-a', 'Google Chrome'] };   // Chrome opens its last used profile
+  if (udenMappe) return { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome'] };   // Chrome opens its last used profile
   if (!mappeGyldig(profilMappe)) return null;
-  return { cmd: 'open', args: ['-g', '-a', 'Google Chrome', '--args', `--profile-directory=${profilMappe}`] };
+  return { cmd: '/usr/bin/open', args: ['-g', '-a', 'Google Chrome', '--args', `--profile-directory=${profilMappe}`] };
 }
 
 export const START_CHROME_VINDUE_MS = 60_000;
@@ -65,11 +65,13 @@ export function startChromeTilsluttet(miljoe) {
 
 /**
  * The line the "not connected" error carries while the setting is off, so the agent can tell the user it exists.
- * Empty when the setting is on (then the server has already tried, or found Chrome running).
+ * Empty when the setting is on (then the server has already tried, or found Chrome running), and empty off macOS (the setting
+ * does nothing there, so the line would send the user to a switch that does not work).
  */
 export const START_CHROME_TILBUD = 'Browser MCP can start Chrome for you when it is closed: set BROWSER_MCP_START_CHROME=1 ' +
   '(and BROWSER_MCP_CHROME_PROFILE_DIR to the profile folder, e.g. "Profile 1").\n';
-export function startChromeTilbud(miljoe) {
+export function startChromeTilbud(miljoe, platform = process.platform) {
+  if (platform !== 'darwin') return '';
   return startChromeTilsluttet(miljoe) ? '' : START_CHROME_TILBUD;
 }
 
@@ -79,7 +81,7 @@ export function startChromeTilbud(miljoe) {
  * a minute for this server process. The caller then waits for the extension with the retries it already has.
  *
  * @param {object} p
- * @param {Record<string, string | undefined>} p.miljoe  the environment (process.env)
+ * @param {Record<string, string | undefined>} p.miljoe  the two settings, given by index.js (chromeStartMiljoe)
  * @param {string} p.platform                            process.platform
  * @param {() => string} p.psUd                          returns the output of `ps -axo pid=,command=`; may throw
  * @param {(cmd: string, args: string[], opts: object) => any} p.spawn  child_process.spawn (a test passes a counter)
@@ -96,7 +98,9 @@ export function maaskeStartChrome({ miljoe, platform, psUd, spawn, nu, tilstand 
   try {
     koerer = chromeKoerer(psUd());
   } catch {
-    return { startet: false, grund: 'ps-fejlede' };   // cannot tell whether Chrome runs: start nothing
+    // Cannot tell whether Chrome runs: start nothing, and say so (a silent failure looks like "the setting does nothing").
+    logg('Could not read the process list (ps), so it is not known whether Chrome is running; Chrome was not started.');
+    return { startet: false, grund: 'ps-fejlede' };
   }
   if (koerer) return { startet: false, grund: 'koerer' };
   const profilMappe = String(miljoe.BROWSER_MCP_CHROME_PROFILE_DIR || '').trim();

@@ -252,6 +252,36 @@ test('an active chrome:// page, our own blank tab and tabs with content: the bla
   assert.equal(log.lukket.length, 0, 'chrome.tabs.remove called 0 times');
 });
 
+// Mutant B7 (Opus round 4): navigate with an address must also reuse the blank tab instead of leaving it behind and creating
+// another one, which at the cap would close a working tab. Same session at the cap: chrome:// page + blank tab + 18 content tabs.
+test('an active chrome:// page, our own blank tab and 20 tabs: navigate with an address reuses the blank tab, nothing is created or closed', async () => {
+  const faner = { 1: 'chrome://history/', 2: 'about:blank' };
+  const tabIds = [1, 2];
+  for (let id = 3; id <= 20; id++) { faner[id] = `https://example.com/arbejde/${id}`; tabIds.push(id); }
+  const { tab, fejl, session, log } = await vaelg({ faner, session: { activeTabId: 1, tabIds }, opretMed: 'https://example.com/ny' });
+  assert.equal(log.oprettet.length, 0, 'chrome.tabs.create called 0 times: the blank tab is navigated, no second tab is made');
+  assert.equal(log.lukket.length, 0, 'chrome.tabs.remove called 0 times');
+  assert.equal(fejl, null);
+  assert.equal(tab.id, 2, 'navigate runs in the blank tab');
+  assert.notEqual(tab.oprettetMedUrl, true, 'the blank tab was not created with the address, so navigate must send it');
+  assert.equal(session.activeTabId, 2);
+  assert.equal(session.tabIds.size, 20);
+});
+
+// Mutant B5 (Opus round 4): without an active tab (it was closed) navigate with an address gets the list, not a new tab;
+// the navigate handler turns that into no-active-tab. Only an active chrome:// page lets an address create a tab.
+test('a dead active tab and tabs with content: navigate with an address gets the list, nothing is created', async () => {
+  const { tab, fejl, log } = await vaelg({
+    faner: { 22: 'https://example.com/arbejde' },
+    session: { activeTabId: 11, tabIds: [11, 22] },
+    opretMed: 'https://example.com/ny',
+  });
+  assert.equal(log.oprettet.length, 0, 'chrome.tabs.create called 0 times');
+  assert.equal(tab, null);
+  assert.ok(fejl && fejl.ingenAktiv, 'the call answers with the list');
+  assert.match(fejl.message, /^This session has no active tab /);
+});
+
 test('an empty session still gets one placeholder, also when only a chrome:// page is active', async () => {
   const tom = await vaelg({ faner: {}, session: {} });
   assert.equal(tom.fejl, null);
