@@ -63,4 +63,8 @@ test('repro-100: kun den praecise klikfrist med besvaret confirm giver 7; fejl h
   assert.equal((await proev({ browser_click: frist, browser_execute_script: svar('RESULT true') })).kode, 5);
   assert.equal((await proev({ browser_click: frist, browser_handle_dialog: svar({ ok: true, armed: true }) })).kode, 6);
   assert.equal((await proev({ browser_click: frist, browser_execute_script: { klientfrist: true } })).kode, 1);
+  // 1.36.1 (7.7a): the same timeout in the server's JSON form counts too; click_xy in that form does not.
+  const nyFrist = (metode) => svar({ ok: false, error: 'timeout', sent: 'unknown', note: `Command timed out after 30000ms: ${metode}. The extension did not answer in time, so the action may have happened.` }, true);
+  assert.equal((await proev({ browser_click: nyFrist('click'), browser_execute_script: svar({ result: 'RESULT false' }) })).kode, 7);
+  assert.equal((await proev({ browser_click: nyFrist('click_xy') })).kode, 6);
 });

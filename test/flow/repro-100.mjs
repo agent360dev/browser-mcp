@@ -84,7 +84,10 @@ for (const [variant, nr] of runder) {
   // Klikket kan svare ok:false, fordi confirm holder siden. Kun den konkrete dialogmelding er forventet.
   const forventetDialog = klik.data?.ok === false && klik.data?.maybe_landed === true && klik.data?.dialog_open?.type === 'confirm';
   // 1.36.1 (7.7a): the timeout answer carries error "timeout" and a note that starts with the old sentence.
-  const klikFrist = klik.fejl && /Command timed out after 30000ms: click/.test(klik.tekst);
+  // 1.36.1 (7.7a): the server answers a timeout as JSON {ok:false, error:'timeout', sent:'unknown', note:'Command timed out after …: click. …'};
+  // older servers answered the bare text. Both are matched exactly, so click_xy or a client-side timeout is still a step failure.
+  const klikFrist = klik.fejl && (klik.tekst === 'Error: Command timed out after 30000ms: click' ||
+    (klik.data?.error === 'timeout' && /^Command timed out after 30000ms: click\. /.test(String(klik.data?.note || ''))));
   if (!klikFrist && (klik.fejl || klik.data?.error || !(klik.data?.ok === true || forventetDialog))) trinfejl.push('click');
   if (dlg.fejl || dlg.data?.error || dlg.data?.ok !== true || dlg.data?.dialog_type !== 'confirm') trinfejl.push('handle_dialog');
   const besvaret = titel === 'RESULT false';
