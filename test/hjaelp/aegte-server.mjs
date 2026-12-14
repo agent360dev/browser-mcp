@@ -46,6 +46,8 @@ export async function startServer({ hjem = nytHjem(), env = {}, cwd = null, bred
   const p = spawn(process.execPath, [SRV], {
     cwd: cwd || join(hjem, 'arbejde'), stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, HOME: hjem, USERPROFILE: hjem, BROWSER_MCP_TOKEN: '', BROWSER_MCP_PROFILE: '', BROWSER_MCP_EXTENSION_ID: '',
+      // 9.3: a test server never starts Chrome, whatever the shell has set.
+      BROWSER_MCP_START_CHROME: '', BROWSER_MCP_CHROME_PROFILE_DIR: '',
       BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + bredde - 1), ...env },
   });
   boern.add(p);

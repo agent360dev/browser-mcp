@@ -67,7 +67,8 @@ test('kalibrering: import-kaeden kender optagelse.js, og den faste liste fra foe
   assert.ok(lokaleModuler().includes('extension/parring-protokol.js'), 'proeven foelger ikke kaeden gennem parring.js');
   const gammel = 'cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/batch.js" "$ROD/mcp-server/vagt.js" "$ROD/mcp-server/parring.js" "$BYG/server/"\n' +
     'cp -R "$ROD/mcp-server/extension" "$BYG/server/"';
-  assert.deepEqual(mangler(gammel), ['optagelse.js']);
+  // 9.3: not pinned to exactly one module any more - a new module of the server (chrome-start.js) is missing from that old list too.
+  assert.ok(mangler(gammel).includes('optagelse.js'), 'the fixed list from before 3/12 must still be red on optagelse.js');
   assert.ok(existsSync(join(SERVER, 'optagelse.js')));
   assert.equal(relative(SERVER, join(SERVER, 'index.js')), 'index.js');
 });

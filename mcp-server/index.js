@@ -14,7 +14,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
-import { execFileSync, execFile } from 'child_process';
+import { execFileSync, execFile, spawn } from 'child_process';
 import { dirname, join, resolve, sep, isAbsolute, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { homedir } from 'os';
@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, l
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 import { lavParring } from './parring.js';
+import { maaskeStartChrome, startChromeTilbud } from './chrome-start.js';
 import { lavOptagelser, OptagelsesFejl, MAKS_BYTES as OPTAGELSE_MAKS_BYTES, DISK_GULV as OPTAGELSE_DISK_GULV } from './optagelse.js';
 
 // Read version from package.json - single source of truth, never drifts
@@ -1535,6 +1536,13 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
         'Tell the user exactly that. Do NOT say the extension is missing.',
       );
     }
+    // 9.3 (a setting, off by default): Chrome is closed and BROWSER_MCP_START_CHROME=1 -> start it once (chrome-start.js decides:
+    // never when Chrome's main process runs, at most once a minute), then wait for the extension with the retries that already
+    // exist. A later call within the minute finds no new attempt and answers as before. `profile-not-connected` never gets here.
+    if (maaskeStartChrome({ miljoe: process.env, platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
+      logg: (m) => process.stderr.write(`[MCP] ${m}\n`) }).startet) {
+      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
+    }
     throw new Error(
       'Chrome extension not connected after 5 retries.\n' +
       'Browser MCP needs BOTH halves: this MCP server (running) and the Agent360 Browser MCP ' +
@@ -1552,6 +1560,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // 9.2: the store can list the extension as installed while chrome://extensions does not (user report 11/12; measured
       // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
       '  4. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.\n' +
+      // 9.3: one line, only while the setting is off (chrome-start.js).
+      startChromeTilbud(process.env) +
       'Still stuck: https://browsermcp.dev/docs/troubleshooting/'
     );
   }
@@ -3351,6 +3361,13 @@ function laesArgs(pid) {
   } catch {
     return '';
   }
+}
+
+// 9.3: every process, one line each ("<pid> <command>"), for chrome-start.js. Throws when ps cannot be read: the caller then starts nothing.
+function laesProcesliste() {
+  const ps = ['/bin/ps', '/usr/bin/ps', '/run/current-system/sw/bin/ps'].find((sti) => existsSync(sti));
+  if (!ps) throw new Error('ps not found');
+  return String(execFileSync(ps, ['-axo', 'pid=,command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 16 * 1024 * 1024 }));
 }
 
 function laesPpid(pid) {

@@ -13,6 +13,7 @@
     "tools.js",
     "batch.js",
     "vagt.js",
+    "chrome-start.js",
     "parring.js",
     "optagelse.js",
     "bin/",
