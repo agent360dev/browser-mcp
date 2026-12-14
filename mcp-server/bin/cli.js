@@ -217,14 +217,42 @@ function fletMcpFil(klient, mappe, fil) {
     if (cfg.mcpServers !== undefined && (!cfg.mcpServers || typeof cfg.mcpServers !== 'object' || Array.isArray(cfg.mcpServers))) return roerIkke();
   }
   cfg.mcpServers = cfg.mcpServers || {};
-  if (cfg.mcpServers[SERVER_NAVN]) {
-    console.log(`✅ Already registered with ${klient} - nothing to do`);
+  const entry = serverEntry(klient);
+  const existing = cfg.mcpServers[SERVER_NAVN];
+  if (existing) {
+    if (!needsAppdata(existing, entry)) {
+      console.log(`✅ Already registered with ${klient} - nothing to do`);
+      return true;
+    }
+    // Our own entry from an earlier install, still without the APPDATA it needs on Windows: add that one key, keep the rest.
+    cfg.mcpServers[SERVER_NAVN] = { ...existing, env: { ...existing.env, ...entry.env } };
+    writeFileSync(fil, JSON.stringify(cfg, null, 2) + '\n');
+    console.log(`✅ Added APPDATA to the browser-mcp entry for ${klient} (${fil})`);
     return true;
   }
-  cfg.mcpServers[SERVER_NAVN] = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
+  cfg.mcpServers[SERVER_NAVN] = entry;
   writeFileSync(fil, JSON.stringify(cfg, null, 2) + '\n');
   console.log(`✅ Registered with ${klient} (${fil})`);
   return true;
+}
+
+// The entry written into a client's `mcpServers`. Claude Desktop on Windows can fail with "ENOENT" and `${APPDATA}` in a path:
+// the MCP docs (modelcontextprotocol.io, connect-local-servers) tell the user to add the expanded %APPDATA% to the server's `env`.
+// So that entry carries env.APPDATA, only on win32 and only when APPDATA is set. Other clients and platforms get no env.
+function serverEntry(klient) {
+  const entry = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
+  if (klient === 'Claude Desktop' && process.platform === 'win32' && process.env.APPDATA) entry.env = { APPDATA: process.env.APPDATA };
+  return entry;
+}
+
+// True when an entry that is already in the file is exactly ours (same command and args) and lacks the env.APPDATA `entry` has.
+// A server entry of the user's own (another command or args), and an entry with its own APPDATA, are never changed.
+function needsAppdata(existing, entry) {
+  if (!entry.env || !existing || typeof existing !== 'object') return false;
+  if (existing.command !== entry.command || JSON.stringify(existing.args) !== JSON.stringify(entry.args)) return false;
+  if (existing.env === undefined) return true;
+  if (!existing.env || typeof existing.env !== 'object' || Array.isArray(existing.env)) return false;
+  return !Object.keys(existing.env).some((k) => k.toUpperCase() === 'APPDATA');
 }
 
 // Cursor har ingen kommando. Dens globale fil er ~/.cursor/mcp.json.
@@ -552,22 +580,35 @@ function install({ skipExtension = false } = {}) {
      time it is actually used, not on restart. Grey before that is normal. With extension 1.35 or
      newer it shows PAIR first: paste the code your agent gives you and press Pair.`);
   } else {
+    // The store is the way: one click, and Chrome updates it by itself. The copy on disk is the second way, for when the store
+    // lags behind this package. This command cannot see the store's version (a lookup would be a network call at install time),
+    // so it names the extension version this package carries and lets the user compare it with the store page.
+    let packageExtension = '';
+    try { packageExtension = JSON.parse(readFileSync(join(sourceExtension, 'manifest.json'), 'utf8')).version || ''; } catch {}
     console.log(`
-📋 Load the extension in Chrome (one time only):
-  1. Open Chrome
-  2. Go to chrome://extensions (type it in the address bar)
-  3. Enable "Developer mode" (toggle in top right corner)
-  4. Click "Load unpacked" button (top left)
-  5. Navigate to and select this folder:
-     ${extensionDir}
-  6. The extension "Agent360 Browser MCP" appears with a puzzle icon
-  7. Restart your AI client - the browser tools are now available
-  8. The first time your agent uses the browser, it gives you a one-time code: click the
-     extension's icon, paste the code within 10 minutes, press Pair, then ask again
+📋 Add the extension to Chrome (one time only). Pick ONE of the two:
 
-  Prefer a one-click, auto-updating extension instead of loading unpacked?
-  https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
-  (then re-run this command with --skip-extension)`);
+  A. Chrome Web Store - one click, and Chrome updates it by itself:
+     https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
+     Click "Add to Chrome".
+
+  B. If the store version is older than this package${packageExtension ? ` (extension ${packageExtension}; the store page
+     shows its version)` : ''}, load the copy that was just put on disk:
+     1. Go to chrome://extensions (type it in the address bar)
+     2. Enable "Developer mode" (toggle in top right corner)
+     3. Click "Load unpacked" button (top left)
+     4. Navigate to and select this folder:
+        ${extensionDir}
+
+  Do not add both: two copies of the extension make tabs and sessions behave randomly.
+  Already have the store version? Next time, add --skip-extension to leave the copy on disk out.
+
+  Then, with either one:
+  1. To keep the extension's icon in the toolbar, open Chrome's Extensions menu (the puzzle-piece
+     button next to the address bar) and pin "Agent360 Browser MCP"
+  2. Restart your AI client - the browser tools are now available
+  3. The first time your agent uses the browser, it gives you a one-time code: click the
+     extension's icon, paste the code within 10 minutes, press Pair, then ask again`);
   }
 
   console.log(`
