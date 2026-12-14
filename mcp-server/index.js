@@ -11,7 +11,7 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, klientPid, beholdVirker } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile } from 'child_process';
@@ -108,6 +108,39 @@ function underBrowserMcpMappe(sti) {
 const BROWSER_MCP_MAPPE_NOTE = 'It is inside ~/.browser-mcp, which holds Browser MCP\'s own key and settings files. Those files are never ' +
   'uploaded, and nothing is saved there.';
 
+// 1.36.1 (K10): a coding agent's working directory is the repo, and the repo holds .env. A page with hidden instructions can ask the
+// agent to upload it, so a file is refused by NAME, whatever else the guard says: .env and .env.*, .envrc, *.pem, *.key, *.p12, *.pfx,
+// .npmrc, .netrc, and anything under a folder called .ssh, .aws or .gnupg. Checked on the path as given AND on the real path (a link called notes.txt -> .env),
+// lower case on every system (a name that differs only in case is refused too, which is the safe side).
+const NOEGLE_MAPPER = new Set(['.ssh', '.aws', '.gnupg']);
+function erNoeglefil(sti) {
+  const dele = String(sti).split(/[\\/]+/).filter(Boolean).map((d) => d.toLowerCase());
+  if (dele.some((d) => NOEGLE_MAPPER.has(d))) return true;
+  const navn = dele[dele.length - 1] || '';
+  return navn === '.env' || navn.startsWith('.env.') || navn === '.envrc' || navn === '.npmrc' || navn === '.netrc' ||
+    navn.endsWith('.pem') || navn.endsWith('.key') || navn.endsWith('.p12') || navn.endsWith('.pfx');
+}
+const NOEGLEFIL_NOTE = 'Its name or folder marks it as a key or credentials file (.env, .env.*, .envrc, *.pem, *.key, *.p12, *.pfx, .npmrc, ' +
+  '.netrc, or anything under .ssh, .aws or .gnupg). Those files are never uploaded.';
+// 1.36.1 (K9): with a file system root («/», «C:\») as working directory, every absolute path is «inside» it, so the guards below
+// would say yes to everything. A root cannot limit anything: uploads and saved files are refused until the server is started in a folder.
+const erFilsystemRod = (r) => dirname(r) === r;
+const FILSYSTEMROD_NOTE = (rod) => `The working directory is the file system root (${rod}), so it cannot limit which files are used. ` +
+  'Start the server in the folder the files belong in (the project folder).';
+
+// 1.36.1 (review of 1bc67db0): the extension puts `count` into JavaScript that it runs in the page (window.__mcpConsoleLogs.slice(-<count>)),
+// so a value that is not a number would be code. The server therefore accepts only a whole number from 1 to 200 and refuses everything
+// else BEFORE anything is sent: 200 is what the page keeps (the interceptor drops the oldest message past 200), and an absent count
+// stays absent, so the extension's own default (50) applies. The answer is fixed text and never repeats the value.
+const CONSOLE_LOGS_MAKS = 200;
+function consoleLogsCountFejl(args) {
+  if (!args || typeof args !== 'object' || !Object.hasOwn(args, 'count') || args.count === undefined) return null;
+  const c = args.count;
+  if (typeof c === 'number' && Number.isInteger(c) && c >= 1 && c <= CONSOLE_LOGS_MAKS) return null;
+  return jsonFejl({ ok: false, error: 'invalid-argument', sent: false,
+    note: `count must be a whole number from 1 to ${CONSOLE_LOGS_MAKS} (default 50). Nothing was sent.` });
+}
+
 function skaermStiInde(sti) {
   const rod = resolve(process.cwd());
   const targetPath = resolve(rod, sti);
@@ -126,6 +159,7 @@ function skaermStiInde(sti) {
   // lstat - ikke exists - saa et dinglende link taeller som "findes" og derfor bliver undersoegt.
   const findes = (x) => { try { lstatSync(x); return true; } catch { return false; } };
   let rodReel = rod; try { rodReel = realpathSync.native(rod); } catch {}
+  if (erFilsystemRod(rodReel)) throw new Error(`"${sti}" was not used. ${FILSYSTEMROD_NOTE(rod)}`);   // 1.36.1 (K9)
   let forfader = dirname(targetPath);
   while (!findes(forfader) && dirname(forfader) !== forfader) forfader = dirname(forfader);
   let forfaderReel = null; try { forfaderReel = realpathSync.native(forfader); } catch {}
@@ -309,7 +343,40 @@ function forbindelsesAdvarsel(bane = standardBane) {
     'this server cannot tell which profile that is. To drive a chosen profile, keep the extension enabled in that profile only.';
 }
 
-const GAMMEL_UDVIDELSE_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet; Chrome updates a store install by itself, and an unpacked copy needs the new files and a reload at chrome://extensions.';
+// 8.3 (1.36.1, BMCP-ADV): the notice for an extension older than 1.35 (one without pairing). Agents read the old wording as an error and
+// stopped, although the call had worked (measured 13/12: browser_list_tabs answered with tabs and a session). Now it says so.
+// «This call worked» is only said when the answer it rides on is not an error. The tools it names are not typed here: they are the
+// tools whose own description says they need extension 1.N or newer, and the one whose description names its own too-old error code
+// (extension-too-old-for-recording), taken from tools.js. test/gammel-udvidelse-advarsel.test.mjs holds the wording to that list.
+const GAMMEL_UDVIDELSE_ADVARSEL = 'Notice, not an error: your Browser MCP extension is older than this server. ';   // første sætning, ens i begge udgaver
+let kraeverNyUdvidelseListe = null;
+function kraeverNyUdvidelse() {
+  if (!kraeverNyUdvidelseListe) {
+    kraeverNyUdvidelseListe = TOOLS.filter((t) => {
+      const d = String(t.description || '');
+      return /\bNeeds (?:the Browser MCP )?extension 1\.\d+(?:\.\d+)? or newer/.test(d) ||
+        d.includes(`extension-too-old-for-${String(t.name).replace(/^browser_/, '')}`);
+    }).map((t) => t.name);
+  }
+  return kraeverNyUdvidelseListe;
+}
+// «This call worked» is said only about an answer that is neither an error (isError) nor a JSON answer saying ok:false or carrying an
+// error code or text (a click on a missing element answers {ok:false, error} without isError; console_logs answers {logs:[], error}).
+function svarLykkedes(svar) {
+  if (svar.isError === true) return false;
+  for (const del of svar.content || []) {
+    if (!del || del.type !== 'text') continue;
+    let j; try { j = JSON.parse(del.text); } catch { continue; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && (j.ok === false || (j.error !== undefined && j.error !== null && j.error !== false))) return false;
+  }
+  return true;
+}
+function gammelUdvidelseAdvarsel(lykkedes) {
+  return GAMMEL_UDVIDELSE_ADVARSEL + (lykkedes ? 'This call worked. ' : '') +
+    `Tools that need the newer extension: ${kraeverNyUdvidelse().join(', ')}. They do not work until it is updated. ` +
+    'Chrome fetches a store update by itself. Chrome activates a store update when it restarts; restarting Chrome, or Reload at ' +
+    'chrome://extensions, applies one it has already downloaded. An unpacked copy needs the new files and a reload at chrome://extensions.';
+}
 // Det agenten ser: stderr naar ingen agent. Advarslen lægges i det naeste vaerktoejssvar, én gang pr. aendring.
 function medForbindelsesNote(svar, bane = standardBane) {
   // 1.31 (S3): her stod en note om at kommandoerne «nu gaar til en anden» forbindelse - sagt EFTER at kommandoen var koert
@@ -322,7 +389,7 @@ function medForbindelsesNote(svar, bane = standardBane) {
   // 1.35 (#188, afsnit 6 raekke 3): en udvidelse uden parring tages imod, men siges i HVERT svar - ikke kun paa stderr, ikke kun én gang.
   // En forbindelse, der lige er aabnet og ikke har hilst, tæller ikke endnu (den kan vaere en ny udvidelse om et oejeblik): erGammel.
   if (liveConnections(bane).some(parring.erGammel)) {
-    svar.content.push({ type: 'text', text: '\n⚠️ ' + GAMMEL_UDVIDELSE_ADVARSEL });
+    svar.content.push({ type: 'text', text: '\n⚠️ ' + gammelUdvidelseAdvarsel(svarLykkedes(svar)) });
   }
   const a = forbindelsesAdvarsel(bane);
   if (!a) { bane.sidsteVisteForbindelsesAdvarsel = ''; return svar; }
@@ -429,7 +496,12 @@ function klientEtiket(navn) {
 function klientOrd() { const v = mcpServer.getClientVersion(); return v ? klientEtiket(v.name) : undefined; }
 // Delta-review 30/11: kan processerne ikke laeses (Windows, ingen ps) og er serveren startet gennem npx, slaas kontakten fra
 // for denne server - ellers efterlod hvert svar en fanegruppe, ingen kan tage op. Se beholdVirker i vagt.js.
-const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
+// 1.36.1 (#95, LM Studio paa Windows gennem npx): BROWSER_MCP_KEEP_TABS=<navn> binder fanerne til NAVNET i stedet for til klientens
+// proces-id. Klienten skal da ikke findes (det kan den ikke paa Windows), og det virker ens paa alle styresystemer. Udvidelsen bruger
+// noeglen kun som et tal, den sammenligner, saa den faar navnet som et fast negativt tal (navnTilNoegle) i samme felt som pid'en.
+const BEHOLD_NAVN = BEHOLD_FANER ? beholdNavn(process.env.BROWSER_MCP_KEEP_TABS) : null;
+const SESSION_NOEGLE = BEHOLD_NAVN ? navnTilNoegle(BEHOLD_NAVN) : KLIENT_PID;
+const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })(), BEHOLD_NAVN);
 if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
 // 1.35 (#188): parringen er tilbage uden variabel (engangskoden i pairing-needed). Teksten siger kun det, der er sandt nu.
@@ -1526,7 +1598,11 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
             'was sent to the page: it MAY have run. It is not repeated automatically - call again only if it is safe to run twice.' }));
         return;
       }
-      reject(new Error(`Command timed out after ${timeoutMs}ms: ${method}`));
+      // 1.36.1 (#100, #159): every other call gets a fixed code too. The command was sent, but nothing came back in time, so a click
+      // or a keypress may have landed. Without a code the agent saw only «Command timed out» and repeated it - a form sent twice.
+      reject(new ProfilFejl({ ok: false, error: 'timeout', sent: 'unknown',
+        note: `Command timed out after ${timeoutMs}ms: ${method}. The extension did not answer in time, so the action may have happened. ` +
+          'Check the page (browser_screenshot) before you repeat it; a dialog may be open (browser_handle_dialog).' }));
     }, timeoutMs);
     // ⛔ MAALT 21/9 af en konsulent-model: parringsgaten afgoer hvem der FAAR en kommando,
     // men ikke hvem der maa SVARE paa den. Svar blev matchet paa `pending.get(id)` alene, og
@@ -1553,7 +1629,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // #133 (B2): optagelsens data tages kun fra den forbindelse, start gaar til - bundet her, foer start sendes.
     if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
-    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? KLIENT_PID : null,
+    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? SESSION_NOEGLE : null,
       keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientOrd() }));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
@@ -2025,6 +2101,14 @@ function stiTjek(name, method, args) {
       if (underBrowserMcpMappe(raaSti) || (reel && underBrowserMcpMappe(reel))) {
         return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${BROWSER_MCP_MAPPE_NOTE}` }], isError: true };
       }
+      // 1.36.1 (K10): the same, for a key file by NAME - also before the file is looked up, so the answer reveals nothing about the folder.
+      if (erNoeglefil(raaSti) || (reel && erNoeglefil(reel))) {
+        return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${NOEGLEFIL_NOTE}` }], isError: true };
+      }
+      // 1.36.1 (K9): a file system root as working directory limits nothing (see erFilsystemRod).
+      if (erFilsystemRod(rodReel)) {
+        return { content: [{ type: 'text', text: `"${f}" cannot be uploaded. ${FILSYSTEMROD_NOTE(rod)}` }], isError: true };
+      }
       const afvis = (hvorfor) => ({
         content: [{ type: 'text', text:
           `The file must be inside the working directory (${rod}). "${f}" ${hvorfor}.\n` +
@@ -2071,6 +2155,9 @@ function stiTjek(name, method, args) {
       }
     }
   }
+
+  // 1.36.1: count of browser_console_logs ends up in page JavaScript (see consoleLogsCountFejl): checked here, before anything is sent.
+  if (name === 'browser_console_logs') { const fejl = consoleLogsCountFejl(args); if (fejl) return fejl; }
 
   // 1.35 browser_pdf: samme regler som skaermbilledets sti, afgjort FOER Chrome laver PDF'en (R173-laeren: ellers koster en
   // afvist sti et helt kald). Stien er paakraevet: en PDF er en fil, ikke noget, en model kan laese som base64.

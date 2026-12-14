@@ -15,15 +15,16 @@ import { laesSvar, erGammelAdvarsel, GAMMEL_ADVARSEL, sammenlign, vaerktoejsnavn
 
 const ROD = dirname(dirname(fileURLToPath(import.meta.url)));
 const kilde = readFileSync(join(ROD, 'mcp-server', 'index.js'), 'utf8');
+// 1.36.1 (8.3): konstanten er advarslens foerste saetning (resten bygges af gammelUdvidelseAdvarsel()); det er den, flowet skiller den fra paa.
 const serverTekst = kilde.match(/const GAMMEL_UDVIDELSE_ADVARSEL = '([^']+)'/)?.[1];
-// Saadan som serveren laegger den paa (index.js: svar.content.push({ type: 'text', text: '\n⚠️ ' + GAMMEL_UDVIDELSE_ADVARSEL }))
+// Saadan som serveren laegger den paa (index.js: svar.content.push({ type: 'text', text: '\n⚠️ ' + gammelUdvidelseAdvarsel(...) }))
 const advarsel = { type: 'text', text: '\n⚠️ ' + serverTekst };
 const svar = (...content) => ({ result: { content } });
 
 test('serverens advarsel er den, flowet skiller fra (ordlyden og formen)', () => {
   assert.ok(serverTekst, 'fandt ikke GAMMEL_UDVIDELSE_ADVARSEL i mcp-server/index.js');
   assert.ok(serverTekst.startsWith(GAMMEL_ADVARSEL), `serverens tekst begynder ikke med flowets: ${serverTekst}`);
-  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ GAMMEL_UDVIDELSE_ADVARSEL \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
+  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svarLykkedes\(svar\)\) \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
   assert.equal(erGammelAdvarsel(advarsel), true);
 });
 

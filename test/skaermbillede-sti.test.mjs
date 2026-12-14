@@ -139,21 +139,19 @@ test('en hardlink til en fil udenfor overskrives ikke', { timeout: 45000 }, asyn
 
 // MAALT 11/9 (Astra R5 F10, samme klasse): med arbejdsmappen "/" blev praefikset "//", og en sti i en
 // almindelig mappe blev afvist som "udenfor".
+// 1.36.1 (K9): rettelsen af F10 gjorde en rod til et ja for ALT. En rod som arbejdsmappe begraenser intet, saa en sti afvises nu med en
+// tekst, der siger det, og der tages intet billede (test/upload-noeglefiler.test.mjs holder det for upload og PDF).
 // Platformens egen rod: "/" paa mac og Linux, "C:\\" (eller hvad drevet nu hedder) paa Windows.
 // MAALT 29/9 paa GitHubs Windows-maskine: process.cwd() ligger paa D:, temp-mappen paa C:. Roden skal
 // vaere roden af den sti MAALET ligger paa, ikke af den mappe proeven koeres fra.
 const roden = parse(arbejd).root;
 
-test('arbejdsmappen "/" afviser ikke en almindelig sti (F10)', { timeout: 45000 }, async () => {
+test('arbejdsmappen "/" (en rod) er ikke et ja til alt: stien afvises og teksten siger hvorfor (K9, afloeser F10)', { timeout: 45000 }, async () => {
   const maal = join(arbejd, 'inde', 'rod.png');
-  // MAALT 19/9: proeven sendte bogstaveligt "/" som arbejdsmappe. Paa Windows er "/" ikke
-  // roden af den sti maalet ligger paa (det er "C:\\"), saa vagten afviste med rette, og
-  // proeven laeste det som en regression. Egenskaben den maaler - at en ROD som arbejdsmappe
-  // ikke maa afvise en almindelig sti under sig - er den samme paa begge platforme; det er
-  // kun tegnet for "rod" der er forskelligt.
   const svar = await skaermbillede(maal, roden);
-  assert.match(svar, /successfully saved/, `afvist med arbejdsmappe "/": ${svar.slice(0, 240)}`);
-  assert.ok(existsSync(maal));
+  assert.match(svar, /The working directory is the file system root/, `afvisningen siger ikke hvorfor: ${svar.slice(0, 240)}`);
+  assert.doesNotMatch(svar, /successfully saved/, `billedet blev gemt med arbejdsmappen "/": ${svar.slice(0, 240)}`);
+  assert.ok(!existsSync(maal), 'filen blev skrevet med arbejdsmappen "/"');
 });
 
 // #70 (arasmileska): VS Code starter serveren i «c:\Projects\X», og «C:\Projects\X\shot.png» blev afvist som «points outside»,

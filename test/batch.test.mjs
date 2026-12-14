@@ -1614,6 +1614,30 @@ test('hilsenen: den fulde hilsen i offscreen.js melder batch_safe (kun ét sted 
   assert.equal(readFileSync(join(rod, 'mcp-server/extension/offscreen.js'), 'utf8'), kilde, 'npm-pakkens kopi af udvidelsen er ikke ens');
 });
 
+test('server (gennemgang af 1bc67db0): et trin med en count, der ikke er et helt tal fra 1 til 200, afviser HELE batchen, foer noget sendes', { timeout: 60000 }, async () => {
+  // count i browser_console_logs ender i JavaScript, som udvidelsen koerer i siden; stiTjek afviser den, ogsaa naar den staar i en batch.
+  // (En streng som count afvises allerede af batchens egen typetjek, «"count" must be a number»; her er det tal, skemaet lader gennem, men som
+  // ikke er et helt tal fra 1 til 200.)
+  for (const c of [1.5, 0, 1000]) {
+    extA.nulstil();
+    const daarlig = await A.kald('browser_batch', batch([['browser_get_page_content', {}], ['browser_console_logs', { count: c }]]));
+    assert.equal(daarlig.isError, true, `count ${c}: ${txt(daarlig)}`);
+    assert.match(txt(daarlig), /count must be a whole number from 1 to 200/, `count ${c}`);
+    assert.deepEqual(extA.metoder(), [], `count ${c}: et trin naaede udvidelsen, selv om batchen blev afvist`);
+  }
+  extA.nulstil();
+  const streng = await A.kald('browser_batch', batch([['browser_console_logs', { count: '1);alert(1);//' }]]));
+  assert.equal(streng.isError, true, txt(streng));
+  assert.deepEqual(extA.metoder(), []);
+  // Positiv kontrol: et helt tal i intervallet koerer
+  extA.nulstil();
+  extA.handlers.console_logs = () => ({ logs: [] });
+  const fint = await A.kald('browser_batch', batch([['browser_console_logs', { count: 200 }]]));
+  assert.equal(fint.isError, undefined, txt(fint));
+  assert.deepEqual(extA.metoder(), ['console_logs']);
+  assert.equal(extA.sendt[0].params.count, 200);
+});
+
 test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foerste fejl, hvad der er udelukket, lofterne og at den kraever 1.35', () => {
   const d = TOOLS.find((t) => t.name === 'browser_batch');
   assert.ok(d, 'browser_batch findes ikke i tools.js');

@@ -8,7 +8,8 @@
  * butikkens udvidelse - npm-foerst-betingelsen - ville derfor aldrig kunne blive groen.
  * Advarslen skilles nu fra, foer JSON laeses, og taelles, saa flowet kan sige, hvor mange svar der bar den.
  */
-export const GAMMEL_ADVARSEL = 'Your Browser MCP extension is older than this server and cannot pair yet';
+// 1.36.1 (8.3): serverens nye ordlyd begynder saadan (de to udgaver, med og uden «This call worked», har samme foerste saetning).
+export const GAMMEL_ADVARSEL = 'Notice, not an error: your Browser MCP extension is older than this server';
 
 export function erGammelAdvarsel(c) {
   return c?.type === 'text' && typeof c.text === 'string' && c.text.replace(/^\s*⚠️\s*/u, '').startsWith(GAMMEL_ADVARSEL);
