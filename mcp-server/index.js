@@ -1549,6 +1549,9 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       '     (https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)\n' +
       '     or loaded unpacked (Load unpacked; its id is then not the store\'s).\n' +
       '  3. Click the extension icon -> Reconnect, and wait 2-3 seconds.\n' +
+      // 9.2: the store can list the extension as installed while chrome://extensions does not (user report 11/12; measured
+      // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
+      '  4. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.\n' +
       'Still stuck: https://browsermcp.dev/docs/troubleshooting/'
     );
   }
@@ -2905,6 +2908,8 @@ async function handleProvideFeedback(args) {
     // R174 (Opus): samme profilraad som «not connected» (3.3) - Chrome kan vaere aaben med kun en anden profils vinduer.
     fix_steps.push('Check that Chrome has a window open in the profile where the extension is installed (Chrome can be open with ' +
       'only another profile\'s windows), and that the extension is enabled there on chrome://extensions, then click the icon → Reconnect.');
+    // 9.2: the same last resort as step 4 of the "not connected after 5 retries" answer (the cause of that state is unmeasured).
+    fix_steps.push('Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.');
   }
   if (serverOutdated) {
     findings.push(`The MCP server is running v${PKG_VERSION}, but npm has v${npmLatest}. The error may already be fixed.`);
