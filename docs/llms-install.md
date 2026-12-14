@@ -120,7 +120,7 @@ response (even with an empty tab list) means the server and extension are connec
 `pairing-needed` with a one-time `code`. Tell the user to open the Browser MCP extension (its icon
 in the Chrome toolbar), paste the code and press **Pair**. The code works once, for 10 minutes, and
 asking again before then gives the same code. When the user has pasted it, call `browser_list_tabs`
-again. If the answer instead carries a warning that the extension is older than this server and cannot
+again. If the answer instead carries a notice that the extension is older than this server and cannot
 pair yet, the calls still work: Chrome updates a store install by itself, and the code comes on the first call after that.
 
 If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
