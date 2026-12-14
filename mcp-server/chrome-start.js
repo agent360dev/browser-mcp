@@ -81,7 +81,7 @@ export function startChromeTilbud(miljoe, platform = process.platform) {
  * a minute for this server process. The caller then waits for the extension with the retries it already has.
  *
  * @param {object} p
- * @param {Record<string, string | undefined>} p.miljoe  the environment (process.env)
+ * @param {Record<string, string | undefined>} p.miljoe  the two settings, given by index.js (chromeStartMiljoe)
  * @param {string} p.platform                            process.platform
  * @param {() => string} p.psUd                          returns the output of `ps -axo pid=,command=`; may throw
  * @param {(cmd: string, args: string[], opts: object) => any} p.spawn  child_process.spawn (a test passes a counter)

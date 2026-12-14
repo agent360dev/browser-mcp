@@ -699,7 +699,7 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
 
   test('ingen kontakt springer parringen over: intet i serverens kilder laeser en miljoevariabel om den, hverken ved navn eller gennem en klamme (F13, N5, R5)', () => {
     // Alle serverens egne kilder, ogsaa bin/cli.js (som starter serveren). extension/ er udvidelsens og laeses ikke af serveren.
-    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'optagelse.js', 'bin/cli.js'];
+    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'optagelse.js', 'chrome-start.js', 'bin/cli.js'];
     const kilder = Object.fromEntries(filer.map((f) => [f, readFileSync(new URL(`../mcp-server/${f}`, import.meta.url), 'utf8')]));
     const alt = Object.values(kilder).join('\n');
     const navne = [...alt.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
