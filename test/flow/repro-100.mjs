@@ -40,9 +40,13 @@ let n = 0;
 const rpc = (method, params, ms = 70000) => new Promise((res) => { const id = ++n; venter.set(id, res); setTimeout(() => { if (venter.delete(id)) res({ klientfrist: true }); }, ms); srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
 const kald = async (name, args, ms) => {
   const t0 = Date.now(); const r = await rpc('tools/call', { name, arguments: args }, ms);
-  const tekst = r.klientfrist ? '<ingen svar inden klientens frist>' : (r.result?.content?.map((c) => c.text ?? `<${c.type}>`).join('\n') ?? JSON.stringify(r.error) ?? '<ugyldigt svar>');
-  let data = null; try { data = JSON.parse(tekst); } catch {}
-  return { ms: Date.now() - t0, tekst, data, fejl: !!(r.result?.isError || r.error || r.klientfrist || !r.result) };
+  // 1.36.1 (Codex round 3): the server can add note blocks (a "Notice" about the connection) after the answer. The answer is the
+  // FIRST text block: only `hoved` is decoded and compared. `tekst` (all blocks) stays for the printout and the lock check.
+  const dele = r.klientfrist ? null : r.result?.content?.map((c) => c.text ?? `<${c.type}>`);
+  const tekst = r.klientfrist ? '<ingen svar inden klientens frist>' : (dele?.join('\n') ?? JSON.stringify(r.error) ?? '<ugyldigt svar>');
+  const hoved = dele ? (dele[0] ?? '') : tekst;
+  let data = null; try { data = JSON.parse(hoved); } catch {}
+  return { ms: Date.now() - t0, tekst, hoved, data, fejl: !!(r.result?.isError || r.error || r.klientfrist || !r.result) };
 };
 const kort = (r) => `${r.ms} ms · ${r.fejl ? 'FEJL' : 'ok'} · ${r.tekst.replace(/\s+/g, ' ').slice(0, 220)}`;
 
@@ -76,7 +80,7 @@ for (const [variant, nr] of runder) {
   console.log('  efter (title):', kort(efter));
   // Serveren JSON-koder document.title; sammenlign den afkodede streng uden trim/delstreng.
   const titel = typeof efter.data?.result === 'string' ? efter.data.result
-    : typeof efter.data === 'string' ? efter.data : efter.tekst;
+    : typeof efter.data === 'string' ? efter.data : efter.hoved;
   const laast = efter.fejl || /timed out|tab-not-responding|did not respond/i.test(efter.tekst);
   const trinfejl = [];
   if (nav.fejl || nav.data?.ok === false || nav.data?.error || !Number.isInteger(tab) || tab < 0) trinfejl.push('navigate');
@@ -86,7 +90,7 @@ for (const [variant, nr] of runder) {
   // 1.36.1 (7.7a): the timeout answer carries error "timeout" and a note that starts with the old sentence.
   // 1.36.1 (7.7a): the server answers a timeout as JSON {ok:false, error:'timeout', sent:'unknown', note:'Command timed out after …: click. …'};
   // older servers answered the bare text. Both are matched exactly, so click_xy or a client-side timeout is still a step failure.
-  const klikFrist = klik.fejl && (klik.tekst === 'Error: Command timed out after 30000ms: click' ||
+  const klikFrist = klik.fejl && (klik.hoved === 'Error: Command timed out after 30000ms: click' ||
     (klik.data?.error === 'timeout' && /^Command timed out after 30000ms: click\. /.test(String(klik.data?.note || ''))));
   if (!klikFrist && (klik.fejl || klik.data?.error || !(klik.data?.ok === true || forventetDialog))) trinfejl.push('click');
   if (dlg.fejl || dlg.data?.error || dlg.data?.ok !== true || dlg.data?.dialog_type !== 'confirm') trinfejl.push('handle_dialog');

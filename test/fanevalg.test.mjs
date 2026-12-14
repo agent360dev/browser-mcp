@@ -7,6 +7,8 @@
  *   · about:blank-genbruget (FIX-4) fjernet → en ny tom fane pr. laesekald
  *   · FIX-17 fjernet → en doed fane slettes ikke, og sessionen fyldes med spoegelser
  *   · `activate = false` -> `true` → fokus stjaeles fra brugeren ved hvert skaermbillede
+ *   · 1.36.1 (Codex round 3): an active chrome:// page skipped the list for EVERY call, so a read created a new
+ *     about:blank next to the session's tabs, and at the cap evictOldestTabs closed the oldest working tab
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,11 +31,12 @@ function udklip(navn) {
 /**
  * @param faner    { id: url } - faner der findes i browseren
  * @param session  { activeTabId, tabIds }
+ * @param opretMed the address a navigate sends (getSessionTab's third parameter); omitted = a read or action call
  */
-async function vaelg({ faner = {}, session = {}, aktivér = undefined } = {}) {
+async function vaelg({ faner = {}, session = {}, aktivér = undefined, opretMed = undefined } = {}) {
   const s = { activeTabId: null, tabIds: new Set(), ...session };
   if (Array.isArray(s.tabIds)) s.tabIds = new Set(s.tabIds);
-  const log = { oprettet: [], aktiveret: [], tilfoejet: [] };
+  const log = { oprettet: [], aktiveret: [], tilfoejet: [], lukket: [] };
   let naesteId = 900;
 
   const chrome = {
@@ -41,19 +44,28 @@ async function vaelg({ faner = {}, session = {}, aktivér = undefined } = {}) {
       get: async (id) => { if (!(id in faner)) throw new Error('no tab'); return { id, url: faner[id], windowId: 1 }; },
       create: async ({ url }) => { const id = naesteId++; faner[id] = url; log.oprettet.push(url); return { id, url, windowId: 1 }; },
       update: async (id, o) => { if (o?.active) log.aktiveret.push(id); },
+      remove: async (id) => { log.lukket.push(id); delete faner[id]; },
     },
     windows: { get: async () => ({ state: 'normal', focused: true }), update: async () => {} },
   };
 
+  const loft = Number(kilde.match(/const MAX_TABS_PER_SESSION = (\d+);/)?.[1]);
+  assert.ok(loft > 0, 'MAX_TABS_PER_SESSION findes ikke');
   const src = [
     // R174: skift af den aktive fane gaar gennem skiftAktiv (afvaebner en armering paa den gamle fane).
     'const armeredeDialoger = new Map(); const afvaebnDialog = () => {};',
+    // The real eviction behind addTabToSession: a new tab over the cap closes the oldest one (the rest of addTabToSession,
+    // grouping and persisting, does not matter here and is left out).
+    `const MAX_TABS_PER_SESSION = ${loft};`,
+    udklip('evictOldestTabs'),
+    'const addTabToSession = async (p, id) => { const sess = getSession(p); await tilfoej(p, id);' +
+      ' if (sess.tabIds.size > MAX_TABS_PER_SESSION) await evictOldestTabs(sess, id); };',
     udklip('skiftAktiv'),
     udklip('getSessionTab'),
-    aktivér === undefined ? 'return getSessionTab(9877);' : `return getSessionTab(9877, ${aktivér});`,
+    `return getSessionTab(9877, ${aktivér === undefined ? 'false' : aktivér}, opretMed);`,
   ].join('\n');
 
-  const fn = new Function('chrome', 'getSession', 'addTabToSession', 'persistSessions', 'console',
+  const fn = new Function('chrome', 'getSession', 'tilfoej', 'persistSessions', 'console', 'opretMed',
     `return (async () => { ${src} })()`);
   let tab = null, fejl = null;
   try {
@@ -63,6 +75,7 @@ async function vaelg({ faner = {}, session = {}, aktivér = undefined } = {}) {
       async (_p, id) => { s.tabIds.add(id); log.tilfoejet.push(id); },
       () => {},
       { log() {}, warn() {} },
+      opretMed,
     );
   } catch (e) { fejl = e; }
   // Et kald, der ikke burde fejle, skal stadig vaelte proeven - ikke gemme sig i `fejl`.
@@ -167,13 +180,92 @@ test('uden aktiv fane genbruges en egen tom fane, naar sessionen ikke har andre 
   assert.equal(log.oprettet.length, 0);
 });
 
-test('en aktiv chrome://-side giver en ny fane - aldrig en anden af sessionens sider', async () => {
-  const { tab, log } = await vaelg({
+test('an active chrome:// page: navigate with an address gets a new tab, never another of the session\'s pages', async () => {
+  const { tab, log, fejl } = await vaelg({
     faner: { 11: 'chrome://settings/', 22: 'https://example.com/arbejde' },
     session: { activeTabId: 11, tabIds: [11, 22] },
+    opretMed: 'https://example.com/ny',
   });
-  assert.notEqual(tab.id, 22, 'foer faldt kaldet tilbage paa fane 22');
-  assert.equal(log.oprettet.length, 1, 'der laves en ny, brugbar fane i stedet');
+  assert.equal(fejl, null, 'a navigate with an address writes over nothing: the tab is created WITH the address');
+  assert.notEqual(tab.id, 22, 'it used to fall back to tab 22');
+  assert.deepEqual(log.oprettet, ['https://example.com/ny'], 'one new tab, created with the address');
+  assert.equal(tab.oprettetMedUrl, true, 'navigate must know the address WAS sent');
+  assert.deepEqual(log.lukket, [], 'no tab is closed');
+});
+
+// ── 1.36.1 (Codex round 3), BLOCKING: an active chrome:// page skipped the list for every call. A read (no address) created a
+//    new about:blank next to the session's tabs, and at the cap evictOldestTabs closed the oldest working tab.
+test('an active chrome:// page and tabs with content: a call without an address answers with the list, no new tab, none closed', async () => {
+  const { tab, fejl, session, log } = await vaelg({
+    faner: { 11: 'chrome://history/', 22: 'https://example.com/arbejde', 33: 'https://example.org/andet' },
+    session: { activeTabId: 11, tabIds: [11, 22, 33] },
+  });
+  assert.equal(log.oprettet.length, 0, 'chrome.tabs.create kaldt 0 gange');
+  assert.equal(log.lukket.length, 0, 'chrome.tabs.remove kaldt 0 gange');
+  assert.equal(tab, null);
+  assert.ok(fejl && fejl.ingenAktiv, 'the call must answer with the list, not create a tab next to the content');
+  assert.match(fejl.message, /nothing was sent, and no tab was changed/);
+  assert.match(fejl.message, /^This session's active tab is a chrome:\/\/ page, which cannot be scripted, so this call did not guess /,
+    'the agent must know why there is no tab to use');
+  assert.doesNotMatch(fejl.message, /has no active tab|was closed/, 'the active tab exists, so the closed-tab wording is wrong here');
+  assert.match(fejl.message, /\b22 "[^"]*" https:\/\/example\.com\/arbejde; 33 "[^"]*" https:\/\/example\.org\/andet/,
+    'the answer must list the session\'s tabs with content');
+  assert.doesNotMatch(fejl.message, /\b11 "/, 'the chrome:// page is not a tab the call can choose');
+  assert.equal(session.activeTabId, 11, 'the session\'s active tab is not changed behind the caller\'s back');
+  assert.equal(session.tabIds.size, 3);
+});
+
+test('an active chrome:// page and 20 tabs in the session: a read closes no working tab (the cap)', async () => {
+  const faner = { 1: 'chrome://history/' };
+  const tabIds = [1];
+  for (let id = 2; id <= 20; id++) { faner[id] = `https://example.com/arbejde/${id}`; tabIds.push(id); }
+  const { fejl, session, log } = await vaelg({ faner, session: { activeTabId: 1, tabIds } });
+  assert.equal(log.lukket.length, 0, 'chrome.tabs.remove called 0 times, otherwise the oldest working tab is closed silently');
+  assert.equal(log.oprettet.length, 0, 'chrome.tabs.create kaldt 0 gange');
+  assert.ok(fejl && fejl.ingenAktiv, 'the call must answer with the list');
+  assert.match(fejl.message, /^This session's active tab is a chrome:\/\/ page, which cannot be scripted, so /);
+  assert.match(fejl.message, /\(and 9 more\)/, 'the list shows ten tabs and says how many more there are');
+  assert.equal(session.tabIds.size, 20, 'the session is unchanged at the cap');
+});
+
+test('without an active chrome:// page the error does not mention chrome:// (only in that case)', async () => {
+  const { fejl } = await vaelg({
+    faner: { 22: 'https://example.com/' },
+    session: { activeTabId: null, tabIds: [22] },
+  });
+  assert.ok(fejl && fejl.ingenAktiv);
+  assert.match(fejl.message, /^This session has no active tab \(the tab it worked in was closed, by the agent or the user\), so this call did not guess /);
+  assert.doesNotMatch(fejl.message, /chrome:\/\//, 'the chrome:// wording belongs to an active chrome:// page only');
+});
+
+// The session's own blank placeholder holds no content and closing nothing: next to an active chrome:// page and tabs with
+// content, a call without an address still reuses it (as before). Only the R173 case (no active tab) keeps answering with the list.
+test('an active chrome:// page, our own blank tab and tabs with content: the blank tab is reused, nothing is created or closed', async () => {
+  const { tab, fejl, session, log } = await vaelg({
+    faner: { 11: 'chrome://history/', 12: 'about:blank', 22: 'https://example.com/arbejde' },
+    session: { activeTabId: 11, tabIds: [11, 12, 22] },
+  });
+  assert.equal(fejl, null, 'the blank placeholder can be reused without touching any content');
+  assert.equal(tab.id, 12, 'the call runs in the blank tab');
+  assert.equal(session.activeTabId, 12, 'and it becomes the active tab');
+  assert.equal(log.oprettet.length, 0, 'chrome.tabs.create called 0 times');
+  assert.equal(log.lukket.length, 0, 'chrome.tabs.remove called 0 times');
+});
+
+test('an empty session still gets one placeholder, also when only a chrome:// page is active', async () => {
+  const tom = await vaelg({ faner: {}, session: {} });
+  assert.equal(tom.fejl, null);
+  assert.deepEqual(tom.log.oprettet, ['about:blank'], 'one blank placeholder, no address');
+  assert.equal(tom.session.activeTabId, tom.tab.id, 'and it becomes the active tab, so the next call reuses it (FIX-4)');
+  assert.deepEqual(tom.log.lukket, []);
+
+  const kunChrome = await vaelg({
+    faner: { 11: 'chrome://extensions/' },
+    session: { activeTabId: 11, tabIds: [11] },
+  });
+  assert.equal(kunChrome.fejl, null, 'a chrome:// page is no content to protect');
+  assert.deepEqual(kunChrome.log.oprettet, ['about:blank']);
+  assert.deepEqual(kunChrome.log.lukket, []);
 });
 
 // ── Mutations-verificeret: `activate = false` -> `true` gav roed (allerede daekket i

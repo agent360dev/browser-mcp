@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const kilde = readFileSync(new URL('./flow/repro-100.mjs', import.meta.url), 'utf8');
 const kald = kilde.slice(kilde.indexOf('const kald ='), kilde.indexOf("await rpc('initialize'"));
 const loekke = kilde.slice(kilde.indexOf('const domme = []'));
-assert.ok(kald.includes('JSON.parse(tekst)') && loekke.includes('process.exit(kode)'));
+assert.ok(/JSON\.parse\((?:tekst|hoved)\)/.test(kald) && loekke.includes('process.exit(kode)'));
 const svar = (data, isError = false) => ({ result: { content: [{ type: 'text', text: JSON.stringify(data) }], isError } });
 const tekstSvar = (text, isError = false) => ({ result: { content: [{ type: 'text', text }], isError } });
 const gode = {
@@ -67,4 +67,35 @@ test('repro-100: kun den praecise klikfrist med besvaret confirm giver 7; fejl h
   const nyFrist = (metode) => svar({ ok: false, error: 'timeout', sent: 'unknown', note: `Command timed out after 30000ms: ${metode}. The extension did not answer in time, so the action may have happened.` }, true);
   assert.equal((await proev({ browser_click: nyFrist('click'), browser_execute_script: svar({ result: 'RESULT false' }) })).kode, 7);
   assert.equal((await proev({ browser_click: nyFrist('click_xy') })).kode, 6);
+});
+
+// 1.36.1 (Codex round 3): the server appends note blocks (a connection "Notice") after the answer. Only the FIRST text block is the
+// answer; a note must not turn a correct timeout (exit 7) into a false step failure (exit 6), nor change any other verdict.
+const notice = { type: 'text', text: '\n\u26a0\ufe0f Notice, not an error: your Browser MCP extension is older than this server. Tools that need the newer extension: browser_recording.' };
+const medNotice = (s) => ({ ...s, result: { ...s.result, content: [...s.result.content, notice] } });
+
+test('repro-100: a Notice block after the answer changes no verdict (click -> 7, click_xy -> 6)', async () => {
+  const nyFrist = (metode) => svar({ ok: false, error: 'timeout', sent: 'unknown', note: `Command timed out after 30000ms: ${metode}. The extension did not answer in time, so the action may have happened.` }, true);
+  const rent = await proev({ browser_click: nyFrist('click'), browser_execute_script: svar({ result: 'RESULT false' }) });
+  const noteret = await proev({ browser_click: medNotice(nyFrist('click')), browser_execute_script: svar({ result: 'RESULT false' }) });
+  assert.equal(rent.kode, 7, rent.log);
+  assert.equal(noteret.kode, 7, noteret.log);
+  assert.match(noteret.log, /A1: KLIK-FRIST, BESVARET/);
+  assert.doesNotMatch(noteret.log, /UGYLDIG RUNDE/);
+  assert.equal((await proev({ browser_click: nyFrist('click_xy') })).kode, 6);
+  assert.equal((await proev({ browser_click: medNotice(nyFrist('click_xy')) })).kode, 6);
+  // The old bare-text timeout answer, with a note behind it, is still matched exactly.
+  const gammel = tekstSvar('Error: Command timed out after 30000ms: click', true);
+  assert.equal((await proev({ browser_click: medNotice(gammel), browser_execute_script: svar({ result: 'RESULT false' }) })).kode, 7);
+  assert.equal((await proev({ browser_click: medNotice(tekstSvar('Error: Command timed out after 30000ms: click_xy', true)) })).kode, 6);
+});
+
+test('repro-100: a Notice block on every answer gives the same verdict as without; the title stays exact', async () => {
+  const alle = (skift = {}) => Object.fromEntries(Object.entries({ ...gode, ...skift }).map(([n, s]) => [n, medNotice(s)]));
+  assert.equal((await proev(alle())).kode, 0);
+  // A bare-text title (older server) with a note behind it is the title alone, not title + note.
+  assert.equal((await proev(alle({ browser_execute_script: tekstSvar('RESULT false') }))).kode, 0);
+  assert.equal((await proev(alle({ browser_execute_script: tekstSvar('RESULT true') }))).kode, 5);
+  assert.equal((await proev(alle({ browser_execute_script: tekstSvar('RESULT false ') }))).kode, 5);
+  assert.equal((await proev(alle({ browser_handle_dialog: svar({ ok: true, armed: true }) }))).kode, 6);
 });
