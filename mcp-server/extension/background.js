@@ -544,8 +544,12 @@ async function getSessionTab(port, activate = false, opretMed = null) {
   // Ingen aktiv fane: den blev lukket (af agenten eller brugeren), eller den blev aldrig valgt.
   // 1.33 (privat rapport 3.2): foer valgtes stille den foerste brugbare af sessionens oevrige faner, og navigate skrev hen over
   // en side, brugeren arbejdede i (MAALT paa 1.27.1). Nu gaettes der ikke: har sessionen en fane med indhold, svarer kaldet med
-  // listen og sender intet. Doede faner ryddes og egne tomme faner genbruges som foer. Er den aktive fane en chrome://-side, faar
-  // kaldet som foer en ny fane - den skriver ikke hen over noget.
+  // listen og sender intet. Doede faner ryddes og egne tomme faner genbruges som foer.
+  // 1.36.1 (Codex round 3): a chrome:// active tab used to skip that list for EVERY call, so a read-only call created a fresh
+  // about:blank next to the session's content tabs, and at the cap evictOldestTabs closed the oldest working tab (a read must
+  // never close or change a tab that has content). Now a chrome:// active tab gets a new tab only when the call carries an
+  // address (navigate: the tab is created WITH the address and writes over nothing), or the session's own blank placeholder is
+  // reused (it closes nothing and holds no content). Every other call answers with the list.
   if (!target) {
     const medIndhold = [];
     for (const tabId of [...session.tabIds]) {
@@ -559,13 +563,16 @@ async function getSessionTab(port, activate = false, opretMed = null) {
         session.tabIds.delete(tabId);
       }
     }
-    if (medIndhold.length && !aktivChrome) {
+    if (medIndhold.length && !(aktivChrome && (opretMed || blankFallback))) {
       persistSessions();
       const liste = medIndhold.slice(0, 10)
         .map((t) => `${t.id} ${JSON.stringify(String(t.title || '').slice(0, 60))} ${String(t.url).slice(0, 100)}`).join('; ');
-      const e = new Error('This session has no active tab (the tab it worked in was closed, by the agent or the user), so ' +
-        'this call did not guess which of the session\'s other tabs to use: nothing was sent, and no tab was changed. The ' +
-        `session's tabs: ${liste}${medIndhold.length > 10 ? ` (and ${medIndhold.length - 10} more)` : ''}. Call ` +
+      const aarsag = aktivChrome
+        ? 'This session\'s active tab is a chrome:// page, which cannot be scripted, so '
+        : 'This session has no active tab (the tab it worked in was closed, by the agent or the user), so ';
+      const e = new Error(aarsag +
+        'this call did not guess which of the session\'s other tabs to use: nothing was sent, and no tab was changed. ' +
+        `The session's tabs: ${liste}${medIndhold.length > 10 ? ` (and ${medIndhold.length - 10} more)` : ''}. Call ` +
         'browser_switch_tab with the tab you mean, or browser_navigate with new_tab: true.');
       e.ingenAktiv = true;
       throw e;
@@ -10824,7 +10831,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, error: 'invalid-action', action: handling == null ? null : String(handling).slice(0, 40), note: 'action is "start", "read" or "stop".' };
       }
       // read og stop slaar optagelsen op, ikke fanen: det sete skal kunne laeses, ogsaa naar fanen er lukket eller endt paa
-      // en chrome://-side - og et opslag maa ikke oprette en tom fane (getSessionTab goer det, naar den aktive er chrome://).
+      // en chrome://-side - og et opslag maa ikke oprette en tom fane. getSessionTab is not called here: with a chrome:// active tab
+      // it creates a placeholder only when the session has no tab with content and no blank tab of its own.
       const tabIdOensket = params.tab_id == null || params.tab_id === '' ? null : Number(params.tab_id);
       if (tabIdOensket != null && !Number.isInteger(tabIdOensket)) {
         return { ok: false, error: 'invalid-tab-id', note: 'tab_id is the number that action "start" answered with.' };
