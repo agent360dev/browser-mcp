@@ -15,5 +15,6 @@ after(() => { for (const d of mapper) if (/\/bmcp-tomt-hjem-[A-Za-z0-9]+$/.test(
 export function tomtHjem() {
   const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-tomt-hjem-')));
   mapper.push(d);
-  return { HOME: d, USERPROFILE: d };
+  // 9.3: a test server never starts Chrome, whatever the shell has set.
+  return { HOME: d, USERPROFILE: d, BROWSER_MCP_START_CHROME: '', BROWSER_MCP_CHROME_PROFILE_DIR: '' };
 }
