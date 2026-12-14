@@ -10,7 +10,8 @@
  *  - Alt, der gaar ind i en MAC eller en noegleudledning, kodes med laengdepraefiks (`kod`), saa to forskellige feltlister aldrig
  *    giver de samme bytes ("ab"+"c" er ikke "a"+"bc").
  *  - K er en HKDF-grundnoegle (ikke en HMAC-noegle): haandtrykkets HMAC-noegle K_hs afledes af den med maerket
- *    «browser-mcp handshake v1», og raekke 230's sessionsnoegle senere med «browser-mcp session v1» (reserveret, bygges ikke her).
+ *    «browser-mcp handshake v1», og raekke 230's sessionsnoegle med «browser-mcp session v1» (delskive 2.5k, se bunden af filen:
+ *    afledSessionsnoegle, krypterVaerdi, dekrypterVaerdi). De to noegler har hver sit maerke og hver sin type (HMAC / AES-GCM).
  *  - Hvert bevis staar paa begge sides port, instans, server-id og begge nonces. Naar en mellemmand videresender et haandtryk til
  *    en anden port, passer beviset ikke.
  *  - Sammenligning af beviser sker i konstant tid (`crypto.subtle.verify`).
@@ -19,7 +20,8 @@
 export const PROTOKOL_VERSION = 1;
 export const MAERKE_HAANDTRYK = 'browser-mcp handshake v1';
 export const MAERKE_PARRING = 'browser-mcp pair v1';
-// Reserveret til raekke 230 (sessionsnoegle). Ingen udledning findes endnu: afledNoegle afviser maerket.
+// Row 230's session key (slice 2.5k). It is derived by afledSessionsnoegle only; afledNoegle (the HMAC route) still refuses this
+// label, so the handshake key and the session key can never be the same key or even the same key type.
 export const MAERKE_SESSION = 'browser-mcp session v1';
 
 // Crockford-base32: ingen I, L, O, U. 32 tegn, saa ét tilfaeldigt byte & 31 er ensartet fordelt.
@@ -136,8 +138,8 @@ export function importerK(kBytes) {
 }
 
 /**
- * Afleder en HMAC-noegle af K med et maerke. Kun haandtrykkets maerke findes: sessionsmaerket er reserveret til raekke 230 og
- * afvises her, saa ingen kan komme til at bruge det foer det er bygget og proevet.
+ * Afleder en HMAC-noegle af K med et maerke. Kun haandtrykkets maerke findes her. Sessionsmaerket afvises bevidst: sessionsnoeglen er
+ * en AES-GCM-noegle og afledes af afledSessionsnoegle, saa en HMAC-noegle aldrig kan blive til sessionsnoeglen (eller omvendt).
  */
 export function afledNoegle(kKey, maerke) {
   if (maerke !== MAERKE_HAANDTRYK) throw new Error('this label is reserved or unknown');
@@ -222,4 +224,112 @@ export function normaliserKode(tekst) {
   if (k.length !== KODE_TEGN) return null;
   for (const c of k) if (!KODE_ALFABET.includes(c)) return null;
   return k;
+}
+
+// ── Session key and sealed values (row 230, slice 2.5k) ─────────────────────────────────────────────────────────────────────
+//
+// Design: DESIGN-HEMMELIGHED-OVERDRAGELSE.md section 3 item 1 (":34-43": "the value encrypted with the pairing key") and P1-P3 in
+// section 5; DESIGN-PARRING-188.md 4.5 and 4.8 (the label «browser-mcp session v1», derived from K like the handshake key).
+//
+//  - The session key is AES-256-GCM (the only authenticated cipher WebCrypto has), derived from the same K as the handshake key
+//    but with its own HKDF info string, so the two keys are unrelated. It is not extractable.
+//  - Every value gets its own random 96-bit nonce, generated in here. A caller cannot pass a nonce, so a nonce cannot be reused
+//    on purpose or by mistake.
+//  - Additional authenticated data = label, protocol version, the SENDER's role and a caller-chosen binding (the request id, see
+//    design A6). A sealed value therefore cannot be replayed under another request, nor reflected back to its own sender.
+//  - Opening is strict: the envelope must have exactly the expected fields, the right label and version, a 12-byte nonce and a
+//    ciphertext of a sane length. Anything else throws a fixed message that never contains the value. A failed open returns
+//    nothing and records nothing.
+//  - An envelope opens at most once per session key object (a replayed envelope throws). That state lives as long as the key
+//    object, so a caller derives the session key ONCE per connection and keeps it; it must not re-derive it per call.
+//    The key must come from afledSessionsnoegle in this realm: a key from anywhere else is refused.
+
+/** The sender's role is part of what is authenticated: the extension never accepts its own envelope back, nor the server its own. */
+export const ROLLE_VAERDI_UDVIDELSE = 'value-extension';
+export const ROLLE_VAERDI_SERVER = 'value-server';
+const VAERDI_ROLLER = new Set([ROLLE_VAERDI_UDVIDELSE, ROLLE_VAERDI_SERVER]);
+
+export const VAERDI_NONCE_BYTES = 12;
+export const VAERDI_TAG_BYTES = 16;
+// 2048 bytes keeps the base64url text of the ciphertext well under the 4096 characters that fraB64u accepts.
+export const VAERDI_MAKS_BYTES = 2048;
+const BINDELSE_MAKS_TEGN = 128;
+const MAKS_AABNEDE = 1024;
+
+// Every session key made by afledSessionsnoegle, with the set of nonces it has already opened (the replay guard).
+const sessionsnoegler = new WeakMap();
+
+/** The session key: AES-256-GCM from K with the info string «browser-mcp session v1». Derive it once per connection and keep it. */
+export async function afledSessionsnoegle(kKey) {
+  if (!kKey || !kKey.algorithm || kKey.algorithm.name !== 'HKDF') throw new Error('the session key is derived from K, an HKDF key');
+  const noegle = await kryptering().subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: tekstTilBytes(MAERKE_SESSION) },
+    kKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  sessionsnoegler.set(noegle, new Set());
+  return noegle;
+}
+
+function aabnedeNonces(noegle) {
+  const set = sessionsnoegler.get(noegle);
+  if (!set) throw new Error('not a session key');
+  return set;
+}
+
+function vaerdiAad(rolle, bindelse) {
+  if (!VAERDI_ROLLER.has(rolle)) throw new Error('unknown value role');
+  if (typeof bindelse !== 'string' || bindelse.length < 1 || bindelse.length > BINDELSE_MAKS_TEGN) {
+    throw new Error('the binding must be 1 to 128 characters');
+  }
+  return kod(MAERKE_SESSION, 'v' + PROTOKOL_VERSION, rolle, bindelse);
+}
+
+/**
+ * Seals a value for the paired party. `rolle` is the SENDER's role (ROLLE_VAERDI_UDVIDELSE or ROLLE_VAERDI_SERVER), `bindelse` the
+ * request the value belongs to, `vaerdi` a string or a byte array of 1 to 2048 bytes (an empty value is refused).
+ * Returns a plain object of strings, safe to put in a JSON message: { v, mk, n, c }.
+ */
+export async function krypterVaerdi(sessNoegle, rolle, bindelse, vaerdi) {
+  aabnedeNonces(sessNoegle);
+  const aad = vaerdiAad(rolle, bindelse);
+  const klar = typeof vaerdi === 'string' ? tekstTilBytes(vaerdi) : vaerdi;
+  if (!(klar instanceof Uint8Array)) throw new Error('the value must be a string or a byte array');
+  if (klar.length < 1 || klar.length > VAERDI_MAKS_BYTES) throw new Error('the value must be 1 to 2048 bytes');
+  const nonce = tilfaeldige(VAERDI_NONCE_BYTES);
+  const chiffer = new Uint8Array(await kryptering().subtle.encrypt(
+    { name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: VAERDI_TAG_BYTES * 8 }, sessNoegle, klar));
+  return { v: PROTOKOL_VERSION, mk: MAERKE_SESSION, n: tilB64u(nonce), c: tilB64u(chiffer) };
+}
+
+/**
+ * Opens a sealed value. `rolle` is the SENDER's role, `bindelse` the request the caller expects the value for. Returns the value as
+ * bytes (so the caller can overwrite them with zeros when done); never an empty array. Throws, with a fixed text that does not contain
+ * the value, for a wrong key, role, binding, label, version, field, length or byte, and for an envelope that was already opened.
+ */
+export async function dekrypterVaerdi(sessNoegle, rolle, bindelse, kuvert) {
+  const set = aabnedeNonces(sessNoegle);
+  const aad = vaerdiAad(rolle, bindelse);
+  if (!kuvert || typeof kuvert !== 'object' || Array.isArray(kuvert) || Object.keys(kuvert).sort().join(',') !== 'c,mk,n,v') {
+    throw new Error('the sealed value is malformed');
+  }
+  if (kuvert.v !== PROTOKOL_VERSION) throw new Error('the sealed value has an unsupported version');
+  if (kuvert.mk !== MAERKE_SESSION) throw new Error('the sealed value has the wrong label');
+  const nonce = fraB64u(kuvert.n, VAERDI_NONCE_BYTES);
+  const chiffer = fraB64u(kuvert.c);
+  if (!nonce || !chiffer || chiffer.length < VAERDI_TAG_BYTES + 1 || chiffer.length > VAERDI_MAKS_BYTES + VAERDI_TAG_BYTES) {
+    throw new Error('the sealed value has the wrong length');
+  }
+  if (set.has(kuvert.n)) throw new Error('the sealed value was already used');
+  let klar;
+  try {
+    klar = new Uint8Array(await kryptering().subtle.decrypt(
+      { name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: VAERDI_TAG_BYTES * 8 }, sessNoegle, chiffer));
+  } catch { throw new Error('the sealed value could not be authenticated'); }
+  // Check and record in one synchronous step: two calls with the same envelope cannot both get past it.
+  // The empty check cannot be reached while the length check above holds (a ciphertext of at least tag + 1 byte opens to at least
+  // 1 byte); it stays so that "never an empty result" does not depend on a check far away.
+  if (klar.length === 0) throw new Error('the sealed value is empty');
+  if (set.has(kuvert.n)) { klar.fill(0); throw new Error('the sealed value was already used'); }
+  if (set.size >= MAKS_AABNEDE) { klar.fill(0); throw new Error('this session key has opened too many values; derive a new one'); }
+  set.add(kuvert.n);
+  return klar;
 }
