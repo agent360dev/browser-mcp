@@ -1479,6 +1479,12 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // virker. Derfor: er porten aabnet inden for de sidste 15 sekunder, giver vi den ét
     // ekstra budget, og siger sandheden hvis den stadig er tom.
     if (doerAabnetNu && !_ekstraRunde) {
+      // 9.3 (B1): the first call after a new port is this one - it ends in "Port N was opened ..." below and never reaches the
+      // generic answer, so Chrome is started here, before the extra round, which then doubles as the wait for the extension.
+      // Only when the answer would be one of the general "not connected" ones: not for a profile choice, a lost installation, a
+      // refused extension, or a port that could not be bound (those answers come after this round and start nothing).
+      const afvistNu = Boolean(bane.sidsteAfvisning && Date.now() - bane.sidsteAfvisning.tid < AFVIST_VINDUE_MS);
+      if (!valg.mistet && !valg.vaelger && !afvistNu && !bane.bindFejl && !bane.alleePorteOptaget) forsoegChromeStart();
       return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
     }
     // Budgettet er brugt. Den laaste installation kom ikke tilbage: profile-disconnected - ikke en anden installation.
@@ -1539,8 +1545,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // 9.3 (a setting, off by default): Chrome is closed and BROWSER_MCP_START_CHROME=1 -> start it once (chrome-start.js decides:
     // never when Chrome's main process runs, at most once a minute), then wait for the extension with the retries that already
     // exist. A later call within the minute finds no new attempt and answers as before. `profile-not-connected` never gets here.
-    if (maaskeStartChrome({ miljoe: process.env, platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
-      logg: (m) => process.stderr.write(`[MCP] ${m}\n`) }).startet) {
+    if (forsoegChromeStart()) {
       return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
     }
     throw new Error(
@@ -1560,8 +1565,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // 9.2: the store can list the extension as installed while chrome://extensions does not (user report 11/12; measured
       // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
       '  4. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.\n' +
-      // 9.3: one line, only while the setting is off (chrome-start.js).
-      startChromeTilbud(process.env) +
+      // 9.3: one line, only on macOS and only while the setting is off (chrome-start.js).
+      startChromeTilbud(chromeStartMiljoe(), process.platform) +
       'Still stuck: https://browsermcp.dev/docs/troubleshooting/'
     );
   }
@@ -3361,6 +3366,19 @@ function laesArgs(pid) {
   } catch {
     return '';
   }
+}
+
+// 9.3: only the two named settings go to chrome-start.js, never the whole environment. The whole environment is read
+// only in bin/cli.js, so no code can find a switch that skips pairing (test/parring-server.test.mjs, F13).
+function chromeStartMiljoe() {
+  return { BROWSER_MCP_START_CHROME: process.env.BROWSER_MCP_START_CHROME, BROWSER_MCP_CHROME_PROFILE_DIR: process.env.BROWSER_MCP_CHROME_PROFILE_DIR };
+}
+
+// 9.3: one attempt to start Chrome (chrome-start.js decides: setting on, Chrome's main process not running, at most once a minute
+// for this server process). The one place `maaskeStartChrome` is called; the state of the minute is the module's own.
+function forsoegChromeStart() {
+  return maaskeStartChrome({ miljoe: chromeStartMiljoe(), platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
+    logg: (m) => process.stderr.write(`[MCP] ${m}\n`) }).startet;
 }
 
 // 9.3: every process, one line each ("<pid> <command>"), for chrome-start.js. Throws when ps cannot be read: the caller then starts nothing.
