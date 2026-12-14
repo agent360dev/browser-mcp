@@ -360,14 +360,15 @@ function kraeverNyUdvidelse() {
   }
   return kraeverNyUdvidelseListe;
 }
-// «This call worked» is said only about an answer that is neither an error (isError) nor a JSON answer saying ok:false or carrying an
-// error code or text (a click on a missing element answers {ok:false, error} without isError; console_logs answers {logs:[], error}).
+// «This call worked» is said only about an answer that is neither an error (isError) nor a JSON answer saying ok:false or found:false or
+// carrying an error code or text (a click on a missing element answers {ok:false, error} without isError; console_logs answers
+// {logs:[], error}; a browser_wait that ran out answers {found:false}).
 function svarLykkedes(svar) {
   if (svar.isError === true) return false;
   for (const del of svar.content || []) {
     if (!del || del.type !== 'text') continue;
     let j; try { j = JSON.parse(del.text); } catch { continue; }
-    if (j && typeof j === 'object' && !Array.isArray(j) && (j.ok === false || (j.error !== undefined && j.error !== null && j.error !== false))) return false;
+    if (j && typeof j === 'object' && !Array.isArray(j) && (j.ok === false || j.found === false || (j.error !== undefined && j.error !== null && j.error !== false))) return false;
   }
   return true;
 }
@@ -379,6 +380,8 @@ function gammelUdvidelseAdvarsel(lykkedes) {
 }
 // Det agenten ser: stderr naar ingen agent. Advarslen lægges i det naeste vaerktoejssvar, én gang pr. aendring.
 function medForbindelsesNote(svar, bane = standardBane) {
+  // An answer without `content` is read as an empty list (the MCP schema's default), so the notes below never push onto undefined.
+  if (!Array.isArray(svar.content)) svar.content = [];
   // 1.31 (S3): her stod en note om at kommandoerne «nu gaar til en anden» forbindelse - sagt EFTER at kommandoen var koert
   // i den anden profil. Nu skifter banen aldrig stille (se vaelgForbindelse); noten her siger kun, hvilken installation der
   // blev valgt, naar der var flere at vaelge imellem.

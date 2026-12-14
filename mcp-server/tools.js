@@ -11,6 +11,8 @@
  *                           or it hands out raw session data (cookies, localStorage) or swaps the page's console functions (console_logs):
  *                           not read-only, so a client can ask, but it writes no browser data or file.
  * They follow what each handler does, not the tool's name. test/annotations.test.mjs holds the reason for every tool.
+ * readOnlyHint: true on get_page_content, wait, wait_for_network, network and list_frames is deliberate: with no tab in the session the
+ * extension opens one inactive about:blank in the agent's own group (nothing is sent or changed); 1.37 removes that placeholder for read tools.
  */
 
 export const TOOLS = [
@@ -36,6 +38,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_get_page_content',
+    // readOnlyHint: true is deliberate, see the note at the top of this file.
     annotations: { readOnlyHint: true, destructiveHint: false },
     description: 'Get the content of the current page as text or HTML. Pass `selector` to read one part of a large page instead of all of it - on a big logged-in app the full HTML can run past a million characters. The answer is capped at 30000 characters by default and says so when it had to cut, with the real length, so a truncated page is never mistaken for a whole one.',
     inputSchema: {
@@ -189,6 +192,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_wait',
+    // readOnlyHint: true is deliberate, see the note at the top of this file.
     annotations: { readOnlyHint: true, destructiveHint: false },
     description: 'Wait for an element or a text to be visible on the page. Supports CSS and text-based selectors. found is true only for a match that can be seen: one that is display:none, visibility:hidden, opacity 0 (itself or a parent), smaller than 2 px, inside a closed box, or moved outside the page does not count, and the page is not scrolled. If only such matches exist when the time is up, the answer is found:false with on_page_but_hidden:true. Pass state: "attached" to wait only for the match to exist; visible then says whether it can be seen - for example a hidden file input (input[type=file]) before browser_upload_file, an <option>, or a hidden token field. A fixed element counts only inside the window. With a Chrome extension older than 1.33 (the Chrome Web Store may still serve one) visibility is not checked: a default wait answers found:true with visible:"unknown" and visibility_checked:false, so check the element before you act on it; with state "attached" the answer has no visible field.',
     inputSchema: {
@@ -302,6 +306,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_wait_for_network',
+    // readOnlyHint: true is deliberate, see the note at the top of this file.
     annotations: { readOnlyHint: true, destructiveHint: false },
     description: 'Wait for a network request to complete. Useful after clicking buttons that trigger API calls - ensures data is loaded before reading the page. Monitors real network traffic via Chrome DevTools Protocol. The answer gives the matching response\'s URL, status and the first 5000 characters of its text body; from extension 1.35, secret-looking values in the URL and the body are shown as REDACTED, by the same name-and-shape rules as browser_network, and a binary body or one over 400,000 characters is not shown.',
     inputSchema: {
@@ -314,8 +319,9 @@ export const TOOLS = [
   },
   {
     name: 'browser_network',
+    // readOnlyHint: true is deliberate, see the note at the top of this file.
     annotations: { readOnlyHint: true, destructiveHint: false },
-    description: 'See what the page asked the network for, and what came back. When a click or a save "does nothing", the reason is often a 4xx or a JSON validation error the page never shows. action "start" begins capturing the active tab\'s requests (requests sent before that are not seen); do the action; action "read" lists them (method, URL, status, type, size, time, failed) with filters; action "stop" ends the capture and discards the buffer. The capture follows the tab across page loads and holds the newest 500 requests; a chat can capture at most 2 tabs at a time and each of its partitions 2 more (8 in the whole browser), and requests from frames of another site and from workers may not be captured. include_body returns the response body for up to 5 request ids; bodies are gone once the page navigates, so read them before that. Request bodies are not captured: that is where passwords travel (has_request_body says there was one). Redacted before anything leaves the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; token-like parameters and keys in URLs, headers and response bodies, also in a URL inside a body; a value given for a secret-named field (`{"field":"password","value":...}`); and values shaped like a JWT, a Bearer token or a well-known API key - they show as REDACTED. In an error response a message under such a name stays readable only in a list, under error, errors or detail, or when it names the field itself; other text directly under the name is hidden (it could be a passphrase). The rules go by name and shape, so a secret under another name is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by accident, not a wall: browser_get_cookies, browser_get_local_storage and browser_execute_script return what they are asked for. A capture also ends when the tab closes, the debugger detaches, the connection ends, the extension restarts, or after 10 minutes without a read; read then answers what was seen, with interrupted, or not-capturing. Needs extension 1.35 or newer.',
+    description: 'See what the page asked the network for, and what came back. When a click or a save "does nothing", the reason is often a 4xx or a JSON validation error the page never shows. action "start" begins capturing the active tab\'s requests (requests sent before that are not seen); do the action; action "read" lists them (method, URL, status, type, size, time, failed) with filters; action "stop" ends the capture and discards the buffer. The capture follows the tab across page loads and holds the newest 500 requests; a chat can capture at most 2 tabs at a time and each of its partitions 2 more (8 in the whole browser), and requests from frames of another site and from workers may not be captured. include_body returns the response body for up to 5 request ids; bodies are gone once the page navigates, so read them before that. Request bodies are not captured: that is where passwords travel (has_request_body says there was one). Redacted before anything leaves the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; token-like parameters and keys in URLs, headers and response bodies, also in a URL inside a body; a value given for a secret-named field (`{"field":"password","value":...}`); and values shaped like a JWT, a Bearer token or a well-known API key - they show as REDACTED. In an error response a message under such a name stays readable only in a list, under error, errors or detail, or when it names the field itself; other text directly under the name is hidden (it could be a passphrase). The rules go by name and shape, so a secret under another name is not caught - read a body before you paste it anywhere public. It is a net against secrets landing in the conversation by accident, not a wall: browser_get_cookies, browser_get_local_storage and browser_execute_script return what they are asked for. When a JSON body is redacted it is written out again, so duplicate keys and very large numbers can change. A capture also ends when the tab closes, the debugger detaches, the connection ends, the extension restarts, or after 10 minutes without a read; read then answers what was seen, with interrupted, or not-capturing. Needs extension 1.35 or newer.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -505,6 +511,7 @@ export const TOOLS = [
   },
   {
     name: 'browser_list_frames',
+    // readOnlyHint: true is deliberate, see the note at the top of this file.
     annotations: { readOnlyHint: true, destructiveHint: false },
     description: 'List all frames (iframes) in the current page with their URLs and indices.',
     inputSchema: { type: 'object', properties: {} },

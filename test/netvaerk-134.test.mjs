@@ -14,6 +14,8 @@ import vm from 'node:vm';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 
 const bg = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+const { TOOLS: ALLE_VAERKTOEJER } = await import('../mcp-server/tools.js');
+const TOOLS_NET = () => ALLE_VAERKTOEJER.find((x) => x.name === 'browser_network');
 const ren = (x) => JSON.parse(JSON.stringify(x));   // objekter fra selens VM har en anden prototype
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
 
@@ -718,6 +720,15 @@ test('#134 r4 F9-F10: headernes raa loft, og Network slukkes, naar ingen bruger 
   const tools = (await import('../mcp-server/tools.js')).TOOLS.find((x) => x.name === 'browser_network');
   assert.match(tools.description, /not a wall: browser_get_cookies, browser_get_local_storage and browser_execute_script return what they are asked for/);
   assert.ok(!/websocket/i.test(JSON.stringify(tools.inputSchema)), 'resource_type lover websocket, som ikke optages');
+});
+
+// 1.36.1 round 2 (Codex, fund/6-1361-gennemgang-codex-r2.md): the short description had lost the warning that masking rewrites a JSON
+// body, so a client that reads only tools/list was never told that big numbers and duplicate keys can come back different.
+test('browser_network says in its description that masking can change very large JSON numbers and duplicate keys, as the answer note does', () => {
+  const d = TOOLS_NET().description;
+  assert.match(d, /duplicate keys/, 'the description does not warn about duplicate keys');
+  assert.match(d, /very large numbers/, 'the description does not warn about very large numbers');
+  assert.ok(bg.includes('duplicate keys and very large numbers can differ'), 'the extension note the description follows is gone');
 });
 
 // ── 5. udgave efter det fjerde sikkerhedsreview 30/11 (Opus, delta): tre tilbagefald i 4. udgave og resten af fundene ──

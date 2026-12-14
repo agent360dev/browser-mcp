@@ -127,6 +127,19 @@ test('each tool carries the hints its list says', () => {
   }
 });
 
+// Collector's call on Codex's round 2 (1.36.1): the five read tools below keep readOnlyHint: true although their handlers can reach getSessionTab
+// (extension/background.js), which opens an inactive about:blank in the agent's own tab group when the session has no tab. A "can change"
+// hint would ask the user at every read call; the placeholder sends nothing and changes no page. The reason has to stay written in tools.js.
+test('the five read tools stay read-only on purpose, and tools.js says why', () => {
+  for (const n of ['browser_get_page_content', 'browser_wait', 'browser_wait_for_network', 'browser_network', 'browser_list_frames']) {
+    assert.deepEqual(TOOLS.find((x) => x.name === n)?.annotations, { readOnlyHint: true, destructiveHint: false }, n);
+  }
+  const src = readFileSync(join(mcpDir, 'tools.js'), 'utf8');
+  assert.match(src, /readOnlyHint: true on get_page_content, wait, wait_for_network, network and list_frames is deliberate/);
+  assert.match(src, /opens one inactive about:blank in the agent's own group \(nothing is sent or changed\)/);
+  assert.equal(src.split('// readOnlyHint: true is deliberate, see the note at the top of this file.').length - 1, 5, 'each of the five carries the pointer');
+});
+
 // Codex's review of 7.7b (fund/6-1361-gennemgang-codex.md) did not approve these four: a screenshot with `path` writes a file,
 // console_logs swaps the page's console functions, and get_cookies and get_local_storage hand out sessions and tokens - a client
 // must be able to ask before each. If one of them turns read-only again, this test names it.
