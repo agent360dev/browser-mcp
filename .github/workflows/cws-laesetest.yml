@@ -1,0 +1,74 @@
+name: CWS read test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: udgivelse
+    steps:
+      - name: Read Chrome Web Store status
+        shell: bash
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          set +x
+          set -euo pipefail
+          : "${CWS_CLIENT_ID:?Missing CWS_CLIENT_ID}"
+          : "${CWS_CLIENT_SECRET:?Missing CWS_CLIENT_SECRET}"
+          : "${CWS_REFRESH_TOKEN:?Missing CWS_REFRESH_TOKEN}"
+          : "${CWS_PUBLISHER_ID:?Missing CWS_PUBLISHER_ID}"
+          : "${CWS_EXTENSION_ID:?Missing CWS_EXTENSION_ID}"
+
+          ACCESS_TOKEN="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            --request POST https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=${CWS_CLIENT_ID}" \
+            --data-urlencode "client_secret=${CWS_CLIENT_SECRET}" \
+            --data-urlencode "refresh_token=${CWS_REFRESH_TOKEN}" \
+            --data-urlencode "grant_type=refresh_token" \
+            | python3 -c '
+          import json, sys
+          try:
+              token = json.load(sys.stdin)["access_token"]
+              if not isinstance(token, str) or not token or any(c.isspace() for c in token):
+                  raise ValueError()
+          except (ValueError, KeyError, TypeError):
+              sys.exit("::error::OAuth response has no valid access token")
+          print(token)
+          ')"
+
+          umask 077
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          http_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --request GET \
+            "https://chromewebstore.googleapis.com/v2/publishers/${CWS_PUBLISHER_ID}/items/${CWS_EXTENSION_ID}:fetchStatus" \
+            --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+            --output "$response_file" --write-out '%{http_code}')"
+          if [[ "$http_status" != 200 ]]; then
+            echo '::error::fetchStatus did not return HTTP 200' >&2
+            exit 1
+          fi
+          version="$(python3 -c '
+          import json, re, sys
+          try:
+              data = json.load(sys.stdin)
+              for key in ("submittedItemRevisionStatus", "publishedItemRevisionStatus"):
+                  for channel in (data.get(key) or {}).get("distributionChannels", []) or []:
+                      version = channel.get("crxVersion")
+                      if isinstance(version, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", version):
+                          print(version)
+                          sys.exit(0)
+          except (ValueError, TypeError, AttributeError):
+              pass
+          sys.exit("::error::fetchStatus response has no valid version")
+          ' < "$response_file")"
+          printf 'fetchStatus 200 %s\n' "$version"
