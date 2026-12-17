@@ -1,0 +1,97 @@
+name: omrids-mac
+
+# Placement probe for #106 ("Show what the agent touches") on GitHub's Mac, in the house's isolated Chrome for Testing.
+#
+# Why it exists: the highlight is drawn by Chrome itself (Overlay.highlightNode), so only a real Chrome can show whether it lands ON the
+# element: at devicePixelRatio 2, after the page scrolled, and under phone emulation. test/omrids-106.test.mjs proves the order and the
+# content of what is sent to Chrome with a mock; test/flow/omrids-106-placering.mjs measures where Chrome draws it (screenshots during
+# the pause, compared with the element's own pixel box). tests.yml only runs the static layer, so nothing else runs the probe.
+#
+# Dispatch only. No push, pull_request, schedule or workflow_call: the probe drives a real browser through scripts/flow-isoleret.mjs
+# (own profile, own ports 19900-19904, never a person's Chrome) and is never run as `node --test` and never on a developer's Mac.
+#   gh workflow run omrids-mac.yml --ref <branch>
+#   gh run list --workflow omrids-mac.yml --commit <sha> --json conclusion
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  omrids-mac:
+    # The house measures the browser flows on macos-latest (arm64), the environment they were measured green in (see spaerre.yml).
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: install the server
+        run: npm ci --prefix mcp-server --no-audit --no-fund
+
+      # Chrome for Testing comes from scripts/flow-isoleret.mjs itself: findBrowser() looks in ./chrome and, when it is empty, runs
+      # `npx --yes @puppeteer/browsers install chrome@stable` into ./chrome. This cache only saves that download. The key carries the
+      # current stable version (same lookup and key as spaerre.yml, so the two workflows share one cache entry); a fixed key would
+      # reuse one old Chrome forever. When the lookup fails there is no cache at all, so a stale Chrome is never measured.
+      - name: current stable Chrome for Testing
+        id: cft
+        run: |
+          v=$(curl -fsS --retry 3 --max-time 20 https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json | jq -r '.channels.Stable.version') || v=''
+          case "$v" in ([0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; (*) v=ukendt ;; esac
+          echo "Chrome for Testing, stable: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: cache Chrome for Testing
+        if: ${{ steps.cft.outputs.version != 'ukendt' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: chrome
+          key: cft-${{ runner.os }}-${{ runner.arch }}-${{ steps.cft.outputs.version }}
+
+      # Two browsers, one probe: devicePixelRatio 1 is the baseline, 2 is a Retina Mac, where the old highlightRect drew the outline
+      # twice as far down and right. The probe itself needs the ratio the browser was started with (BMCP_ISOLERET_DSF, 1 to 4).
+      #
+      # `shell: bash` is `bash -eo pipefail`. Without pipefail `node ... | tee` returns tee's exit code and a red probe goes green.
+      # The probe's exit code is the verdict (0 = every measurement holds), but a green exit alone proves nothing was measured
+      # (flow-isoleret.mjs exits 0 without --koer, having run nothing), so the log must also say that this code was measured (the
+      # repo's own extension) and carry an all-green verdict line.
+      # The probe prints "staar" without the Danish a-ring on purpose; "·" is matched with ".*" so the locale does not matter.
+      - name: placement probe, devicePixelRatio 1
+        shell: bash
+        env:
+          BMCP_ISOLERET_DSF: '1'
+        run: |
+          . scripts/flow-daekning.sh
+          flow_nulstil_arv
+          node scripts/flow-isoleret.mjs --koer test/flow/omrids-106-placering.mjs 2>&1 | tee omrids-dsf1.log
+          grep -qxF 'MAALT-UDVIDELSE: repoets' omrids-dsf1.log || { echo "::error::the log does not say that the repo's extension was measured"; exit 1; }
+          grep -Eq '^OMRIDS-106-PLACERING: devicePixelRatio 1 .* [0-9]+ af [0-9]+ staar$' omrids-dsf1.log || { echo "::error::no all-green placement verdict at devicePixelRatio 1"; exit 1; }
+
+      # Runs after a red ratio-1 probe too, so one dispatch shows both ratios. The job is red if either is.
+      - name: placement probe, devicePixelRatio 2
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BMCP_ISOLERET_DSF: '2'
+        run: |
+          . scripts/flow-daekning.sh
+          flow_nulstil_arv
+          node scripts/flow-isoleret.mjs --koer test/flow/omrids-106-placering.mjs 2>&1 | tee omrids-dsf2.log
+          grep -qxF 'MAALT-UDVIDELSE: repoets' omrids-dsf2.log || { echo "::error::the log does not say that the repo's extension was measured"; exit 1; }
+          grep -Eq '^OMRIDS-106-PLACERING: devicePixelRatio 2 .* [0-9]+ af [0-9]+ staar$' omrids-dsf2.log || { echo "::error::no all-green placement verdict at devicePixelRatio 2"; exit 1; }
+
+      # The probe keeps its screenshots in memory and writes no image files, so the logs (every measurement with its pixel numbers)
+      # are the artifact.
+      - name: keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omrids-mac-log
+          path: omrids-dsf*.log
+          if-no-files-found: ignore
+          retention-days: 14
