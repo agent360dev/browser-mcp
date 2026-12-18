@@ -257,6 +257,26 @@ def split_tabelrække(linje):
     celler.append(aktuel)
     return [c.strip() for c in celler]
 
+_LI=re.compile(r'^(\s*)([-*]|\d+\.)\s+(.*)$')
+def _liste(lines, i, ind):
+    """En liste fra linje i. Et punkt, der er rykket mere ind end listens egne, er en underliste under punktet foer det.
+
+    18/12-2026 (Gustavs review af 0.14): Mac/Windows/Linux stod indrykket under trin 4 i «Unpacked install», men
+    listen blev fladet ud, saa de tre stod paa siden som trin 5-7. En liste uden indrykning giver samme HTML som foer.
+    """
+    n=len(lines);items=[];ordered=None
+    while i<n:
+        m=_LI.match(lines[i])
+        if not m: break
+        d=len(m.group(1))
+        if d<ind: break
+        if d>ind and items:
+            sub,i=_liste(lines,i,d);items[-1]=items[-1][:-len('</li>')]+sub+'</li>';continue
+        if ordered is None: ordered=m.group(2)[0].isdigit()
+        items.append('<li>'+inline(m.group(3))+'</li>');i+=1
+    tag='ol' if ordered else 'ul'
+    return '<%s>%s</%s>'%(tag,''.join(items),tag), i
+
 def md_to_html(lines):
     out=[];i=0;n=len(lines)
     while i<n:
@@ -291,10 +311,7 @@ def md_to_html(lines):
             while i<n and lines[i].strip().startswith('>'): bq.append(lines[i].strip().lstrip('>').strip());i+=1
             out.append('<blockquote>'+inline(' '.join(bq))+'</blockquote>');continue
         if re.match(r'^\s*[-*]\s+',line) or re.match(r'^\s*\d+\.\s+',line):
-            ordered=bool(re.match(r'^\s*\d+\.\s+',line));items=[]
-            while i<n and (re.match(r'^\s*[-*]\s+',lines[i]) or re.match(r'^\s*\d+\.\s+',lines[i])):
-                items.append('<li>'+inline(re.sub(r'^\s*(?:[-*]|\d+\.)\s+','',lines[i]))+'</li>');i+=1
-            tag='ol' if ordered else 'ul';out.append('<%s>%s</%s>'%(tag,''.join(items),tag));continue
+            liste,i=_liste(lines,i,len(_LI.match(line).group(1)));out.append(liste);continue
         if line.strip()=='': i+=1;continue
         para=[line];i+=1
         while i<n and lines[i].strip() and not re.match(r'^(#{1,4}\s|```|>|\s*[-*]\s|\s*\d+\.\s|\s*---+\s*$)',lines[i]) and '|' not in lines[i]: para.append(lines[i]);i+=1
