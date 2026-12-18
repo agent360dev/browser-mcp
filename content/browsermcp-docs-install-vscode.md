@@ -56,7 +56,7 @@ Browser MCP's tools surface inside Copilot Chat, so you need the **GitHub Copilo
 npx @agent360/browser-mcp install
 ```
 
-This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, so Step 2 may already be done.)
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it if you use the unpacked install instead of the store. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, so Step 2 may already be done.)
 
 ### Step 2 - Register the MCP server with VS Code
 
@@ -94,19 +94,11 @@ Workspace-level - create or edit `.vscode/mcp.json` at your project root:
 
 For user-level instead, run **MCP: Open User Configuration** from the Command Palette and paste the same block. Note the root key is `servers` - VS Code's own convention, not `mcpServers` (that's the Claude Code / Cursor key - don't copy-paste a Claude Code config block in here verbatim).
 
-### Step 3 - Load the extension in Chrome
+### Step 3 - Add the extension from the Chrome Web Store
 
-Chrome doesn't let extensions install themselves from npm, so this step is manual:
+[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
-1. Open Chrome and go to `chrome://extensions`
-2. Toggle **Developer mode** ON (top right)
-3. Click **Load unpacked** (top left, next to "Pack extension")
-4. Navigate to `~/.browser-mcp/extension/` and select it
-   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
-   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
-   - **Linux:** type `~/.browser-mcp/extension/` into the path field
-
-Don't want Developer mode on? Use the [Chrome Web Store install](#no-developer-mode-chrome-web-store) instead - see below.
+No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
 ### Step 4 - Start the server and switch to Agent mode
 
@@ -158,14 +150,20 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow Step 3 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Register the server with VS Code - `code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent360/browser-mcp@latest\"]}"`, or add the `.vscode/mcp.json` block from Step 2C by hand
 
-### No Developer mode - Chrome Web Store
+### Unpacked install (Developer mode)
 
-[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+Instead of the store in Step 3. Chrome doesn't let extensions install themselves from npm, so this is manual:
 
-No Developer mode toggle needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). Then register the server with VS Code using either method from Step 2 above - the extension and the MCP server config are independent of each other.
+1. Open Chrome and go to `chrome://extensions`
+2. Toggle **Developer mode** ON (top right)
+3. Click **Load unpacked** (top left, next to "Pack extension")
+4. Navigate to `~/.browser-mcp/extension/` and select it
+   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
+   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
+   - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
 ---
 

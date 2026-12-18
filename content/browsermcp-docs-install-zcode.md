@@ -36,7 +36,7 @@ Everything below is the long version.
 npx @agent360/browser-mcp install
 ```
 
-This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it, you'll need it in Step 3. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them; ZCode is not one of them, so Step 2 is what wires it into ZCode.)
+This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it if you use the unpacked install instead of the store. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them; ZCode is not one of them, so Step 2 is what wires it into ZCode.)
 
 ### Step 2 - Add the MCP server in ZCode
 
@@ -68,19 +68,11 @@ Open ZCode → **Settings → MCP Servers → New MCP Server** (top-right corner
 
 ZCode also advertises auto-detection of MCP servers you've already configured for Claude Code, Codex CLI, or OpenCode. If you ran Step 1 previously for one of those, check the "Configured MCP servers" list first - `browser-mcp` may already show up as a one-click import instead of something you need to type in. We couldn't pin down the exact detection path from ZCode's public docs, so treat this as a shortcut worth checking, not a guaranteed step.
 
-### Step 3 - Load the extension in Chrome
+### Step 3 - Add the extension from the Chrome Web Store
 
-Chrome doesn't let extensions install themselves from npm, so this step is manual:
+[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
-1. Open Chrome and go to `chrome://extensions`
-2. Toggle **Developer mode** ON (top right)
-3. Click **Load unpacked** (top left, next to "Pack extension")
-4. Navigate to `~/.browser-mcp/extension/` and select it
-   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
-   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
-   - **Linux:** type `~/.browser-mcp/extension/` into the path field
-
-Don't want Developer mode on? Use the [Chrome Web Store install](#no-developer-mode-chrome-web-store) instead - see below.
+No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
 ### Step 4 - Confirm it's enabled and reload ZCode
 
@@ -126,17 +118,23 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ## Alternative installs
 
-### No Developer mode - Chrome Web Store
+### Unpacked install (Developer mode)
 
-[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+Instead of the store in Step 3. Chrome doesn't let extensions install themselves from npm, so this is manual:
 
-No Developer mode toggle needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). You still need Step 2 (or the JSON block above) to register the server in ZCode.
+1. Open Chrome and go to `chrome://extensions`
+2. Toggle **Developer mode** ON (top right)
+3. Click **Load unpacked** (top left, next to "Pack extension")
+4. Navigate to `~/.browser-mcp/extension/` and select it
+   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
+   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
+   - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
 ### No npm? Manual zip download
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow Step 3 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Add the server in ZCode using the JSON block from Step 2 - no `npx install` run needed for this path.
 
 ---
