@@ -4,7 +4,13 @@ The two steps in the [README](https://github.com/agent360dev/browser-mcp/blob/ma
 
 > **Browser MCP is two halves and you need both:** a **Chrome extension** (drives the browser) and a **local MCP server** (what your agent actually talks to). Installing only the extension - e.g. straight from the Chrome Web Store - leaves it stuck on *"Not connected"*, because there is no server for it to reach. Chrome cannot install the server, and npm cannot install the extension. Hence two steps.
 
-### Step 1: Register the MCP server with Claude Code
+### Step 1: Add the extension from the Chrome Web Store
+
+[**Install the extension from the Chrome Web Store →**](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode toggle. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
+
+No store, or you want to load the files yourself? Use the [unpacked install](#alternative-unpacked-install-developer-mode) below instead of this step.
+
+### Step 2: Register the MCP server with Claude Code
 
 ```bash
 claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
@@ -14,17 +20,11 @@ That is Claude Code's own MCP command, so the entry lands in the config Claude C
 
 Skip this step and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
 
-### Step 2: Add the extension from the Chrome Web Store
-
-[**Install the extension from the Chrome Web Store →**](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode toggle. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
-
-No store, or you want to load the files yourself? Use the [unpacked install](#alternative-unpacked-install-developer-mode) below instead of this step.
-
 Then **restart Claude Code** so it picks up the new MCP server. That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code. The first time your agent uses the browser, it gives you a one-time code: click the icon, paste the code within 10 minutes, press **Pair**, then ask again.
 
 ### Alternative: Unpacked install (Developer mode)
 
-Instead of the store in Step 2. Chrome won't let extensions install themselves from npm - you load it manually one time. For **updates**, a newer npm package refreshes an existing `~/.browser-mcp/extension/` at server startup and requests a reload on a usable connection. Chrome must be loading that folder. For a manual zip or another folder, extract the new files into the loaded folder and reload the extension. See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for the manual npm steps.
+Instead of the store in Step 1. Chrome won't let extensions install themselves from npm - you load it manually one time. For **updates**, a newer npm package refreshes an existing `~/.browser-mcp/extension/` at server startup and requests a reload on a usable connection. Chrome must be loading that folder. For a manual zip or another folder, extract the new files into the loaded folder and reload the extension. See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for the manual npm steps.
 
 First get the extension files onto disk:
 

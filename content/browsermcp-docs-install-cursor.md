@@ -48,7 +48,7 @@ Everything below is the long version.
 }
 ```
 
-Paste that into `~/.cursor/mcp.json` (global - available in every project) or `.cursor/mcp.json` inside one project (that project only), reload Cursor, then load the Chrome extension once - done. 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
+Add the Chrome extension once, paste that into `~/.cursor/mcp.json` (global - available in every project) or `.cursor/mcp.json` inside one project (that project only), and reload Cursor - done. 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
 
 If you want the full walkthrough, keep reading. If you just needed the config block, that's it above.
 

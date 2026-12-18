@@ -39,9 +39,9 @@ p{margin:.85rem 0;text-wrap:pretty}
 ol,ul{padding-left:1.4rem}li{margin:.3rem 0}
 hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
 hr:has(+h2){display:none}
-.code{margin:1.1rem 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:relative}
-.code pre{margin:0;padding:1rem 4.8rem 1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.88rem;line-height:1.55;color:var(--ink)}
-.copy{position:absolute;top:.55rem;right:.55rem;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
+.code{margin:1.1rem 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:relative;display:flex;align-items:flex-start}
+.code pre{flex:1 1 auto;min-width:0;margin:0;padding:1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.88rem;line-height:1.55;color:var(--ink)}
+.copy{flex:none;margin:.55rem .55rem 0 0;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
 @media (prefers-reduced-motion:no-preference){.copy:active{transform:scale(.97)}}
 .copy.done{color:var(--green);border-color:var(--green)}
 blockquote{margin:1.2rem 0;padding:.85rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0}
@@ -59,7 +59,7 @@ tr:last-child td{border-bottom:0}
 .related li a{font-weight:600}
 .related li span{display:block;color:var(--muted);font-size:.9rem;font-weight:400}
 @media (max-width:56rem){.shell{grid-template-columns:1fr;grid-template-areas:"main" "side";gap:1.25rem;padding-top:1.25rem}.side{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:.25rem;border-top:1px solid var(--line);padding-top:1.25rem;margin-top:1rem}.side .grp{width:100%;margin:.6rem 0 .1rem}}
-@media (max-width:40rem){.related ul{grid-template-columns:1fr}.code pre{padding:3rem 1.1rem 1rem}}
+@media (max-width:40rem){.related ul{grid-template-columns:1fr}.code{display:block}.code pre{padding:3.5rem 1.1rem 1rem}.code .copy{position:absolute;top:.55rem;right:.55rem;margin:0}}
 @media (prefers-contrast:more){:root{--line:#8A93A0;--muted:#3A424D}}
 @media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{--line:#7A838F;--muted:#C9CFD8}}
 .shell.solo{grid-template-columns:minmax(0,46rem);grid-template-areas:"main";justify-content:center}

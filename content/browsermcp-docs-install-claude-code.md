@@ -145,7 +145,13 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 ### Unpacked install (Developer mode)
 
-Instead of the store in Step 1. Chrome doesn't let extensions install themselves from npm, so this is manual:
+Instead of the store in Step 1. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
+
+```bash
+npx @agent360/browser-mcp install
+```
+
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it. Then load it in Chrome:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)
