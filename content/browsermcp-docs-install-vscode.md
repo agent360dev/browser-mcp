@@ -50,15 +50,7 @@ Everything below is the long version.
 
 Browser MCP's tools surface inside Copilot Chat, so you need the **GitHub Copilot Chat** extension installed (the free tier is enough) and the chat mode dropdown switched from **Ask** (or **Edit**) to **Agent** - MCP tools only run in Agent mode.
 
-### Step 1 - Install the Chrome extension files
-
-```bash
-npx @agent360/browser-mcp install
-```
-
-This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it if you use the unpacked install instead of the store. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, so Step 2 may already be done.)
-
-### Step 2 - Register the MCP server with VS Code
+### Step 1 - Register the MCP server with VS Code
 
 Pick whichever of these three is easiest - they all end up in the same place.
 
@@ -94,15 +86,15 @@ Workspace-level - create or edit `.vscode/mcp.json` at your project root:
 
 For user-level instead, run **MCP: Open User Configuration** from the Command Palette and paste the same block. Note the root key is `servers` - VS Code's own convention, not `mcpServers` (that's the Claude Code / Cursor key - don't copy-paste a Claude Code config block in here verbatim).
 
-### Step 3 - Add the extension from the Chrome Web Store
+### Step 2 - Add the extension from the Chrome Web Store
 
 [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
-### Step 4 - Start the server and switch to Agent mode
+### Step 3 - Start the server and switch to Agent mode
 
-- After you save the config (Step 2), start the server: run **MCP: List Servers** from the Command Palette and choose **Start**/**Enable** (VS Code may also show an inline Start action directly above the server entry when you open the config file - check for it, but `MCP: List Servers` always works). A trust prompt appears the first time; approve it.
+- After you save the config (Step 1), start the server: run **MCP: List Servers** from the Command Palette and choose **Start**/**Enable** (VS Code may also show an inline Start action directly above the server entry when you open the config file - check for it, but `MCP: List Servers` always works). A trust prompt appears the first time; approve it.
 - Open Copilot Chat and switch the mode dropdown to **Agent**.
 - The extension shows a green badge with the number of connected agents once your agent first uses the browser (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR). 47 browser tools are now available in Agent mode.
 
@@ -151,11 +143,17 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
 3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
-4. Register the server with VS Code - `code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent360/browser-mcp@latest\"]}"`, or add the `.vscode/mcp.json` block from Step 2C by hand
+4. Register the server with VS Code - `code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent360/browser-mcp@latest\"]}"`, or add the `.vscode/mcp.json` block from Step 1C by hand
 
 ### Unpacked install (Developer mode)
 
-Instead of the store in Step 3. Chrome doesn't let extensions install themselves from npm, so this is manual:
+Instead of the store in Step 2. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
+
+```bash
+npx @agent360/browser-mcp install
+```
+
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, so Step 1 may already be done.) Then load it in Chrome:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)
@@ -251,7 +249,7 @@ Not to us. The MCP server runs locally over stdio, talks to the extension over a
 The MCP server updates itself - every session runs `npx @agent360/browser-mcp@latest`, so there's nothing to do. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Chrome extension says "not connected" - what do I check?**
-First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added `browser-mcp` to VS Code's MCP config, that is the whole problem - the extension has nothing to connect to. Add the config block from Step 2 above and restart VS Code. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).
+First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added `browser-mcp` to VS Code's MCP config, that is the whole problem - the extension has nothing to connect to. Add the config block from Step 1 above and restart VS Code. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).
 
 **Is this the same as browsermcp.io?**
 No - different project, same underlying idea (MCP + your real Chrome), separate codebase. If you found this page searching generically for "browser mcp," make sure you're grabbing the one you meant: this one is `@agent360/browser-mcp` on npm, `github.com/agent360dev/browser-mcp` on GitHub.

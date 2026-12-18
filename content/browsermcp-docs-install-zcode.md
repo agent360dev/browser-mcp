@@ -30,15 +30,7 @@ Everything below is the long version.
 
 ## Step-by-step install (ZCode)
 
-### Step 1 - Get the extension files
-
-```bash
-npx @agent360/browser-mcp install
-```
-
-This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it if you use the unpacked install instead of the store. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them; ZCode is not one of them, so Step 2 is what wires it into ZCode.)
-
-### Step 2 - Add the MCP server in ZCode
+### Step 1 - Add the MCP server in ZCode
 
 Open ZCode → **Settings → MCP Servers → New MCP Server** (top-right corner).
 
@@ -66,15 +58,15 @@ Open ZCode → **Settings → MCP Servers → New MCP Server** (top-right corner
 }
 ```
 
-ZCode also advertises auto-detection of MCP servers you've already configured for Claude Code, Codex CLI, or OpenCode. If you ran Step 1 previously for one of those, check the "Configured MCP servers" list first - `browser-mcp` may already show up as a one-click import instead of something you need to type in. We couldn't pin down the exact detection path from ZCode's public docs, so treat this as a shortcut worth checking, not a guaranteed step.
+ZCode also advertises auto-detection of MCP servers you've already configured for Claude Code, Codex CLI, or OpenCode. If you ran `npx @agent360/browser-mcp install` previously for one of those, check the "Configured MCP servers" list first - `browser-mcp` may already show up as a one-click import instead of something you need to type in. We couldn't pin down the exact detection path from ZCode's public docs, so treat this as a shortcut worth checking, not a guaranteed step.
 
-### Step 3 - Add the extension from the Chrome Web Store
+### Step 2 - Add the extension from the Chrome Web Store
 
 [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
-### Step 4 - Confirm it's enabled and reload ZCode
+### Step 3 - Confirm it's enabled and reload ZCode
 
 Check that `browser-mcp` shows as **Enabled** in ZCode's MCP Servers list. If your agent doesn't see the browser tools right away, restart ZCode - that forces it to pick up the new server. The extension shows a green badge with the number of connected agents once your agent first uses the browser (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR).
 
@@ -120,7 +112,13 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ### Unpacked install (Developer mode)
 
-Instead of the store in Step 3. Chrome doesn't let extensions install themselves from npm, so this is manual:
+Instead of the store in Step 2. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
+
+```bash
+npx @agent360/browser-mcp install
+```
+
+This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the path in your terminal - copy it. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them; ZCode is not one of them, so Step 1 is what wires it into ZCode.) Then load it in Chrome:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)
@@ -135,7 +133,7 @@ Instead of the store in Step 3. Chrome doesn't let extensions install themselves
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
 3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
-4. Add the server in ZCode using the JSON block from Step 2 - no `npx install` run needed for this path.
+4. Add the server in ZCode using the JSON block from Step 1 - no `npx install` run needed for this path.
 
 ---
 
@@ -186,7 +184,7 @@ Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev
 
 ### Works with MCP clients that run local servers
 
-Browser MCP is a standard stdio MCP server - it has no idea which agent is driving it, and doesn't need to. The setup is identical for Cursor, VS Code agent mode, Claude Code, or any other MCP client that runs local servers: point the client at `npx @agent360/browser-mcp` with no arguments, and the 47 tools show up. This ZCode guide and the [Claude Code guide](/docs/install-claude-code) differ only in Step 2 - how each client's UI registers a stdio server.
+Browser MCP is a standard stdio MCP server - it has no idea which agent is driving it, and doesn't need to. The setup is identical for Cursor, VS Code agent mode, Claude Code, or any other MCP client that runs local servers: point the client at `npx @agent360/browser-mcp` with no arguments, and the 47 tools show up. This ZCode guide and the [Claude Code guide](/docs/install-claude-code) differ only in Step 1 - how each client's UI registers a stdio server.
 
 ### Running more than one agent session at once
 
@@ -197,7 +195,7 @@ Each session gets its own MCP server on its own port (9876-9895), and the extens
 ## FAQ
 
 **How do I add Browser MCP as an MCP server in ZCode?**
-Run `npx @agent360/browser-mcp install` to fetch the extension files, then in ZCode go to Settings → MCP Servers → New MCP Server, set type `stdio`, command `npx`, argument `@agent360/browser-mcp@latest`. Load the Chrome extension once (Step 3), confirm `browser-mcp` shows Enabled, and restart ZCode if the tools don't appear immediately.
+In ZCode go to Settings → MCP Servers → New MCP Server, set type `stdio`, command `npx`, argument `@agent360/browser-mcp@latest`. Add the Chrome extension once (Step 2), confirm `browser-mcp` shows Enabled, and restart ZCode if the tools don't appear immediately.
 
 **What is Browser MCP?**
 An MCP (Model Context Protocol) server that gives ZCode - or any MCP client that can run local stdio servers, including Claude Code, Cursor, and VS Code agent mode - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 47 tools, MIT-licensed, runs on your own machine.
@@ -206,7 +204,7 @@ An MCP (Model Context Protocol) server that gives ZCode - or any MCP client that
 Yes. MIT license, no account, no paid tier.
 
 **Does it only work with ZCode?**
-No. It's a standard MCP server, so it works with any MCP client that can run local stdio servers. Only Step 2 - how you register the server - differs between clients; Cursor takes the same `{"mcpServers": {"browser-mcp": {"command": "npx", "args": ["@agent360/browser-mcp@latest"]}}}` block, and VS Code uses the root key `servers` instead.
+No. It's a standard MCP server, so it works with any MCP client that can run local stdio servers. Only Step 1 - how you register the server - differs between clients; Cursor takes the same `{"mcpServers": {"browser-mcp": {"command": "npx", "args": ["@agent360/browser-mcp@latest"]}}}` block, and VS Code uses the root key `servers` instead.
 
 **Why do I have to load the extension manually instead of it just installing?**
 Chrome blocks extensions from self-installing from npm or any script - that's a Chrome security boundary, not a Browser MCP limitation. Loading unpacked once, or installing from the Chrome Web Store, are the only two ways in.

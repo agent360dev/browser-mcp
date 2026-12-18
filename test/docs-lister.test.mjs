@@ -15,6 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,16 +75,73 @@ for (const p of SIDER) {
 
 test('ingen side nummererer Mac/Windows/Linux som egne trin', () => {
   const filer = alleSider(join(rod, 'docs'));
-  let osPunkter = 0;
   const fejl = [];
   for (const f of filer) {
     const html = readFileSync(f, 'utf8');
-    osPunkter += (html.match(/<li>\s*(?:<b>)?\s*(?:Mac|Windows|Linux):/g) || []).length;
     for (const li of nummereredePunkter(html)) if (OS.test(li)) fejl.push(`${f.slice(rod.length)}: ${li}`);
   }
-  // Kalibrering: proeven skal se de tolv OS-punkter (3 paa hver af de fire sider), ellers beviser et nul intet.
-  assert.ok(osPunkter >= 12, `kun ${osPunkter} OS-punkter fundet i ${filer.length} sider`);
   assert.deepEqual(fejl, []);
+});
+
+// 0.14-S1: kalibreringen skal vaere pr. side, ikke en sum. En sum paa 12 kan staa, mens en side har to «Mac:» og en anden
+// ingen (mutant m4: underlisten paa install-cursor sat tilbage som egne punkter paa topniveau, saa «Mac:» staar to gange).
+for (const p of SIDER) {
+  test(`install-${p}: praecis eet «Mac:», eet «Windows:» og eet «Linux:»`, () => {
+    const html = side(p);
+    const tael = (os) => (html.match(new RegExp(`<li>\\s*(?:<b>)?\\s*${os}:`, 'g')) || []).length;
+    assert.deepEqual({ Mac: tael('Mac'), Windows: tael('Windows'), Linux: tael('Linux') }, { Mac: 1, Windows: 1, Linux: 1 });
+  });
+}
+
+// 0.14-S2: ingen side maa have et «Step N - Load the extension»-trin, naar butikken er trin 2 og «Developer mode» er et
+// alternativ (mutant m6: «### Step 2 - Load the extension in Chrome (Developer mode)» sat tilbage i kilden til claude-code).
+// Samme udtryk og samme tekstudtraek som fund/0.14-proeve-lokal.sh: tags fjernes, blanktegn samles.
+for (const p of SIDER) {
+  test(`install-${p}: intet trin hedder «Step N - Load the extension»`, () => {
+    const tekst = side(p).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const hits = tekst.match(/Step \d+ ?[-–] ?Load the extension/g) || [];
+    assert.deepEqual(hits, []);
+  });
+}
+
+// 0.14-S5: _liste i scripts/generate-docs.py bygger indrykkede lister med en stak af indrykninger. Modulet koerer hele
+// generatoren ved import, saa prøven henter kildeteksten for _LI/_liste og koerer den alene (inline er en stub).
+const generator = readFileSync(join(rod, 'scripts/generate-docs.py'), 'utf8');
+const fra = generator.indexOf('_LI=re.compile(');
+const til = generator.indexOf('def md_to_html(');
+assert.ok(fra >= 0 && til > fra, 'fandt ikke _LI/_liste i generate-docs.py');
+function genererListe(md) {
+  const prog = [
+    'import re,sys,json',
+    'inline=lambda t:t',
+    generator.slice(fra, til),
+    'lines=sys.stdin.read().split("\\n")',
+    'html,i=_liste(lines,0)',
+    'print(json.dumps([html,i]))',
+  ].join('\n');
+  const r = spawnSync('python3', ['-I', '-c', prog], { input: md, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test('_liste: et mellemniveau giver EN underliste, ikke to', () => {
+  assert.deepEqual(genererListe('- a\n    - b\n  - c')[0], '<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>');
+});
+
+test('_liste: et foerste punkt, der er dybere end resten, hoerer til samme liste', () => {
+  assert.deepEqual(genererListe('  - x\n- y\n- z')[0], '<ul><li>x</li><li>y</li><li>z</li></ul>');
+  assert.deepEqual(genererListe('  1. x\n2. y')[0], '<ol><li>x</li><li>y</li></ol>');
+});
+
+test('_liste: tabulator tæller som fire mellemrum', () => {
+  assert.deepEqual(genererListe('- a\n  - b\n\t- c')[0], '<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li></ul>');
+  assert.deepEqual(genererListe('- a\n\t- b\n  - c')[0], '<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>');
+});
+
+test('_liste: de fire trin med Mac/Windows/Linux under et trin, og listen slutter ved foerste ikke-punkt', () => {
+  const [html, i] = genererListe('1. a\n2. b\n   - Mac: m\n   - Windows: w\n3. c\n\ntekst');
+  assert.equal(html, '<ol><li>a</li><li>b<ul><li>Mac: m</li><li>Windows: w</li></ul></li><li>c</li></ol>');
+  assert.equal(i, 5);
 });
 
 test('CSS: ingen dobbelt streg, brandet bryder ikke, lange ord bryder', () => {
@@ -91,4 +149,41 @@ test('CSS: ingen dobbelt streg, brandet bryder ikke, lange ord bryder', () => {
   assert.match(css, /\.logo\{[^}]*white-space:nowrap[^}]*flex-shrink:0/, '.logo skal holde «Browser MCP» paa een linje');
   assert.match(css, /@media \(max-width:44rem\)\{\.tn a\.opt\{display:none\}\}/, 'de valgfrie links skal skjules under 44rem');
   assert.match(css, /\.content\{[^}]*overflow-wrap:break-word/, 'lange adresser i indholdet giver vandret scroll');
+});
+
+// 0.14-S8/S9: paa en smal skrivebordsrude (uden beroering) skjules butiksknappen ikke af telefonreglen, saa topbjaelken
+// skulle bruge 376 px og stak ud ved 300-375 px. Den skjules nu ogsaa under 26rem. 36rem-reglen for .opt var overfloedig,
+// fordi 44rem-reglen allerede skjuler de samme links.
+test('CSS: butiksknappen i topbjaelken skjules under 26rem, ogsaa uden beroering', () => {
+  assert.match(css, /@media \(max-width:26rem\)\{\.tn a\.navcta\{display:none\}\}/, 'a.navcta skal skjules under 26rem');
+  assert.match(css, /@media \(hover:none\) and \(pointer:coarse\)\{\.tn a\.navcta,\.install2\{display:none\}\}/, 'telefonreglen skal bestaa');
+});
+
+test('CSS: .opt skjules af een regel (44rem), ikke to', () => {
+  assert.equal((css.match(/\.tn a\.opt\{display:none\}/g) || []).length, 1, 'der skal vaere praecis een regel, der skjuler .opt');
+  assert.doesNotMatch(css, /@media \(max-width:36rem\)\{\.tn a\.opt/, '36rem-reglen er overfloedig');
+});
+
+// 0.14-S12: GitHub-linket i topbjaelken skal have klassen opt paa ALLE sider med docs.css-topbjaelken, ellers staar det
+// tilbage alene, naar de andre links skjules, og stikker ud ved 320 px (privacy.html og 404.html er haandskrevne).
+test('GitHub-linket i topbjaelken har klassen opt paa alle sider', () => {
+  let set = 0;
+  const fejl = [];
+  for (const f of alleSider(join(rod, 'docs'))) {
+    const html = readFileSync(f, 'utf8');
+    if (!html.includes('<nav class="tn"')) continue;
+    for (const m of html.matchAll(/<a class="([^"]*\bstar\b[^"]*)"[^>]*>/g)) {
+      set++;
+      if (!m[1].split(/\s+/).includes('opt')) fejl.push(`${f.slice(rod.length)}: class="${m[1]}"`);
+    }
+  }
+  assert.ok(set >= 40, `kun ${set} star-links fundet, kalibreringen er for lav`);
+  assert.deepEqual(fejl, []);
+});
+
+// 0.14-S13: forsidens installationstrin laa i et gitterspor paa «1fr» (= minmax(auto,1fr)). Det laengste ord i
+// kommandoen holdt sporet paa 335 px ved 320 px uden beroering. Sporet skal kunne blive smallere end indholdet.
+test('forside: installationstrinnenes gitterspor kan krympe (minmax(0,1fr))', () => {
+  const forside = readFileSync(join(rod, 'docs/index.html'), 'utf8');
+  assert.match(forside, /\.steps>li\{[^}]*grid-template-columns:2\.4rem minmax\(0,1fr\)/);
 });

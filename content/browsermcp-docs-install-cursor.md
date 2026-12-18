@@ -56,15 +56,7 @@ If you want the full walkthrough, keep reading. If you just needed the config bl
 
 ## Step-by-step install (Cursor)
 
-### Step 1 - Run the installer (gets the Chrome extension onto disk)
-
-```bash
-npx @agent360/browser-mcp install
-```
-
-This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it if you use the unpacked install instead of the store. It also registers the server with every client it finds - Claude Code, Codex, VS Code and Cursor - so Step 2 may already be done; check `~/.cursor/mcp.json`.
-
-### Step 2 - Point Cursor at the MCP server
+### Step 1 - Point Cursor at the MCP server
 
 Cursor doesn't read Claude Code's config, so it needs its own entry. Two ways to add it:
 
@@ -77,13 +69,13 @@ Open (or create) one of these and add the `mcpServers` block from the top of thi
 
 **B - Use Cursor's UI:** open Cursor Settings (gear icon, top right) → **Tools & MCP** → **New MCP Server**. The exact menu wording has moved before across Cursor releases; if you don't see it, editing the JSON file directly (Method A) always works. The UI method just opens the same `mcp.json` for you to fill in.
 
-### Step 3 - Add the extension from the Chrome Web Store
+### Step 2 - Add the extension from the Chrome Web Store
 
 [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
-### Step 4 - Reload Cursor
+### Step 3 - Reload Cursor
 
 Reload the window (`Cmd/Ctrl+Shift+P` → "Reload Window") or fully quit and reopen Cursor - it reads `mcp.json` on startup and launches the server process automatically. Open **Cursor Settings → Tools & MCP** and confirm `browser-mcp` shows as loaded with an active status dot.
 
@@ -136,7 +128,13 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ### Unpacked install (Developer mode)
 
-Instead of the store in Step 3. Chrome doesn't let extensions install themselves from npm, so this is manual:
+Instead of the store in Step 2. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
+
+```bash
+npx @agent360/browser-mcp install
+```
+
+This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it. It also registers the server with every client it finds - Claude Code, Codex, VS Code and Cursor - so Step 1 may already be done; check `~/.cursor/mcp.json`. Then load them in Chrome:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)
@@ -231,7 +229,7 @@ Not to us. The MCP server runs locally over stdio, talks to the extension over a
 Use `@agent360/browser-mcp@latest` in your config to ask for the latest release each time the server starts; restart Cursor to update. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Chrome extension says "not connected" - what do I check?**
-First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added `browser-mcp` to your `mcp.json`, that is the whole problem - the extension has nothing to connect to. Add the config block from Step 2 above and restart Cursor. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).
+First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added `browser-mcp` to your `mcp.json`, that is the whole problem - the extension has nothing to connect to. Add the config block from Step 1 above and restart Cursor. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).
 
 **I already run several other MCP servers in Cursor - will Browser MCP's 47 tools be a problem?**
 Cursor limits how many tools can be active across all your MCP servers combined, so if you're already close to that ceiling, disable tools you don't need from **Settings → Tools & MCP** (you can toggle individual tools per server, not just whole servers).
