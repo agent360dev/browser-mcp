@@ -30,8 +30,9 @@ on:
 # Jobbet laegger nu tallene paa en gren, aabner en PR med GITHUB_TOKEN og starter selv de paakraevede tjek
 # med workflow_dispatch. GitHub opretter samtidig 3 pull_request-koersler (tests, docs-gate, spaerre) paa PR'ens
 # commit; de staar paa action_required og holder PR'en BLOCKED, saa jobbet godkender dem selv, men KUN egne: samme
-# commit, event pull_request, samme tal/-gren og samme repo (aldrig ukendt eller eksternt PR-indhold). Bliver
-# andre-platforme (macos-latest) annulleret, startes det igen hoejst en gang; annulleres det igen, bliver jobbet roedt.
+# commit, event pull_request, samme tal/-gren og samme repo (aldrig ukendt eller eksternt PR-indhold). Bliver et af de
+# to tjek paa GitHubs macOS-maskiner (andre-platforme (macos-latest) og spaerre) annulleret, startes det igen, hoejst 3 gange
+# pr. tjek; annulleres det efter sidste genstart, bliver jobbet roedt. Et roedt tjek eller et annulleret Linux-tjek startes aldrig igen.
 # Naar alle 6 er groenne paa grenens commit, flettes PR'en med en merge-commit:
 # en squash giver mains commit en ny dato, og sitemappens lastmod er commit-datoen (husets regel, maalt 9/12: squash 30 filer).
 # Kraever repo-indstillingen «Allow GitHub Actions to create and approve pull requests». Ingen hemmelighed.
@@ -49,8 +50,10 @@ concurrency:
 jobs:
   tal:
     runs-on: ubuntu-latest
-    # spaerre (macos) tager op til 30 min; ventetiden nedenfor er 50 min.
-    timeout-minutes: 75
+    # Et macOS-job, som GitHub ikke udleverer en maskine til, staar 15 min i koe og annulleres (MAALT 15-21/12: 12 af 12,
+    # annotationen «not acquired by Runner of type hosted ... capacity constraints»). 4 forsoeg = 60 min i koe, og det
+    # sidste forsoeg skal naa at koere (spaerre ca. 2 min, andre-platforme ca. 15 min); ventetiden nedenfor er 90 min.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -138,44 +141,54 @@ jobs:
             done <<< "$egne"
           }
           # De paakraevede tjek paa main (grenbeskyttelsen). Alle skal vaere success paa praecis denne commit;
-          # koeres et tjek igen, gaelder det nyeste (hoejeste id). Bliver det nyeste andre-platforme (macos-latest)
-          # annulleret, startes det igen hoejst EN gang; annulleres det igen, bliver jobbet roedt, og PR'en staar aaben.
+          # koeres et tjek igen, gaelder det nyeste (hoejeste id). To af tjekkene koerer paa GitHubs macOS-maskiner. Udleverer
+          # GitHub ingen maskine, annulleres jobbet efter 15 min i koe; bliver det nyeste af dem annulleret, startes det igen,
+          # hoejst $max_omstart gange pr. tjek (maalt 15-21/12: hoejst to annulleringer i traek, tredje forsoeg lykkedes).
+          # Annulleres det efter sidste genstart, bliver jobbet roedt, og PR'en staar aaben. Alt andet startes aldrig igen:
+          # et roedt tjek er en rigtig fejl, og et annulleret Linux-tjek er ikke maskinmangel.
           mac='andre-platforme (macos-latest)'
           krav="static (20)|static (22)|static (24)|$mac|gate|spaerre"
-          omstartet=""
-          for i in $(seq 1 100); do
+          macnavne="$mac|spaerre"
+          max_omstart=3
+          omstartet=""   # en linje pr. genstart: tjekkets navn, tabulator, det annullerede tjeks id
+          for i in $(seq 1 180); do
             sleep 30
             godkend_egne
             status=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | "\(.id)\t\(.name)\t\(.status)\t\(.conclusion)"' || true)
-            mangler=0; fejl=0; macannulleret=""
+            mangler=0; fejl=0; annulleret=""
             IFS='|' read -ra navne <<< "$krav"
             for n in "${navne[@]}"; do
               linje=$(printf '%s\n' "$status" | awk -F'\t' -v n="$n" '$2==n' | sort -n | tail -1)
               case "$linje" in
                 *$'\t'completed$'\t'success) ;;
                 *$'\t'completed$'\t'cancelled)
-                  if [ "$n" = "$mac" ]; then macannulleret="${linje%%$'\t'*}"; mangler=1
-                  else echo "roedt: $linje"; fejl=1; fi ;;
+                  case "|$macnavne|" in
+                    *"|$n|"*) annulleret="$annulleret$n"$'\t'"${linje%%$'\t'*}"$'\n'; mangler=1 ;;
+                    *) echo "roedt: $linje"; fejl=1 ;;
+                  esac ;;
                 *$'\t'completed$'\t'*) echo "roedt: $linje"; fejl=1 ;;
                 *) mangler=1 ;;
               esac
             done
             if [ "$fejl" = 1 ]; then echo "::error::et paakraevet tjek fejlede - PR'en $gren staar aaben"; exit 1; fi
-            if [ -n "$macannulleret" ]; then
-              if [ -z "$omstartet" ]; then
-                echo "$mac blev annulleret (tjek $macannulleret), startes igen en gang"
-                if ! gh api -X POST "repos/$REPO/actions/jobs/$macannulleret/rerun" > /dev/null; then
-                  echo "::error::$mac kunne ikke startes igen - PR'en $gren staar aaben"
-                  exit 1
-                fi
-                omstartet="$macannulleret"
-              elif [ "$macannulleret" != "$omstartet" ]; then
-                echo "::error::$mac blev annulleret igen efter genstarten - PR'en $gren staar aaben"
+            while IFS=$'\t' read -r n id; do
+              [ -n "$id" ] || continue
+              # Genstartet, men det nye tjek er ikke kommet endnu: det annullerede er stadig det nyeste.
+              case "$omstartet" in *$'\t'"$id"$'\n'*) continue ;; esac
+              forsoeg=$(printf '%s' "$omstartet" | awk -F'\t' -v n="$n" '$1==n' | wc -l | tr -d ' ')
+              if [ "$forsoeg" -ge "$max_omstart" ]; then
+                echo "::error::$n blev annulleret igen efter $max_omstart genstarter - PR'en $gren staar aaben"
                 exit 1
               fi
-            fi
+              echo "$n blev annulleret (tjek $id), startes igen (genstart $((forsoeg + 1)) af $max_omstart)"
+              if ! gh api -X POST "repos/$REPO/actions/jobs/$id/rerun" > /dev/null; then
+                echo "::error::$n kunne ikke startes igen - PR'en $gren staar aaben"
+                exit 1
+              fi
+              omstartet="$omstartet$n"$'\t'"$id"$'\n'
+            done <<< "$annulleret"
             if [ "$mangler" = 0 ]; then echo "alle 6 tjek groenne"; break; fi
-            [ "$i" = 100 ] && { echo "::error::tjekkene blev ikke faerdige paa 50 min - PR'en $gren staar aaben"; exit 1; }
+            [ "$i" = 180 ] && { echo "::error::tjekkene blev ikke faerdige paa 90 min - PR'en $gren staar aaben"; exit 1; }
           done
           gh pr merge "$gren" --repo "$REPO" --merge --delete-branch --match-head-commit "$sha"
       - name: byg siden (et skub med GITHUB_TOKEN starter ikke altid Pages)
