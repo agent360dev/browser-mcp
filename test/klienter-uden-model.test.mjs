@@ -94,6 +94,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 const mode = process.argv[2];
+const cline = mode.startsWith('cline');
 if (mode === 'hang') setInterval(() => {}, 1000);
 else if (mode === 'spoof') console.log('browser-mcp Connected');
 else if (mode.startsWith('rpc')) {
@@ -109,7 +110,8 @@ else if (mode.startsWith('rpc')) {
         ? { error: { code: -32000, message: 'Authentication required' } } : { result }) }));
   });
 } else {
-  const config = JSON.parse(readFileSync(join(process.env.HOME, '.qwen/settings.json'), 'utf8'));
+  const settings = cline ? '.cline/data/settings/cline_mcp_settings.json' : '.qwen/settings.json';
+  const config = JSON.parse(readFileSync(join(process.env.HOME, settings), 'utf8'));
   const server = config.mcpServers['browser-mcp'];
   const child = spawn(server.command, server.args, { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stderr.resume();
@@ -126,20 +128,41 @@ else if (mode.startsWith('rpc')) {
   });
   child.stdin.on('error', () => {});
   child.on('close', () => {
-    console.log('browser-mcp Connected');
+    if (cline) {
+      console.log(JSON.stringify({ type: 'run_result', finishReason: mode === 'cline-answered' ? 'completed' : 'error',
+        text: mode === 'cline-answered' ? 'OK' : 'Cannot connect to API: ConnectionRefused' }));
+      process.exit(mode === 'cline-answered' ? 0 : 1);
+    }
+    console.log(mode === 'stderr' ? '' : 'browser-mcp Connected');
+    if (mode === 'stderr') console.error('browser-mcp Connected');
     process.exit(mode === 'nonzero' || (!valid && mode !== 'tool-call') ? 3 : 0);
   });
   send({ id: 1, method: 'initialize', params: {
     protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'fixture-client', version: '1' } } });
 }
 `);
-  return { id: 'qwen', executable: process.execPath, prefix: [executable, 'connect'], base: directory, timeout: 10_000 };
+  return { id: 'qwen', executable: process.execPath, prefix: [executable, 'connect'], base: directory, timeout: 120_000 };
 }
 
 test('a real Browser MCP handshake passes without a model, pairing or browser tool call', async (t) => {
   const result = await runClient(fixture(t));
   assert.equal(result.server.name, 'agent360-browser');
   assert.equal(result.client.name, 'fixture-client');
+});
+
+test('a server list printed to stderr counts, as Gemini CLI prints it', async (t) => {
+  const options = fixture(t);
+  options.prefix[1] = 'stderr';
+  assert.equal((await runClient(options)).server.name, 'agent360-browser');
+});
+
+test('Cline passes only when its task connects and the model endpoint refuses it', async (t) => {
+  const options = fixture(t);
+  options.id = 'cline';
+  options.prefix[1] = 'cline';
+  assert.equal((await runClient(options)).server.name, 'agent360-browser');
+  options.prefix[1] = 'cline-answered';
+  await assert.rejects(runClient(options), /did not end on the refused model request/);
 });
 
 test('printing Connected and exit 0 without starting the server fails', async (t) => {
@@ -161,7 +184,7 @@ test('a client error fails even after a successful MCP handshake', async (t) => 
 });
 
 test('Codex tool status and ACP session creation alone are not connection proof', async (t) => {
-  for (const id of ['codex', 'cline', 'copilot']) {
+  for (const id of ['codex', 'copilot']) {
     const options = fixture(t);
     options.id = id;
     options.prefix[1] = 'rpc-spoof';
@@ -172,7 +195,7 @@ test('Codex tool status and ACP session creation alone are not connection proof'
 
 test('an ACP authentication requirement fails without supplying a credential', async (t) => {
   const options = fixture(t);
-  options.id = 'cline';
+  options.id = 'copilot';
   options.prefix[1] = 'rpc-auth';
   await assert.rejects(runClient(options), /Authentication required/);
 });

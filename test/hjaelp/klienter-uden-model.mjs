@@ -117,10 +117,28 @@ export function configureClient(id, state, entry, evidence) {
       json(join(state, '.copilot', 'mcp-config.json'), {
         mcpServers: { 'browser-mcp': { ...stdio, type: 'local', tools: ['*'] } },
       });
-      return { args: ['--acp'], rpc: 'acp', stdio };
+      // Documented bring-your-own-provider mode: no GitHub login, no network. The
+      // endpoint is a closed local port and no prompt is ever sent to it.
+      return { args: ['--acp'], rpc: 'acp', stdio, env: {
+        COPILOT_OFFLINE: 'true', COPILOT_PROVIDER_BASE_URL: 'http://127.0.0.1:9/v1', COPILOT_MODEL: 'no-model',
+      } };
     case 'cline':
       json(join(state, '.cline', 'data', 'settings', 'cline_mcp_settings.json'), config);
-      return { args: ['--acp'], rpc: 'acp', stdio };
+      // Cline CLI has no command that connects to MCP servers: they start with a task, and
+      // ACP needs a login before that. Run one headless task against a closed local port.
+      // The request is refused, so no model is reached; the key is a literal placeholder.
+      json(join(state, '.cline', 'data', 'settings', 'providers.json'), {
+        version: 1, lastUsedProvider: 'openai-compatible', modes: {},
+        providers: { 'openai-compatible': {
+          settings: { provider: 'openai-compatible', apiKey: 'placeholder-not-a-key', model: 'no-model',
+            baseUrl: 'http://127.0.0.1:9/v1' },
+          updatedAt: new Date().toISOString(), tokenSource: 'manual',
+        } },
+      });
+      return { args: ['--json', '--retries', '1', '-t', '60', '-P', 'openai-compatible', '-m', 'no-model', '-c', state, 'Reply with OK'],
+        refused: /"type":"run_result","finishReason":"error"[^\n]*Cannot connect to API/,
+        env: { CLINE_TRUST_WORKSPACE: '1', CLINE_SESSION_BACKEND_MODE: 'local', CLINE_NO_AUTO_UPDATE: '1',
+          CLINE_TELEMETRY_DISABLED: '1' } };
     case 'opencode':
       json(join(state, 'opencode.json'), {
         mcp: { servers: { 'browser-mcp': { type: 'local', command: [stdio.command, ...args], protocol: 'legacy' } } },
@@ -146,7 +164,7 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
   const evidence = join(state, 'connection.jsonl');
   const plan = configureClient(id, state, entry, evidence);
   const child = spawn(executable, [...prefix, ...plan.args], {
-    cwd: state, env: isolatedEnvironment(state), stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: state, env: { ...isolatedEnvironment(state), ...plan.env }, stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });
   const stop = () => {
@@ -209,14 +227,21 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
         // Clients that defer MCP until the first model turn fail here.
         // Some clients discover asynchronously after returning the session id.
         while (!finished && !existsSync(evidence)) await new Promise((resolve) => setTimeout(resolve, 25));
+      } else if (plan.refused) {
+        child.stdin.end();
+        // The task must end because its model endpoint refused it. Any other ending,
+        // including a successful one, means this check no longer runs without a model.
+        await closed.catch(() => {});
+        assert.match(output, plan.refused, `${id} did not end on the refused model request: ${output}\n${stderr}`);
       } else {
         child.stdin.end();
         await closed;
-        assert.match(output.replace(/\u001b\[[0-9;]*m/g, ''), plan.status,
+        // Some clients (Gemini CLI) print their server list to stderr.
+        assert.match(`${output}\n${stderr}`.replace(/\u001b\[[0-9;]*m/g, ''), plan.status,
           `${id} did not report Browser MCP connected: ${output}\n${stderr}`);
       }
       const connection = connectionEvidence(evidence);
-      console.log(`${id}: Browser MCP connected (${connection.server.name} ${connection.server.version}); no model turn`);
+      console.log(`${id}: Browser MCP connected (${connection.server.name} ${connection.server.version}); ${plan.refused ? 'no model reached' : 'no model turn'}`);
       return connection;
     };
     return await Promise.race([work(), new Promise((_, reject) => {
