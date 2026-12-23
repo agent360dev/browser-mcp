@@ -6065,7 +6065,47 @@ function malParringsMaerke(antalBevist = 0) {
   return true;
 }
 
+// ── Den lokale hemmelighed (1.35.1): parringen uden et menneske ─────────────────────────────────────────────────────────────────
+// Offscreen-dokumentet har kun chrome.runtime (R106), saa hemmeligheden skrives og slettes her. Serveren, der koerer som samme bruger, laeser
+// den i lagerets fil; den sendes aldrig paa en forbindelse. S4: lageret lukkes for indholdsscripts FOER hver skrivning. Findes kaldet ikke, eller
+// fejler det, skrives intet, og broen bruger koden. Skriv og slet koeres efter hinanden, saa en sletning aldrig overhaler skrivningen foer den.
+const LOKAL_NOEGLE = 'bmcpLokal';
+let lokalKae = Promise.resolve();
+function erLokalPost(p) {
+  return !!p && typeof p === 'object'
+    && typeof p.instans === 'string' && /^[0-9a-f]{16}$/.test(p.instans)
+    && Number.isInteger(p.port) && p.port > 0 && p.port < 65536
+    && typeof p.nonce === 'string' && /^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/.test(p.nonce)
+    && typeof p.hemmelighed === 'string' && /^[A-Za-z0-9_-]{43}$/.test(p.hemmelighed)
+    && Number.isFinite(p.tid);
+}
+async function skrivLokalPost({ instans, port, nonce, hemmelighed, tid }) {
+  try {
+    await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  } catch (e) {
+    console.warn('[BG] the storage could not be closed to web pages:', e?.message || e);
+    return { ok: false, fejl: 'no-access-level' };
+  }
+  await chrome.storage.local.set({ [LOKAL_NOEGLE]: { instans, port, nonce, hemmelighed, tid } });
+  return { ok: true };
+}
+function lokalOp(msg) {
+  if (msg.op !== 'slet' && !(msg.op === 'skriv' && erLokalPost(msg.post))) return Promise.resolve({ ok: false, fejl: 'bad-request' });
+  const trin = lokalKae.then(async () => {
+    if (msg.op === 'skriv') return skrivLokalPost(msg.post);
+    await chrome.storage.local.remove(LOKAL_NOEGLE);
+    return { ok: true };
+  });
+  lokalKae = trin.catch(() => {});
+  return trin;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'bmcp_lokal') {
+    if (!erFraEgetOffscreen(sender)) { sendResponse({ ok: false, fejl: 'refused' }); return; }
+    lokalOp(msg).then(sendResponse, () => sendResponse({ ok: false, fejl: 'storage-failed' }));
+    return true;
+  }
   if (msg.type === 'bmcp_parring') {
     if (!erFraPopup(sender)) {
       sendResponse({ ok: false, fejl: 'refused' });
