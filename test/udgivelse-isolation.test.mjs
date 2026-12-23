@@ -511,8 +511,10 @@ test('koldt-forsoeg.mjs: SIGTERM til hjælperen draeber stadig npx-gruppen (inge
     const afsluttet = new Promise((r) => barn.on('exit', r));
     barn.kill('SIGTERM');
     await afsluttet;
-    await new Promise((r) => setTimeout(r, 300));
-    let lever = true; try { process.kill(pid, 0); } catch { lever = false; }
+    // A killed orphan stays visible as a zombie until the system reaps it: measured 24 Dec, 1 ms at best and 271 ms on a Mac under load.
+    // The stub's child sleeps for 40 s, so a child that was never killed is still there after these 5 s.
+    let lever = true;
+    for (let i = 0; i < 100 && lever; i++) { try { process.kill(pid, 0); await new Promise((r) => setTimeout(r, 50)); } catch { lever = false; } }
     assert.equal(lever, false, `npx' barn (pid ${pid}) lever efter SIGTERM til hjælperen`);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
