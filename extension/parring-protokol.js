@@ -19,6 +19,9 @@
 export const PROTOKOL_VERSION = 1;
 export const MAERKE_HAANDTRYK = 'browser-mcp handshake v1';
 export const MAERKE_PARRING = 'browser-mcp pair v1';
+// Den lokale vej (1.35.1): hemmeligheden er skrevet i udvidelsens eget lager og laest derfra af serveren. Eget
+// maerke, saa et bevis fra den lokale vej aldrig kan bruges paa kodens vej, eller omvendt.
+export const MAERKE_PARRING_LOKAL = 'browser-mcp pair local v1';
 // Reserveret til raekke 230 (sessionsnoegle). Ingen udledning findes endnu: afledNoegle afviser maerket.
 export const MAERKE_SESSION = 'browser-mcp session v1';
 
@@ -181,11 +184,11 @@ export function parringsUdskrift(f) {
 }
 
 /** K = HKDF(ikm = ECDH, salt = koden, info = "browser-mcp pair v1" || udskrift). Koden er den kanoniske tekst (normaliserKode). */
-export async function parringsNoegle(ecdh, kanoniskKode, udskrift) {
+export async function parringsNoegle(ecdh, kanoniskKode, udskrift, maerke = MAERKE_PARRING) {
   const { subtle } = kryptering();
   const ikm = await subtle.importKey('raw', ecdh, 'HKDF', false, ['deriveBits']);
   return new Uint8Array(await subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: tekstTilBytes(kanoniskKode), info: kod(MAERKE_PARRING, udskrift) }, ikm, 256));
+    { name: 'HKDF', hash: 'SHA-256', salt: tekstTilBytes(kanoniskKode), info: kod(maerke, udskrift) }, ikm, 256));
 }
 
 // Parringens tre beviser: server (pair_proof), udvidelse (pair_confirm) og kvittering (pair_ok). Hver har sit eget maerke, og de
