@@ -539,7 +539,7 @@ const sager = {
   P8: sagP8,
   P16: sagP16,
 
-  // Profil uden for de kendte mapper: serveren skal finde den gennem processens --user-data-dir (frist 1,5 s).
+  // Profil uden for de kendte mapper: serveren skal finde den gennem processens --user-data-dir (frist 6 s).
   async 'P1-user-data-dir'(sag, side, res) {
     if (process.platform === 'win32') { res['P1-user-data-dir'] = U('S2: proceslisten bruges ikke paa Windows'); return; }
     await sag.chrome('fri profil', undefined, true).start();
@@ -758,7 +758,7 @@ const sager = {
         res['P18-gammel-ved-siden'] = dom(ok ? [] : [kort(r)], `kaldet: ${kort(r)}`);
       } catch (e) { res['P18-gammel-ved-siden'] = R(e.message); } finally { await del.ryd(); }
     }
-    // (b) udvidelsen foelger aldrig op: koden kommer efter hoejst 5 s (plus 3 s margen til maskinen).
+    // (b) udvidelsen foelger aldrig op: koden kommer efter hoejst 20 s (plus 8 s margen til maskinen).
     const del = new Sag('P18b', sag.rod, sag.cfg);
     try {
       const udv = del.udvidelse(del.cfg.ext);
@@ -773,7 +773,7 @@ const sager = {
         const r = await s.liste();
         const ms = Date.now() - t0;
         if (f.tilbud.local !== 1) res['P18-tavs'] = TOM(`serveren tilbyder ingen lokal vej (${kort(r)})`);
-        else res['P18-tavs'] = r.kode && ms <= 8000 ? G(`kode efter ${sek(ms)}`) : R(`${kort(r)}, ventede kode inden 5 s`);
+        else res['P18-tavs'] = r.kode && ms <= 28000 ? G(`kode efter ${sek(ms)}`) : R(`${kort(r)}, ventede kode inden 20 s`);
         await binding;
       } finally { f.luk(); }
     } catch (e) { res['P18-tavs'] = R(e.message); } finally { await del.ryd(); }

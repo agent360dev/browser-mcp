@@ -28,8 +28,8 @@ const maerker = (b) => b.idb.alle('bmcp-parring', 'bevist');
 /** Ikonets tal: hvor mange forbindelser der venter paa en kode, i hver status sendt til baggrunden. */
 const ikonetsTal = (b) => b.tilBaggrund.filter((m) => m && 'ports' in m && 'venter' in m).map((m) => m.venter);
 // Rundhaandet frist: en travl maskine maa ikke goere en proeve roed. Den venter kun saa laenge, hvis noget er galt.
-async function naar(fn, hvad) {
-  try { await venteTil(fn, 20000); } catch { /* sagt nedenfor, med hvad der manglede */ }
+async function naar(fn, hvad, hoejst = 20000) {
+  try { await venteTil(fn, hoejst); } catch { /* sagt nedenfor, med hvad der manglede */ }
   assert.ok(fn(), `det skete ikke: ${hvad}`);
 }
 function lavLaas() { let aabn; const loefte = new Promise((ok) => { aabn = ok; }); return { loefte, aabn }; }
@@ -374,6 +374,41 @@ test('P9: to serverprocesser med samme server-id deler den ene noegle, og kun é
   assert.equal(noegler(b).length, 1);
 });
 
+// Maalt i en rigtig Chrome 23/12 (to chats aabnet samtidig): den anden servers tilbud var undervejs, da den foerste gemte noeglen. Forbindelsen
+// havde endnu intet server-id, saa genaabnMedServerId fandt den ikke, og den stod i 'tilbud-afvist', mens agenten bad om en kode, ingen tog imod.
+// MUTANT 26: blokken med `rec.oprettet >= st.hilsenTid` i haandterTilbud fjernet.
+test('P9: gemmes noeglen, mens den anden proces\' tilbud er undervejs, aabnes forbindelsen igen og bevises uden kode', async () => {
+  const b = lavBro();
+  const laas = lavLaas();
+  const p = lavLokalServer();
+  const anden = lavLokalServer({ serverId: p.serverId, udgaaende: async (m) => { if (m.type === 'pair_offer') await laas.loefte; return m; } });
+  const s2 = await aabn(b, B, anden);
+  await naar(() => besked(s2, 'hello'), 'den anden hilste, foer noeglen fandtes');
+  const s1 = await aabn(b, A, p);
+  await naar(() => tilstand(b, s1) === 'bevist', 'den foerste parrede sig selv');
+  assert.equal(s2.readyState, 1, 'proeven rammer ikke kaploebet: den anden blev lukket, foer dens tilbud kom');
+  anden.K = p.K;   // de deler noeglemappe
+  laas.aabn();
+  await naar(() => s2.readyState === 3, 'den anden forbindelse blev lukket i stedet for at staa stille');
+  assert.equal(beskeder(s2, 'pair_pub').length, 0, 'den anden begyndte ogsaa at parre');
+  const s3 = await aabn(b, B, anden);
+  await naar(() => tilstand(b, s3) === 'bevist', 'den blev bevist med den faelles noegle');
+  assert.equal(skrevne(b).length, 1);
+  assert.equal(noegler(b).length, 1);
+  assert.deepEqual(ikonetsTal(b).filter((n) => n !== 0), [], 'ikonet bad om en kode');
+});
+
+// MUTANT 27: `&& rec.oprettet <= Date.now()` fjernet (saa blev forbindelsen lukket hvert 2. sekund, til uret naaede frem).
+test('P9: staar noeglens tid i fremtiden, fordi uret er stillet tilbage, lukkes forbindelsen ikke igen og igen', async () => {
+  const idb = new FalskIDB();
+  const p = lavLokalServer({ laeser: false });
+  await laegPost(idb, p.serverId, { oprettet: Date.now() + 3600_000 });
+  const b = lavBro({ idb });
+  const s = await aabn(b, A, p);
+  await naar(() => besked(s, 'pair_pub')?.local === 1, 'den lokale vej blev proevet');
+  assert.equal(s.readyState, 1);
+});
+
 // MUTANT 14: `if (!st.lokal?.gemmer)` foran slut() i onclose fjernet, eller readyState-tjekket foran bevisFaerdig i gemParringen fjernet.
 test('P9: lukker forbindelsen, mens noeglen gemmes, holdes pladsen til den er gemt, og forbindelsen bliver ikke bevist', async () => {
   let luk = null;
@@ -568,8 +603,7 @@ test('P16: efter «Remove» parrer serveren aldrig sig selv igen, heller ikke ef
 
 // ── P18: loftet, og det, der falder efter bekraeftelsen ───────────────────────────────────────────────────────────────────────────
 
-// Tiderne er de rigtige (3 s pr. forsoeg, 5 s i alt), saa denne tager ca. 5 s. Den maaler ikke tid; den taeller forsoeg, saa load ikke goer den roed.
-// MUTANT 22: `st.lokalLoft = setTimeout(...)` fjernet (saa faar den tavse tre forsoeg à 3 s).
+// Tiderne er de rigtige (7 s pr. forsoeg, 20 s i alt), saa de to naeste tager ca. 20 s hver. De maaler ikke tid, saa load ikke goer dem roede.
 test('P18: en tavs server holder hverken sig selv eller de andre i koen ud over loftet', async () => {
   const b = lavBro();
   const tavs = lavLokalServer({ udgaaende: (m) => (m.type === 'pair_offer' ? m : null) });
@@ -577,17 +611,18 @@ test('P18: en tavs server holder hverken sig selv eller de andre i koen ud over 
   await naar(() => besked(s1, 'pair_ready')?.local === 1, 'den tavse server fik sit forsoeg');
   const s2 = await aabn(b, B, lavLokalServer());
   await naar(() => tilstand(b, s2) === 'bevist', 'den naeste server fik pladsen og blev parret');
-  await naar(() => tilstand(b, s1) === 'tilbud', 'den tavse server endte ved koden');
-  assert.ok(beskeder(s1, 'pair_ready').length <= 2, 'der var plads til flere forsoeg end loftet giver');
+  await naar(() => tilstand(b, s1) === 'tilbud', 'den tavse server endte ved koden', 60000);
+  assert.ok(beskeder(s1, 'pair_ready').length <= 3, 'der var plads til flere forsoeg end loftet giver');
   await naar(() => lokale(b).at(-1).op === 'slet', 'den sidste hemmelighed blev slettet');
 });
 
+// MUTANT 22: `st.lokalLoft = setTimeout(...)` fjernet (saa venter den bekraeftede forbindelse for evigt paa kvitteringen).
 // MUTANT 23: `lokal-bekraeftet` i lokalLoftNaaet lukker ikke forbindelsen (den stod da uden kode og uden noegle).
 test('P18: udebliver kvitteringen, lukkes forbindelsen ved loftet, intet gemmes, og pladsen bliver fri', async () => {
   const b = lavBro();
   const s = await aabn(b, A, lavLokalServer({ udgaaende: (m) => (m.type === 'pair_ok' ? null : m) }));
   await naar(() => besked(s, 'pair_confirm'), 'serveren blev bekraeftet');
-  await naar(() => s.readyState === 3, 'forbindelsen blev lukket ved loftet');
+  await naar(() => s.readyState === 3, 'forbindelsen blev lukket ved loftet', 60000);
   assert.deepEqual(noegler(b), []);
   await naar(() => lokale(b).at(-1).op === 'slet', 'hemmeligheden blev slettet');
   const s2 = await aabn(b, B, lavLokalServer());

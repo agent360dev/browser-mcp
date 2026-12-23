@@ -522,8 +522,8 @@ account and no server of ours between you and the page.
   the same machine; the server reaches the network only for the npm version check
   you can turn on with `BROWSER_MCP_CHECK_NPM=1`. From 1.35 that bridge is **paired**:
   from 1.35.1 the server reads a one-time secret from the extension's storage files on
-  your computer (otherwise you paste a one-time code from your agent), and both sides
-  then prove a shared key on every connection. The extension runs
+  your computer (otherwise you paste a one-time code into the extension), and both
+  sides then prove a shared key on every connection. The extension runs
   nothing for a server that cannot prove it, such as a program on another user
   account. A program running as you can still read the server's key in
   `~/.browser-mcp/pairing`: Browser MCP does not protect you from software you

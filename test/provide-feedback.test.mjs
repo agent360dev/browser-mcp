@@ -45,7 +45,7 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
   // filsystemet stubbes - ellers ville testen maale sin egen attrap i stedet for
   // dedup-logikken, som er hele pointen.
   const src = [
-    udtraek('cmpVersion'), udtraek('aabneForbindelser'), udtraek('liveConnections'),
+    udtraek('cmpVersion'), udtraek('aabneForbindelser'), udtraek('liveConnections'), udtraek('valgbare'),
     udtraek('activeConnection'), udtraek('distinctExtensions'), udtraek('forbindelsesAdvarsel'),
     // 1.31 (R117): diagnosen af profilvalget koerer, saa snart der er forbindelser.
     udtraek('profilDiagnose'), udtraek('profilKandidater'), udtraek('beskrivInstallation'),
