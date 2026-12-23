@@ -227,6 +227,11 @@ const MAKS_PARRINGSTILBUD = 32;       // hoejst saa mange forbindelser staar med
 export const LOKAL_VENT_MS = 5000;
 const MAKS_LOKALE_FORSOEG = 3;
 const LOKAL_BEVIS_MS = 60000;
+// S7: et mislykket lokalt forsoeg proeves igen af sig selv. En forbindelse, der har lovet et lokalt forsoeg (`pair_pub.local`) og ikke er bevist
+// inden denne frist, lukkes med 1013: udvidelsen forbinder igen og proever med nye engangstal. Fristen fordobles pr. instans for hver gang i
+// traek, hoejst til PARRING_FRIST_MS, og saa mange instanser huskes (den, der loeb ud for laengst tid siden, glemmes foerst).
+export const LOKAL_IGEN_MS = 30000;
+const MAKS_GENFORSOEG = 64;
 
 const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
 
@@ -240,13 +245,14 @@ const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
  * tilbydes (S1: kun vores egne udvidelser), og `lokalLaeser` finder hemmeligheden (lokal-hemmelighed.js). Uden en laeser er den slaaet fra.
  */
 export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
-  lokalLaeser = null, erTilladt = async () => false,
+  lokalLaeser = null, erTilladt = async () => false, lokalIgen = LOKAL_IGEN_MS,
   authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS, maksTilbud = MAKS_PARRINGSTILBUD } = {}) {
   const udsteder = lavKodeudsteder({ nu, levetid: kodeLevetid });
   const ventende = new Set();   // forbindelser, der er i gang med et haandtryk eller venter paa en kode (alle baner i denne proces)
   let tilbudTaeller = 0;        // raekkefoelgen, tilbuddene blev givet i: det aeldste lukkes foerst, naar loftet er naaet (R1)
   let sidsteLagerFejl = null;
   const brugteLokale = new Map();   // hemmelighed -> tid: en hemmelighed giver hoejst ét bevis i denne proces
+  const genforsoeg = new Map();     // instans -> saa mange korte frister er loebet ud i traek (S7)
 
   const tilstand = (c) => c.parring?.tilstand ?? null;
   const erBevist = (c) => tilstand(c) === 'bevist';
@@ -268,15 +274,29 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     ryd(conn);
     try { conn.ws.close(kode, grund.slice(0, 100)); } catch {}
   }
+  function stopFrist(p) { if (p?.timer) { clearTimeout(p.timer); p.timer = null; } }
   function ryd(conn) {
-    if (conn.parring?.timer) { clearTimeout(conn.parring.timer); conn.parring.timer = null; }
+    stopFrist(conn.parring);
     ventende.delete(conn);
   }
-  function saetFrist(conn, ms, grund) {
+  function saetFrist(conn, ms, grund, kode = 1008, foerst = null) {
     const p = conn.parring;
-    if (p.timer) clearTimeout(p.timer);
-    p.timer = setTimeout(() => luk(conn, grund), ms);
+    stopFrist(p);
+    p.timer = setTimeout(() => { foerst?.(); luk(conn, grund, kode); }, ms);
     p.timer.unref?.();
+  }
+  // De 10 minutter, et menneske har til koden.
+  const saetKodeFrist = (conn) => saetFrist(conn, parringFrist, 'no message for 10 minutes while waiting for a pairing code');
+  // S7: den korte frist. Den saettes kun, naar `pair_pub` flytter forbindelsen ud af 'tilbudt', saa en gentaget `pair_pub` forlaenger intet.
+  function saetLokalFrist(conn) {
+    const p = conn.parring;
+    p.lokalFrist = Math.min(lokalIgen * 2 ** (genforsoeg.get(p.instans) || 0), parringFrist);
+    saetFrist(conn, p.lokalFrist, 'the pairing without a code did not finish: connect again', 1013, () => {
+      const antal = (genforsoeg.get(p.instans) || 0) + 1;
+      genforsoeg.delete(p.instans);   // den nyeste staar bagest
+      genforsoeg.set(p.instans, antal);
+      if (genforsoeg.size > MAKS_GENFORSOEG) genforsoeg.delete(genforsoeg.keys().next().value);
+    });
   }
   const haandtrykFelter = (p) => ({ serverId: p.serverId, port: p.port, instans: p.instans, nonceE: p.nonceE, nonceS: p.nonceS });
 
@@ -307,7 +327,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     try { p.noeglepar = await P.lavNoeglepar(); } finally { p.tilbyder = false; }
     p.kHs = null; p.pubE = null; p.forslag = null;
     p.tilstand = 'tilbudt';
-    saetFrist(conn, parringFrist, 'no message for 10 minutes while waiting for a pairing code');
+    saetKodeFrist(conn);
     p.lokalStart ??= nu();
     send(conn, { type: 'pair_offer', v: P.PROTOKOL_VERSION, server_id: p.serverId, nonce_s: P.tilB64u(p.nonceS), pub_s: P.tilB64u(p.noeglepar.offentlig),
       ...(p.lokal ? { local: 1 } : {}) });
@@ -348,6 +368,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     if (!(await P.tjekUdvidelsesBevis(p.kHs, macE, haandtrykFelter(p)))) return luk(conn, 'the extension did not prove the key');
     p.tilstand = 'bevist';
     ryd(conn);
+    genforsoeg.delete(p.instans);
     p.kHs = null;
     send(conn, { type: 'auth_ok' });
   }
@@ -355,6 +376,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   async function laegBevis(conn) {
     const p = conn.parring;
     p.lokalSlut = true;   // udvidelsen har faaet en kode: der er intet lokalt forsoeg at vente paa
+    if (p.lokalFrist) { p.lokalFrist = null; saetKodeFrist(conn); }   // S7: et menneske afbrydes ikke midt i koden. Kun én gang pr. forbindelse.
     const kode = udsteder.aktuel();
     if (!kode) { send(conn, { type: 'pair_refused', reason: 'no-code' }); return; }
     return sendBevis(conn, kode, P.MAERKE_PARRING, { kode });
@@ -371,14 +393,14 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     const nej = () => send(conn, { type: 'pair_refused', reason: 'local-not-found', ...n });
     if (!p.lokal || p.lokalSlut) return nej();
     p.lokaleForsoeg = (p.lokaleForsoeg || 0) + 1;
-    if (p.lokaleForsoeg >= MAKS_LOKALE_FORSOEG) p.sidsteForsoeg = true;
+    if (p.lokaleForsoeg > MAKS_LOKALE_FORSOEG) { p.lokalSlut = true; return nej(); }   // ogsaa naar de forrige forsoeg blev overhalet
     const svar = await lokalLaeser({ extensionId: conn.extensionId, port: p.port, instans: p.instans,
       nonce: `${P.tilB64u(p.nonceE)}.${P.tilB64u(p.nonceS)}`, nu }).catch(() => null);
     if (conn.ws.readyState !== 1 || p.nyesteLokale !== msg) return;   // lukket, eller udvidelsen er allerede i gang med det naeste forsoeg
     const hemmelighed = svar?.ok ? svar.hemmelighed : null;
     if (!hemmelighed || brugteLokale.has(hemmelighed)) {
       log(`The local pairing attempt found no secret (${svar?.ok ? 'used before' : svar?.grund || 'error'}).`);
-      if (p.sidsteForsoeg) p.lokalSlut = true;
+      if (p.lokaleForsoeg >= MAKS_LOKALE_FORSOEG) p.lokalSlut = true;
       return nej();
     }
     // Engangsbrugen saettes her, synkront og foer noget bevis findes: to forbindelser kan ikke begge bruge den.
@@ -425,9 +447,9 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     // N7: koden er brugt. De andre ventende parringer faar besked, og de kan proeve igen med en ny kode. Kun en forbindelse, der har
     // faaet et bevis (bevis-sendt), gaar tilbage til 'pub'; et tilbud, der endnu ingen offentlig noegle har (tilbudt), bliver, hvad
     // det er (R3: ellers ignoreres dets pair_pub, og dets naeste pair_ready ender i «internal error»). Et lokalt forsoeg har intet med
-    // koden at goere og fortsaetter.
+    // koden at goere og fortsaetter, ogsaa naar dets opslag har varet laengere, end et kald venter paa det (nyesteLokale uden lokalSlut).
     for (const c of ventende) {
-      if (c === conn || !erUparretKlar(c) || lokaltIGang(c) || c.parring.forslag?.lokal) continue;
+      if (c === conn || !erUparretKlar(c) || lokaltIGang(c) || c.parring.forslag?.lokal || (c.parring.nyesteLokale && !c.parring.lokalSlut)) continue;
       if (tilstand(c) === 'bevis-sendt') { c.parring.tilstand = 'pub'; c.parring.forslag = null; }
       send(c, { type: 'code_used' });
     }
@@ -441,6 +463,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
       send(conn, { type: 'pair_refused', reason: 'local-not-found' });
       return;
     }
+    stopFrist(p);   // S7: herfra ender forbindelsen bevist eller lukket, saa den korte frist maa ikke lukke den, mens noeglen gemmes
     if (!(await P.tjekParMac(f.hs, macE, P.ROLLE_PAR_UDVIDELSE, f.udskrift, f.macS))) return luk(conn, 'the pairing proof is wrong');
     // S6: erstatter parringen en, brugeren lavede med en kode, er det stadig den profil, brugeren valgte. Har serveren selv mistet
     // noeglen, er det udvidelsen, der husker det (`via` i pair_confirm); den er bevist nu.
@@ -463,6 +486,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     p.via = via;
     p.forslag = null;
     ryd(conn);
+    genforsoeg.delete(p.instans);
     send(conn, { type: 'pair_ok', mac_ok: P.tilB64u(macOk) });
     log(`Paired the extension instance ${p.instans}${f.lokal ? ' without a code' : ''}.`);
     return true;
@@ -506,6 +530,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
         if (!pubE || pubE[0] !== 4) return luk(conn, 'the public key is not valid');
         p.pubE = pubE; p.tilstand = 'pub';
         if (msg.local !== 1) p.lokalSlut = true;   // udvidelsen forsoeger ikke lokalt (fx efter «Remove»): koden gives med det samme
+        else if (p.lokal) saetLokalFrist(conn);   // S7
         return;
       }
       case 'pair_ready':

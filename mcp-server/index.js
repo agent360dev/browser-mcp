@@ -377,6 +377,14 @@ function aabneForbindelser(bane = standardBane) {
 function liveConnections(bane = standardBane) {
   return parring.filtrer(aabneForbindelser(bane));
 }
+// 1.35.1 (S6): er mindst én bevist forbindelse parret med en kode (brugeren har selv valgt profilen), vaelges der KUN mellem dem. En
+// udvidelse, der har parret sig selv, flytter aldrig agenten til en anden Chrome-profil. Er alle parret lokalt, gaelder 1.35's regler.
+// Kun VALGET bruger den; browser_about og advarslerne ser stadig alle (liveConnections).
+function valgbare(bane = standardBane) {
+  const live = liveConnections(bane);
+  const medKode = live.filter(parring.erKodeparret);
+  return medKode.length ? medKode : live;
+}
 
 // Valget LAASES for serverens levetid.
 //
@@ -411,12 +419,13 @@ const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
 if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
-// 1.35 (#188): parringen er tilbage uden variabel (engangskoden i pairing-needed). Teksten siger kun det, der er sandt nu.
+// 1.35 (#188): parringen er tilbage uden variabel; fra 1.35.1 sker den af sig selv, og koden i pairing-needed er reserven. Teksten siger
+// kun det, der er sandt nu.
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
-    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time, a browser call ' +
-    'answers pairing-needed with a one-time code to paste in the Browser MCP extension. See the README.\n',
+    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the extension and the server pair by themselves on the ' +
+    'same computer. If a browser call answers pairing-needed, paste its code in the Browser MCP extension. See the README.\n',
   );
 }
 
@@ -438,7 +447,8 @@ function activeConnection(bane = standardBane) {
     bane.laastForbindelse = k.length === 1 ? k[0] : null;
     return bane.laastForbindelse;
   }
-  if (bane.laastForbindelse && liveConnections(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;   // #188: gaten, ikke kun readyState
+  // #188: gaten, ikke kun readyState. S6: og en lokalt parret holdes ikke, naar en kodeparret er kommet til (intet er sendt endnu).
+  if (bane.laastForbindelse && valgbare(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;
 
   // Nyeste udvidelse vinder. Ved uafgjort: den der forbandt sidst. En udvidelse fra
   // foer haandtrykket har ingen version og taber til en der har én - haandtrykket kom
@@ -446,7 +456,7 @@ function activeConnection(bane = standardBane) {
   // R122 (Astra, MAALT): «forbandt sidst» afgoeres af forbindelsestaelleren `seq`, ikke af `since` - to forbindelser i samme
   // millisekund gav ellers den foerste. `since` saettes kun ved forbindelsen, saa `seq` er samme raekkefoelge, uden uafgjort.
   let best = null;
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (!best) { best = c; continue; }
     const d = cmpVersion(c.version, best.version);
     if (d > 0 || (d === 0 && c.seq > best.seq)) best = c;
@@ -485,8 +495,11 @@ function installationer(bane = standardBane) {
 
 // ── 1.31 (S3, #58): valg af installation pr. bane ─────────────────────────────
 // Forbindelser, der har hilst med en gyldig instans og banens betegnelse.
+// 1.35.1 (S6): et valgt navn gaelder foerst, ogsaa naar den profil har parret sig selv. Har flere navnet, gaar de kodeparrede forud.
 function profilKandidater(bane) {
-  return liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const k = liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const medKode = k.length > 1 ? k.filter(parring.erKodeparret) : [];
+  return medKode.length ? medKode : k;
 }
 
 // Antal installationer paa banen: én pr. instans; en forbindelse uden instans (foer 1.31) taeller for sig selv.
@@ -515,9 +528,10 @@ function profilFejl(bane, error, felter, note) {
 // profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. Gaelder ogsaa en partition
 // uden `profile` (Gustav 18/11: «a chat never acts in a profile it didn't choose» - ogsaa dens underagenter).
 // Én post pr. INSTALLATION (instans) med et navn; en kopieret profil (samme instans to gange) er én.
+// 1.35.1 (S6): en profil, der har parret sig selv, taeller ikke med ved siden af en, brugeren har parret med en kode (valgbare).
 function navngivneInstallationer(bane) {
   const prInstans = new Map();
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (c.harHilst && c.instance && c.profile && !prInstans.has(c.instance)) prInstans.set(c.instance, c.profile);
   }
   return [...prInstans.values()];
@@ -1261,7 +1275,7 @@ function parringsKrav(bane, medKode = true) {
   if (medKode && uparrede.length) {
     const k = parring.kodeTilKald();
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
-      note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
+      note: 'Browser MCP could not pair with this Chrome profile by itself, and no paired connection can take this call. ' +
         'Nothing was sent. Tell the user to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
         `${k.tekst}. The code works once and for ${k.sekunder} more seconds, and asking again before then gives the same code. ` +
         'When the user has pasted it, call again.' });
@@ -2501,7 +2515,8 @@ function parringsOversigt() {
     unpaired_connections: n,
     note: n
       ? `${n} extension connection${n === 1 ? '' : 's'} on this port ${n === 1 ? 'has' : 'have'} not proven a pairing key, so no command is sent to ` +
-        `${n === 1 ? 'it' : 'them'}. A browser tool call that no paired connection can take answers pairing-needed with a code for the user to paste in the extension.`
+        `${n === 1 ? 'it' : 'them'}. Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its ` +
+        'code in the Browser MCP extension (its icon in the Chrome toolbar).'
       : 'No unpaired extension connection is waiting on this port.',
   };
 }
@@ -2720,7 +2735,8 @@ async function handleProvideFeedback(args) {
   if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
-    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
+    fix_steps.push('Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its code in the ' +
+      'Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
   } else if (afvisteGamle && !active) {
     findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
       (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());
