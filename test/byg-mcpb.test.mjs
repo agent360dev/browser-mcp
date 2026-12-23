@@ -67,7 +67,8 @@ test('kalibrering: import-kaeden kender optagelse.js, og den faste liste fra foe
   assert.ok(lokaleModuler().includes('extension/parring-protokol.js'), 'proeven foelger ikke kaeden gennem parring.js');
   const gammel = 'cp "$ROD/mcp-server/index.js" "$ROD/mcp-server/tools.js" "$ROD/mcp-server/batch.js" "$ROD/mcp-server/vagt.js" "$ROD/mcp-server/parring.js" "$BYG/server/"\n' +
     'cp -R "$ROD/mcp-server/extension" "$BYG/server/"';
-  assert.deepEqual(mangler(gammel), ['optagelse.js']);
+  // lokal-hemmelighed.js kom til i 1.35.1; den gamle liste mangler derfor begge.
+  assert.deepEqual(mangler(gammel), ['lokal-hemmelighed.js', 'optagelse.js']);
   assert.ok(existsSync(join(SERVER, 'optagelse.js')));
   assert.equal(relative(SERVER, join(SERVER, 'index.js')), 'index.js');
 });
