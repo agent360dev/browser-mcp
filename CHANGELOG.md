@@ -4,6 +4,15 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
+## 1.35.1
+
+**The extension and the server pair by themselves.** On the same computer there is no code to type: the extension writes a one-time
+secret to its own storage, the server reads it from the browser's files on disk, and both sides then prove a shared key on every
+connection as in 1.35.0. The secret is never sent over the connection. The one-time code from 1.35.0 stays as the fallback: WSL, a
+container, a browser in a folder the server does not know, an extension other than the store one or the copy in
+`~/.browser-mcp/extension`, or one half still at 1.35.0. A server you have removed in the popup is not paired again by itself; it
+takes a new code.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the
