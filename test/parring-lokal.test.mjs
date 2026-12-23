@@ -616,6 +616,53 @@ describe('parring uden et menneske: agentens kald mod den aegte server', { concu
     assert.deepEqual(svar.json, { ok: true, fra: 'langsom' }, svar.tekst + '\n' + s.log());
   });
 
+  // P9 set fra kaldet: udvidelsen lukker et tilbud, der blev forældet, og kommer igen. Ventetiden må ikke have brugt kaldets genforsøg.
+  test('P18: lukkes forbindelsen midt i ventetiden, venter kaldet paa den naeste og lykkes uden en kode', DISK, async () => {
+    const hjem = nytHjem(), id = egetId(hjem), lager = new Profil(hjem, id);
+    const s = await startServer({ hjem, env: MILJOE });
+    const { port, foerste } = await s.bind();
+    await foerste;   // ingen er forbundet. Porten er ikke laengere ny, saa det naeste kald faar kun sine egne genforsoeg.
+    const u = await new LokalUdvidelse({ port, id, lager, foelgOp: false }).forbind();
+    u.hilsen();
+    await venteTil(() => u.sendt.some((x) => x.type === 'pair_pub'), 10_000);
+    const kald = s.kald('browser_list_tabs');
+    await vent(8000);
+    u.ws.close();
+    await vent(700);
+    const v = await new LokalUdvidelse({ port, id, lager, svar: () => ({ ok: true, fra: 'naeste' }) }).forbind();
+    v.hilsen();
+    const svar = await kald;
+    assert.deepEqual(svar.json, { ok: true, fra: 'naeste' }, svar.tekst + '\n' + s.log());
+  });
+
+  test('P18: falder forbindelsen og kommer igen hele tiden, venter kaldet stadig hoejst 20 s i alt', DISK, async () => {
+    const hjem = nytHjem(), id = egetId(hjem), lager = new Profil(hjem, id);
+    const s = await startServer({ hjem, env: MILJOE });
+    const { port, foerste } = await s.bind();
+    await foerste;
+    let faerdig = false, klar;
+    const begyndt = new Promise((r) => { klar = r; });
+    const skift = (async () => {
+      for (let i = 0; i < 9 && !faerdig; i++) {   // hoejst 36 s, saa et kald uden loft ogsaa slutter
+        const u = await new LokalUdvidelse({ port, id, lager, foelgOp: false }).forbind();
+        u.hilsen();
+        await venteTil(() => u.sendt.some((x) => x.type === 'pair_pub'), 10_000);
+        klar();
+        await vent(4000);
+        u.ws.close();
+      }
+    })();
+    await begyndt;
+    const t0 = performance.now();
+    const svar = await s.kald('browser_list_tabs');
+    const gik = performance.now() - t0;
+    faerdig = true;
+    await skift;
+    assert.equal(svar.json?.error, 'pairing-needed', svar.tekst + '\n' + s.log());
+    assert.ok(gik >= 15_000, `koden kom efter ${Math.round(gik)} ms: kaldet ventede ikke`);
+    assert.ok(gik < 29_000, `kaldet ventede ${Math.round(gik)} ms: hver ny forbindelse gav det en ny ventetid`);
+  });
+
   test('P18: en udvidelse, der aldrig foelger op, holder ikke kaldet: koden kommer efter 20 s, og et sent lokalt forsoeg virker stadig', DISK, async () => {
     const hjem = nytHjem(), id = egetId(hjem);
     const s = await startServer({ hjem, env: MILJOE });
