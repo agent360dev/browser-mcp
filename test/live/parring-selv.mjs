@@ -4,7 +4,7 @@
 //
 //   node test/live/parring-selv.mjs <udvidelsesmappe> <servermappe> [--gammel-udvidelse D] [--gammel-server D]
 //        [--sag P1,P7] [--ud <mappe>] [--behold]   (flere sager koeres parallelt, hver paa sit portomraade)
-//   node test/live/parring-selv.mjs --p19          (macOS: kun laesning af Chromes standardmappe for vores eget id)
+//   P19 (laesning af Chromes standardmappe uden dialog) ligger ikke her: parring-selv-gren.sh kalder BMCP_P19.
 //
 // Servermappen skal have node_modules (npm ci). Miljoe: CHROME_PATH, BMCP_RIG_PORT (start paa portomraadet, 39640).
 // Udfald pr. sag: GROEN, ROED, TOM (bestod, men det, den skal fange, findes ikke i denne kode), UMAALT. Exit 1 ved ROED eller roed P1.
@@ -16,13 +16,18 @@ import { createServer as createHttp } from 'node:http';
 import { createServer as createNet, connect as netConnect } from 'node:net';
 import { createRequire } from 'node:module';
 import {
-  chmodSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync,
+  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const BUTIKS_ID = 'jdehgalffmffhfhmmhaokfbfnafnmgcl';
+// Chromes kendte profilmapper under testens engangs-HOME (laeserens almindelige vej, uden --user-data-dir-opslaget).
+const KENDTE = process.platform === 'darwin'
+  ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium'].map((r) => join('Library', 'Application Support', r))
+  : process.platform === 'win32'
+    ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium'].map((r) => join('AppData', 'Local', r, 'User Data'))
+    : ['google-chrome', 'google-chrome-beta', 'chromium'].map((r) => join('.config', r));
 const PORT0 = Number(process.env.BMCP_RIG_PORT || 39640);
 const OMRAADE = [PORT0, PORT0 + 19];          // det, testudvidelsen skanner
 const UDENFOR = [PORT0 + 60, PORT0 + 64];     // server uden for skanningen (P4)
@@ -37,42 +42,6 @@ async function indtil(hvad, fn, ms = 60000, trin = 250) {
     await vent(trin);
   } while (Date.now() < slut);
   throw new Error(`ventede forgaeves ${sek(ms)} paa ${hvad}${sidst ? ': ' + sidst.message : ''}`);
-}
-
-// ── P19: maa en proces uden Full Disk Access laese vores egen mappe i Chromes standardprofil uden dialog? Kun laesning. ─────────
-function p19() {
-  if (process.platform !== 'darwin') return { udfald: 'UMAALT', note: 'kun macOS har dialogen' };
-  let fda;
-  try { readdirSync(join(homedir(), 'Library', 'Safari')); fda = true; } catch (e) { fda = e.code !== 'EPERM' && e.code !== 'EACCES'; }
-  if (fda) return { udfald: 'UMAALT', note: 'denne proces har (eller kan ikke udelukkes at have) Full Disk Access; koer fra en app uden' };
-  const rod = join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome');
-  const t0 = Date.now();
-  let profiler = 0, filer = 0;
-  const fejl = [];
-  try {
-    for (const p of readdirSync(rod)) {
-      if (p !== 'Default' && !/^Profile \d+$/.test(p)) continue;
-      const mappe = join(rod, p, 'Local Extension Settings', BUTIKS_ID);
-      if (!existsSync(mappe)) continue;
-      profiler++;
-      for (const f of readdirSync(mappe)) {
-        if (!f.endsWith('.log')) continue;
-        const fd = openSync(join(mappe, f), 'r');
-        try { readSync(fd, Buffer.alloc(1), 0, 1, 0); filer++; } finally { closeSync(fd); } // indholdet gemmes og vises aldrig
-      }
-    }
-  } catch (e) { fejl.push(e.code || e.message); }
-  const ms = Date.now() - t0;
-  let tcc = null;
-  try {
-    const ud = execFileSync('/usr/bin/log', ['show', '--last', `${Math.ceil(ms / 1000) + 5}s`, '--style', 'compact', '--predicate',
-      'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AUTHREQ_PROMPTING"'], { encoding: 'utf8', timeout: 120000 });
-    tcc = ud.split('\n').filter((l) => l.includes('AUTHREQ_PROMPTING')).length;
-  } catch { /* loggen kunne ikke laeses */ }
-  const note = `profiler med udvidelsen: ${profiler}, .log-filer aabnet: ${filer}, tid ${ms} ms, fejl: ${fejl.join(',') || 'ingen'}, TCC-dialoger i loggen: ${tcc ?? 'ukendt'}`;
-  if (!filer && !fejl.length) return { udfald: 'UMAALT', note: note + ' (intet at laese)' };
-  if (fejl.length || tcc > 0 || ms > 5000) return { udfald: 'ROED', note };
-  return { udfald: tcc === 0 ? 'GROEN' : 'UMAALT', note };
 }
 
 // ── CDP over roer ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -302,7 +271,7 @@ async function parMedKode(server, chrome) {
 // ── Sagens ramme: egen HOME (med mellemrum), egne profiler, kopier af udvidelsen, oprydning ────────────────────────────────────
 class Sag {
   constructor(navn, rod, cfg) {
-    this.cfg = cfg; this.ting = [];
+    this.cfg = cfg; this.ting = []; this.profiler = [];
     this.rod = join(rod, navn);
     this.hjem = join(this.rod, 'h m');
     mkdirSync(this.hjem, { recursive: true });
@@ -318,8 +287,16 @@ class Sag {
     writeFileSync(fil, tekst.replace(maal, `return [${OMRAADE[0]}, ${OMRAADE[1]}];`));
     return til;
   }
-  chrome(profil = 'profil a', udv = this.udvidelse(this.cfg.ext)) {
-    const c = new Chrome(join(this.rod, profil), udv);
+  // Hvert profilnavn faar sin egen kendte browsermappe under HOME. `fri` laegger profilen udenfor (kun --user-data-dir-vejen).
+  chrome(profil = 'profil a', udv = this.udvidelse(this.cfg.ext), fri = false) {
+    let mappe = join(this.rod, profil);
+    if (!fri) {
+      if (!this.profiler.includes(profil)) this.profiler.push(profil);
+      const kendt = KENDTE[this.profiler.indexOf(profil)];
+      if (!kendt) throw new Error(`flere end ${KENDTE.length} profiler i samme sag`);
+      mappe = join(this.hjem, kendt);
+    }
+    const c = new Chrome(mappe, udv);
     this.ting.push(c);
     return c;
   }
@@ -342,6 +319,13 @@ async function testside() {
   await new Promise((r) => h.listen(0, '127.0.0.1', r));
   return { url: (s) => `http://127.0.0.1:${h.address().port}/${s}`, luk: () => { h.closeAllConnections(); h.close(); } };
 }
+
+// Serveren binder foerst sin port ved foerste vaerktoejskald. Venter, til der lyttes paa porten.
+const bundet = (port) => indtil(`serveren lytter paa ${port}`, () => new Promise((r) => {
+  const s = netConnect(port, '127.0.0.1');
+  s.once('connect', () => { s.destroy(); r(true); });
+  s.once('error', () => r(false));
+}), 30000);
 
 async function ledige() {
   for (const [a, b] of [OMRAADE, UDENFOR]) for (let p = a; p <= b; p++) {
@@ -441,7 +425,8 @@ async function sagP1(sag, side, resultater) {
     for (const h of hemmelige) if (s.fejlud.includes(h) || s.svar.includes(h)) f.push('hemmeligheden staar i log eller svar');
     const p = skrevne[0];
     if (p && !(/^[A-Za-z0-9_-]{43}$/.test(p.hemmelighed) && typeof p.nonce === 'string' && p.nonce.includes('.') && p.port && p.instans && p.tid)) f.push(`posten har en anden form end kontrakten: ${Object.keys(p)}`);
-    resultater.P11 = f.length ? R(f.join('; ')) : !hemmelige.length ? TOM('der blev aldrig skrevet en hemmelighed') : G(`${hemmelige.length} skrivning(er), intet tilbage, intet i log eller svar`);
+    if (!hemmelige.length) f.push('udvidelsen skrev aldrig en hemmelighed, saa der er intet bevis for oprydningen');
+    resultater.P11 = dom(f, `${hemmelige.length} skrivning(er), intet tilbage, intet i log eller svar`);
   }
 
   // P15: en funktion lagt ind i en webside (ISOLATED world) kan ikke laese lageret.
@@ -554,21 +539,43 @@ const sager = {
   P8: sagP8,
   P16: sagP16,
 
-  // Chromes kendte profilmappe under testens HOME (laeserens almindelige vej, uden --user-data-dir-opslaget).
-  async 'P1-kendt'(sag, side, res) {
-    const rod = process.platform === 'darwin' ? ['Library', 'Application Support', 'Google', 'Chrome']
-      : process.platform === 'win32' ? ['AppData', 'Local', 'Google', 'Chrome', 'User Data'] : ['.config', 'google-chrome'];
-    await sag.chrome(join('h m', ...rod)).start();
+  // Profil uden for de kendte mapper: serveren skal finde den gennem processens --user-data-dir (frist 1,5 s).
+  async 'P1-user-data-dir'(sag, side, res) {
+    if (process.platform === 'win32') { res['P1-user-data-dir'] = U('S2: proceslisten bruges ikke paa Windows'); return; }
+    await sag.chrome('fri profil', undefined, true).start();
     const r = await (await sag.server().start()).liste();
-    res['P1-kendt'] = dom(r.ok ? [] : [kort(r)], kort(r));
+    res['P1-user-data-dir'] = dom(r.ok ? [] : [kort(r)], kort(r));
   },
 
-  // Serveren startet foer Chrome.
+  // Serveren startet foer Chrome. Porten bindes foerst ved det foerste kald, saa det sendes FOER Chrome startes. Det kald maa
+  // gerne svare «not connected»; der kaldes igen, til udvidelsen er der (hoejst 90 s efter at den er indlaest).
   async 'P1-server-foerst'(sag, side, res) {
     const s = await sag.server().start();
-    const c = sag.chrome();
-    const [, r] = await Promise.all([c.start(), vent(1500).then(() => s.liste())]);
-    res['P1-server-foerst'] = dom(r.ok ? [] : [kort(r)], kort(r));
+    const binding = s.liste();
+    binding.catch(() => {});
+    await bundet(OMRAADE[0]);
+    await sag.chrome().start();
+    let r = await binding;
+    const slut = Date.now() + 90000;
+    while (!r.ok && /has not connected yet|extension not connected/i.test(r.tekst) && Date.now() < slut) r = await s.liste();
+    res['P1-server-foerst'] = dom(r.ok && !r.kode ? [] : [kort(r)], kort(r));
+  },
+
+  // P11's fejlvej: parringen afvises; hemmeligheden skal vaere skrevet, slettet igen og aldrig sendt.
+  async 'P11-fejlvej'(sag, side, res) {
+    const c = await sag.chrome().start();
+    const f = await falskServer(sag.cfg, { serverId: randomBytes(16).toString('hex'), side: side.url('p11'), svar: 'afslaa' });
+    try {
+      await indtil('lokalt forsoeg', () => f.lokaleKlar, 45000).catch(() => {});
+      await vent(8000);
+      const hemmelige = (await c.skrevne()).map((p) => p.hemmelighed).filter(Boolean);
+      const fejl = [];
+      if (!hemmelige.length) fejl.push('udvidelsen skrev aldrig en hemmelighed');
+      if (/"hemmelighed"|"bmcpLokal"/.test(JSON.stringify(await c.lager()))) fejl.push('hemmeligheden blev liggende i lageret efter afslaget');
+      const traad = JSON.stringify(f.beskeder);
+      if (hemmelige.some((h) => traad.includes(h))) fejl.push('hemmeligheden gik over forbindelsen');
+      res['P11-fejlvej'] = dom(fejl, `${f.lokaleKlar} forsoeg, ${hemmelige.length} skrivning(er), alle slettet`);
+    } finally { await f.luk(); }
   },
 
   async P9(sag, side, res) {
@@ -665,8 +672,13 @@ const sager = {
   async P3(sag, side, res) {
     const udv = sag.udvidelse(sag.cfg.ext);
     const s = await sag.server().start();
+    const binding = s.liste();
+    binding.catch(() => {});
+    await bundet(OMRAADE[0]);
     const f = await falskUdvidelse(sag.cfg, udvidelsesId(realpathSync(udv)));
     try {
+      await indtil('pair_offer', () => f.tilbud, 15000);
+      await binding;
       await vent(8000);
       const r = await s.liste();
       const fejl = [];
@@ -693,7 +705,11 @@ const sager = {
     await new Promise((r) => frem.listen(OMRAADE[0] + 7, '127.0.0.1', r));
     try {
       const s = await sag.server(sag.cfg.srv, UDENFOR).start();
+      const binding = s.liste();
+      binding.catch(() => {});
+      await bundet(UDENFOR[0]);
       await indtil('trafik gennem videresenderen', () => set.tilServer > 1, 45000);
+      await binding;
       await vent(8000);
       const r = await s.liste();
       const ok = !r.ok && !sag.par().length;
@@ -747,12 +763,18 @@ const sager = {
     try {
       const udv = del.udvidelse(del.cfg.ext);
       const s = await del.server().start();
+      const binding = s.liste();
+      binding.catch(() => {});
+      await bundet(OMRAADE[0]);
       const f = await falskUdvidelse(del.cfg, udvidelsesId(realpathSync(udv)), { klar: false });
       try {
         await indtil('pair_offer', () => f.tilbud, 15000);
+        const t0 = Date.now();
         const r = await s.liste();
+        const ms = Date.now() - t0;
         if (f.tilbud.local !== 1) res['P18-tavs'] = TOM(`serveren tilbyder ingen lokal vej (${kort(r)})`);
-        else res['P18-tavs'] = r.kode && r.ms <= 8000 ? G(`kode efter ${sek(r.ms)}`) : R(`${kort(r)}, ventede kode inden 5 s`);
+        else res['P18-tavs'] = r.kode && ms <= 8000 ? G(`kode efter ${sek(ms)}`) : R(`${kort(r)}, ventede kode inden 5 s`);
+        await binding;
       } finally { f.luk(); }
     } catch (e) { res['P18-tavs'] = R(e.message); } finally { await del.ryd(); }
   },
@@ -803,7 +825,6 @@ function rapport(resultater) {
 async function main() {
   const argv = process.argv.slice(2);
   const flag = (n) => { const i = argv.indexOf(n); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
-  if (argv.includes('--p19')) { const r = p19(); console.log(`P19 ${r.udfald}: ${r.note}`); process.exitCode = r.udfald === 'ROED' ? 1 : 0; return; }
   const behold = argv.includes('--behold'); if (behold) argv.splice(argv.indexOf('--behold'), 1);
   const gu = flag('--gammel-udvidelse'), gs = flag('--gammel-server'), valg = flag('--sag'), udArg = flag('--ud'), jsonUd = flag('--json');
   if (argv.length !== 2) { console.error('brug: node parring-selv.mjs <udvidelsesmappe> <servermappe> [--gammel-udvidelse D] [--gammel-server D] [--sag P1,P6] [--ud D] [--behold]'); process.exit(2); }
@@ -823,7 +844,7 @@ async function main() {
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
   console.log(`Chrome: ${findChrome()}\nPorte: ${OMRAADE.join('-')} (udenfor: ${UDENFOR.join('-')})\nMappe: ${rod}`);
   for (const navn of valgte) {
-    if (!sager[navn]) { resultater[navn] = U('ukendt sag (P5 og P10 hoerer til laeserens enhedsproever; P11 og P15 koeres under P1)'); continue; }
+    if (!sager[navn]) { resultater[navn] = U('ukendt sag (P5 og P10 hoerer til laeserens enhedsproever; P11 og P15 koeres under P1; P19 kaldes af gren-scriptet)'); continue; }
     const sag = new Sag(navn, rod, cfg);
     const t0 = Date.now();
     try {

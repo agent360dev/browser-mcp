@@ -1,7 +1,7 @@
 #!/bin/bash
 # Koer accept-proeven mod en samlet gren eller commit:  test/live/parring-selv-gren.sh <ref> [repo] [ud-mappe]
 # Pakker <ref> og v1.35.0 ud i en ny mappe under <ud-mappe>, laegger node_modules i, koerer alle dele parallelt og derefter P19
-# (kun laesning). Sletter intet. BMCP_NODE_MODULES=<mappe> kopierer pakker i stedet for npm ci.
+# (kun hvis BMCP_P19 peger paa et script). Sletter intet. BMCP_NODE_MODULES=<mappe> kopierer pakker i stedet for npm ci.
 set -euo pipefail
 ref=${1:?brug: parring-selv-gren.sh <ref> [repo] [ud-mappe]}
 her=$(cd "$(dirname "$0")" && pwd)
@@ -21,5 +21,9 @@ done
 fejl=0
 node "$her/parring-selv.mjs" "$ud/ny/extension" "$ud/ny/mcp-server" \
   --gammel-udvidelse "$ud/v135/extension" --gammel-server "$ud/v135/mcp-server" --ud "$ud" || fejl=1
-node "$her/parring-selv.mjs" --p19 || fejl=1
+# P19 skrives af laeser-sporet. BMCP_P19=<sti til node-script> (kun laesning; exit 0 = groen, 1 = roed, 2 = umaalt).
+if [ -n "${BMCP_P19:-}" ]; then
+  kode=0; BMCP_P19_SERVER="$ud/ny/mcp-server" node "$BMCP_P19" || kode=$?
+  if [ "$kode" = 2 ]; then echo "P19 UMAALT"; elif [ "$kode" != 0 ]; then fejl=1; fi
+else echo "P19 UMAALT: BMCP_P19 er ikke sat"; fi
 exit $fejl
