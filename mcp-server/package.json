@@ -14,6 +14,7 @@
     "batch.js",
     "vagt.js",
     "parring.js",
+    "lokal-hemmelighed.js",
     "optagelse.js",
     "bin/",
     "extension/",
