@@ -4,7 +4,7 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
-## 1.35.1
+## 1.35.1 (2026-12-24)
 
 **The extension and the server pair by themselves.** On the same computer there is no code to type: the extension writes a one-time
 secret to its own storage, the server reads it from the browser's files on disk, and both sides then prove a shared key on every
