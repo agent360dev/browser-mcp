@@ -383,6 +383,11 @@ test('the deadline holds when something hangs', async () => {
   assert.ok(Date.now() - started >= 75);
 });
 
+test('running out of time says what the last whole round had found', async () => {
+  const find = lavLokalLaeser({ frist: 1500, pauser: [60_000] });
+  assert.deepEqual(await ask(newHome(), newPost(), {}, find), { ok: false, grund: 'timeout', before: 'not-found' });
+});
+
 // ── P12: whose record ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('P12: an id that is not ours is refused before anything is read', async () => {

@@ -342,7 +342,7 @@ describe('parring uden et menneske: haandtrykket', () => {
     await erParret(b);
   });
 
-  test('bruges koden af en anden, faar et lokalt forsoeg med et langsomt opslag ikke code_used, heller ikke efter 5 s', async () => {
+  test('bruges koden af en anden, faar et lokalt forsoeg med et langsomt opslag ikke code_used, heller ikke efter kaldets ventetid', async () => {
     const ur = { t: 1_000_000 };
     let slip;
     const m = new Hukommelse(), laas = new Promise((ok) => { slip = ok; });
@@ -353,7 +353,7 @@ describe('parring uden et menneske: haandtrykket', () => {
     const kodet = new FalskUdvidelse({ port: PORT, id: STORE, instans: INSTANS_B }), c2 = r.kobl(kodet);
     const tredje = new FalskUdvidelse({ port: PORT, id: STORE, instans: INSTANS_C }), c3 = r.kobl(tredje);
     await tilPub(kodet, c2); await tilPub(tredje, c3);
-    ur.t += 6000;
+    ur.t += 21_000;
     assert.equal(r.parring.lokaltIGang(c1), false);
     kodet.indsaetKode(r.parring.kodeTilKald().tekst);
     await erParret(kodet);
@@ -413,7 +413,7 @@ describe('parring uden et menneske: haandtrykket', () => {
     });
   }
 
-  test('P18: under et lokalt forsoeg er gaten som foer, og et kald venter hoejst 5 s fra tilbuddet', async () => {
+  test('P18: under et lokalt forsoeg er gaten som foer, og et kald venter hoejst 20 s fra tilbuddet', async () => {
     const ur = { t: 1_000_000 };
     const r = rig({ nu: () => ur.t, laeser: async () => ({ ok: false, grund: 'not-found' }) });
     const u = ny({ foelgOp: false, nu: () => ur.t }), conn = r.kobl(u);
@@ -428,11 +428,11 @@ describe('parring uden et menneske: haandtrykket', () => {
     };
     assert.equal(r.parring.lokaltIGang(conn), true);
     gaten('under forsoeget');
-    ur.t += 4999;
+    ur.t += 19_999;
     assert.equal(r.parring.lokaltIGang(conn), true);
     ur.t += 1;
     assert.equal(r.parring.lokaltIGang(conn), false);
-    gaten('efter 5 s');
+    gaten('efter 20 s');
     // En udvidelse, der ikke vil forsoege (fx efter «Remove»), holder ikke kaldet tilbage.
     const uden = ny({ instans: INSTANS_B, foelgOp: false, auto: false, nu: () => ur.t }), c2 = r.kobl(uden);
     uden.hilsen();
@@ -604,7 +604,19 @@ describe('parring uden et menneske: agentens kald mod den aegte server', { concu
     assert.equal(u2.hemmeligheder.length, 0);
   });
 
-  test('P18: en udvidelse, der aldrig foelger op, holder ikke kaldet: koden kommer efter 5 s, og et sent lokalt forsoeg virker stadig', DISK, async () => {
+  // Maalt 23/12 paa en Mac med load 270: opslaget tog laengere end kaldets genforsoeg, og agenten bad om en kode, der ikke var brug for.
+  test('P18: tager parringen 12 s, venter kaldet og lykkes uden en kode', DISK, async () => {
+    const hjem = nytHjem(), id = egetId(hjem);
+    const s = await startServer({ hjem, env: MILJOE });
+    const { port, foerste } = await s.bind();
+    await vent(KALDET_SPOERGER);
+    const u = await new LokalUdvidelse({ port, id, lager: new Profil(hjem, id), vent: 12_000, svar: () => ({ ok: true, fra: 'langsom' }) }).forbind();
+    u.hilsen();
+    const svar = await foerste;
+    assert.deepEqual(svar.json, { ok: true, fra: 'langsom' }, svar.tekst + '\n' + s.log());
+  });
+
+  test('P18: en udvidelse, der aldrig foelger op, holder ikke kaldet: koden kommer efter 20 s, og et sent lokalt forsoeg virker stadig', DISK, async () => {
     const hjem = nytHjem(), id = egetId(hjem);
     const s = await startServer({ hjem, env: MILJOE });
     const { port, foerste } = await s.bind();
@@ -618,8 +630,11 @@ describe('parring uden et menneske: agentens kald mod den aegte server', { concu
     assert.equal(krav.json.sent, false);
     assert.match(krav.json.note, /could not pair with this Chrome profile by itself/);
     assert.match(krav.json.note, new RegExp(`paste this code: ${krav.json.code}`));
-    assert.ok(gik >= 4900, `koden kom efter ${Math.round(gik)} ms: kaldet ventede ikke paa forsoeget`);
-    assert.ok(gik < 12_000, `koden kom foerst efter ${Math.round(gik)} ms (hoejst 5 s og ét genforsoeg; resten er en travl maskine)`);
+    // S7: udvidelsen proever selv igen om lidt, saa agenten skal vente paa det, foer den spoerger brugeren.
+    assert.ok(krav.json.retries_by_itself_in_seconds >= 1 && krav.json.retries_by_itself_in_seconds <= 16, krav.tekst);
+    assert.match(krav.json.note, new RegExp(`wait ${krav.json.retries_by_itself_in_seconds} seconds and call again before you ask the user`));
+    assert.ok(gik >= 19_900, `koden kom efter ${Math.round(gik)} ms: kaldet ventede ikke paa forsoeget`);
+    assert.ok(gik < 29_000, `koden kom foerst efter ${Math.round(gik)} ms (hoejst 20 s og ét genforsoeg; resten er en travl maskine)`);
     await u.forsoeg();
     await erParret(u);
     await vent(200);

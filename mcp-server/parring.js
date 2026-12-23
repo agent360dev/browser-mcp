@@ -224,7 +224,8 @@ const MAKS_PARRINGSTILBUD = 32;       // hoejst saa mange forbindelser staar med
 
 // Den lokale vej (1.35.1): saa laenge venter et agentkald paa den, regnet fra forbindelsens foerste tilbud, og saa mange gange laeses
 // udvidelsens lager for én forbindelse. Et bevis, der ikke er bekraeftet efter LOKAL_BEVIS_MS, gaelder ikke mere.
-export const LOKAL_VENT_MS = 5000;
+// Samme tid som udvidelsens loft over sine forsoeg (LOKAL_LOFT_MS i extension/offscreen.js), og mindre end LOKAL_IGEN_MS.
+export const LOKAL_VENT_MS = 20000;
 const MAKS_LOKALE_FORSOEG = 3;
 const LOKAL_BEVIS_MS = 60000;
 // S7: et mislykket lokalt forsoeg proeves igen af sig selv. En forbindelse, der har lovet et lokalt forsoeg (`pair_pub.local`) og ikke er bevist
@@ -291,6 +292,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   function saetLokalFrist(conn) {
     const p = conn.parring;
     p.lokalFrist = Math.min(lokalIgen * 2 ** (genforsoeg.get(p.instans) || 0), parringFrist);
+    p.lokalFristTil = nu() + p.lokalFrist;
     saetFrist(conn, p.lokalFrist, 'the pairing without a code did not finish: connect again', 1013, () => {
       const antal = (genforsoeg.get(p.instans) || 0) + 1;
       genforsoeg.delete(p.instans);   // den nyeste staar bagest
@@ -376,7 +378,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   async function laegBevis(conn) {
     const p = conn.parring;
     p.lokalSlut = true;   // udvidelsen har faaet en kode: der er intet lokalt forsoeg at vente paa
-    if (p.lokalFrist) { p.lokalFrist = null; saetKodeFrist(conn); }   // S7: et menneske afbrydes ikke midt i koden. Kun én gang pr. forbindelse.
+    if (p.lokalFrist) { p.lokalFrist = null; p.lokalFristTil = 0; saetKodeFrist(conn); }   // S7: et menneske afbrydes ikke midt i koden. Kun én gang pr. forbindelse.
     const kode = udsteder.aktuel();
     if (!kode) { send(conn, { type: 'pair_refused', reason: 'no-code' }); return; }
     return sendBevis(conn, kode, P.MAERKE_PARRING, { kode });
@@ -399,7 +401,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     if (conn.ws.readyState !== 1 || p.nyesteLokale !== msg) return;   // lukket, eller udvidelsen er allerede i gang med det naeste forsoeg
     const hemmelighed = svar?.ok ? svar.hemmelighed : null;
     if (!hemmelighed || brugteLokale.has(hemmelighed)) {
-      log(`The local pairing attempt found no secret (${svar?.ok ? 'used before' : svar?.grund || 'error'}).`);
+      log(`The local pairing attempt found no secret (${svar?.ok ? 'used before' : svar?.grund || 'error'}${svar?.before ? `, before that ${svar.before}` : ''}).`);
       if (p.lokaleForsoeg >= MAKS_LOKALE_FORSOEG) p.lokalSlut = true;
       return nej();
     }
@@ -589,6 +591,12 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     },
 
     uparredeKlare(aabne) { return aabne.filter(erUparretKlar); },
+
+    /** S7: om saa mange sekunder forbinder udvidelsen igen og proever selv. 0, naar ingen kort frist loeber (fx efter «Remove»). */
+    proeverSelvOm(aabne) {
+      const rest = aabne.filter(erUparretKlar).map((c) => (c.parring.lokalFristTil || 0) - nu()).filter((ms) => ms > 0);
+      return rest.length ? Math.ceil(Math.min(...rest) / 1000) : 0;
+    },
 
     /** Koden til agentens svar (10 minutter, samme kode, indtil den er brugt). */
     kodeTilKald() {

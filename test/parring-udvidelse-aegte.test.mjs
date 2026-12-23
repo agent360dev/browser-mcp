@@ -173,7 +173,7 @@ test('nr. 1 forskerens proeve, fra udvidelsens side: en falsk 426-tjeneste paa e
   await ventPaa(b, 'den falske tjeneste blev afvist og lukket', () => fik.length === 1 && fik[0].lukket);
   assert.deepEqual(fik[0].beskeder.filter((m) => m.type).map((m) => m.type), ['hello'], 'udvidelsen sagde mere til den falske tjeneste end sin foerste hilsen (og et fejlsvar paa en kommando)');
   const hilsen = fik[0].beskeder[0];
-  assert.deepEqual(Object.keys(hilsen).sort(), ['instance', 'nonce_e', 'pairing', 'type'], 'den falske tjeneste fik andet end nonce-hilsenen');
+  assert.deepEqual(Object.keys(hilsen).sort(), ['instance', 'local', 'nonce_e', 'pairing', 'type'], 'den falske tjeneste fik andet end nonce-hilsenen');
   for (const ord of ['arbejde', '1.35.0', 'batch_safe', 'kode']) assert.ok(!JSON.stringify(fik[0].beskeder).includes(ord), `den falske tjeneste fik «${ord}»`);
   assert.equal(b.sendt('mcp_command').filter((m) => m.port === falskPort).length, 0, 'en kommando fra den falske tjeneste blev udfoert');
   assert.equal(b.sendt('mcp_command').filter((m) => m.method === 'get_cookies').length, 0);

@@ -43,8 +43,11 @@ import { lavLager } from './parring.js';
 export const LOKAL_LAGERNOEGLE = 'bmcpLokal';
 /** A record older than this is refused. */
 export const LOKAL_FRISK_MS = 60_000;
-/** One lookup never takes longer than this. The extension's three attempts share five seconds, so three lookups must fit in them. */
-export const LOKAL_FRIST_MS = 1_500;
+/**
+ * One lookup never takes longer than this. It ends as soon as the record is found, so the limit only matters on a slow machine: with 1.5 s a
+ * Mac under heavy load ran out of time, and the user was asked for a code. It stays below the extension's 7 s per attempt.
+ */
+export const LOKAL_FRIST_MS = 6_000;
 
 const STORE_ID = 'jdehgalffmffhfhmmhaokfbfnafnmgcl';
 const EXTENSION_ID = /^[a-p]{32}$/;
@@ -452,6 +455,7 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
       try { running = await searchAll(await runningRoots(round)); } catch { running = no('not-found'); }
       if (running.ok) return running;
       answer = telling([running, known]);
+      state.before = answer.grund;
     }
     return answer;
   }
@@ -460,7 +464,10 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
     const state = { stop: false };
     let timer;
     try {
-      const late = new Promise((done) => { timer = setTimeout(() => { state.stop = true; done(no('timeout')); }, frist); });
+      const late = new Promise((done) => {
+        // `before`: what the last whole round answered, so the log can tell a slow lookup from a record that is not there.
+        timer = setTimeout(() => { state.stop = true; done({ ...no('timeout'), ...(state.before ? { before: state.before } : {}) }); }, frist);
+      });
       return await Promise.race([lookup(valg ?? {}, state), late]);
     } catch { return no('unexpected'); } finally { state.stop = true; clearTimeout(timer); }
   };
@@ -482,7 +489,7 @@ const standard = lavLokalLaeser();
  * @param {string} [o.hjem]        the home folder (then the environment's overrides are not used)
  * @param {string} [o.platform]
  * @param {() => Promise<{ uid: number, args?: string[], kommando?: string }[]>} [o.procesListe]
- * @returns {Promise<{ ok: true, hemmelighed: string } | { ok: false, grund: string }>}
+ * @returns {Promise<{ ok: true, hemmelighed: string } | { ok: false, grund: string, before?: string }>}
  */
 export async function findLokalHemmelighed(valg) {
   return standard(valg);

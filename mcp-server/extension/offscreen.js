@@ -390,6 +390,7 @@ async function sendFoersteHilsen(ws, st) {
   }
   st.nonceE = P.lavNonce();
   st.tilstand = 'hilst';
+  st.hilsenTid = Date.now();
   // `local: 1` (1.35.1): denne udvidelse kan parre uden kode. En server uden den vej ser bort fra feltet og tilbyder koden som foer.
   sendJson(ws, { type: 'hello', pairing: P.PROTOKOL_VERSION, instance: MIN_INSTANS, nonce_e: P.tilB64u(st.nonceE), local: 1 });
   kodeAftryk();   // regnes nu, saa det er klart, naar beviset er i hus. Intet sendes foer.
@@ -499,6 +500,14 @@ async function haandterTilbud(P, ws, st, msg) {
     afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
     return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
   }
+  // Er noeglen gemt, EFTER at vi hilste, blev en anden server med samme id (og samme noeglemappe) parret, mens dette tilbud var undervejs.
+  // Serveren har noeglen nu. Forbindelsen aabnes igen, saa den faar en udfordring i stedet for at staa stille, til et menneske griber ind.
+  // Det sker hoejst én gang pr. gemt noegle: den naeste hilsen er senere end den. En tid i fremtiden (uret er stillet tilbage) taeller ikke.
+  if (rec && rec.oprettet >= st.hilsenTid && rec.oprettet <= Date.now()) {
+    lukUbevist(ws, st, 'another connection paired with this server meanwhile: connecting again');
+    scanPorts().catch(() => {});
+    return;
+  }
   const lokalt = msg.local === 1 && await maaProeveLokalt(serverId, Boolean(rec), ws);
   if (rec && !lokalt) {
     // 4.3 (T6): en parring med kode for et server-id, vi allerede har en noegle til, godtages aldrig. Brugeren skal trykke «Remove» foerst.
@@ -536,8 +545,10 @@ async function haandterTilbud(P, ws, st, msg) {
 //    men kun hvis vi ingen noegle har: har vi en, ender hver fejl, frist og lukning i «tilbud-afvist», og en indsat kode tages aldrig (S3).
 //  - Hverken ikonet eller popuppen siger noget, foer forsoegene er brugt (tilstandene staar ikke i VENTER_PAA_KODE).
 const LOKAL_FORSOEG = 3;
-const LOKAL_FRIST_MS = 3000;   // saa laenge venter ét forsoeg hoejst paa serverens bevis
-const LOKAL_LOFT_MS = 5000;    // alle forsoeg paa én forbindelse, regnet fra dens tilbud - ogsaa ventetiden paa kvitteringen
+// MAALT 23/12 paa en travl Mac (load 270): serverens opslag tog over 1,5 s, og med 3 og 5 s her endte en parring, der ville vaere lykkedes, med
+// en kode til et menneske. Tiderne koster kun ventetid, naar maskinen er langsom: et opslag, der er faerdigt, svarer med det samme.
+const LOKAL_FRIST_MS = 7000;   // saa laenge venter ét forsoeg hoejst paa serverens bevis; mere end laeserens frist (6 s) i lokal-hemmelighed.js
+const LOKAL_LOFT_MS = 20000;   // alle forsoeg paa én forbindelse, regnet fra dens tilbud - ogsaa ventetiden paa kvitteringen
 const LOKAL_UMULIG_MS = 20000; // efter `no-access-level` loves der ingen lokale forsoeg saa laenge; skal vaere mindre end serverens LOKAL_IGEN_MS (30 s) i mcp-server/parring.js
 const LOKALE_TILSTANDE = new Set(['lokal', 'lokal-sendt', 'lokal-bekraeftet']);
 const lokalKoe = [];
