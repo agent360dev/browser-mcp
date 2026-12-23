@@ -61,10 +61,16 @@ const MAX_VALUE = 4_096;
 const MAX_LOGS = 3;
 const MAX_ENTRIES = 1_000;
 const MAX_PROCESS_DIRS = 64;
-const PROCESS_LIST_LIVES_MS = 5_000;
+const PROCESS_LIST_LIVES_MS = { quick: 1_000, all: 5_000 };
 const PROCESS_LIST_LIMIT_MS = 20_000;
+const DIR_FLAG = '--user-data-dir=';
+const CHILD = / --type=/; // a renderer, a GPU process and so on, never the browser itself
 
 const no = (grund) => ({ ok: false, grund });
+
+/** When several folders refuse, the reason that says most about this very connection is given, not whichever folder came last. */
+const MOST_TELLING = ['stale', 'other-connection', 'other-port', 'deleted', 'unsettled', 'unreadable', 'unsafe', 'other-instance'];
+const telling = (answers) => MOST_TELLING.map((grund) => answers.find((a) => a.grund === grund)).find(Boolean) ?? no('not-found');
 
 // ── The extension ids (S1) ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -185,7 +191,8 @@ function knownRoots({ hjem, platform }) {
     const roaming = env('APPDATA', ['AppData', 'Roaming']);
     return [
       ...[...CHANNELS('Google/Chrome', ' Beta', ' Dev', ' SxS'), 'Chromium', ...CHANNELS('Microsoft/Edge', ' Beta', ' Dev', ' SxS'),
-        ...CHANNELS('BraveSoftware/Brave-Browser', '-Beta', '-Dev', '-Nightly'), ...CHANNELS('Vivaldi', ' Snapshot'), 'Arc', 'Perplexity/Comet',
+        ...CHANNELS('BraveSoftware/Brave-Browser', '-Beta', '-Dev', '-Nightly'), ...CHANNELS('Vivaldi', ' Snapshot'), 'Arc',
+        'Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc', 'Comet', 'Perplexity/Comet',
       ].map((r) => path.join(local, r, 'User Data')),
       ...['Opera Stable', 'Opera GX Stable', 'Opera Next', 'Opera Developer'].map((r) => path.join(roaming, 'Opera Software', r)),
     ];
@@ -205,11 +212,23 @@ function knownRoots({ hjem, platform }) {
     ...Object.entries(flatpak).map(([app, r]) => path.join(home, '.var', 'app', app, 'config', r)),
     path.join(home, 'snap', 'chromium', 'common', 'chromium'),
     path.join(home, 'snap', 'brave', 'current', '.config', 'BraveSoftware', 'Brave-Browser'),
+    path.join(home, 'snap', 'vivaldi', 'current', '.config', 'vivaldi'),
   ];
 }
 
-/** The processes of one user: from /proc on Linux (exact arguments), from ps on macOS (one line of text per process). */
-async function processesOf(uid, platform) {
+/** What a program prints, or a rejection. Both pgrep and ps end with 1 when no process matched, and that is an answer too. */
+const printed = (file, args, locale) => new Promise((done, fail) => {
+  execFile(file, args, { maxBuffer: 32 * 1024 * 1024, timeout: PROCESS_LIST_LIMIT_MS, env: { LC_ALL: locale } },
+    (e, out) => (e && e.code !== 1 ? fail(e) : done(out)));
+});
+
+/**
+ * The processes of one user: from /proc on Linux (exact arguments), from ps on macOS (one line of text per process). ps over every
+ * process is too slow for our deadline on a busy machine: 1.8-4.4 s at load 187-230 with 770 processes, where pgrep took 0.3-0.5 s.
+ * So without `all`, pgrep names the candidates and ps is asked about those only. What we use is ps's line alone: the user and the
+ * command of one process at one moment, also when a pid has been given to somebody else in between.
+ */
+async function processesOf(uid, platform, all) {
   if (platform === 'linux') {
     const list = [];
     for (const pid of await fsp.readdir('/proc')) {
@@ -221,22 +240,33 @@ async function processesOf(uid, platform) {
     }
     return list;
   }
+  let which = ['-U', String(uid)];
+  if (!all) {
+    // pgrep compares bytes (C), so a command line that is not valid UTF-8 cannot disturb it.
+    const pids = (await printed('/usr/bin/pgrep', ['-U', String(uid), '-f', '-l', '--', DIR_FLAG], 'C')).split('\n')
+      .map((line) => /^(\d+) (.*)$/.exec(line)).filter((m) => m && !CHILD.test(m[2])).map((m) => m[1]);
+    if (pids.length === 0) return [];
+    which = ['-p', pids.join(',')];
+  }
   // In the C locale ps writes every letter outside ASCII as M-C..., so a folder name with one would never be found.
-  const text = await new Promise((done, fail) => {
-    execFile('/bin/ps', ['-U', String(uid), '-ww', '-o', 'uid=', '-o', 'command='],
-      { maxBuffer: 32 * 1024 * 1024, timeout: PROCESS_LIST_LIMIT_MS, env: { LC_ALL: 'en_US.UTF-8' } }, (e, out) => (e ? fail(e) : done(out)));
-  });
+  const text = await printed('/bin/ps', ['-ww', '-o', 'uid=', '-o', 'command=', ...which], 'en_US.UTF-8');
   return text.split('\n').map((line) => /^\s*(\d+)\s(.*)$/.exec(line)).filter(Boolean).map((m) => ({ uid: Number(m[1]), kommando: m[2] }));
 }
 
-/** The user data dirs a process may have been started with. In plain text a path with spaces has no clear end: longest first. */
+/**
+ * The user data dirs a process may have been started with. In plain text a path with spaces has no clear end: longest first. A
+ * browser's child processes repeat its folder, so they are left out.
+ */
 function dirsOf({ args, kommando }) {
-  const flag = '--user-data-dir=';
-  if (Array.isArray(args)) return args.filter((a) => typeof a === 'string' && a.startsWith(flag)).map((a) => a.slice(flag.length));
-  if (typeof kommando !== 'string') return [];
-  const from = kommando.lastIndexOf(` ${flag}`);
+  if (Array.isArray(args)) {
+    const words = args.filter((a) => typeof a === 'string');
+    if (words.some((a) => a.startsWith('--type='))) return [];
+    return words.filter((a) => a.startsWith(DIR_FLAG)).map((a) => a.slice(DIR_FLAG.length));
+  }
+  if (typeof kommando !== 'string' || CHILD.test(kommando)) return [];
+  const from = kommando.lastIndexOf(` ${DIR_FLAG}`);
   if (from < 0) return [];
-  let rest = kommando.slice(from + flag.length + 1).split(' --')[0].trimEnd();
+  let rest = kommando.slice(from + DIR_FLAG.length + 1).split(' --')[0].trimEnd();
   const dirs = [rest];
   while (dirs.length < 8 && rest.includes(' ')) dirs.push(rest = rest.slice(0, rest.lastIndexOf(' ')).trimEnd());
   return dirs;
@@ -250,7 +280,7 @@ function dirsOf({ args, kommando }) {
  */
 export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], runderPrMinut = 60 } = {}) {
   let spent = [];
-  let shared = null; // the last process list: { list, started, done }
+  const lists = { quick: null, all: null }; // the last process list of each kind: { list, started, done }
 
   function mayRead() {
     const now = performance.now();
@@ -258,6 +288,16 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
     if (spent.length >= runderPrMinut) return false;
     spent.push(now);
     return true;
+  }
+
+  /** A process list all connections share: one at a time of each kind, used again for a while, but not if it began before `since`. */
+  function processes(kind, uid, platform, since) {
+    const last = lists[kind];
+    const old = last?.done && (performance.now() - last.done > PROCESS_LIST_LIVES_MS[kind] || last.started < since);
+    if (last && !old) return last.list;
+    const mine = lists[kind] = { list: processesOf(uid, platform, kind === 'all'), started: performance.now(), done: 0 };
+    mine.list.then(() => { mine.done = performance.now(); }, () => { if (lists[kind] === mine) lists[kind] = null; });
+    return mine.list;
   }
 
   async function lookup(valg, state) {
@@ -271,6 +311,8 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
     if (!windows && !Number.isInteger(uid)) return no('owner-unknown');
     const { tjekFil } = lavLager({ uid });
     const began = performance.now();
+    const roots = knownRoots({ hjem, platform });
+    const absent = new Set(); // folders that did not exist in the first round are not asked for again in the next ones
 
     /** A plain folder of our own that nobody else can write to? 'missing', 'unsafe' or null. */
     async function wrongFolder(folder) {
@@ -337,15 +379,25 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
       return no('not-found');
     }
 
+    /**
+     * Is there anything at this place? One lookup, and no decision about trust: links on the way are followed, so a link that leads to
+     * a storage folder counts as there, and the check of every step below refuses it.
+     */
+    const there = (place) => fsp.lstat(place).then(() => true, (e) => e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR');
+
     /** Every profile under one user data dir. Opera keeps its profile in the root itself, so the root is tried as well. */
     async function searchRoot(given) {
-      let root = path.resolve(given);
-      try { root = path.join(await fsp.realpath(path.dirname(root)), path.basename(root)); } catch { return no('not-found'); }
+      const root = path.resolve(given);
+      if (absent.has(root)) return no('not-found');
       const wrong = await wrongFolder(root);
+      if (wrong === 'missing') absent.add(root);
       if (wrong) return no(wrong === 'missing' ? 'not-found' : 'unsafe');
-      const profiles = (await fsp.readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() || d.isSymbolicLink()).slice(0, MAX_ENTRIES);
-      let answer = no('not-found');
-      for (const steps of [[], ...profiles.map((d) => [d.name])]) {
+      const entries = (await fsp.readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() || d.isSymbolicLink()).slice(0, MAX_ENTRIES);
+      // Most of them are not profiles, and a running Chrome has links of its own here (SingletonLock and others): they have no storage.
+      const places = [[], ...entries.map((d) => [d.name])];
+      const found = await Promise.all(places.map((steps) => there(path.join(root, ...steps, SETTINGS_DIR, extensionId))));
+      const answers = [];
+      for (const steps of places.filter((_, i) => found[i])) {
         if (state.stop) return no('timeout');
         let folder = root;
         let bad = null;
@@ -355,40 +407,40 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
           if (bad) break;
         }
         if (bad === 'missing') continue;
-        const found = bad ? no('unsafe') : await searchStorage(folder);
-        if (found.ok) return found;
-        if (found.grund !== 'not-found') answer = found;
+        const one = bad ? no('unsafe') : await searchStorage(folder);
+        if (one.ok) return one;
+        answers.push(one);
       }
-      return answer;
-    }
-
-    /** All the folders at the same time: most do not exist, and on a busy disk one at a time could cost the whole deadline. */
-    async function searchAll(roots) {
-      const answers = await Promise.all(roots.map((root) => searchRoot(root).catch(() => no('unreadable'))));
-      return answers.find((a) => a.ok) ?? answers.find((a) => a.grund !== 'not-found') ?? no('not-found');
+      return telling(answers);
     }
 
     /**
-     * The user data dirs of our own running browsers. ps can be slower than our deadline on a very busy machine (measured: 2-4 s with
-     * 850 processes at load 280), so an answer that comes too late is kept for the next attempt.
+     * All the folders at the same time: most do not exist, and on a busy disk one at a time could cost the whole deadline. A record
+     * that is found does not wait for the slowest folder.
+     */
+    async function searchAll(dirs) {
+      try {
+        return await Promise.any(dirs.map(async (dir) => {
+          const one = await searchRoot(dir).catch(() => no('unreadable'));
+          return one.ok ? one : Promise.reject(one);
+        }));
+      } catch (all) { return telling(all.errors); }
+    }
+
+    /**
+     * The user data dirs of our own running browsers, without the known ones that have been searched already. The first round takes the
+     * quick list. It is not known whether pgrep sees all of a very long command line, and automation tools write very long ones, so the
+     * later rounds take ps's own list of everything. On a very busy machine that one comes after our deadline: it is kept for the next
+     * attempt, and only the last round insists on one that began after this lookup.
      */
     async function runningRoots(round) {
       if (uid === null) return [];
-      let list;
-      if (procesListe) list = await procesListe();
-      else {
-        const old = shared?.done && performance.now() - shared.done > PROCESS_LIST_LIVES_MS;
-        if (!shared || old || (round > 0 && shared.done && shared.started < began)) {
-          const mine = shared = { list: processesOf(uid, platform), started: performance.now(), done: 0 };
-          mine.list.then(() => { mine.done = performance.now(); }, () => { if (shared === mine) shared = null; });
-        }
-        list = await shared.list;
-      }
-      const dirs = list.filter((p) => p?.uid === uid).flatMap(dirsOf).filter((d) => path.isAbsolute(d));
-      return [...new Set(dirs)].slice(0, MAX_PROCESS_DIRS);
+      const kind = round === 0 || platform === 'linux' ? 'quick' : 'all';
+      const list = await (procesListe ? procesListe() : processes(kind, uid, platform, round > 1 ? began : 0));
+      const dirs = list.filter((p) => p?.uid === uid).flatMap(dirsOf).filter((d) => path.isAbsolute(d)).map((d) => path.resolve(d));
+      return [...new Set(dirs)].filter((d) => !roots.includes(d)).slice(0, MAX_PROCESS_DIRS);
     }
 
-    const roots = knownRoots({ hjem, platform });
     let answer = no('not-found');
     for (let round = 0; round <= pauser.length; round++) {
       if (round > 0) await new Promise((done) => { setTimeout(done, pauser[round - 1]); });
@@ -399,7 +451,7 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
       let running;
       try { running = await searchAll(await runningRoots(round)); } catch { running = no('not-found'); }
       if (running.ok) return running;
-      answer = running.grund !== 'not-found' ? running : known;
+      answer = telling([running, known]);
     }
     return answer;
   }
@@ -409,7 +461,7 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
     let timer;
     try {
       const late = new Promise((done) => { timer = setTimeout(() => { state.stop = true; done(no('timeout')); }, frist); });
-      return await Promise.race([lookup(valg ?? {}, state).catch(() => no('unexpected')), late]);
+      return await Promise.race([lookup(valg ?? {}, state), late]);
     } catch { return no('unexpected'); } finally { state.stop = true; clearTimeout(timer); }
   };
 }

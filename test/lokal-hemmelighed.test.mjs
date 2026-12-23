@@ -2,8 +2,8 @@
  * The read side of the local pairing secret (1.35.1): mcp-server/lokal-hemmelighed.js.
  *
  * The logs are written here by a small writer that follows what was measured on Chrome's own files (23 Dec 2026): blocks of 32768
- * bytes, seven bytes of header, FULL or FIRST/MIDDLE/LAST, and zero filling when fewer than seven bytes are left. The proof
- * against Chrome itself is test/flow; this file proves every rule and every refusal.
+ * bytes, seven bytes of header, FULL or FIRST/MIDDLE/LAST, and zero filling when fewer than seven bytes are left. No browser runs
+ * here: this file is about the rules and the refusals, and files written by Chrome itself are read in a separate run.
  */
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   LOKAL_FRISK_MS, LOKAL_LAGERNOEGLE, erTilladtUdvidelse, findLokalHemmelighed, idForMappe, laesLogposter, lavLokalLaeser,
 } from '../mcp-server/lokal-hemmelighed.js';
@@ -168,8 +168,9 @@ test('the browsers\' own folders on macOS, Linux and Windows', async () => {
     darwin: ['Library/Application Support/Google/Chrome Canary', 'Library/Application Support/Microsoft Edge', 'Library/Application Support/BraveSoftware/Brave-Browser',
       'Library/Application Support/Arc/User Data', 'Library/Application Support/Vivaldi', 'Library/Application Support/Chromium', 'Library/Application Support/Comet'],
     linux: ['.config/google-chrome', '.config/chromium', '.config/microsoft-edge', '.config/BraveSoftware/Brave-Browser', '.config/vivaldi',
-      '.var/app/com.google.Chrome/config/google-chrome', 'snap/chromium/common/chromium'],
-    win32: ['AppData/Local/Google/Chrome/User Data', 'AppData/Local/Microsoft/Edge/User Data', 'AppData/Local/BraveSoftware/Brave-Browser/User Data', 'AppData/Local/Vivaldi/User Data'],
+      '.var/app/com.google.Chrome/config/google-chrome', 'snap/chromium/common/chromium', 'snap/vivaldi/current/.config/vivaldi'],
+    win32: ['AppData/Local/Google/Chrome/User Data', 'AppData/Local/Microsoft/Edge/User Data', 'AppData/Local/BraveSoftware/Brave-Browser/User Data', 'AppData/Local/Vivaldi/User Data',
+      'AppData/Local/Comet/User Data', 'AppData/Local/Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc/User Data'],
   };
   for (const [platform, roots] of Object.entries(where)) {
     for (const root of roots) {
@@ -238,6 +239,43 @@ test('P4 and P10: another port, instance or connection is refused', async () => 
   const text = newPost({ port: String(PORT) });
   const two = simple(new Log().add(put(text)));
   refused(await ask(two.hjem, text, { port: PORT }), 'other-port', text);
+});
+
+test('Chrome\'s own links beside the profiles do not hide the reason', { skip: !POSIX }, async () => {
+  const post = newPost();
+  const { hjem, file } = simple(new Log().add(put(post)));
+  const root = chromeRoot(hjem);
+  // A running Chrome keeps these in its user data dir: links to names that are not files, and one to a socket somewhere else.
+  for (const [name, to] of [['RunningChromeVersion', '159.0.0.0'], ['SingletonCookie', '12345678901234567890'], ['SingletonLock', 'my-computer-4711']]) fs.symlinkSync(to, path.join(root, name));
+  fs.writeFileSync(path.join(hjem, 'socket'), '');
+  fs.symlinkSync(path.join(hjem, 'socket'), path.join(root, 'SingletonSocket'));
+  assert.deepEqual(await ask(hjem, post), { ok: true, hemmelighed: post.hemmelighed });
+  refused(await ask(hjem, post, { nonce: newPost().nonce }), 'other-connection', post);
+  refused(await ask(hjem, post, { port: PORT + 1 }), 'other-port', post);
+  fs.writeFileSync(file, new Log().add(put(post)).add(batch([LOKAL_LAGERNOEGLE])).bytes);
+  refused(await ask(hjem, post), 'deleted', post);
+});
+
+test('with several folders the reason that says most about this connection is given', async () => {
+  const hjem = newHome();
+  const post = newPost();
+  write(storage(chromeRoot(hjem), 'Default'), new Log().add(put(post)));
+  write(storage(chromeRoot(hjem), 'Profile 1'), new Log().add(put(newPost({ instans: 'ffeeddccbbaa0099' }))));
+  const other = path.join(newHome(), 'another browser');
+  write(storage(other), new Log().add(put('{')));
+  const procesListe = async () => [{ uid: ME, args: ['chrome', `--user-data-dir=${other}`] }];
+  // The file system may give the profiles in any order, and the answer must not depend on it: both ways are tried.
+  const readdir = fsp.readdir;
+  const nameOf = (entry) => entry.name ?? entry;
+  for (const backwards of [false, true]) {
+    mock.method(fsp, 'readdir', async (...a) => {
+      const entries = (await readdir(...a)).sort((x, y) => (nameOf(x) < nameOf(y) ? -1 : 1));
+      return backwards ? entries.reverse() : entries;
+    });
+    refused(await ask(hjem, post, { nonce: newPost().nonce, procesListe }), 'other-connection', post);
+    refused(await ask(hjem, post, { port: PORT + 1, procesListe }), 'other-port', post);
+    mock.restoreAll();
+  }
 });
 
 test('a secret of the wrong length or with other characters is refused', async () => {
@@ -314,6 +352,29 @@ test('at most three rounds, and at most so many a minute for the whole process',
   assert.equal(opened, 4);
 });
 
+test('three rounds are cheap: a missing folder is asked for once, and one that is not a profile once a round', async () => {
+  const post = newPost();
+  const { hjem } = simple(new Log().add(batch(['x', '1'])));
+  const root = chromeRoot(hjem);
+  for (let n = 0; n < 10; n++) fs.mkdirSync(path.join(root, `Cache ${n}`));
+  const asked = [];
+  const lstat = fsp.lstat;
+  mock.method(fsp, 'lstat', (p, ...r) => { asked.push(String(p)); return lstat(p, ...r); });
+  refused(await ask(hjem, post), 'not-found');
+  const times = (start) => asked.filter((p) => p.startsWith(start)).length;
+  assert.equal(times(path.join(hjem, 'Library', 'Application Support', 'Chromium')), 1);
+  assert.equal(times(path.join(root, 'Cache 7')), 3);
+});
+
+test('a record that is found does not wait for a folder that hangs', async () => {
+  const post = newPost();
+  const { hjem } = simple(new Log().add(put(post)));
+  const slow = path.join(hjem, 'Library', 'Application Support', 'Chromium');
+  const lstat = fsp.lstat;
+  mock.method(fsp, 'lstat', (p, ...r) => (path.resolve(p) === slow ? new Promise(() => {}) : lstat(p, ...r)));
+  assert.deepEqual(await ask(hjem, post, {}, lavLokalLaeser({ frist: 20_000, pauser: [1, 1] })), { ok: true, hemmelighed: post.hemmelighed });
+});
+
 test('the deadline holds when something hangs', async () => {
   const post = newPost();
   const started = Date.now();
@@ -381,6 +442,15 @@ test('P13: a link anywhere from the user data dir down is refused', { skip: !POS
     fs.symlinkSync(`${hjem}/moved`, at);
     refused(await ask(hjem, post), 'unsafe', post);
   }
+});
+
+test('P13: a link above the user data dir is followed, as with /tmp on macOS', { skip: !POSIX }, async () => {
+  const hjem = newHome();
+  const post = newPost();
+  write(storage(path.join(hjem, 'real', 'profile')), new Log().add(put(post)));
+  fs.symlinkSync(path.join(hjem, 'real'), path.join(hjem, 'link'));
+  const procesListe = async () => [{ uid: ME, args: ['chrome', `--user-data-dir=${path.join(hjem, 'link', 'profile')}`] }];
+  assert.deepEqual(await ask(hjem, post, { procesListe }), { ok: true, hemmelighed: post.hemmelighed });
 });
 
 test('P13: a pipe, a folder, a second name or open permissions instead of a private file', { skip: !POSIX }, async () => {
@@ -463,6 +533,26 @@ test('P13: --user-data-dir is used for our own processes only', { skip: !POSIX }
   refused(await ask(hjem, post, { procesListe: async () => { throw new Error('ps'); } }), 'not-found', post);
 });
 
+test('a browser\'s child processes are left out, and a known folder that is also running is not read twice', { skip: !POSIX }, async () => {
+  const hjem = newHome();
+  const post = newPost();
+  const root = path.join(newHome(), 'profile');
+  write(storage(root), new Log().add(put(post)));
+  const running = (one) => ({ procesListe: async () => [{ uid: ME, ...one }] });
+  assert.equal((await ask(hjem, post, running({ kommando: `/x/Chrome --user-data-dir=${root} --lang=da` }))).ok, true);
+  for (const child of [
+    { kommando: `/x/Helper --type=renderer --user-data-dir=${root} --lang=da` }, { kommando: `/x/Helper --user-data-dir=${root} --type=utility` },
+    { args: ['/x/Helper', '--type=gpu-process', `--user-data-dir=${root}`] },
+  ]) refused(await ask(hjem, post, running(child)), 'not-found', post);
+
+  const known = simple(new Log().add(batch(['x', '1'])));
+  let opened = 0;
+  const open = fsp.open;
+  mock.method(fsp, 'open', (...a) => { opened++; return open(...a); });
+  refused(await ask(known.hjem, post, running({ args: ['chrome', `--user-data-dir=${chromeRoot(known.hjem)}/`] })), 'not-found');
+  assert.equal(opened, 3);
+});
+
 test('P13: without a user id the process list is never read, and outside Windows nothing is', async () => {
   const hjem = newHome();
   const post = newPost();
@@ -480,19 +570,25 @@ test('P13: without a user id the process list is never read, and outside Windows
   assert.equal(asked, 0);
 });
 
-test('the real process list: our own process is there, with its --user-data-dir', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
-  const { spawn } = await import('node:child_process');
-  const post = newPost();
-  const root = path.join(newHome(), 'ægte profil');
-  write(storage(root), new Log().add(put(post)));
-  const child = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 60000)', '--', `--user-data-dir=${root}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  try {
-    await new Promise((done) => { child.stdout.once('data', done); });
-    // The deadline is a limit for users, not what is proved here: ps took 4 s on a machine under heavy load.
-    const answer = await ask(newHome(), post, { procesListe: undefined, platform: process.platform }, lavLokalLaeser({ frist: 60_000 }));
-    assert.deepEqual(answer, { ok: true, hemmelighed: post.hemmelighed });
-  } finally { child.kill('SIGKILL'); }
-});
+// With one round only the quick list is asked, so the first case fails when that way is broken. The second has a command line as long
+// as the ones automation tools write, with our flag at the end of it.
+for (const [name, settings, find] of [
+  ['the quick list finds our own process, with its --user-data-dir', [], { pauser: [] }],
+  ['a very long command line is found too', Array.from({ length: 80 }, (_, n) => `--setting-${n}=${'x'.repeat(40)}`), {}],
+]) {
+  test(`the real process list: ${name}`, { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {
+    const post = newPost();
+    const root = path.join(newHome(), 'ægte profil');
+    write(storage(root), new Log().add(put(post)));
+    const child = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 120000)', '--', ...settings, `--user-data-dir=${root}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      await new Promise((done) => { child.stdout.once('data', done); });
+      // The deadline is a limit for users, not what is proved here: ps took 4 s on a machine under heavy load.
+      const answer = await ask(newHome(), post, { procesListe: undefined, platform: process.platform }, lavLokalLaeser({ frist: 60_000, ...find }));
+      assert.deepEqual(answer, { ok: true, hemmelighed: post.hemmelighed });
+    } finally { child.kill('SIGKILL'); }
+  });
+}
 
 // ── Never a throw, never a word from the file ───────────────────────────────────────────────────────────────────────────────
 
@@ -506,13 +602,15 @@ test('nothing gets out as a throw, whatever goes in', async () => {
   const post = newPost();
   const { hjem } = simple(new Log().add(put(post)));
   for (const bad of [{ port: 0 }, { port: '9880' }, { port: 70_000 }, { instans: 'x' }, { nonce: 'x' }, { nonce: '.' }, { nonce: undefined }]) refused(await ask(hjem, post, bad), 'bad-request');
-  for (const name of ['open', 'readdir', 'lstat', 'realpath']) {
+  for (const name of ['open', 'readdir', 'lstat']) {
     mock.method(fsp, name, async () => { throw new Error(post.hemmelighed); });
     const answer = await ask(hjem, post);
     assert.equal(answer.ok, false, name);
     assert.match(answer.grund, /^[a-z-]+$/);
     mock.restoreAll();
   }
+  mock.method(fsp, 'realpath', async () => { throw new Error(post.hemmelighed); });
+  refused(await ask(hjem, post, { extensionId: FOREIGN }), 'extension-not-allowed', post);
 });
 
 test('nothing is logged and nothing is written', async () => {
