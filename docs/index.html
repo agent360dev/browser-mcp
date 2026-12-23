@@ -133,7 +133,7 @@ p{margin:0}
 .say b{display:block;font-size:.8rem;font-weight:600;color:var(--muted);margin-bottom:.35rem}
 /* install */
 .steps{list-style:none;margin:0;padding:0;display:grid;gap:clamp(1.5rem,3vw,2rem);counter-reset:s;max-width:46rem}
-.steps>li{counter-increment:s;display:grid;grid-template-columns:2.4rem 1fr;gap:1rem}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:2.4rem minmax(0,1fr);gap:1rem}
 .steps>li::before{content:counter(s);display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;background:var(--ink);color:var(--paper);font-weight:700;font-variant-numeric:tabular-nums}
 .steps h3{font-size:1.15rem;margin-bottom:.35rem}
 .steps p{color:var(--muted);margin-bottom:.8rem}

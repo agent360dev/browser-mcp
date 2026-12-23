@@ -34,9 +34,17 @@ Using Cursor, VS Code, Codex or Windsurf instead? Same server, that client's own
 
 ## Step-by-step install (Claude Code)
 
-**Why two steps?** Browser MCP is two halves and both are required: a **Chrome extension** that drives the browser, and a **local MCP server** that Claude Code talks to. Chrome forbids extensions installing themselves from npm, and npm cannot install a Chrome extension - so neither half can install the other. If you already have the extension (e.g. from the Chrome Web Store), you still need Step 1; if you only run Step 1, you still need Step 2.
+**Why two steps?** Browser MCP is two halves and both are required: a **Chrome extension** that drives the browser, and a **local MCP server** that Claude Code talks to. Chrome forbids extensions installing themselves from npm, and npm cannot install a Chrome extension - so neither half can install the other. If you already have the extension (e.g. from the Chrome Web Store), you still need Step 2; if you only run Step 2, you still need Step 1.
 
-### Step 1 - Register the MCP server with Claude Code
+### Step 1 - Add the extension from the Chrome Web Store
+
+[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
+
+No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
+
+**Installed from the store and the icon says "Not connected"?** That is Step 2 missing - not a bug. Run the `claude mcp add` command in Step 2 and restart Claude Code. It still says "Not connected" until you ask Claude to use the browser once - that first call is what starts the connection.
+
+### Step 2 - Register the MCP server with Claude Code
 
 ```bash
 claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
@@ -59,27 +67,13 @@ Prefer to edit the config by hand? Add this to `~/.claude.json`:
 
 The `@latest` matters: it is what makes the server update itself on every run.
 
-If you want the extension files on disk too (for the unpacked install in Step 2), run:
+If you want the extension files on disk too (for the [unpacked install](#unpacked-install-developer-mode)), run:
 
 ```bash
 npx @agent360/browser-mcp install
 ```
 
-It copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it in Step 2. Do not rely on it to configure Claude Code; use the `claude mcp add` command above for that.
-
-### Step 2 - Load the extension in Chrome
-
-Chrome doesn't let extensions install themselves from npm, so this step is manual:
-
-1. Open Chrome and go to `chrome://extensions`
-2. Toggle **Developer mode** ON (top right)
-3. Click **Load unpacked** (top left, next to "Pack extension")
-4. Navigate to `~/.browser-mcp/extension/` and select it
-   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
-   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
-   - **Linux:** type `~/.browser-mcp/extension/` into the path field
-
-Don't want Developer mode on? Use the [Chrome Web Store install](#no-developer-mode-chrome-web-store) instead - see below.
+It copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it for the unpacked install. Do not rely on it to configure Claude Code; use the `claude mcp add` command above for that.
 
 ### Step 3 - Restart Claude Code
 
@@ -129,7 +123,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow Step 2 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Wire up Claude Code manually - add this to `~/.claude.json`:
 
 ```json
@@ -149,19 +143,23 @@ Or skip the manual JSON entirely and let Claude Code write it:
 claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-### No Developer mode - Chrome Web Store
+### Unpacked install (Developer mode)
 
-[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
-
-No Developer mode toggle needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). **This replaces Step 2, not Step 1** - the store hands you the extension, and the extension still needs a server to talk to. So run:
+Instead of the store in Step 1. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
 
 ```bash
-claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
+npx @agent360/browser-mcp install
 ```
 
-That registers the server and leaves your store-installed extension alone. Restart Claude Code afterwards.
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it. Then load it in Chrome:
 
-**Installed from the store and the icon says "Not connected"?** That is Step 1 missing - not a bug. Run the command above and restart Claude Code. It still says "Not connected" until you ask Claude to use the browser once - that first call is what starts the connection.
+1. Open Chrome and go to `chrome://extensions`
+2. Toggle **Developer mode** ON (top right)
+3. Click **Load unpacked** (top left, next to "Pack extension")
+4. Navigate to `~/.browser-mcp/extension/` and select it
+   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
+   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
+   - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
 ---
 

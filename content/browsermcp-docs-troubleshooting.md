@@ -143,8 +143,14 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 - `pairing-needed`: the extension has to be paired with this computer once for this Chrome profile. The answer carries a one-time `code`: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
 - `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and either this computer has already completed a pairing or a newer extension (likely in another Chrome profile) is waiting to pair on the same port, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
-- `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server; if your client's MCP config pins an older version (such as `@1.34.0`), change it to `@latest` first. If this message stays, the new server is not on npm yet.
+- `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server. If the message stays, either the new server is not on npm yet, or your client starts a locked copy: see the list below.
 - `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.
+
+If `server-too-old` stays after a restart, update the copy your client starts, where you installed it:
+
+- `.mcpb` file (Claude Desktop): download the new `.mcpb` from the [latest release](https://github.com/agent360dev/browser-mcp/releases/latest) and open it.
+- Global npm install: run `npm i -g @agent360/browser-mcp@latest`.
+- Registry, gallery or an MCP config that pins a version (such as `@1.34.0`): change it to `@agent360/browser-mcp@latest`.
 
 ## The debugger detaches after 2-3 actions on one tab
 
