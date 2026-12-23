@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, l
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 import { lavParring } from './parring.js';
+import { erTilladtUdvidelse, findLokalHemmelighed } from './lokal-hemmelighed.js';
 import { lavOptagelser, OptagelsesFejl, MAKS_BYTES as OPTAGELSE_MAKS_BYTES, DISK_GULV as OPTAGELSE_DISK_GULV } from './optagelse.js';
 
 // Read version from package.json - single source of truth, never drifts
@@ -152,7 +153,7 @@ const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own
 // bor i parring.js; her er kun det, der hoerer til broen: gaten i liveConnections, pairing-needed og noterne. Der er ingen proevegenvej:
 // intet miljoe eller kontakt springer parringen over (F13). Model-proeverne (test/hjaelp/bro-model.mjs) giver broen en `parring` med en
 // midlertidig mappe, som de giver den en anden stderr.
-const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`) });
+const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`), lokalLaeser: findLokalHemmelighed, erTilladt: erTilladtUdvidelse });
 
 // #133 (browser_recording): optagelserne i denne server - filen og det, udvidelsen skubber (mcp-server/optagelse.js). Broen nedenfor
 // bruger den tre steder: hilsenens evne (recording: true), `recording_data` fra en forbindelse, og en sokkel, der lukker. Slutter
@@ -1254,6 +1255,9 @@ function parringsKrav(bane, medKode = true) {
   // kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
   const laas = bane.laas;
   const uparrede = parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  // 1.35.1 (P18): er en af dem ved at parre sig selv, er der intet at spoerge brugeren om endnu. Kaldet venter i sine genforsoeg (hoejst 5 s
+  // pr. forbindelse, saa kommer koden). Gaten er uaendret: ingen anden forbindelse, heller ikke en gammel, faar kaldet imens.
+  if (uparrede.some(parring.lokaltIGang)) return null;
   if (medKode && uparrede.length) {
     const k = parring.kodeTilKald();
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
