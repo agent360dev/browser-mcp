@@ -113,18 +113,27 @@ class Chrome {
     await this.cdp.send('Target.setDiscoverTargets', { discover: true });
     const { id } = await this.cdp.send('Extensions.loadUnpacked', { path: this.udvidelse }, undefined, 180000);
     this.id = id;
-    // Under maskinbelastning findes service workerens maal, foer chrome-objektet goer: haeft igen, til det er der.
-    await indtil('service workerens chrome.storage', async () => {
-      this.sw = await this.haeft((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${id}/`), 'service workeren');
-      return this.eval(this.sw, "typeof chrome !== 'undefined' && !!chrome.storage?.local && !!chrome.scripting");
-    }, 120000, 1000);
-    await this.eval(this.sw, `(() => { globalThis.__rig = []; chrome.storage.onChanged.addListener((c) => { if (c.bmcpLokal && c.bmcpLokal.newValue) globalThis.__rig.push(c.bmcpLokal.newValue); }); return true; })()`);
-    this.offscreen = await this.haeft((t) => t.url.startsWith(`chrome-extension://${id}/offscreen.html`), 'offscreen-dokumentet', 90000);
-    const porte = await indtil('portomraadet', () => this.eval(this.offscreen, '[BASE_PORT, MAX_PORT]'), 20000);
-    if (porte[0] !== OMRAADE[0] || porte[1] !== OMRAADE[1]) throw new Error(`isolation: udvidelsen skanner ${porte}, ikke ${OMRAADE}`);
+    await this.haeftUdvidelsen();
     for (const t of await this.maal()) this.kendte.add(t.targetId);
     this.udgangspunkt = true;
     return this;
+  }
+  // Under maskinbelastning findes service workerens maal, foer chrome-objektet goer: haeft igen, til det er der. Efter en opdatering kan
+  // udvidelsen genindlaese sig selv én gang (1.35.1: genindlaesGammelBaggrund); saa doer begge maal, og alt haeftes paa ny.
+  async haeftUdvidelsen() {
+    this.haeftninger = 0;
+    await indtil('udvidelsens baggrund og offscreen-dokument', async () => {
+      this.haeftninger++;
+      this.sw = await this.haeft((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${this.id}/`), 'service workeren', 90000);
+      if (!(await this.eval(this.sw, "typeof chrome !== 'undefined' && !!chrome.storage?.local && !!chrome.scripting"))) return false;
+      await this.eval(this.sw, `(() => { if (globalThis.__rig) return true; globalThis.__rig = []; chrome.storage.onChanged.addListener((c) => { if (c.bmcpLokal && c.bmcpLokal.newValue) globalThis.__rig.push(c.bmcpLokal.newValue); }); return true; })()`);
+      this.offscreen = await this.haeft((t) => t.url.startsWith(`chrome-extension://${this.id}/offscreen.html`), 'offscreen-dokumentet', 90000);
+      this.porte = await this.eval(this.offscreen, '[BASE_PORT, MAX_PORT]');
+      // Afgjort straks, naar baggrunden er ny; er en genindlaesning bestilt, staar maerket, og dokumentet er paa vej vaek.
+      const paaVej = await this.eval(this.offscreen, "typeof baggrundTjekket === 'undefined' ? false : baggrundTjekket.then(() => !!localStorage.getItem(GENINDLAEST))");
+      return !paaVej || this.haeftninger > 20;
+    }, 180000, 1000);
+    if (this.porte[0] !== OMRAADE[0] || this.porte[1] !== OMRAADE[1]) throw new Error(`isolation: udvidelsen skanner ${this.porte}, ikke ${OMRAADE}`);
   }
   async maal() { return (await this.cdp.send('Target.getTargets')).targetInfos; }
   async haeft(passer, hvad, ms = 30000) {
@@ -142,6 +151,24 @@ class Chrome {
       this.sw = await this.haeft((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${this.id}/`), 'service workeren');
       return this.eval(this.sw, expression);
     }
+  }
+  // Udvidelsens egen tilstand, naar den lokale vej ikke lykkedes: forbindelserne, koeen, baggrundens svar og dokumentets konsol. Uden den
+  // ses kun «pairing-needed», som er ens for en langsom maskine og for et forsoeg, der aldrig begyndte. Hemmeligheder tages aldrig med.
+  async tilstand() {
+    const linjer = [];
+    const lyt = (m) => { if (m.method === 'Runtime.consoleAPICalled') linjer.push((m.params.args || []).map((x) => x.value ?? x.description ?? '').join(' ').slice(0, 160)); };
+    this.cdp.lyttere.push(lyt);
+    const ud = {};
+    const tag = async (navn, fn) => { try { ud[navn] = await fn(); } catch (e) { ud[navn] = `fejl: ${String(e?.message || e).slice(0, 160)}`; } };
+    await tag('dokument', () => this.eval(this.offscreen, `({ iGang: lokalIGang, koe: lokalKoe.length, umuligMs: Math.max(0, lokalUmuligIndtil - Date.now()),
+      forb: [...connections].map(([p, w]) => { const s = forb.get(w) || {}; return [p, w.readyState, s.tilstand, 'forsoeg ' + s.lokaleForsoeg, s.lokal ? 'i gang' : 'intet i gang', s.resultat?.art || ''].join(' · '); }) })`));
+    await tag('baggrundensSvar', () => this.eval(this.offscreen, `Promise.race([chrome.runtime.sendMessage({ type: 'bmcp_lokal', op: 'slet' }).then((x) => JSON.stringify(x) ?? 'intet', (e) => 'fejl: ' + e.message),
+      new Promise((r) => setTimeout(() => r('intet svar i 5 s'), 5000))])`));
+    await tag('baggrund', () => this.iSw(`({ version: chrome.runtime.getManifest().version, kenderLokal: typeof lokalOp, skrevet: (globalThis.__rig || []).length })`));
+    await tag('konsol', async () => { const s = await this.haeft((t) => t.url.startsWith(`chrome-extension://${this.id}/offscreen.html`), 'offscreen-dokumentet', 5000);
+      await this.cdp.send('Runtime.enable', {}, s); await vent(500); return linjer.slice(-25); });
+    this.cdp.lyttere.splice(this.cdp.lyttere.indexOf(lyt), 1);
+    return ud;
   }
   lager() { return this.iSw('chrome.storage.local.get(null)'); }
   skrevne() { return this.iSw('globalThis.__rig || []'); }
@@ -558,7 +585,18 @@ function domP20(sag, res, navn, r, foer, via, f = []) {
   if (nu.instance !== foer.instance) f.push('en anden installation end foer');
   if (r.ok && nu.created === foer.created) f.push('noeglefilen er ikke fornyet, saa sletningen ramte ikke');
   if (r.ok && nu.via !== via) f.push(`via er «${nu.via}», ventede «${via}»`);
-  res[navn] = dom(f, `${kort(r)}; samme installation, ny noegle, via ${nu.via}`);
+  res[navn] = dom(f, `${kort(r)}; ${nu.instance === foer.instance ? 'samme' : 'ANDEN'} installation, noeglen ${nu.created === foer.created ? 'IKKE ' : ''}fornyet, via ${nu.via || '(intet felt)'}`);
+}
+
+// Bad et kald om en kode, skrives udvidelsens tilstand ud, og kaldet gentages efter 40 s: serveren aabner selv et nyt forsoeg efter 30 s (S7).
+// Svarer den saa uden kode, var maskinen for langsom; goer den ikke, er vejen lukket. Udfaldet er roedt i begge tilfaelde.
+async function forklar(navn, c, kald) {
+  if (kald.every(([, , r]) => r.ok)) return;
+  console.log(`  ${navn}: udvidelsens tilstand: ${JSON.stringify(await c.tilstand(), null, 1)}`);
+  for (const [hvem, , r] of kald) if (!r.ok) console.log(`  ${navn}: ${hvem} svarede: ${r.tekst.replace(/\b[A-Z0-9]{4}-?[A-Z0-9]{4}\b/g, '<kode>').slice(0, 500)}`);
+  await vent(40000);
+  for (const [hvem, s] of kald) console.log(`  ${navn}: ${hvem} efter 40 s mere: ${kort(await s.liste())}`);
+  console.log(`  ${navn}: udvidelsens tilstand til sidst: ${JSON.stringify(await c.tilstand(), null, 1)}`);
 }
 
 async function sagP20lokal(sag, side, res) {
@@ -600,6 +638,9 @@ async function sagP20fra135(sag, side, res) {
   c.udgangspunkt = false;
   await c.start();
   if (c.id !== id) { res[navn] = U('udvidelsen fik et nyt id ved opdateringen'); return; }
+  const ny = await c.iSw("({ manifest: chrome.runtime.getManifest().version, kender: typeof lokalOp })");
+  console.log(`  ${navn}: baggrunden efter opdateringen: ${JSON.stringify(ny)}, haeftet ${c.haeftninger} gang(e)`);
+  if (ny.kender !== 'function') f.push('Chrome koerer stadig den gamle baggrundsdel efter opdateringen');
   const a = await sag.server(srv).start(), b = await sag.server(srv).start();
   const opd = await a.liste();
   if (!opd.ok) f.push(`opdateringen alene kraevede en kode: ${kort(opd)}`);
@@ -611,6 +652,7 @@ async function sagP20fra135(sag, side, res) {
   await c.start();
   const [r, r2] = await Promise.all([a.liste(), b.liste()]);
   if (!r2.ok) f.push(`chat 2 beder om kode: ${kort(r2)}`);
+  await forklar(navn, c, [['chat 1', a, r], ['chat 2', b, r2]]);
   if (c.nyeSider().length) f.push('ny fane eller popup');
   domP20(sag, res, navn, r, foer, 'code', f);
 }

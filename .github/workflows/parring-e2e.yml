@@ -1,4 +1,4 @@
-# Parring uden menneske, P1-P18, mod rigtig Google Chrome med engangsprofil (test/live/parring-selv.mjs).
+# Parring uden menneske, P1-P18 og P20, mod rigtig Google Chrome med engangsprofil (test/live/parring-selv.mjs).
 # P19 (macOS-dialogen) kan ikke maales paa en runner og er UMAALT her.
 name: parring-e2e
 
