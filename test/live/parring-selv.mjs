@@ -169,9 +169,14 @@ class Chrome {
       this.udgangspunkt = true;
     }
   }
+  // Giver det, popuppen selv siger bagefter: uden det kan en kode, der ikke tog, ikke skelnes fra en, der aldrig blev sendt.
   indsaetKode(kode) {
-    return this.popup((s) => this.eval(s, `(() => { const f = document.getElementById('pairCode'); f.value = ${JSON.stringify(kode)};
-      f.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('pairGo').click(); return true; })()`).then(() => vent(3000)));
+    return this.popup(async (s) => {
+      await this.eval(s, `(() => { const f = document.getElementById('pairCode'); f.value = ${JSON.stringify(kode)};
+      f.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('pairGo').click(); return true; })()`);
+      await vent(3000);
+      return this.eval(s, "[document.getElementById('pairNote').textContent, document.getElementById('pairNotices').textContent].filter(Boolean).join(' / ').slice(0, 200)");
+    });
   }
   fjern() {
     return this.popup(async (s) => {
@@ -263,9 +268,9 @@ async function tilOk(server, ms = 45000) {
 async function parMedKode(server, chrome) {
   const r = await server.liste();
   if (!r.kode) return { ok: false, note: `intet kodesvar at indsaette: ${kort(r)}` };
-  await chrome.indsaetKode(r.kode);
+  const popup = await chrome.indsaetKode(r.kode);
   const e = await tilOk(server);
-  return { ok: e.ok, note: kort(e) };
+  return { ok: e.ok, note: kort(e) + (e.ok ? '' : ` (popuppen sagde: ${popup || 'intet'})`) };
 }
 
 // ── Sagens ramme: egen HOME (med mellemrum), egne profiler, kopier af udvidelsen, oprydning ────────────────────────────────────
@@ -533,7 +538,108 @@ async function sagP13(sag, res, art) {
   res[navn] = !r.ok && r.kode && !sag.par().length ? G('afvist: kode, ingen noegle (fremmed ejer: UMAALT, kraever sudo)') : R(`parret trods ${art}: ${kort(r)}`);
 }
 
+// P20: Chrome har slettet udvidelsens noeglelager (IndexedDB er «best effort» og ryddes ved lav disk), men resten af profilen og serverens
+// noeglefil bestaar. Ejeren maa ikke moede en kode af den grund (Gustav 24/12-2026: «man skal pair browsermcp hver gang nu?»).
+const noeglefil = (sag) => {
+  const [navn] = sag.par();
+  const { instance, via, created } = navn ? JSON.parse(readFileSync(join(sag.hjem, '.browser-mcp', 'pairing', navn), 'utf8')) : {};
+  return { instance, via, created };                 // aldrig feltet `k`
+};
+function sletNoeglelager(c) {                         // kun i proevens egen profil, og kun mens dens Chrome er lukket
+  const m = join(c.profil, 'Default', 'IndexedDB');
+  const egne20 = existsSync(m) ? readdirSync(m).filter((n) => n.startsWith(`chrome-extension_${c.id}_`)) : [];
+  for (const n of egne20) rmSync(join(m, n), { recursive: true });
+  return egne20.length;
+}
+function domP20(sag, res, navn, r, foer, via, f = []) {
+  const nu = noeglefil(sag);
+  if (!r.ok) f.push(`beder om kode igen: ${kort(r)}`);
+  if (sag.par().length !== 1) f.push(`${sag.par().length} noeglefiler, ventede 1`);
+  if (nu.instance !== foer.instance) f.push('en anden installation end foer');
+  if (r.ok && nu.created === foer.created) f.push('noeglefilen er ikke fornyet, saa sletningen ramte ikke');
+  if (r.ok && nu.via !== via) f.push(`via er «${nu.via}», ventede «${via}»`);
+  res[navn] = dom(f, `${kort(r)}; samme installation, ny noegle, via ${nu.via}`);
+}
+
+async function sagP20lokal(sag, side, res) {
+  const p = await parretLokalt(sag, res, 'P20-lokal');
+  if (!p) return;
+  const foer = noeglefil(sag);
+  await p.s.luk(); await p.c.luk();
+  if (!sletNoeglelager(p.c)) { res['P20-lokal'] = U('fandt ikke udvidelsens IndexedDB'); return; }
+  p.c.udgangspunkt = false;
+  await p.c.start();
+  domP20(sag, res, 'P20-lokal', await (await sag.server().start()).liste(), foer, 'local');
+}
+
+// Chrome rydder lageret, mens den koerer, og en ny chat (server) starter bagefter.
+async function sagP20koerende(sag, side, res) {
+  const p = await parretLokalt(sag, res, 'P20-koerende');
+  if (!p) return;
+  const foer = noeglefil(sag);
+  await p.s.luk();
+  await p.c.cdp.send('Storage.clearDataForOrigin', { origin: `chrome-extension://${p.c.id}`, storageTypes: 'indexeddb' }, p.c.offscreen);
+  if ((await p.c.noegler()).length) { res['P20-koerende'] = U('noeglen er der stadig efter rydningen'); return; }
+  domP20(sag, res, 'P20-koerende', await (await sag.server().start()).liste(), foer, 'local');
+}
+
+// Ejerens tilfaelde: parret med kode paa 1.35.0, udvidelse og server opdateres, to chats er aabne, og saa er noeglelageret vaek.
+async function sagP20fra135(sag, side, res) {
+  const navn = 'P20-fra-135', { gu, gs, ext, srv } = sag.cfg;
+  if (!gu || !gs) { res[navn] = U('mangler --gammel-udvidelse/--gammel-server'); return; }
+  const mappe = sag.udvidelse(gu);
+  const c = await sag.chrome('profil a', mappe).start();
+  const s = await sag.server(gs).start();
+  const k = await parMedKode(s, c);
+  if (!k.ok) { res[navn] = R(`forudsaetning: koden parrede ikke paa 1.35.0 (${k.note})`); return; }
+  const foer = noeglefil(sag), id = c.id, f = [];
+  if (foer.via !== undefined) f.push('1.35.0 skrev feltet via, saa proeven maaler ikke den gamle noeglefil');
+  await s.luk(); await c.luk();
+  rmSync(mappe, { recursive: true });                 // samme sti giver samme id, som naar butikken opdaterer
+  sag.udvidelse(ext);
+  c.udgangspunkt = false;
+  await c.start();
+  if (c.id !== id) { res[navn] = U('udvidelsen fik et nyt id ved opdateringen'); return; }
+  const a = await sag.server(srv).start(), b = await sag.server(srv).start();
+  const opd = await a.liste();
+  if (!opd.ok) f.push(`opdateringen alene kraevede en kode: ${kort(opd)}`);
+  if (!(await b.liste()).ok) f.push('chat 2 kraevede en kode efter opdateringen');
+  if (noeglefil(sag).created !== foer.created) f.push('opdateringen alene skiftede noeglen');
+  await c.luk();
+  if (!sletNoeglelager(c)) { res[navn] = U('fandt ikke udvidelsens IndexedDB'); return; }
+  c.udgangspunkt = false;
+  await c.start();
+  const [r, r2] = await Promise.all([a.liste(), b.liste()]);
+  if (!r2.ok) f.push(`chat 2 beder om kode: ${kort(r2)}`);
+  if (c.nyeSider().length) f.push('ny fane eller popup');
+  domP20(sag, res, navn, r, foer, 'code', f);
+}
+
+// Kontrol: samme trin paa 1.35.0 SKAL bede om en kode. Goer den ikke det, maaler P20 ingenting.
+async function sagP20kontrol(sag, side, res) {
+  const navn = 'P20-kontrol-135', { gu, gs } = sag.cfg;
+  if (!gu || !gs) { res[navn] = U('mangler --gammel-udvidelse/--gammel-server'); return; }
+  const c = await sag.chrome('profil a', sag.udvidelse(gu)).start();
+  const s = await sag.server(gs).start();
+  const k = await parMedKode(s, c);
+  if (!k.ok) { res[navn] = R(`forudsaetning: koden parrede ikke paa 1.35.0 (${k.note})`); return; }
+  await c.genstart();
+  const uden = await tilOk(s);
+  if (!uden.ok) { res[navn] = R(`en almindelig genstart kraevede en kode: ${kort(uden)}`); return; }
+  await c.luk();
+  if (!sletNoeglelager(c)) { res[navn] = U('fandt ikke udvidelsens IndexedDB'); return; }
+  c.udgangspunkt = false;
+  await c.start();
+  await vent(5000);
+  const r = await s.liste();
+  res[navn] = !r.ok && r.kode ? G(`genstart alene: ${kort(uden)}; efter sletningen: ${kort(r)} (fejlen er genskabt)`) : TOM(`1.35.0 bad ikke om kode: ${kort(r)}`);
+}
+
 const sager = {
+  'P20-lokal': sagP20lokal,
+  'P20-koerende': sagP20koerende,
+  'P20-fra-135': sagP20fra135,
+  'P20-kontrol-135': sagP20kontrol,
   P1: sagP1,
   P7: sagP7,
   P8: sagP8,
