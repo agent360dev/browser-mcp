@@ -89,10 +89,13 @@ test('kan maerket ikke gemmes, genindlaeses der ikke (ellers i ring)', async () 
   }
 });
 
-test('uden versionen i dokumentets adresse sker der intet', async () => {
-  const { b } = start({ identitetSvar: GAMMEL, search: '?i=0123456789abcdef' });
-  assert.equal(await inden(afgjort(b), 2000), true, 'broen gik ikke i gang');
-  assert.equal(b.genindlaest().length, 0);
+test('uden versionen i dokumentets adresse sker der intet, heller ikke med et maerke fra en tidligere version', async () => {
+  for (const maerke of [undefined, '1.34.0']) {
+    const { b, ls } = start({ identitetSvar: GAMMEL, search: '?i=0123456789abcdef', ls: lager(maerke ? { [NOEGLE]: maerke } : {}) });
+    assert.equal(await inden(afgjort(b), 2000), true, `broen gik ikke i gang (maerke: ${maerke})`);
+    assert.equal(b.genindlaest().length, 0, `genindlaest uden at kende versionen (maerke: ${maerke})`);
+    assert.equal(ls.d.get(NOEGLE), maerke, 'maerket maa ikke roeres, naar versionen ikke kendes');
+  }
 });
 
 test('en baggrund, der haenger, spaerrer ikke broen: efter ventetiden aabnes forbindelsen', async () => {
