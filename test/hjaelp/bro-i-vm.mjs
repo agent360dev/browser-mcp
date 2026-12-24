@@ -23,11 +23,12 @@ export { vent, venteTil, FalskIDB, P };
 export const ROD = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const UDV_ID = 'a'.repeat(32);
 export const INSTANS = '0123456789abcdef';
-export const ADRESSE = `?v=1.35.0&i=${INSTANS}&p=arbejde`;
+const BRO_VERSION = '1.35.0';   // `?v=` i dokumentets adresse
+export const ADRESSE = `?v=${BRO_VERSION}&i=${INSTANS}&p=arbejde`;
 // Baggrundens og popuppens afsendere, som Chrome giver dem til en lytter i broen.
 export const BAGGRUND = Object.freeze({ id: UDV_ID, url: `chrome-extension://${UDV_ID}/background.js` });
 export const POPUP = Object.freeze({ id: UDV_ID, url: `chrome-extension://${UDV_ID}/popup.html` });
-export const ADRESSE_PORTE = `?v=1.35.0&i=${INSTANS}&p=arbejde&porte=19001-19005`;
+export const ADRESSE_PORTE = `?v=${BRO_VERSION}&i=${INSTANS}&p=arbejde&porte=19001-19005`;
 
 // Det, scriptet laver (objekter, lister), har VM'ens egne prototyper. En kopi gennem JSON giver almindelige objekter, som deepEqual kan sammenligne.
 const normaliser = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -153,6 +154,8 @@ export function aegteWebSocket(udvidelsesId = UDV_ID) {
  * @param {FalskIDB} [o.idb]    udvidelsens lager; to broer kan dele det (et genskabt dokument beholder sine noegler)
  * @param {boolean} [o.aegte]   en aegte WebSocket, aegte fetch og aegte timere (mod en aegte server)
  * @param {Function} [o.kommandoSvar]  hvad baggrunden svarer paa en mcp_command
+ * @param {Function} [o.identitetSvar]  hvad baggrunden svarer paa bmcp_identitet, som broen selv spoerger om ved opstart (1.35.1). Som standard
+ *        svarer den med broens egen version: en baggrund, der er lige saa ny som broen, og broen genindlaeser ikke udvidelsen
  * @param {boolean|null} [o.persist]   svaret fra navigator.storage.persist() (null: kaster)
  * @param {Function} [o.probe]  svar paa en probe: (port) => status eller kast
  * @param {object} [o.filForsinkelse]  { 'parring-protokol.js': ms | loefte }: hvor laenge hentningen af en kodefil (aftrykket) tager, eller et loefte, den venter paa
@@ -160,6 +163,7 @@ export function aegteWebSocket(udvidelsesId = UDV_ID) {
  * @param {object} [o.globale]   flere globale navne til dokumentet (#133: WebCodecs, performance, laerred), som en proeve selv efterligner
  */
 export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), aegte = false, kommandoSvar = () => ({ ok: true, via: 'proeve' }),
+  identitetSvar = () => ({ ok: true, instance: INSTANS, profile: 'arbejde', kode: new URLSearchParams(search).get('v') || undefined }),
   persist = true, probe = null, filForsinkelse = {}, filFejler = [], globale = {} } = {}) {
   const sokler = [];
   const lyttere = [];
@@ -218,6 +222,7 @@ export function lavBro({ search = ADRESSE, id = UDV_ID, idb = new FalskIDB(), ae
         sendMessage: async (m) => {
           tilBaggrund.push(normaliser(m));
           if (m && m.type === 'mcp_command') return kommandoSvar(m);
+          if (m && m.type === 'bmcp_identitet') return identitetSvar(m);
           return { ok: true };
         },
         onMessage: { addListener: (f) => lyttere.push(f) },

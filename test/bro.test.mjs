@@ -61,6 +61,8 @@ async function koerSkan({ levende = [], fremmede = [], allerede = new Map() } = 
     'let skanEjer = 0;',
     // 1.35 (#188): porte, der netop har afvist et bevis, springes over; i denne proeve har ingen gjort det.
     'const afvisteIndtil = new Map();',
+    // 1.35.1: baggrunden er tjekket, og udvidelsen skal ikke genindlaeses (maalt i test/gammel-baggrund.test.mjs).
+    'const baggrundTjekket = Promise.resolve();',
     'function tryConnect(p) { new WebSocket(`ws://127.0.0.1:${p}`); }',
     udklip('harServer'),
     udklip('scanPorts'),

@@ -43,7 +43,7 @@ if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i i
 
 function byg() {
   const parring = parringTilProeve();
-  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'valgbare', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.
@@ -313,7 +313,9 @@ test('laasen findes i kilden og er ikke bare en kommentar', () => {
   assert.match(kilde, /laastForbindelse: null,/, 'laas-feltet mangler paa banen');
   const blok = udtraek('activeConnection');
   // 1.35 (#188): laasen skal ogsaa gennem parringens gate - liveConnections kraever readyState 1 og en bevist (eller gammel) forbindelse.
-  assert.match(blok, /if \(bane\.laastForbindelse && liveConnections\(bane\)\.includes\(bane\.laastForbindelse\)\) return bane\.laastForbindelse;/,
+  // 1.35.1 (S6): valget gaar gennem valgbare, som kun vaelger blandt liveConnections.
+  assert.match(udtraek('valgbare'), /const live = liveConnections\(bane\);/, 'valgbare springer gaten over');
+  assert.match(blok, /if \(bane\.laastForbindelse && valgbare\(bane\)\.includes\(bane\.laastForbindelse\)\) return bane\.laastForbindelse;/,
     'laasen tjekkes ikke foerst i activeConnection');
   assert.match(blok, /bane\.laastForbindelse = best;/, 'valget gemmes ikke');
   // 1.31 (S3, R115): mellem bindingen af kaldet og afsendelsen saettes laasen til installationen (flaget er vaek).

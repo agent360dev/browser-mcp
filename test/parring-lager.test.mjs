@@ -136,7 +136,7 @@ test('en noeglefil skrives som en NY fil med wx og 0600 fra foerste byte og omdo
   const indhold = JSON.parse(readFileSync(join(l.dir, `${INSTANS}.json`), 'utf8'));
   assert.equal(indhold.version, 1, 'et versionsfelt');
   assert.equal(indhold.instance, INSTANS);
-  assert.deepEqual(l.noegle(INSTANS), { K });
+  assert.deepEqual(l.noegle(INSTANS), { K, via: 'code' });
   assert.deepEqual(readdirSync(l.dir).filter((n) => n.endsWith('.tmp')), [], 'ingen midlertidige filer efterlades');
 });
 
@@ -146,11 +146,11 @@ test('én fil pr. instans: to parringer overskriver ikke hinanden, og en ny parr
   const K2 = new Uint8Array(32).fill(9), K3 = new Uint8Array(32).fill(7);
   assert.equal(l.gemParring(INSTANS, K).ok, true);
   assert.equal(l.gemParring(ANDEN, K2).ok, true);
-  assert.deepEqual(l.noegle(INSTANS), { K });
-  assert.deepEqual(l.noegle(ANDEN), { K: K2 });
+  assert.deepEqual(l.noegle(INSTANS), { K, via: 'code' });
+  assert.deepEqual(l.noegle(ANDEN), { K: K2, via: 'code' });
   assert.equal(l.gemParring(INSTANS, K3).ok, true);
-  assert.deepEqual(l.noegle(INSTANS), { K: K3 });
-  assert.deepEqual(l.noegle(ANDEN), { K: K2 });
+  assert.deepEqual(l.noegle(INSTANS), { K: K3, via: 'code' });
+  assert.deepEqual(l.noegle(ANDEN), { K: K2, via: 'code' });
   assert.deepEqual(l.noegle('1111111111111111'), { ingen: true });
   assert.deepEqual(l.noegle('../../etc/x'), { ingen: true }, 'kun en instans paa 16 hex naar filsystemet');
 });
@@ -214,8 +214,8 @@ test('to processer, der parrer hver sin instans samtidig, beholder begge noegler
   const [a, b] = await Promise.all([kor(INSTANS, 11), kor(ANDEN, 22)]);
   assert.equal(a.ok && b.ok, true);
   const l = lavLager({ mappe });
-  assert.deepEqual(l.noegle(INSTANS), { K: new Uint8Array(32).fill(11) });
-  assert.deepEqual(l.noegle(ANDEN), { K: new Uint8Array(32).fill(22) });
+  assert.deepEqual(l.noegle(INSTANS), { K: new Uint8Array(32).fill(11), via: 'code' });
+  assert.deepEqual(l.noegle(ANDEN), { K: new Uint8Array(32).fill(22), via: 'code' });
 });
 
 // ── Laesning: lstat-tjek ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -243,7 +243,7 @@ test('en noeglefil, der ikke er til at stole paa, afvises og det siges: link, aa
   proev(() => { mkdirSync(sti); }, /not a regular file/);
   rmSync(sti, { recursive: true, force: true });
   writeFileSync(sti, gyldig, { mode: 0o600 });
-  assert.deepEqual(l.noegle(INSTANS), { K }, 'kontrol: den gyldige fil bruges');
+  assert.deepEqual(l.noegle(INSTANS), { K, via: 'code' }, 'kontrol: den gyldige fil bruges');
   const fremmed = lavLager({ mappe, uid: process.getuid() + 1, log: (t) => log.push(t) });
   assert.match(fremmed.noegle(INSTANS).afvist, /owned by another user/);
 });
@@ -304,6 +304,6 @@ test('filerne laeses ved hvert kald: en parring lavet af en anden server virker 
   const a = lavLager({ mappe }), b = lavLager({ mappe });
   assert.deepEqual(a.noegle(INSTANS), { ingen: true });
   assert.equal(b.gemParring(INSTANS, K).ok, true);
-  assert.deepEqual(a.noegle(INSTANS), { K });
+  assert.deepEqual(a.noegle(INSTANS), { K, via: 'code' });
   assert.equal(a.maskinenHarParret(), true);
 });

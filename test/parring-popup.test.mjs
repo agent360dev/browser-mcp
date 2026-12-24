@@ -177,7 +177,7 @@ test('de parrede servere staar i en liste med «Remove», og et tryk sender kun 
   const knap = { dataset: { fjern: '4f2a91c0' } };
   await p.node('pairedList').lyt.click({ target: { closest: (sel) => (sel === 'button[data-fjern]' ? knap : null) } });
   assert.deepEqual(p.parring().filter((m) => m.op === 'fjern'), [{ type: 'bmcp_parring', op: 'fjern', server: '4f2a91c0' }]);
-  assert.match(p.node('pairNote').textContent, /Removed\. The next time a program asks to pair, you will get a new code from your agent\./);
+  assert.match(p.node('pairNote').textContent, /Removed\. This program will not pair by itself again; to pair it, paste a new code from your agent\./);
   // Et tryk et andet sted i listen sender intet.
   await p.node('pairedList').lyt.click({ target: { closest: () => null } });
   await p.node('pairedList').lyt.click({ target: {} });

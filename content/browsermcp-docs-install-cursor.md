@@ -48,7 +48,7 @@ Everything below is the long version.
 }
 ```
 
-Paste that into `~/.cursor/mcp.json` (global - available in every project) or `.cursor/mcp.json` inside one project (that project only), reload Cursor, then load the Chrome extension once - done. 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
+Add the Chrome extension once, paste that into `~/.cursor/mcp.json` (global - available in every project) or `.cursor/mcp.json` inside one project (that project only), and reload Cursor - done. 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
 
 If you want the full walkthrough, keep reading. If you just needed the config block, that's it above.
 
@@ -56,13 +56,11 @@ If you want the full walkthrough, keep reading. If you just needed the config bl
 
 ## Step-by-step install (Cursor)
 
-### Step 1 - Run the installer (gets the Chrome extension onto disk)
+### Step 1 - Add the extension from the Chrome Web Store
 
-```bash
-npx @agent360/browser-mcp install
-```
+[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) - one click, no Developer mode. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
-This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it, you'll need it in Step 3. It also registers the server with every client it finds - Claude Code, Codex, VS Code and Cursor - so Step 2 may already be done; check `~/.cursor/mcp.json`.
+No store, or you want to load the files yourself? Use the [unpacked install](#unpacked-install-developer-mode) further down.
 
 ### Step 2 - Point Cursor at the MCP server
 
@@ -77,21 +75,7 @@ Open (or create) one of these and add the `mcpServers` block from the top of thi
 
 **B - Use Cursor's UI:** open Cursor Settings (gear icon, top right) → **Tools & MCP** → **New MCP Server**. The exact menu wording has moved before across Cursor releases; if you don't see it, editing the JSON file directly (Method A) always works. The UI method just opens the same `mcp.json` for you to fill in.
 
-### Step 3 - Load the extension in Chrome
-
-Chrome doesn't let extensions install themselves from npm, so this step is manual:
-
-1. Open Chrome and go to `chrome://extensions`
-2. Toggle **Developer mode** ON (top right)
-3. Click **Load unpacked** (top left, next to "Pack extension")
-4. Navigate to `~/.browser-mcp/extension/` and select it
-   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
-   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
-   - **Linux:** type `~/.browser-mcp/extension/` into the path field
-
-Don't want Developer mode on? Use the [Chrome Web Store install](#no-developer-mode-chrome-web-store) instead - see below.
-
-### Step 4 - Reload Cursor
+### Step 3 - Reload Cursor
 
 Reload the window (`Cmd/Ctrl+Shift+P` → "Reload Window") or fully quit and reopen Cursor - it reads `mcp.json` on startup and launches the server process automatically. Open **Cursor Settings → Tools & MCP** and confirm `browser-mcp` shows as loaded with an active status dot.
 
@@ -139,14 +123,26 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow Step 3 above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
 4. Add the `mcpServers` block from the top of this page to `~/.cursor/mcp.json` (or `.cursor/mcp.json` for one project) by hand
 
-### No Developer mode - Chrome Web Store
+### Unpacked install (Developer mode)
 
-[Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+Instead of the store in Step 1. Chrome doesn't let extensions install themselves from npm, so this is manual. First get the extension files onto disk:
 
-No Developer mode toggle needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). Then add the same `mcpServers` block to Cursor's config as in Step 2 - the Chrome Web Store install only replaces Step 3, not Step 2.
+```bash
+npx @agent360/browser-mcp install
+```
+
+This copies the Chrome extension files to `~/.browser-mcp/extension/` - the terminal prints the path, copy it. It also registers the server with every client it finds - Claude Code, Codex, VS Code and Cursor - so Step 2 may already be done; check `~/.cursor/mcp.json`. Then load them in Chrome:
+
+1. Open Chrome and go to `chrome://extensions`
+2. Toggle **Developer mode** ON (top right)
+3. Click **Load unpacked** (top left, next to "Pack extension")
+4. Navigate to `~/.browser-mcp/extension/` and select it
+   - **Mac:** in the file picker, press `Cmd+Shift+G`, paste `~/.browser-mcp/extension/`, hit Enter
+   - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
+   - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
 ---
 

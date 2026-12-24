@@ -295,7 +295,7 @@ const skalVaere = (betingelse, besked) => { if (!betingelse) throw new Error(bes
 const KUN_PARRING = process.argv.includes('--kun-parring');   // delkoersel: kun parringen og M1 (til udvikling af dem); skriver ingen DAEKNING-linje
 const ISOLERET = Boolean(process.env.FLOW_CDP_PORT);
 const KANDIDATENS_EGEN = ISOLERET && !process.env.BMCP_UDVIDELSE_KILDE && !process.env.BMCP_SERVER_INDEX;
-const PAAKRAEVEDE = ['#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side'];
+const PAAKRAEVEDE = ['#parring-selv', '#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side'];
 
 // ── kør ─────────────────────────────────────────────────────────────────────
 let kode = 0;
@@ -342,7 +342,7 @@ try {
   console.log(' forbundet.\n');
 
   // ── Parring (#188): som en bruger goer den, i udvidelsens ægte popup ──────────────────────────────────────────────────────────────
-  // Et nyt installeret Chrome er en ny installation, saa det foerste kald svarer pairing-needed med en engangskode. Koden maa KUN komme
+  // Fra 1.35.1 parrer kandidatens udvidelse og server selv, uden en kode (#parring-selv). Efter «Remove» svarer kaldet pairing-needed. Koden maa KUN komme
   // fra popup.html uden fane, og der er ingen genvej i udvidelsen eller serveren. Se test/flow/parring-chrome.mjs for hvordan og hvorfor.
   console.log('── Parring i rigtig Chrome ──');
   // FLOW_PLANTET_FEJL (kun test/flow/parring-chrome.mjs): plantede fejl til prøven af prøven. Den kan kun goere koerslen roed, aldrig groen.

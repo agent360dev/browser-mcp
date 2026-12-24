@@ -574,6 +574,7 @@ test('en partition, der er brugt, men hvis forbindelse er vaek, kan ikke melde t
 // installationer uden navn, så denne prøve bruger dem.
 test('new uden profil med to installationer: svaret siger hvilken partitionen nu styrer (ikke foerst ved naeste kald)', async () => {
   const m = await bro();
+  m.k('FOERSTE_VALG_MS = 3000');                    // begge naar at forbinde, foer valget (0 var et kaploeb paa en travl maskine)
   const a = installation(m, 'A', { instance: I1, profile: null });
   const b = installation(m, 'B', { instance: I2, profile: null });
   try {

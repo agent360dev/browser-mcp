@@ -298,7 +298,7 @@ document.getElementById('pairedList').addEventListener('click', async (e) => {
   const knap = e && e.target && e.target.closest ? e.target.closest('button[data-fjern]') : null;
   if (!knap) return;
   const r = await pairingSend({ op: 'fjern', server: knap.dataset ? knap.dataset.fjern : '' });
-  pairNote(r && r.ok ? 'Removed. The next time a program asks to pair, you will get a new code from your agent.' : 'Could not remove that server.');
+  pairNote(r && r.ok ? 'Removed. This program will not pair by itself again; to pair it, paste a new code from your agent.' : 'Could not remove that server.');
   pairingLoop();
 });
 // The bridge writes how many connections wait for a code (mcpVenter), how many are proved (mcpCount) and whether one is up (mcpConnected)

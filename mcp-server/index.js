@@ -21,7 +21,8 @@ import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
-import { lavParring } from './parring.js';
+import { lavParring, LOKAL_VENT_MS } from './parring.js';
+import { erTilladtUdvidelse, findLokalHemmelighed } from './lokal-hemmelighed.js';
 import { lavOptagelser, OptagelsesFejl, MAKS_BYTES as OPTAGELSE_MAKS_BYTES, DISK_GULV as OPTAGELSE_DISK_GULV } from './optagelse.js';
 
 // Read version from package.json - single source of truth, never drifts
@@ -152,7 +153,7 @@ const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own
 // bor i parring.js; her er kun det, der hoerer til broen: gaten i liveConnections, pairing-needed og noterne. Der er ingen proevegenvej:
 // intet miljoe eller kontakt springer parringen over (F13). Model-proeverne (test/hjaelp/bro-model.mjs) giver broen en `parring` med en
 // midlertidig mappe, som de giver den en anden stderr.
-const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`) });
+const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`), lokalLaeser: findLokalHemmelighed, erTilladt: erTilladtUdvidelse });
 
 // #133 (browser_recording): optagelserne i denne server - filen og det, udvidelsen skubber (mcp-server/optagelse.js). Broen nedenfor
 // bruger den tre steder: hilsenens evne (recording: true), `recording_data` fra en forbindelse, og en sokkel, der lukker. Slutter
@@ -376,6 +377,14 @@ function aabneForbindelser(bane = standardBane) {
 function liveConnections(bane = standardBane) {
   return parring.filtrer(aabneForbindelser(bane));
 }
+// 1.35.1 (S6): er mindst én bevist forbindelse parret med en kode (brugeren har selv valgt profilen), vaelges der KUN mellem dem. En
+// udvidelse, der har parret sig selv, flytter aldrig agenten til en anden Chrome-profil. Er alle parret lokalt, gaelder 1.35's regler.
+// Kun VALGET bruger den; browser_about og advarslerne ser stadig alle (liveConnections).
+function valgbare(bane = standardBane) {
+  const live = liveConnections(bane);
+  const medKode = live.filter(parring.erKodeparret);
+  return medKode.length ? medKode : live;
+}
 
 // Valget LAASES for serverens levetid.
 //
@@ -410,12 +419,13 @@ const KLIENT_PID = klientPid(process.ppid, (p) => laesPpid(p), (p) => laesArgs(p
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })());
 if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
-// 1.35 (#188): parringen er tilbage uden variabel (engangskoden i pairing-needed). Teksten siger kun det, der er sandt nu.
+// 1.35 (#188): parringen er tilbage uden variabel; fra 1.35.1 sker den af sig selv, og koden i pairing-needed er reserven. Teksten siger
+// kun det, der er sandt nu.
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
-    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time, a browser call ' +
-    'answers pairing-needed with a one-time code to paste in the Browser MCP extension. See the README.\n',
+    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the extension and the server pair by themselves on the ' +
+    'same computer. If a browser call answers pairing-needed, paste its code in the Browser MCP extension. See the README.\n',
   );
 }
 
@@ -437,7 +447,8 @@ function activeConnection(bane = standardBane) {
     bane.laastForbindelse = k.length === 1 ? k[0] : null;
     return bane.laastForbindelse;
   }
-  if (bane.laastForbindelse && liveConnections(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;   // #188: gaten, ikke kun readyState
+  // #188: gaten, ikke kun readyState. S6: og en lokalt parret holdes ikke, naar en kodeparret er kommet til (intet er sendt endnu).
+  if (bane.laastForbindelse && valgbare(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;
 
   // Nyeste udvidelse vinder. Ved uafgjort: den der forbandt sidst. En udvidelse fra
   // foer haandtrykket har ingen version og taber til en der har én - haandtrykket kom
@@ -445,7 +456,7 @@ function activeConnection(bane = standardBane) {
   // R122 (Astra, MAALT): «forbandt sidst» afgoeres af forbindelsestaelleren `seq`, ikke af `since` - to forbindelser i samme
   // millisekund gav ellers den foerste. `since` saettes kun ved forbindelsen, saa `seq` er samme raekkefoelge, uden uafgjort.
   let best = null;
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (!best) { best = c; continue; }
     const d = cmpVersion(c.version, best.version);
     if (d > 0 || (d === 0 && c.seq > best.seq)) best = c;
@@ -484,8 +495,11 @@ function installationer(bane = standardBane) {
 
 // ── 1.31 (S3, #58): valg af installation pr. bane ─────────────────────────────
 // Forbindelser, der har hilst med en gyldig instans og banens betegnelse.
+// 1.35.1 (S6): et valgt navn gaelder foerst, ogsaa naar den profil har parret sig selv. Har flere navnet, gaar de kodeparrede forud.
 function profilKandidater(bane) {
-  return liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const k = liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const medKode = k.length > 1 ? k.filter(parring.erKodeparret) : [];
+  return medKode.length ? medKode : k;
 }
 
 // Antal installationer paa banen: én pr. instans; en forbindelse uden instans (foer 1.31) taeller for sig selv.
@@ -514,9 +528,10 @@ function profilFejl(bane, error, felter, note) {
 // profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. Gaelder ogsaa en partition
 // uden `profile` (Gustav 18/11: «a chat never acts in a profile it didn't choose» - ogsaa dens underagenter).
 // Én post pr. INSTALLATION (instans) med et navn; en kopieret profil (samme instans to gange) er én.
+// 1.35.1 (S6): en profil, der har parret sig selv, taeller ikke med ved siden af en, brugeren har parret med en kode (valgbare).
 function navngivneInstallationer(bane) {
   const prInstans = new Map();
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (c.harHilst && c.instance && c.profile && !prInstans.has(c.instance)) prInstans.set(c.instance, c.profile);
   }
   return [...prInstans.values()];
@@ -1246,19 +1261,39 @@ const GAMMEL_GRUND_PARRET = 'This computer has already completed a pairing, so t
 const GAMMEL_GRUND_VENTER = 'A newer Browser MCP extension (likely in another Chrome profile) is waiting to pair on the same port, ' +
   'and it goes first, so the server sends no commands to this older one. ';
 
-function parringsKrav(bane, medKode = true) {
+// Saa laenge er det rimeligt at bede en agent vente paa udvidelsens naeste eget forsoeg (S7, + 5 s til at forbinde og parre). Efter flere
+// mislykkede forsoeg er pausen laengere, og saa er koden den hurtige vej.
+const PROEVER_SELV_MAKS_S = 60;
+
+// De uparrede, parringsklare forbindelser, et parringssvar til denne bane handler om.
+// R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
+// hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
+// kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
+function uparredeTilBanen(bane, aabne = aabneForbindelser(bane)) {
+  const laas = bane.laas;
+  return parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+}
+
+// `ventetUd`: kaldet har brugt sin ventetid paa parringen uden et menneske (P18), saa nu faar agenten koden.
+function parringsKrav(bane, medKode = true, ventetUd = false) {
   if (bevistForKaldet(bane)) return null;
   const aabne = aabneForbindelser(bane);
-  // R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
-  // hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
-  // kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
   const laas = bane.laas;
-  const uparrede = parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  const uparrede = uparredeTilBanen(bane, aabne);
+  // 1.35.1 (P18): er en af dem ved at parre sig selv, er der intet at spoerge brugeren om endnu. Kaldet venter (sendTilBane), hoejst
+  // LOKAL_VENT_MS, saa kommer koden. Gaten er uaendret: ingen anden forbindelse, heller ikke en gammel, faar kaldet imens.
+  if (!ventetUd && uparrede.some(parring.lokaltIGang)) return null;
   if (medKode && uparrede.length) {
     const k = parring.kodeTilKald();
+    // S7: proever udvidelsen selv igen om lidt, skal agenten vente paa DET, foer den spoerger et menneske.
+    const om = parring.proeverSelvOm(uparrede);
+    const igen = om > 0 && om + 5 <= PROEVER_SELV_MAKS_S ? om + 5 : 0;
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
-      note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
-        'Nothing was sent. Tell the user to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
+      ...(igen ? { retries_by_itself_in_seconds: igen } : {}),
+      note: 'Browser MCP could not pair with this Chrome profile by itself, and no paired connection can take this call. Nothing was sent. ' +
+        (igen ? `It tries again by itself: wait ${igen} seconds and call again before you ask the user for anything. If the answer is ` +
+          'the same then, tell the user ' : 'Tell the user ') +
+        'to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
         `${k.tekst}. The code works once and for ${k.sekunder} more seconds, and asking again before then gives the same code. ` +
         'When the user has pasted it, call again.' });
   }
@@ -1282,7 +1317,8 @@ function parringsKrav(bane, medKode = true) {
   return null;
 }
 
-async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false, _udenKode = false) {
+async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false, _udenKode = false,
+  _lokalVent = null) {
   // R115 (Astra 1) / R117 (Astra 1): kaldets generation registreres SYNKRONT ved indgangen - foer foerste await. Stod den efter
   // `await sikrePort`, kunne et samtidigt kald naa at erklaere laasen mistet imens, og saa registrerede dette kald den NYE
   // generation og valgte en anden installation (maalt med en laast udvidelse fra foer 1.31).
@@ -1318,11 +1354,17 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   }
   // Retry if extension is temporarily disconnected (reconnects every 2s)
   const conn = activeConnection(bane);
+  const lokalVent = _lokalVent ?? { maa: _retries > 0, til: 0 };   // foelger kaldet gennem gentagelserne
+  let venterPaaParring = false;
   // 1.35 (#188, N2): kan ingen BEVIST forbindelse tage kaldet (heller ikke med kaldets profilvalg), og staar en uparret, parringsklar
   // forbindelse paa banen, er svaret pairing-needed med koden - foer et eventuelt profilsvar og uden at slippe en laas. Et kald, som en
   // bevist forbindelse kan tage, faar aldrig en kode (T9).
   if (!conn) {
-    const krav = parringsKrav(bane, !_udenKode);
+    // 1.35.1 (P18): parrer en forbindelse sig selv, venter kaldet paa den uden at bruge af sine genforsoeg, hoejst LOKAL_VENT_MS i alt.
+    // Paa en travl maskine tager det laengere end genforsoegene. Et kald uden genforsoeg (en optagelses stop) venter ikke.
+    venterPaaParring = lokalVent.maa && !bevistForKaldet(bane) && uparredeTilBanen(bane).some(parring.lokaltIGang) &&
+      Date.now() < (lokalVent.til ||= Date.now() + LOKAL_VENT_MS);
+    const krav = venterPaaParring ? null : parringsKrav(bane, !_udenKode, lokalVent.til > 0 && Date.now() >= lokalVent.til);
     if (krav) throw krav;
   }
   // R115 (Astra 3): ogsaa foer foerste laas - den valgte installation maa ikke vaere forbundet mere end én gang.
@@ -1353,9 +1395,10 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   const valg = conn ? null : valgUdenForbindelse(bane);
   if (valg && valg.straks) throw valg.straks;
   if (!conn) {
-    if (_retries > 0) {
-      await ventPaaBane(bane, 1500);   // R121: lukningen afbryder ventetiden; indgangen stopper saa kaldet
-      return sendTilBane(bane, method, params, timeoutMs, _retries - 1, _ekstraRunde, doerAabnetNu, gen, false, _udenKode);
+    if (_retries > 0 || venterPaaParring) {
+      await ventPaaBane(bane, venterPaaParring ? 500 : 1500);   // R121: lukningen afbryder ventetiden; indgangen stopper saa kaldet
+      return sendTilBane(bane, method, params, timeoutMs, venterPaaParring ? _retries : _retries - 1, _ekstraRunde, doerAabnetNu, gen, false,
+        _udenKode, lokalVent);
     }
     // ── Har vi lige aabnet doeren selv? (MAALT 8/9, #16) ─────────────────────
     //
@@ -1369,7 +1412,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // virker. Derfor: er porten aabnet inden for de sidste 15 sekunder, giver vi den ét
     // ekstra budget, og siger sandheden hvis den stadig er tom.
     if (doerAabnetNu && !_ekstraRunde) {
-      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
+      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode, lokalVent);
     }
     // Budgettet er brugt. Den laaste installation kom ikke tilbage: profile-disconnected - ikke en anden installation.
     if (valg.mistet && !bane.bindFejl && !bane.alleePorteOptaget) throw mistetFejl(bane);
@@ -2497,7 +2540,8 @@ function parringsOversigt() {
     unpaired_connections: n,
     note: n
       ? `${n} extension connection${n === 1 ? '' : 's'} on this port ${n === 1 ? 'has' : 'have'} not proven a pairing key, so no command is sent to ` +
-        `${n === 1 ? 'it' : 'them'}. A browser tool call that no paired connection can take answers pairing-needed with a code for the user to paste in the extension.`
+        `${n === 1 ? 'it' : 'them'}. Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its ` +
+        'code in the Browser MCP extension (its icon in the Chrome toolbar).'
       : 'No unpaired extension connection is waiting on this port.',
   };
 }
@@ -2716,7 +2760,8 @@ async function handleProvideFeedback(args) {
   if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
-    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
+    fix_steps.push('Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its code in the ' +
+      'Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
   } else if (afvisteGamle && !active) {
     findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
       (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());
