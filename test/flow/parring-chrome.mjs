@@ -23,6 +23,12 @@
  *   - At sende `bmcp_parring` fra service workeren eller offscreen-dokumentet: det er netop de afsendere vagten afviser, og det ville vaere
  *     en genvej uden om popuppen.
  *
+ * ## Fra 1.35.1: parringen uden kode proeves FOERST, koden bagefter
+ *
+ * Koerer udvidelsen og serveren paa samme computer, parrer de selv, og det foerste kald lykkes uden en kode. `#parring-selv` kraever det af
+ * kandidaten (en kode dér er en FEJL), viser at det er en rigtig parring og ikke en aaben doer (serveren staar i popuppen, forbundet, uden felt til
+ * koden), og trykker saa «Remove» paa hver server i listen. Derefter SKAL der bruges en kode, og alle kodens proever herunder koerer uaendret mod den.
+ *
  * Plantede fejl (FLOW_PLANTET_FEJL, kun i flowet - de kan goere en koersel roed, aldrig groen): kode-ikke-indsat, popup-som-fane, remove-trykkes-ikke
  * (her), og m1-fjernet og andet-hjem (i run.mjs). Hver af dem er proevet roed i en delkoersel (--kun-parring).
  *
@@ -211,6 +217,25 @@ export function lavChromeSele({ cdpPort, udvidelsesId, WebSocket, plantet = '' }
     await klik(s, '#pairedList button[data-fjern]');
   }
 
+  /** «Remove» paa hver parret server i listen, én ad gangen, til listen er tom. Svarer, hvor mange der blev fjernet. */
+  async function trykFjernAlle(s) {
+    const antal = () => s.evaluer(`document.querySelectorAll('#pairedList button[data-fjern]').length`);
+    let n = 0, fjernet = 0;
+    for (const frist = Date.now() + 20000; Date.now() < frist && !(n = await antal());) await vent(300);
+    if (!n) throw new Error('popuppen viser ingen parret server at fjerne');
+    if (plantet === 'remove-trykkes-ikke') return 0;   // PLANTET FEJL: der trykkes ikke paa «Remove»
+    for (const frist = Date.now() + 30000; n > 0;) {
+      await klik(s, '#pairedList button[data-fjern]');
+      const foer = n;
+      while ((n = await antal()) >= foer) {
+        if (Date.now() > frist) throw new Error(`«Remove» fjernede ikke serveren fra listen (${n} tilbage)`);
+        await vent(300);
+      }
+      fjernet++;
+    }
+    return fjernet;
+  }
+
   // ── de fire maalinger fra reviewet af 2b (§ nederst i REVIEW-DEL2B-OPUS.md), der kun var proevet i en VM ──────────────────────────
   async function maalFire(popup) {
     const ud = {};
@@ -255,7 +280,7 @@ export function lavChromeSele({ cdpPort, udvidelsesId, WebSocket, plantet = '' }
     return ud;
   }
 
-  return { maal, aabnPopup, lukPopup, lukAllePopups, erPopupenEnFane, popupSyn, ventPaaForm, indsaetKodeOgTryk, trykFjern, maalFire, klik, medTjenesten, medBroen };
+  return { maal, aabnPopup, lukPopup, lukAllePopups, erPopupenEnFane, popupSyn, ventPaaForm, indsaetKodeOgTryk, trykFjern, trykFjernAlle, maalFire, klik, medTjenesten, medBroen };
 }
 
 // ── en ekstra server paa samme maskine (samme HOME) ──────────────────────────────────────────────────────────────────────────────
@@ -367,7 +392,8 @@ export async function parViaPopup(sele, kode, { luk = true } = {}) {
     let syn = null;
     for (const frist = Date.now() + 45000; Date.now() < frist;) {
       syn = await sele.popupSyn(p).catch(() => null);
-      if (syn && /Paired\./.test(syn.noter)) break;
+      // «Paired.» fra en tidligere parring kan staa der endnu, lige efter «Remove»: serveren skal ogsaa staa i listen.
+      if (syn && /Paired\./.test(syn.noter) && syn.antalFjern > 0) break;
       if (syn && /did not|refused|does not look|not accept|not running/i.test(syn.note + ' ' + syn.noter)) break;
       await vent(500);
     }
@@ -408,13 +434,40 @@ export async function parSomBruger({ raaKald, sele, log = () => {} }) {
 // ── prøverne ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Har udvidelsen og serveren parret selv? Svarer null, hvis det foerste kald beder om en kode, eller popuppen ikke viser en parret server
+ * (en aeldre udvidelse eller server); ellers popuppens syn. Trykker paa intet.
+ */
+async function parrerSelv({ raaKald, sele }) {
+  let sidste = null;
+  for (const frist = Date.now() + 90000; Date.now() < frist;) {
+    sidste = await raaKald('browser_list_tabs', {}, 70000);
+    if (ikkeParret(sidste)) return null;
+    if (sidste.data && sidste.data.ok !== false) break;
+    await vent(1500);
+  }
+  if (!(sidste?.data && sidste.data.ok !== false)) return null;
+  let p = null, syn = null;
+  try {
+    p = await sele.aabnPopup();
+    for (const frist = Date.now() + 20000; Date.now() < frist;) {
+      syn = await sele.popupSyn(p).catch(() => null);
+      if (syn && syn.antalFjern > 0 && /^Connected/.test(syn.label)) break;
+      await vent(400);
+    }
+  } catch { return null; }   // en aeldre popup uden parring
+  finally { if (p) await sele.lukPopup(p).catch(() => {}); }
+  if (!(syn && syn.antalFjern > 0)) return null;
+  return { syn };
+}
+
+/**
  * Registrerer parringens proever i flowet. `c`:
  *   proev, spring, skalVaere  flowets egne
  *   raaKald(navn, args, ms)   et vaerktoejskald UDEN at kaste paa ok:false: { data, tekst }
  *   sele                      lavChromeSele(...) - eller null, naar der ingen CDP-port er (haandkoersel)
  *   startServer2()            en ny server med SAMME HOME som flowets egen; hovedServerPid er flowets egen servers pid
  *   ikkeKraevet(navn, grund)  registrerer en proeve som «ikke paakraevet her» (hverken OK eller sprunget)
- *   strikt                    kandidatens egen udvidelse og server i en frisk profil: parringen SKAL vaere paakraevet
+ *   strikt                    kandidatens egen udvidelse og server i en frisk profil: de SKAL parre selv, og efter «Remove» SKAL der bruges en kode
  * Returnerer { kraevet } - false naar parringen ikke var paakraevet i denne kombination (en aeldre udvidelse eller server).
  */
 export async function parringsProever(c) {
@@ -422,10 +475,37 @@ export async function parringsProever(c) {
   const ikkeKraevet_ = c.ikkeKraevet;
   const log = (t) => console.log(`    ${t}`);
 
+  // 0 · 1.35.1: de to parrer selv, uden en kode. Derefter «Remove», saa resten af proeverne gaar vejen med koden.
+  const selv = sele ? await parrerSelv(c) : null;
+  if (selv || c.strikt) {
+    await proev('#parring-selv', 'det foerste kald lykkes uden en kode, popuppen viser den parrede server, og efter «Remove» skal der bruges en kode', async () => {
+      skalVaere(selv, 'kandidatens egen udvidelse og server i en frisk profil paa samme computer SKAL parre selv: det foerste kald maa ikke bede om en kode, og popuppen skal vise den parrede server');
+      skalVaere(/^Connected/.test(selv.syn.label), `statuslinjen viser ikke forbindelsen: ${JSON.stringify(selv.syn.label)}`);
+      skalVaere(selv.syn.formSynlig === false, `popuppen beder stadig om en kode, selv om de to har parret: ${JSON.stringify(selv.syn)}`);
+      for (let i = 0; i < 2; i++) {
+        const igen = await raaKald('browser_list_tabs', {}, 30000);
+        skalVaere(igen.data && igen.data.ok !== false, `kald nr. ${i + 2} lykkes ikke uden en kode: ${String(igen.tekst).replace(/\s+/g, ' ').slice(0, 160)}`);
+      }
+      // Riggens kontrol-server har ogsaa parret selv, saa der staar to; alle fjernes, og kodens proever begynder med en tom liste.
+      const p = await sele.aabnPopup();
+      let fjernet = 0;
+      try { fjernet = await sele.trykFjernAlle(p); } finally { await sele.lukPopup(p).catch(() => {}); }
+      log(`parret uden en kode, og ${fjernet} parrede servere fjernet i popuppen`);
+      let kode = null;
+      for (const frist = Date.now() + 60000; Date.now() < frist && !kode;) {
+        const r = await raaKald('browser_list_tabs', {}, 40000);
+        if (r.data?.error === 'pairing-needed') kode = r.data.code; else await vent(1000);
+      }
+      skalVaere(kode, 'efter «Remove» parrede de to selv igen: en fjernet server skal have en ny kode');
+    });
+  } else {
+    ikkeKraevet_('#parring-selv', 'de to parrer ikke selv i denne kombination (en aeldre udvidelse eller server)');
+  }
+
   // 1 · foerste kald
   let foerste = null;       // { kode, sekunder }
   let ikkeKraevet = null;   // svaret, hvis det foerste kald lykkedes uden parring
-  await proev('#parring-foerste-kald', 'det foerste kald svarer pairing-needed med en engangskode', async () => {
+  await proev('#parring-foerste-kald', 'uden en parring svarer kaldet pairing-needed med en engangskode', async () => {
     let sidste = null;
     for (const frist = Date.now() + 90000; Date.now() < frist;) {
       sidste = await raaKald('browser_list_tabs', {}, 70000);
@@ -434,7 +514,7 @@ export async function parringsProever(c) {
       await vent(1500);
     }
     if (ikkeKraevet) {
-      skalVaere(!c.strikt, `det foerste kald lykkedes uden en parring, men kandidatens egen udvidelse og server i en frisk profil SKAL parres: ${ikkeKraevet.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
+      skalVaere(!c.strikt && !selv, `kaldet lykkedes uden en parring, selv om serveren er fjernet i popuppen: ${ikkeKraevet.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
       log('(parringen er ikke paakraevet i denne kombination - en aeldre udvidelse eller server, eller en profil der allerede er parret)');
       return;
     }
@@ -449,7 +529,7 @@ export async function parringsProever(c) {
     foerste = { kode: d.code, sekunder: d.expires_in_seconds };
     log(`koden: ${d.code} (${d.expires_in_seconds} s)`);
   });
-  if (ikkeKraevet && c.strikt) return { kraevet: true, afbrudt: true };   // allerede en FEJL ovenfor; resten maales ikke
+  if (ikkeKraevet && (c.strikt || selv)) return { kraevet: true, afbrudt: true };   // allerede en FEJL ovenfor; resten maales ikke
   if (ikkeKraevet) {
     for (const navn of ['#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove']) {
       ikkeKraevet_(navn, 'parringen er ikke paakraevet i denne kombination (en aeldre udvidelse eller server)');

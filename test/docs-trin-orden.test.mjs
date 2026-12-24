@@ -127,6 +127,6 @@ test('intet link i docs/, README og llms-filerne peger paa et #step-… der ikke
   }
   assert.deepEqual(fejl, []);
   // Kalibrering: soegningen daekker de otte installationsfiler, og hver side har sine tre #step-ankre at ramme.
-  assert.equal(scannet.filter((f) => /install-(claude-code|cursor|vscode|zcode)\/index\.html$|browsermcp-docs-install-(claude-code|cursor|vscode|zcode)\.md$/.test(f)).length, 8);
+  assert.equal(scannet.map((f) => f.replaceAll('\\', '/')).filter((f) => /install-(claude-code|cursor|vscode|zcode)\/index\.html$|browsermcp-docs-install-(claude-code|cursor|vscode|zcode)\.md$/.test(f)).length, 8);
   for (const p of SIDER) assert.equal([...idder[p]].filter((i) => /^step-[123]-/.test(i)).length, 3, `install-${p}: tre step-ankre`);
 });

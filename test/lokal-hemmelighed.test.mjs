@@ -19,6 +19,8 @@ import {
 
 const POSIX = typeof process.getuid === 'function';
 const ME = POSIX ? process.getuid() : null;
+// The rules are tried with the macOS folders. Windows has no user ids and no such permissions, so there they are tried as on Windows.
+const HOST = POSIX ? 'darwin' : 'win32';
 const STORE = 'jdehgalffmffhfhmmhaokfbfnafnmgcl';
 const FOREIGN = 'abcdefghijklmnopabcdefghijklmnop';
 const NOW = 1_797_984_404_640;
@@ -88,7 +90,8 @@ const put = (post) => batch([LOKAL_LAGERNOEGLE, typeof post === 'string' ? post 
 
 let homes = 0;
 function newHome() { const hjem = path.join(TMP, `h${++homes}`); fs.mkdirSync(hjem, { mode: 0o700 }); return hjem; }
-const chromeRoot = (hjem) => path.join(hjem, 'Library', 'Application Support', 'Google', 'Chrome');
+const browserRoot = (hjem, ...name) => (POSIX ? path.join(hjem, 'Library', 'Application Support', ...name) : path.join(hjem, 'AppData', 'Local', ...name, 'User Data'));
+const chromeRoot = (hjem) => browserRoot(hjem, 'Google', 'Chrome');
 function storage(root, profile = 'Default', id = STORE) {
   const folder = path.join(root, ...(profile ? [profile] : []), 'Local Extension Settings', id);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -99,7 +102,7 @@ const write = (folder, log, name = '000003.log') => { fs.writeFileSync(path.join
 // A long deadline: on a busy machine the disk may be slow, and only the deadline's own test is about time.
 const quick = lavLokalLaeser({ frist: 60_000, pauser: [1, 1], runderPrMinut: 1e6 });
 const ask = (hjem, post, more = {}, find = quick) => find({
-  extensionId: STORE, port: post.port, instans: post.instans, nonce: post.nonce, nu: () => NOW, uid: ME, hjem, platform: 'darwin', procesListe: async () => [], ...more,
+  extensionId: STORE, port: post.port, instans: post.instans, nonce: post.nonce, nu: () => NOW, uid: ME, hjem, platform: HOST, procesListe: async () => [], ...more,
 });
 /** The answer is a refusal with exactly this reason, and nothing in it comes from the file. */
 function refused(answer, grund, post) {
@@ -173,6 +176,7 @@ test('the browsers\' own folders on macOS, Linux and Windows', async () => {
       'AppData/Local/Comet/User Data', 'AppData/Local/Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc/User Data'],
   };
   for (const [platform, roots] of Object.entries(where)) {
+    if (!POSIX && platform !== HOST) continue; // there is no owner to check the folders against
     for (const root of roots) {
       const hjem = newHome();
       const post = newPost();
@@ -185,7 +189,8 @@ test('the browsers\' own folders on macOS, Linux and Windows', async () => {
 test('Opera keeps the profile in the root itself', async () => {
   const hjem = newHome();
   const post = newPost();
-  write(storage(path.join(hjem, 'Library/Application Support/com.operasoftware.Opera'), null), new Log().add(put(post)));
+  const root = POSIX ? 'Library/Application Support/com.operasoftware.Opera' : 'AppData/Roaming/Opera Software/Opera Stable';
+  write(storage(path.join(hjem, root), null), new Log().add(put(post)));
   assert.deepEqual(await ask(hjem, post), { ok: true, hemmelighed: post.hemmelighed });
 });
 
@@ -362,14 +367,14 @@ test('three rounds are cheap: a missing folder is asked for once, and one that i
   mock.method(fsp, 'lstat', (p, ...r) => { asked.push(String(p)); return lstat(p, ...r); });
   refused(await ask(hjem, post), 'not-found');
   const times = (start) => asked.filter((p) => p.startsWith(start)).length;
-  assert.equal(times(path.join(hjem, 'Library', 'Application Support', 'Chromium')), 1);
+  assert.equal(times(browserRoot(hjem, 'Chromium')), 1);
   assert.equal(times(path.join(root, 'Cache 7')), 3);
 });
 
 test('a record that is found does not wait for a folder that hangs', async () => {
   const post = newPost();
   const { hjem } = simple(new Log().add(put(post)));
-  const slow = path.join(hjem, 'Library', 'Application Support', 'Chromium');
+  const slow = browserRoot(hjem, 'Chromium');
   const lstat = fsp.lstat;
   mock.method(fsp, 'lstat', (p, ...r) => (path.resolve(p) === slow ? new Promise(() => {}) : lstat(p, ...r)));
   assert.deepEqual(await ask(hjem, post, {}, lavLokalLaeser({ frist: 20_000, pauser: [1, 1] })), { ok: true, hemmelighed: post.hemmelighed });
@@ -379,6 +384,7 @@ test('the deadline holds when something hangs', async () => {
   const post = newPost();
   const started = Date.now();
   const find = lavLokalLaeser({ frist: 80, pauser: [1, 1] });
+  if (!POSIX) mock.method(fsp, 'lstat', () => new Promise(() => {})); // no process list is read there
   refused(await ask(newHome(), post, { procesListe: () => new Promise(() => {}) }, find), 'timeout');
   assert.ok(Date.now() - started >= 75);
 });
@@ -407,7 +413,7 @@ test('P12: our own unpacked folder and the pinned id are allowed, and a pinned i
   const hjem = newHome();
   const own = path.join(hjem, '.browser-mcp', 'extension');
   fs.mkdirSync(own, { recursive: true });
-  const id = idForMappe(own);
+  const id = idForMappe(fs.realpathSync.native(own)); // the long names on Windows, as Chrome and the server see them
   assert.match(id, /^[a-p]{32}$/);
   const post = newPost();
   write(storage(chromeRoot(hjem), 'Default', id), new Log().add(put(post)));
