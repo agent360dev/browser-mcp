@@ -25,6 +25,7 @@ function byg({ ventil }) {
   const src = m[0].replace(/const SCAN_MAX_MS = \d+;/, `const SCAN_MAX_MS = ${ventil};`);
   const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
+    const baggrundTjekket = Promise.resolve();   // 1.35.1: baggrunden er tjekket (maalt i test/gammel-baggrund.test.mjs)
     ${src}
     return { scanPorts, laast: () => skanner };`);
   let kaldt = 0;
@@ -69,6 +70,7 @@ function bygMedTaeller() {
   const kald = [];
   const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
+    const baggrundTjekket = Promise.resolve();   // 1.35.1: baggrunden er tjekket (maalt i test/gammel-baggrund.test.mjs)
     ${src}
     return { scanPorts };`);
   const b = fabrik(
@@ -102,6 +104,7 @@ test('en gammel skanning maa ikke slippe en nyere skannings laas (Astra A#16)', 
   const src = m[0].replace(/const SCAN_MAX_MS = \d+;/, 'const SCAN_MAX_MS = 200;');
   const fabrik = new Function('harServer', 'tryConnect', 'connections', 'BASE_PORT', 'MAX_PORT', 'WebSocket', 'afvisteIndtil', `
     let skanner = false;
+    const baggrundTjekket = Promise.resolve();   // 1.35.1: baggrunden er tjekket (maalt i test/gammel-baggrund.test.mjs)
     ${src}
     return { scanPorts, laast: () => skanner };`);
   const forbindelser = new Map([[19902, { readyState: 1 }]]);   // porten er optaget under skanning 1

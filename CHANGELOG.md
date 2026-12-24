@@ -14,6 +14,11 @@ container, a browser in a folder the server does not know, an extension other th
 `~/.browser-mcp/extension`, or one half still at 1.35.0. A server you have removed in the popup is not paired again by itself; it
 takes a new code.
 
+**A key that Chrome has cleared no longer needs a code.** The extension keeps its keys in browser storage that Chrome may delete, for
+example when the disk is nearly full. In 1.35.0 every server then asked for a code again; now the two halves pair again by themselves,
+as above. If the extension's files were replaced while Chrome was closed, Chrome can go on running the background part of the old
+version next to the new pages: the extension now notices this when it starts and reloads itself once to finish the update.
+
 ## 1.35.0 (2026-12-10)
 
 **Pairing between the extension and the server: the server side (#188, part 2a).** An extension now has to prove it holds a key the

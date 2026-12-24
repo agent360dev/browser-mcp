@@ -205,6 +205,7 @@ async function scanPorts() {
         finally { iLuften.delete(port); }
       }),
     );
+    await baggrundTjekket;   // ingen forbindelse, foer det er afgjort, om udvidelsen skal genindlaeses
     for (const port of levende) {
       if (port !== null) tryConnect(port);
     }
@@ -925,6 +926,30 @@ async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
   }
 }
 
+// ── En gammel baggrundsdel efter en opdatering (1.35.1) ────────────────────────────────────────────────────────────────────────
+// Maalt 24/12-2026 i en rigtig Chrome: skiftes udvidelsens filer, mens Chrome er lukket, starter Chrome den GAMLE service worker sammen med de
+// nye sider, ogsaa efter endnu en genstart. Nye beskeder til baggrunden (den lokale parring) faar saa intet svar, og brugeren skal bruge en kode.
+// Broen er en side og derfor altid ny: den spoerger baggrunden, hvilken version dens kode er, og genindlaeser udvidelsen, hvis den er en
+// anden. En genindlaesning afregistrerer den gamle service worker. Hoejst én gang pr. version (maerket i localStorage; kan det ikke
+// gemmes, genindlaeses der ikke). En baggrund, der ikke svarer, er ikke et bevis for en gammel: saa sker der intet.
+const GENINDLAEST = 'bmcpGenindlaest';
+const BAGGRUND_TJEK_MS = 3000;
+async function genindlaesGammelBaggrund() {
+  const min = minVersion();
+  if (!min) return false;
+  const svar = await sendTilBaggrund({ type: 'bmcp_identitet' });
+  if (svar?.ok !== true) return false;
+  if (svar.kode === min) { localStorage.removeItem(GENINDLAEST); return false; }
+  if (localStorage.getItem(GENINDLAEST) === min) return false;
+  localStorage.setItem(GENINDLAEST, min);
+  console.warn(`[Offscreen] Chrome still runs the background part of an older version (${svar.kode || 'before 1.35.1'}): reloading the extension once to finish the update to ${min}`);
+  // Porten 0 er ingen forbindelse: baggrundens reload_extension er den samme vej, som serveren bruger efter en opdatering med npx.
+  const r = await sendTilBaggrund({ type: 'mcp_command', port: 0, gen: `${DOKUMENT_GEN}-0`, method: 'reload_extension', params: {} });
+  if (r?.ok === true) return true;
+  localStorage.removeItem(GENINDLAEST);   // afvist, fx af «Stop all agents»: det naeste dokument proever igen
+  return false;
+}
+
 // Ikonets tal og portlisten gaelder kun BEVISTE forbindelser (design 7, nr. 18), og `venter` er de forbindelser, der venter paa en kode:
 // baggrunden saetter et maerke paa ikonet, mens en parring venter.
 function updateStatus() {
@@ -1438,6 +1463,12 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   return true;
 });
 // ── #133 optagelse: koderen (slut) ────────────────────────────────────────────────────────────────────────────────────────────────
+
+// Afgjort, naar baggrunden er tjekket, dog senest efter BAGGRUND_TJEK_MS. Er en genindlaesning bestilt, ventes tiden ud: dokumentet lukkes forinden.
+const baggrundTjekket = new Promise((ok) => {
+  setTimeout(ok, BAGGRUND_TJEK_MS);
+  genindlaesGammelBaggrund().then((genindlaeser) => { if (!genindlaeser) ok(); }, ok);
+});
 
 // Initial scan + frequent rescan for new servers
 scanPorts();

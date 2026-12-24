@@ -6011,6 +6011,12 @@ async function rensHandlingslog() {
 
 // ── Message Handler — receives commands from offscreen.js ──────────────────
 
+// 1.35.1: den version, DENNE kode hoerer til. getManifest() kan ikke bruges: skiftes filerne, mens Chrome er lukket, koerer Chrome den gamle
+// service worker videre, og dens getManifest() svarer med de NYE filers version (maalt 24/12-2026, 1.35.0 -> 1.35.1). Broen spoerger efter
+// den ved opstart og genindlaeser udvidelsen, hvis den er en anden (genindlaesGammelBaggrund i offscreen.js). Skal foelge manifestets
+// version (test/release-coherence.test.mjs).
+const BAGGRUND_KODE = '1.35.1';
+
 // 1.35 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
 // udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script
 // og resten uden om broen. sender.url baerer dokumentets forespoergsel (offscreen.html?v=...&i=..., se ensureOffscreen), saa
@@ -6183,10 +6189,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
 
-  // 1.31 (#58): popuppen viser installationens id og betegnelse og kan omdoebe den.
+  // 1.31 (#58): popuppen viser installationens id og betegnelse og kan omdoebe den. `kode` (1.35.1) er til broen: se BAGGRUND_KODE.
   if (msg.type === 'bmcp_identitet') {
     installationsIdentitet()
-      .then(({ instans, profil }) => sendResponse({ ok: true, instance: instans, profile: profil }))
+      .then(({ instans, profil }) => sendResponse({ ok: true, instance: instans, profile: profil, kode: BAGGRUND_KODE }))
       .catch((e) => sendResponse({ ok: false, error: e?.message || String(e) }));
     return true;
   }
