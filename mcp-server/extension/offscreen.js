@@ -931,7 +931,8 @@ async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
 // nye sider, ogsaa efter endnu en genstart. Nye beskeder til baggrunden (den lokale parring) faar saa intet svar, og brugeren skal bruge en kode.
 // Broen er en side og derfor altid ny: den spoerger baggrunden, hvilken version dens kode er, og genindlaeser udvidelsen, hvis den er en
 // anden. En genindlaesning afregistrerer den gamle service worker. Hoejst én gang pr. version (maerket i localStorage; kan det ikke
-// gemmes, genindlaeses der ikke). En baggrund, der ikke svarer, er ikke et bevis for en gammel: saa sker der intet.
+// gemmes, genindlaeses der ikke). En baggrund, der ikke svarer, er ikke et bevis for en gammel: saa sker der intet. Kommer svaret foerst efter
+// ventetiden, og er en forbindelse allerede bevist, genindlaeses der heller ikke: en agent kan vaere i gang, og det naeste dokument proever igen.
 const GENINDLAEST = 'bmcpGenindlaest';
 const BAGGRUND_TJEK_MS = 3000;
 async function genindlaesGammelBaggrund() {
@@ -941,6 +942,7 @@ async function genindlaesGammelBaggrund() {
   if (svar?.ok !== true) return false;
   if (svar.kode === min) { localStorage.removeItem(GENINDLAEST); return false; }
   if (localStorage.getItem(GENINDLAEST) === min) return false;
+  if ([...connections.values()].some(erBevist)) return false;
   localStorage.setItem(GENINDLAEST, min);
   console.warn(`[Offscreen] Chrome still runs the background part of an older version (${svar.kode || 'before 1.35.1'}): reloading the extension once to finish the update to ${min}`);
   // Porten 0 er ingen forbindelse: baggrundens reload_extension er den samme vej, som serveren bruger efter en opdatering med npx.

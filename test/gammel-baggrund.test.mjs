@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInContext } from 'node:vm';
-import { lavBro, vent, venteTil } from './hjaelp/bro-i-vm.mjs';
+import { lavBro, parretBro, vent, venteTil } from './hjaelp/bro-i-vm.mjs';
 
 const V = '1.35.0';          // versionen i selens adresse (?v=)
 const NOEGLE = 'bmcpGenindlaest';
@@ -98,8 +98,30 @@ test('uden versionen i dokumentets adresse sker der intet', async () => {
 test('en baggrund, der haenger, spaerrer ikke broen: efter ventetiden aabnes forbindelsen', async () => {
   const { b } = start({ identitetSvar: () => new Promise(() => {}) });
   assert.equal(await inden(afgjort(b), 1500), false, 'proeven maaler intet, hvis tjekket allerede er afgjort');
-  assert.equal(await inden(afgjort(b), 30000), true, 'broen kom aldrig i gang');
+  assert.equal(await inden(afgjort(b), 6000), true, 'broen kom ikke i gang inden for ventetiden (3 s) og lidt til');
   assert.equal(b.genindlaest().length, 0);
+});
+
+test('svaret kommer foerst efter ventetiden, og en forbindelse er bevist: udvidelsen genindlaeses ikke midt i en agents arbejde, men naeste gang', async () => {
+  let svar;
+  const { b, ls } = start({ identitetSvar: () => new Promise((ok) => { svar = ok; }) });
+  assert.equal(await inden(afgjort(b), 6000), true, 'ventetiden udloeb ikke');
+  await parretBro({ bro: b });
+  svar(GAMMEL());
+  await vent(500);
+  assert.equal(b.genindlaest().length, 0, 'udvidelsen blev genindlaest, mens en agent var forbundet');
+  assert.equal(ls.d.has(NOEGLE), false, 'maerket maa ikke saettes: det naeste dokument skal proeve igen');
+});
+
+test('svaret kommer foerst efter ventetiden, og ingen forbindelse er bevist: udvidelsen genindlaeses, for ellers bliver parringen ved med at kraeve en kode', async () => {
+  let svar;
+  const { b, ls } = start({ identitetSvar: () => new Promise((ok) => { svar = ok; }) });
+  assert.equal(await inden(afgjort(b), 6000), true, 'ventetiden udloeb ikke');
+  assert.equal(b.genindlaest().length, 0);
+  svar(GAMMEL());
+  await venteTil(() => b.genindlaest().length > 0);
+  assert.equal(b.genindlaest().length, 1);
+  assert.equal(ls.d.get(NOEGLE), V);
 });
 
 test('skanneren aabner foerst en forbindelse, naar baggrunden er tjekket', async () => {

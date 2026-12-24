@@ -12,12 +12,13 @@ connection as in 1.35.0. The secret is never sent over the connection. The exten
 that it can pair this way, next to the installation id and the random number. The one-time code from 1.35.0 stays as the fallback: WSL, a
 container, a browser in a folder the server does not know, an extension other than the store one or the copy in
 `~/.browser-mcp/extension`, or one half still at 1.35.0. A server you have removed in the popup is not paired again by itself; it
-takes a new code.
+takes a new code, unless Chrome has cleared the extension's storage in the meantime.
 
 **A key that Chrome has cleared no longer needs a code.** The extension keeps its keys in browser storage that Chrome may delete, for
 example when the disk is nearly full. In 1.35.0 every server then asked for a code again; now the two halves pair again by themselves,
 as above. If the extension's files were replaced while Chrome was closed, Chrome can go on running the background part of the old
-version next to the new pages: the extension now notices this when it starts and reloads itself once to finish the update.
+version (1.31 or later) next to the new pages: the extension now notices this when it starts and reloads itself once to finish the
+update.
 
 ## 1.35.0 (2026-12-10)
 
