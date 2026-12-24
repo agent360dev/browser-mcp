@@ -111,12 +111,24 @@ class Chrome {
       if (t.type === 'page' && !this.kendte.has(t.targetId) && this.udgangspunkt) this.sider.push({ id: t.targetId, url: t.url });
     });
     await this.cdp.send('Target.setDiscoverTargets', { discover: true });
+    await this.udviklertilstand();
     const { id } = await this.cdp.send('Extensions.loadUnpacked', { path: this.udvidelse }, undefined, 180000);
     this.id = id;
     await this.haeftUdvidelsen();
     for (const t of await this.maal()) this.kendte.add(t.targetId);
     this.udgangspunkt = true;
     return this;
+  }
+  // Udviklertilstand til i profilen, som hos enhver, der selv har indlaest en udpakket udvidelse. Uden den slaar Chrome udvidelsen fra, naar den
+  // genindlaeser sig selv (chrome.runtime.reload), med disable_reasons 1<<24 (DISABLE_UNSUPPORTED_DEVELOPER_EXTENSION): maalt 24/12-2026.
+  async udviklertilstand() {
+    const { targetId } = await this.cdp.send('Target.createTarget', { url: 'chrome://extensions/' });
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await indtil('chrome://extensions', () => this.eval(sessionId, "typeof chrome?.developerPrivate?.updateProfileConfiguration === 'function'"), 60000);
+    const til = await this.eval(sessionId, `new Promise((ja) => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true },
+      () => chrome.developerPrivate.getProfileConfiguration((p) => ja(p.inDeveloperMode === true))))`);
+    if (!til) throw new Error('udviklertilstand kunne ikke slaas til i engangsprofilen');
+    await this.cdp.send('Target.closeTarget', { targetId });
   }
   // Under maskinbelastning findes service workerens maal, foer chrome-objektet goer: haeft igen, til det er der. Efter en opdatering kan
   // udvidelsen genindlaese sig selv én gang (1.35.1: genindlaesGammelBaggrund); saa doer begge maal, og alt haeftes paa ny.
