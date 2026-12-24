@@ -164,6 +164,16 @@ class Chrome {
       return this.eval(this.sw, expression);
     }
   }
+  // Baggrunden erstatter offscreen-dokumentet, naar det ikke har svaret paa to ping i traek (3 s): det sker paa en meget belastet maskine, og
+  // saa doer sessionen. Noeglerne ligger i databasen og ikke i dokumentet, saa svaret er det samme fra det nye. Det siges i loggen, at det skete.
+  async iOffscreen(expression) {
+    try { return await this.eval(this.offscreen, expression); } catch (e) {
+      if (!/Session|target/i.test(e.message)) throw e;
+      console.log('  (offscreen-dokumentet blev erstattet undervejs; haefter igen)');
+      this.offscreen = await this.haeft((t) => t.url.startsWith(`chrome-extension://${this.id}/offscreen.html`), 'det nye offscreen-dokument');
+      return this.eval(this.offscreen, expression);
+    }
+  }
   // Udvidelsens egen tilstand, naar den lokale vej ikke lykkedes: forbindelserne, koeen, baggrundens svar og dokumentets konsol. Uden den
   // ses kun «pairing-needed», som er ens for en langsom maskine og for et forsoeg, der aldrig begyndte. Hemmeligheder tages aldrig med.
   async tilstand() {
@@ -185,7 +195,7 @@ class Chrome {
   lager() { return this.iSw('chrome.storage.local.get(null)'); }
   skrevne() { return this.iSw('globalThis.__rig || []'); }
   async noegler() {
-    return this.eval(this.offscreen, `new Promise((ja, nej) => { const r = indexedDB.open('bmcp-parring');
+    return this.iOffscreen(`new Promise((ja, nej) => { const r = indexedDB.open('bmcp-parring');
       r.onerror = () => nej(r.error); r.onsuccess = () => { const db = r.result;
         if (!db.objectStoreNames.contains('noegler')) { db.close(); return ja([]); }
         const q = db.transaction('noegler', 'readonly').objectStore('noegler').getAll();
