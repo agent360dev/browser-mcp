@@ -8,7 +8,8 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 **The extension and the server pair by themselves.** On the same computer there is no code to type: the extension writes a one-time
 secret to its own storage, the server reads it from the browser's files on disk, and both sides then prove a shared key on every
-connection as in 1.35.0. The secret is never sent over the connection. The one-time code from 1.35.0 stays as the fallback: WSL, a
+connection as in 1.35.0. The secret is never sent over the connection. The extension's first message now also carries a fixed mark saying
+that it can pair this way, next to the installation id and the random number. The one-time code from 1.35.0 stays as the fallback: WSL, a
 container, a browser in a folder the server does not know, an extension other than the store one or the copy in
 `~/.browser-mcp/extension`, or one half still at 1.35.0. A server you have removed in the popup is not paired again by itself; it
 takes a new code.

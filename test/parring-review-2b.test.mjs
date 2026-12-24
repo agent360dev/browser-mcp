@@ -284,8 +284,12 @@ test('R4: CHANGELOG siger, at den foerste hilsen indeholder installationens id o
   assert.match(m[1], /installation id/, `CHANGELOG udelader installationens id: «${m[1]}»`);
   assert.match(m[1], /random number/);
   assert.doesNotMatch(log, /only a random number/);
-  // Og den er sand: hilsenen bærer pairing, instance (installationens id) og nonce_e - ikke andet (jf. parring-udvidelse.test.mjs).
+  // 1.35.1 lagde ét felt til (`local`), og dens afsnit skal sige det.
+  const afsnit = log.slice(log.indexOf('## 1.35.1 '), log.indexOf('## 1.35.0 ')).replace(/\s+/g, ' ');
+  assert.match(afsnit, /first message now also carries a fixed mark saying that it can pair this way/, 'afsnittet for 1.35.1 naevner ikke det nye felt i den foerste besked');
+  // Og den er sand: hilsenen bærer pairing, instance (installationens id), nonce_e og det faste maerke local - ikke andet (jf. parring-udvidelse.test.mjs).
   const b = lavBro();
   const s = await b.aabn(A);
-  assert.deepEqual(Object.keys(s.sendt[0]).sort(), ['instance', 'nonce_e', 'pairing', 'type']);
+  assert.deepEqual(Object.keys(s.sendt[0]).sort(), ['instance', 'local', 'nonce_e', 'pairing', 'type']);
+  assert.equal(s.sendt[0].local, 1, 'maerket er ikke fast');
 });
