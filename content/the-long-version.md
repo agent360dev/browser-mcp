@@ -20,7 +20,7 @@ That is Claude Code's own MCP command, so the entry lands in the config Claude C
 
 Skip this step and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
 
-Then **restart Claude Code** so it picks up the new MCP server. That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code. The first time your agent uses the browser, it gives you a one-time code: click the icon, paste the code within 10 minutes, press **Pair**, then ask again.
+Then **restart Claude Code** so it picks up the new MCP server. That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code. The extension and the server pair by themselves on the same computer. If your agent gives you a one-time code instead, click the icon, paste the code within 10 minutes, press **Pair**, then ask again.
 
 ### Alternative: Unpacked install (Developer mode)
 

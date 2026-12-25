@@ -42,7 +42,7 @@ In extension mode, their extension README describes several clients connected at
 | Tool surface | 25 core tools, plus 47 more behind `--caps` (vision, pdf, network, storage, devtools, testing, config) | Separately named `browser_*` tools, listed at [browsermcp.dev/docs/tools](https://browsermcp.dev/docs/tools/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) |
 | Extras for testing | Code generation (TypeScript, Python, Java, C#), tracing, video, test assertions, storage-state files | Not a testing tool |
 | Transport | stdio, or HTTP with `--port` (also a standalone server) | stdio, local only |
-| Security stance | Their README: "Playwright MCP is **not** a security boundary" | Local only. Released in 1.35.0 (10 Dec 2026): the extension pairs with the server through a one-time code |
+| Security stance | Their README: "Playwright MCP is **not** a security boundary" | Local only. Released in 1.35.0 (10 Dec 2026): the extension is paired with the server |
 | License | Apache-2.0 | MIT |
 | GitHub stars (GitHub API, 2026-12-10) | 40,862 | 70 |
 | Install | `npx @playwright/mcp@latest`, plus the Playwright Extension and `--extension` for your own Chrome | The Chrome extension, plus `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` |
