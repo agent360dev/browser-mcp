@@ -46,6 +46,7 @@
       "navigate_page",
       "new_page",
       "open_devtools",
+      "performance_analyze_custom_track",
       "performance_analyze_insight",
       "performance_start_trace",
       "performance_stop_trace",
