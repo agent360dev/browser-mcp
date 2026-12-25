@@ -33,7 +33,7 @@ _KANON_HOP = re.compile(r'(?<![\w-])(src=")/assets/hop\.js(?:\?v=[0-9A-Za-z]*)?"
 # 30/11-2026: hop.js faar sin egen noegle i samme kanoniske form (src="/assets/hop.js?v=<noegle>").
 def _saet_hop_noegle(t):
     return _KANON_HOP.sub(lambda m: '%s/assets/hop.js?v=%s"' % (m.group(1), HOP_V), t)
-for _haand in ('privacy.html', '404.html', 'index.html'):
+for _haand in ('privacy.html', '404.html', 'index.html', 'follow/index.html', 'welcome/index.html'):
     _sti = REPO + _haand
     _t = open(_sti, encoding='utf-8').read()
     _ny = _saet_hop_noegle(_saet_noegle(_t))
