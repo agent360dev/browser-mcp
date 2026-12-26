@@ -3788,6 +3788,8 @@ function uvisVurdering(r, egenNote) {
   if (r.unverified && r.dialog && r.dialogUafgjort) return { maybe_landed: true, note: 'A ' + (r.dialogType ? r.dialogType + ' ' : '') + 'dialog opened from the click, and whether it is still on screen cannot be told: the answer sent for it was never confirmed, or the debugger came off the tab. If the page is still frozen, these tools cannot reach that dialog - ask the user (browser_ask_user) to answer it in Chrome. Do not arm browser_handle_dialog blindly: on a tab with no dialog it arms the NEXT one.' };
   if (r.unverified && r.dialog && r.dialogUkendt) return { maybe_landed: true, note: 'A dialog is holding the page, but which one could not be read, so it cannot be answered safely: calling browser_handle_dialog now would arm it for the NEXT dialog instead of answering this one. Ask the user (browser_ask_user) to answer it in Chrome, then check the state before clicking again.' };
   if (r.unverified && r.dialog) return { maybe_landed: true, note: 'A dialog opened during the click, and the page could not be read while it was open, so whether the target got the click cannot be told. Answer the dialog with browser_handle_dialog, then check the state before clicking again.' };
+  if (r.unverified && r.selvNavigation) return { maybe_landed: true, note: 'The mouse button was sent, and the page then refreshed itself. ' +
+    'The new document does not show whether the target got the click. Check the page before clicking again.' };
   if (r.unverified) return { maybe_landed: true, note: r.nytDokument ? NYT_DOKUMENT_NOTE : UVERIFICERET_NOTE };
   if (r.iRamme) return { maybe_landed: true, note: IRAMME_NOTE };
   if (r.udskiftetMaal) return { maybe_landed: true, note: 'The page replaced the target while the mouse was on it (for instance on the press), so whether the new element got the click cannot be told. Check the state before clicking again.' };
@@ -3821,7 +3823,7 @@ async function tolkForsvundenVagt(tabId, svar, urlFoer, dokFoer, navFoer) {
   if (!fane) return { landed: false, fallbackFired: false, detached: true, navigated: true };
   const landet = { landed: true, fallbackFired: false, detached: true, navigated: true, url: fane.url };
   const grunde = navSiden(tabId, navFoer).filter((n) => n.grund && n.frameId === dokFoer?.id).map((n) => n.grund);
-  if (grunde.length && grunde.every((g) => /^(metaTagRefresh|httpHeaderRefresh)$/.test(g))) return svar;   // the page refreshed itself
+  if (grunde.length && grunde.every((g) => /^(metaTagRefresh|httpHeaderRefresh)$/.test(g))) return { ...svar, selvNavigation: true };   // the page refreshed itself
   if (urlFoer && fane.url && fane.url !== urlFoer) return { ...landet, note: 'The page moved to a new address after the click was sent.' };
   const nu = dokFoer?.loaderId ? await hovedRamme(tabId) : null;
   if (!nu?.loaderId || nu.loaderId === dokFoer.loaderId) return svar;
@@ -3831,7 +3833,7 @@ async function tolkForsvundenVagt(tabId, svar, urlFoer, dokFoer, navFoer) {
   return { ...svar, nytDokument: true };
 }
 
-async function debuggerClick(tabId, x, y, bundet = false) {
+async function debuggerClick(tabId, x, y, bundet = false, trykForsvundetOk = false) {
   await debuggerAttach(tabId);
   // Er museknappen sendt ned, kan klikket vaere landet - saa maa en fejl bagefter ikke fore til et klik til.
   let trykSendt = false;
@@ -3880,6 +3882,11 @@ async function debuggerClick(tabId, x, y, bundet = false) {
           el = inner; host = inner;
         }
         window.__bmcpClickTarget = el || null;
+        if (${trykForsvundetOk} && window.__bmcpVagt) {
+          const v = window.__bmcpVagt;
+          v.forfaedre = [];
+          for (let n = v.maal.parentNode || v.maal.host; n; n = n.assignedSlot || n.parentNode || n.host) v.forfaedre.push(n);
+        }
         // FIX-13: watch whether the trusted click (step 2) actually lands on the target,
         // so step 3's framework-fallback does NOT double-fire on elements that stay
         // connected (toggles, checkboxes, add-to-cart, form fields).
@@ -3979,9 +3986,17 @@ async function debuggerClick(tabId, x, y, bundet = false) {
         };
         // R69: uden en armeret vagt vides det ikke, om trykket naaede maalet - null, ikke false (ellers sagde select_option «did not reach it»).
         const trykNaaet = vagt ? (((vagt.naaet && vagt.naaet.pointerdown) || 0) + ((vagt.naaet && vagt.naaet.mousedown) || 0)) > 0 : null;
-        if (vagt && vagt.blokeret) { ryd(); return { landed: false, fallbackFired: false, blokeret: vagt.blokeret, delvis: !!vagt.delvis, trykNaaet }; }
         let p = vagt ? document.elementFromPoint(${x}, ${y}) : null;
         for (let i = 0; i < 20 && p && p.shadowRoot; i++) { const n = p.shadowRoot.elementFromPoint(${x}, ${y}); if (!n || n === p) break; p = n; }
+        // 10.4: a selector click can select on the press and remove/hide its own target.
+        // The point must expose an original ancestor, not a replacement or another control.
+        if (${trykForsvundetOk} && vagt && trykNaaet && vagt.forfaedre?.includes(p) && (!vagt.maal.isConnected ||
+          vagt.maal.getClientRects().length === 0 || getComputedStyle(vagt.maal).visibility === 'hidden')) {
+          ryd();
+          return { landed: true, fallbackFired: false, target_disappeared: true,
+            note: 'The press reached the target, then the page removed or hid it. No second click was sent.' };
+        }
+        if (vagt && vagt.blokeret) { ryd(); return { landed: false, fallbackFired: false, blokeret: vagt.blokeret, delvis: !!vagt.delvis, trykNaaet }; }
         const rammeIPunkt = !!p && /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(p.tagName || '');
         // R68 (Astra, maalt i model): el er det, der laa i punktet ved gemningen - en fremmed iframe, der kom frem foer den,
         // blev regnet for maalets egen. Sammenlign med det fundne maal (vagtens).
@@ -6235,6 +6250,18 @@ function daekketSvar(selector, el, method) {
     '(browser_dismiss_overlays knows some common banners). If that element is the one you mean - the field under a label or a ' +
     'placeholder, the card around a text, or a styled box over a hidden input - click it directly with its own selector.';
   return svar;
+}
+
+// 10.4: only a missing-tab error proves closure; another failed lookup does not.
+// Keep the press marker: a tab closing after input is not proof that nothing happened.
+async function lukketKlikSvar(tabId, sendt) {
+  const lukket = await chrome.tabs.get(tabId).then(() => false,
+    (e) => /No tab with (?:given )?id/i.test(e?.message || ''));
+  if (!lukket) return null;
+  return { ok: false, error: 'tab-closed', tab_id: tabId, landed: sendt ? null : false, maybe_landed: !!sendt,
+    note: 'The tab was closed. ' + (sendt
+      ? 'The mouse press was sent and may have landed. It is not repeated. Check the state before clicking again.'
+      : 'The mouse press was not sent.') };
 }
 
 // R64: daekningen kom frem efter opslaget. Opdagede vagten det foer afsendelsen, blev intet sendt; ellers stoppede den
@@ -12224,7 +12251,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           if (el.covered) return daekketSvar(params.selector, el);
         }
         // Primary path: debugger mouse events (isTrusted=true, works on React/Angular SPAs)
-        const clickResult = await debuggerClick(tab.id, el.x, el.y, true);
+        const clickResult = await debuggerClick(tab.id, el.x, el.y, true, true);
         if (clickResult && clickResult.blokeret) return vagtSvar(params.selector, el, clickResult);
         if (clickResult && clickResult.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: clickResult.fremmedRamme, iFremmedRamme: true, trykNaaet: clickResult.trykNaaet });
         if (clickResult && clickResult.vaek) return vaekSvar(params.selector, el);
@@ -12248,6 +12275,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           ...(uvisVurdering(clickResult) || {}),
         };
       } catch (e) {
+        const lukket = await lukketKlikSvar(tab.id, !!e?.trykSendt);
+        if (lukket) return lukket;
         // Fallback: synthetic click via chrome.scripting for anti-automation sites
         // (Apple ASC etc.) OR user-blocked-debugger scenarios.
         //
@@ -13193,10 +13222,12 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // MAALT 10/9: debuggerClick maaler om klikket landede, men svaret blev smidt vaek og
       // `ok: true` stod hardkodet — samme fejl som `click` havde (issue #19). Samme regel her.
       let klik;
-      await omridsVis(kald, tab.id, port, { punkt: { x: params.x, y: params.y }, tilslut: true });   // #106: elementet under punktet
       try {
+        await omridsVis(kald, tab.id, port, { punkt: { x: params.x, y: params.y }, tilslut: true });   // #106: elementet under punktet
         klik = await debuggerClick(tab.id, params.x, params.y);
       } catch (e) {
+        const lukket = await lukketKlikSvar(tab.id, !!e?.trykSendt);
+        if (lukket) return { ...lukket, clicked_at: { x: params.x, y: params.y } };
         // Samme regel som click (Astra, tredje runde): er museknappen sendt, kan klikket vaere landet -
         // og en kastet fejl mister markeringen over forbindelsen.
         if (e?.trykSendt) {
@@ -13208,6 +13239,11 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         }
         throw e;
       }
+      if (klik?.intetMaal) return {
+        ...klik, ok: false, error: 'no-target-at-point', clicked_at: { x: params.x, y: params.y },
+        note: 'No element was found at these coordinates; the point may be outside the visible viewport. ' +
+          'Use CSS pixels relative to the viewport, and check the page with browser_screenshot before choosing a new point.',
+      };
       return {
         clicked_at: { x: params.x, y: params.y },
         ...(klik || {}),
