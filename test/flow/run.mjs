@@ -529,7 +529,7 @@ try {
   if (!PLANTET_M1_FJERNET) await m1();
   await proev('browser_screenshot', 'tager et billede af fanen', async () => {
     const r = await rpc('tools/call', { name: 'browser_screenshot', arguments: {} });
-    skalVaere(r.result.content.some(c => c.type === 'image'), 'intet billede i svaret');
+    skalVaere(r.result.content.some(c => c.type === 'image'), `intet billede i svaret: ${JSON.stringify(r.result.content).slice(0, 400)}`);
   });
   await proev('browser_extract_list', 'laeser alle 60 raekker i en scroll-boks', async () => {
     const r = await kald('browser_extract_list', { selector: '.raekke' }, 120000);
