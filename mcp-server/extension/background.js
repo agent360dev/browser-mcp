@@ -3544,7 +3544,7 @@ async function typeCharsAttached(tabId, text) {
 // goer teksten til et tag og tommer feltet. Uden beviset raadede svaret agenten til at proeve igen - og saa kom tagget to gange.
 async function skrivTegnMedBevis(tabId, text) {
   const forventet = [...String(text)].find((c) => c >= ' ');
-  const bevis = forventet ? await armerTastBevis(tabId, forventet).catch(() => null) : null;
+  const bevis = forventet ? await armerTastBevis(tabId, forventet).catch((e) => { if (e?.boks) throw e; return null; }) : null;
   const linjeskift = await typeCharsAttached(tabId, text);
   const levering = bevis ? await laesTastBevis(tabId, bevis, { enhverTast: true }) : { landed: null };
   return { ...levering, linjeskift };
@@ -4397,45 +4397,88 @@ function redigerbarTekst(rod) {
 // Can the target take typed text? With a selector it looks at that element, without one at the focused element (also inside
 // shadow roots). null = cannot tell (a frame, a canvas, a custom element that may hide a closed shadow root): type as before.
 // point: the text branch's click. A field that had focus before the click and is not what was clicked is someone else's.
+const FYLD_DYBT_FOKUS = `const dybtFokus = (rod) => {
+    let a = rod.activeElement;
+    for (;;) {
+      let indre = a && a.shadowRoot && a.shadowRoot.activeElement;
+      if (!indre && a && /^(iframe|frame)$/i.test(a.localName || a.tagName || '')) {
+        try { indre = a.contentDocument && a.contentDocument.activeElement; } catch {}
+      }
+      if (!indre || indre === a) return a;
+      a = indre;
+    }
+  };`;
 const ER_TEKSTFELT = `const erFelt = (e) => { const n = String(e.localName || e.tagName || '').toLowerCase(); return !!e.isContentEditable || n === 'textarea' ||
       (n === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden'].includes(String(e.type || 'text').toLowerCase())); };`;
+// Can e be brought into view by scrolling (the page, or any scroll box around it)? Only what no scrolling reaches is hidden (left:-9999px), not a field
+// further down. Coordinates count from where each box starts to scroll: right to left, reversed flex boxes and vertical text run the other way.
+// overflow:hidden counts as reachable, since focus() scrolls it. A fixed field does not follow any scrolling: it must be on the screen.
+function kanRullesTil(e) {
+  const bagud = (s) => {
+    const flex = /flex/.test(s.display) ? s.flexDirection : '', lodret = /^(vertical|sideways)/.test(s.writingMode);
+    return { x: lodret ? !/-lr$/.test(s.writingMode) : (s.direction === 'rtl') !== (flex === 'row-reverse'), y: !lodret && flex === 'column-reverse' };
+  };
+  const naas = (fra, til, laengde, omvendt) => (omvendt ? fra < laengde : til > 0);
+  const over = (x) => x.assignedSlot || x.parentElement || (x.getRootNode && x.getRootNode().host) || null;
+  const rod = document.documentElement, krop = document.body;
+  let r = e.getClientRects()[0], pos = getComputedStyle(e).position, holder = e.offsetParent;
+  for (let p = over(e); p && p !== rod && !(pos === 'fixed' && !holder); p = over(p)) {
+    const s = getComputedStyle(p);
+    // An absolute field is not moved by a scroll box that is not its containing block.
+    if ((pos === 'fixed' || (pos === 'absolute' && s.position === 'static')) && (p !== holder || p === krop)) continue;
+    const b = p.getClientRects()[0], flow = s.overflowX + ' ' + s.overflowY;
+    // The body's overflow belongs to the page itself, unless <html> has its own.
+    if (b && !(p === krop && getComputedStyle(rod).overflowX === 'visible')) {
+      if (/auto|scroll|hidden/.test(flow)) {
+        const n = bagud(s), x = p.scrollLeft - b.left - p.clientLeft, y = p.scrollTop - b.top - p.clientTop;
+        if (!naas(r.left + x, r.right + x, p.clientWidth, n.x) || !naas(r.top + y, r.bottom + y, p.clientHeight, n.y)) return false;
+        r = b;
+      } else if ((s.overflowX === 'clip' && (r.right <= b.left || r.left >= b.right)) || (s.overflowY === 'clip' && (r.bottom <= b.top || r.top >= b.bottom))) return false;
+    }
+    pos = s.position; holder = p.offsetParent;
+  }
+  if (pos === 'fixed' && !holder) return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  const n = bagud(getComputedStyle(krop || rod)), x = window.scrollX || 0, y = window.scrollY || 0;
+  return naas(r.left + x, r.right + x, rod && rod.clientWidth, n.x) && naas(r.top + y, r.bottom + y, rod && rod.clientHeight, false);
+}
 // Before fill clicks at a point: what has focus now, and the text field the click is for (the one at the point, or the one its label belongs to).
 // A label can belong to a field nobody sees, where an editor stands in its place: then the page decides where the focus goes, and that is no «moved on».
 const fyldFoerKlik = (p) => `(() => { /* bmcpFoerKlik */ ${ER_TEKSTFELT}
-    let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    ${kanRullesTil.toString()}
+    ${FYLD_DYBT_FOKUS} let a = dybtFokus(document);
     window.__bmcpFoer = a; window.__bmcpSkrivMaal = null; window.__bmcpOensket = null;
     let t = document.elementFromPoint(${Number(p.x)}, ${Number(p.y)});
     while (t && t.shadowRoot) { const i = t.shadowRoot.elementFromPoint(${Number(p.x)}, ${Number(p.y)}); if (!i || i === t) break; t = i; }
     const l = t && t.closest && t.closest('label'), f = (l && l.control) || t;
     const r = f && erFelt(f) ? f.getClientRects()[0] : null;
-    if (r && r.width > 1 && r.height > 1) window.__bmcpOensket = f;
+    if (r && r.width > 1 && r.height > 1 && getComputedStyle(f).visibility !== 'hidden' &&
+        getComputedStyle(f).visibility !== 'collapse' && kanRullesTil(f)) window.__bmcpOensket = f;
   })()`;
 function feltArtUdtryk(selector, point) {
   return `(() => { /* bmcpFeltArt */ ${ER_TEKSTFELT}
     const sel = ${JSON.stringify(selector || null)};
     const punkt = ${JSON.stringify(point || null)};
     let a = sel ? document.querySelector(sel) : document.activeElement;
-    while (!sel && a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    ${FYLD_DYBT_FOKUS} if (!sel) a = dybtFokus(document);
     if (!a) return null;
     if (punkt) window.__bmcpSkrivMaal = a;
     const n = String(a.localName || a.tagName || '').toLowerCase();
     const type = n === 'input' ? String(a.type || 'text').toLowerCase() : null;
     // Clicked o, and the page sent the focus on to a: another field, or a dialog, a frame or a list that would take the keys.
-    const o = punkt ? window.__bmcpOensket : null, videre = !!(o && o.isConnected && o !== a && !o.contains(a) && !a.contains(o));
-    if (erFelt(a)) {
-      if (punkt && window.__bmcpFoer === a) {
-        let t = document.elementFromPoint(punkt.x, punkt.y);
-        while (t && t.shadowRoot && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) !== t) t = t.shadowRoot.elementFromPoint(punkt.x, punkt.y);
-        if (t && t !== a && !a.contains(t) && !t.contains(a) && !(t.closest && t.closest('label') && t.closest('label').control === a)) {
-          return { writable: false, what: 'not what got focus: another field kept it' };
-        }
+    const o = punkt ? window.__bmcpOensket : null, videre = !!(o && o.isConnected && o !== a && !o.contains(a) && !((a.isContentEditable || a === document.body || a === document.documentElement) && a.contains(o)));
+    if (punkt && window.__bmcpFoer === a && n !== 'body' && n !== 'html') {
+      let t = document.elementFromPoint(punkt.x, punkt.y);
+      while (t && t.shadowRoot && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) !== t) t = t.shadowRoot.elementFromPoint(punkt.x, punkt.y);
+      if (t && t !== a && !a.contains(t) && !t.contains(a) && !(t.closest && t.closest('label') && t.closest('label').control === a)) {
+        return { writable: false, what: 'not what got focus: another field kept it' };
       }
-      return videre ? { flyttet: true } : { writable: true, type };
     }
+    if (erFelt(a)) return videre ? { flyttet: true } : { writable: true, type };
     if (videre) return { flyttet: true };
     if (n === 'input') return { writable: false, what: '<input type="' + type + '">' };
     if (n === 'select' || n === 'button') return { writable: false, what: 'a <' + n + '>' };
     // With a selector anything else may be a wrapper that hands focus on: judged after focusing.
+    if (sel && a.shadowRoot) return { shadowHost: true };
     if (sel || ['iframe', 'frame', 'canvas', 'object', 'embed'].includes(n) || n.includes('-')) return null;
     if (n === 'body' || n === 'html') return { writable: false, what: 'not a field (nothing took focus)' };
     // Anything else that took focus may listen for keys itself (a spreadsheet cell): type, and answer that it is unproven.
@@ -4476,7 +4519,7 @@ function fokusFlyttetSvar(trin) {
 
 // The focused element (a), the field fill clicked (m), and whether the page has moved focus from one to the other. m has a name of its own:
 // window.__bmcpMaal belongs to the click guard (armerMaalVagt), which refuses to click when it is empty.
-const FYLD_FOKUS = `let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+const FYLD_FOKUS = `${FYLD_DYBT_FOKUS} let a = dybtFokus(document);
       const m = window.__bmcpSkrivMaal, flyttet = !!(m && m.isConnected && a !== m);`;
 // Empties the focused field, so that fill replaces in the text-selector branch too. false = the page moved focus to another field, which is left alone.
 // A dialog that the page opens meanwhile holds every answer back: it is thrown at once (`boks`), and nothing more is sent.
@@ -4491,7 +4534,7 @@ async function rydFokusFelt(tabId) {
     const slags = await laes(`(() => { /* bmcpRyd */ ${FYLD_FOKUS}
       if (flyttet || !a) return null;
       if (a.contentEditable === 'true' || a.contentEditable === 'plaintext-only') {
-        document.execCommand('selectAll', false, null); document.execCommand('delete', false, null); return null;
+        a.ownerDocument.execCommand('selectAll', false, null); a.ownerDocument.execCommand('delete', false, null); return null;
       }
       return 'value' in a && a.value !== '' && !a.readOnly && !a.disabled ? 'filled' : null;
     })()`);
@@ -4512,7 +4555,7 @@ async function rydFokusFelt(tabId) {
 
 // fill with a CSS selector: true = the page has moved focus from that field (m) to another element, which would take the keys and lose its own
 // text. m itself, something inside it (a web component, a label's own field) and what surrounds it (body, an editor around a paragraph) are not «another».
-const FOKUS_ANDETSTEDS = `const a = document.activeElement, andet = !!(m && a && a !== m && !(m.contains && m.contains(a)) && !(a.contains && a.contains(m)));`;
+const FOKUS_ANDETSTEDS = `const a = document.activeElement, andet = !!(m && a && a !== m && !(m.contains && m.contains(a)) && !((a.isContentEditable || a === document.body || a === document.documentElement) && a.contains && a.contains(m)));`;
 const fokusAndetsteds = (tabId, selector) => evalAttached(tabId, `(() => { /* bmcpFokusAndetsteds */
     const m = document.querySelector(${JSON.stringify(selector)}); ${FOKUS_ANDETSTEDS} return andet; })()`).then((x) => x === true, () => false);
 
@@ -4548,12 +4591,13 @@ function fyldDialogSvar(tabId, boks, sendt) {
   return { ok: false, method: 'debugger', error: 'dialog-open', sent: sendt, ...(sendt ? { maybe_landed: true } : {}), tab_id: tabId, ...dialogFelter(boks),
     note: (sendt ? 'The page opened a dialog while the field was being filled, so it is not known whether the text landed. '
       : 'The page opened a dialog as soon as the field got focus, so no text was typed. ') + DIALOG_AABEN_RAAD +
-      (sendt ? ' Then read the field before you fill it again.' : ' Then fill the field again.') };
+      (sendt ? ' Then read the field before you fill it again.' : ' Do not repeat fill automatically: focusing this field can reopen the dialog. Check the page after answering it; if it opens again, ask the user to complete that step on the page.') };
 }
 
 async function debuggerFill(tabId, selector, value) {
   // Check if element is contenteditable (rich text editors: LinkedIn, Slack)
-  const afslag = skrivAfslag(await debuggerEval(tabId, feltArtUdtryk(selector)).catch(() => null), value);
+  const art = await debuggerEval(tabId, feltArtUdtryk(selector)).catch(() => null);
+  const afslag = skrivAfslag(art, value);
   if (afslag) return { value: null, afslag };
   const isContentEditable = await debuggerEval(tabId, `
     (function() {
@@ -4566,21 +4610,23 @@ async function debuggerFill(tabId, selector, value) {
     // Rich text editors (Quill, ProseMirror, Slate, Draft.js) maintain internal
     // state. Key events get ignored. execCommand('insertText') fires proper
     // InputEvent that these editors handle correctly.
-    const skrivning = debuggerEval(tabId, `
-      (function() {
+    // Separate commands: an alert may suspend a script until AFTER this call has answered.
+    // Never leave insertion queued behind a focus or delete handler's dialog.
+    for (const [trin, kode] of [
+      ['start', 'el.focus();'],
+      ['toemning', "document.execCommand('selectAll', false, null); document.execCommand('delete', false, null);"],
+      ['skrivning', `document.execCommand('insertText', false, ${JSON.stringify(value)});`],
+    ]) {
+      const skrivning = debuggerEval(tabId, `(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
-        el.focus();
+        ${trin === 'start' ? kode : ''}
         { const m = el; ${FOKUS_ANDETSTEDS} if (andet) return 'moved'; }
-        // Select all existing content and delete it
-        document.execCommand('selectAll', false, null);
-        document.execCommand('delete', false, null);
-        // Insert new text — fires InputEvent with inputType='insertText'
-        document.execCommand('insertText', false, ${JSON.stringify(value)});
-      })()
-    `);
-    const boks = await ellerDialog(tabId, skrivning);
-    if (boks) return { value: null, dialog: boks, sendt: true };   // the script goes on when the dialog is answered
-    if (await skrivning === 'moved') return { value: null, fokusFlyttet: 'start' };
+        ${trin === 'start' ? '' : kode}
+      })()`);
+      const boks = await ellerDialog(tabId, skrivning);
+      if (boks) return { value: null, dialog: boks, sendt: trin !== 'start' };
+      if (await skrivning === 'moved') return { value: null, fokusFlyttet: trin };
+    }
     // Samme form som den anden returvej, ellers faar kalderen to forskellige slags svar.
     // rammeHoerte er null her med vilje: en contenteditable (LinkedIn, Slack) har ingen
     // _valueTracker, saa teksten i elementet ER hele sandheden.
@@ -4600,7 +4646,9 @@ async function debuggerFill(tabId, selector, value) {
   if (await fieldBlocked(tabId, selector) === 'disabled') return { value: null, blocked: 'disabled' };
 
   // Standard input/textarea — focus, clear, fill
-  const fokusBoks = await ellerDialog(tabId, debuggerFocus(tabId, selector));
+  const fokusBoks = await ellerDialog(tabId, art?.shadowHost
+    ? debuggerEval(tabId, `document.querySelector(${JSON.stringify(selector)}).focus()`)
+    : debuggerFocus(tabId, selector));
   if (fokusBoks) return { value: null, dialog: fokusBoks };
   await debuggerAttach(tabId);
   try {
@@ -4609,7 +4657,10 @@ async function debuggerFill(tabId, selector, value) {
     if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'start' };
     const efterFokus = skrivAfslag(await evalAttached(tabId, feltArtUdtryk(null)).catch(() => null), value);
     if (efterFokus) return { value: null, afslag: efterFokus };
-    await clearFieldIfFilledAttached(tabId);
+    if (art?.shadowHost) {
+      await evalAttached(tabId, `(() => { ${FYLD_DYBT_FOKUS} window.__bmcpSkrivMaal = dybtFokus(document); })()`);
+      if (!await rydFokusFelt(tabId)) return { value: null, fokusFlyttet: 'toemning' };
+    } else await clearFieldIfFilledAttached(tabId);
     if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'toemning' };
 
     // ── Blev feltet FAKTISK tomt? (MAALT 8/9) ────────────────────────────────
@@ -4624,14 +4675,14 @@ async function debuggerFill(tabId, selector, value) {
     // tastetrykkene ikke slog igennem. Vi gaetter ikke paa hvorfor — vi tjekker.
     const restVaerdi = await evalAttached(tabId, `
       (function() {
-        const el = document.activeElement;
+        ${FYLD_DYBT_FOKUS} const el = dybtFokus(document);
         return el && 'value' in el ? el.value : '';
       })()
     `);
     if (restVaerdi) {
       await evalAttached(tabId, `
         (function() {
-          const el = document.activeElement;
+          ${FYLD_DYBT_FOKUS} const el = dybtFokus(document);
           // R50: et readonly- eller disabled-felt ryddes ikke med setteren - 875b160 slettede saadan en vaerdi.
           if (!el || !('value' in el) || el.readOnly || el.disabled || (el.matches && el.matches(':disabled'))) return false;
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -4684,7 +4735,8 @@ async function debuggerFill(tabId, selector, value) {
     // og vaerdien er ude af trit.
     let laesning = await evalAttached(tabId, `
       (function() {
-        const el = document.querySelector(${JSON.stringify(selector)});
+        let el = document.querySelector(${JSON.stringify(selector)});
+        while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
         if (!el) return null;
         const v = ('value' in el) ? el.value : el.textContent;
         let ramme = null;
@@ -4704,7 +4756,9 @@ async function debuggerFill(tabId, selector, value) {
     }
     if (!landed) {
       if (await fokusAndetsteds(tabId, selector)) return { value: landed, fokusFlyttet: 'skrivning' };
-      await clearFieldIfFilledAttached(tabId);
+      if (art?.shadowHost) {
+        if (!await rydFokusFelt(tabId)) return { value: null, fokusFlyttet: 'toemning' };
+      } else await clearFieldIfFilledAttached(tabId);
       const skrevet = await skrivTegnMedBevis(tabId, value);
       tasterLanded = skrevet.landed;
       // MAALT i Chrome (R130): hurtigvejens tal blev lagt til ("4 mellemrum" for 2 linjeskift); feltet holder nu kun
@@ -4717,7 +4771,8 @@ async function debuggerFill(tabId, selector, value) {
       // Leveres tasterne heller ikke, kastes intet, og kalderen fik ok:true paa et tomt felt.
       laesning = await evalAttached(tabId, `
         (function() {
-          const el = document.querySelector(${JSON.stringify(selector)});
+          let el = document.querySelector(${JSON.stringify(selector)});
+          while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
           if (!el) return null;
           const v = ('value' in el) ? el.value : el.textContent;
           let ramme = null;
@@ -5166,7 +5221,9 @@ async function armerTastBevis(tabId, forventet) {
   // Lytteren sidder paa window i capture for hele fanen, saa skriver brugeren selv mens
   // agenten trykker, overskrives `sidst` og en tast der LANDEDE meldes som ikke-leveret.
   // Nu saettes et flag naar den ventede tast ses, og det kan ikke overskrives igen.
-  const armet = await indsproejt({
+  const foer = staaendeBoks(tabId);
+  if (foer) throw Object.assign(new Error('The page opened a dialog before typing'), { boks: foer });
+  const armering = indsproejt({
     target: { tabId, allFrames: true },   // fokus kan staa i en iframe
     injectImmediately: true,
     func: (nyId, vent) => {
@@ -5178,7 +5235,10 @@ async function armerTastBevis(tabId, forventet) {
       window.addEventListener('keydown', p.fn, true);
     },
     args: [id, forventet],
-  });
+  }, () => !staaendeBoks(tabId));
+  const boks = await ellerDialog(tabId, armering);
+  if (boks) throw Object.assign(new Error('The page opened a dialog before typing'), { boks });
+  const armet = await armering;
   return { id, rammer: armet.length };
 }
 
@@ -12338,7 +12398,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
                         efterFyld?.rammeHoerte, efterFyld?.tasterLanded, efterFyld?.linjeskift), params.value, efterFyld?.linjeskift);
       } catch (e) {
         // A page behind a dialog answers nothing: the fallback below would wait for it until the server gave up (measured 25/12: 25-30 s).
-        const midt = staaendeBoks(tab.id);
+        const midt = (e && e.boks) || staaendeBoks(tab.id);
         if (midt) return fyldDialogSvar(tab.id, midt, true);
         // MAALT 10/9 af Astra: debugger-vejen timede ud, og reserveloesningen skrev saa hele
         // vaerdien med den native setter. Men Promise.race afbryder ikke — tastetrykkene fra

@@ -11,7 +11,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+
+// The harness runs extension/ only: a fix in one copy must not pass here.
+test('both copies of background.js are byte-identical', () => {
+  const laes = (sti) => readFileSync(new URL('../' + sti, import.meta.url));
+  assert.ok(laes('extension/background.js').equals(laes('mcp-server/extension/background.js')), 'extension/ and mcp-server/extension/ differ');
+});
 
 const fane = { id: 1, url: 'https://x.example', windowId: 1, active: true };
 
@@ -290,12 +297,12 @@ function toFelter({ flytVed = null, a = 'gammel', b = 'ANDEN', klikFokus = 'a', 
   const lav = (navn) => {
     const f = Object.create(Input.prototype, { value: { get: () => s[navn], set: (v) => { s[navn] = String(v); } } });
     return Object.assign(f, { navn, localName: 'input', tagName: 'INPUT', type: 'text', isConnected: true, matches: () => false, contains: (x) => x === f, closest: () => null,
-      getClientRects: () => (skjult && navn === 'a' ? [] : [{ width: 120, height: 20 }]),
+      getClientRects: () => (skjult && navn === 'a' ? [] : [{ width: 120, height: 20, left: 0, top: 0, right: 120, bottom: 20 }]),
       getAttribute: () => null, dispatchEvent: () => { if (flytVed === 'haendelse') document.activeElement = felter.b; return true; } });
   };
   const felter = { a: lav('a'), b: lav('b') };
   if (redigerbar) felter.a = { navn: 'a', localName: 'div', tagName: 'DIV', isConnected: true, isContentEditable: true, contentEditable: 'true', nodeType: 1, get childNodes() { return [{ nodeType: 3, data: s.a, parentNode: felter.a }]; },
-    contains: (x) => x === felter.a, closest: () => null, getClientRects: () => [{ width: 300, height: 90 }] };
+    contains: (x) => x === felter.a, closest: () => null, getClientRects: () => [{ width: 300, height: 90, left: 0, top: 0, right: 300, bottom: 90 }] };
   const body = { localName: 'body', tagName: 'BODY' };
   if (/^(div|ul|iframe|button|my-dialog)$/.test(klikFokus)) { s[klikFokus] = ''; felter[klikFokus] = { navn: klikFokus, localName: klikFokus, tagName: klikFokus.toUpperCase(), isConnected: true, contains: (x) => x === felter[klikFokus], closest: () => null }; }
   const label = { localName: 'label', tagName: 'LABEL', isConnected: true, control: felter.a, contains: (x) => x === label, closest: (q) => (q === 'label' ? label : null) };
@@ -309,6 +316,7 @@ function toFelter({ flytVed = null, a = 'gammel', b = 'ANDEN', klikFokus = 'a', 
     if (k === 'insertText') s[n] += t;
     return true;
   } };
+  for (const felt of Object.values(felter)) felt.ownerDocument = document;
   const window = {};
   const aabnBoks = (message) => { s.boks = true; u.fyr('debugger.onEvent', { tabId: 1 }, 'Page.javascriptDialogOpening', { type: 'alert', message }); };
   const skriv = (t) => {
@@ -356,7 +364,7 @@ function toFelter({ flytVed = null, a = 'gammel', b = 'ANDEN', klikFokus = 'a', 
       if (x.includes('window.__bmcpVagt = v')) return { result: { value: { armet: true } } };
       if (x.includes('getBoundingClientRect')) return { result: { value: { x: 10, y: 10, tag: 'INPUT', found: true } } };
       if (!x.includes('activeElement') && !x.includes('document.querySelector(')) return { result: { value: null } };
-      const value = vm.runInNewContext(x, { document, window, HTMLInputElement: Input, HTMLTextAreaElement: Input, Event: class {}, getComputedStyle: () => ({ display: 'block' }) });
+      const value = vm.runInNewContext(x, { document, window, innerWidth: 1024, innerHeight: 768, HTMLInputElement: Input, HTMLTextAreaElement: Input, Event: class {}, getComputedStyle: () => ({ display: 'block' }) });
       return s.boks ? new Promise(() => {}) : { result: { value } };   // a script that opened a dialog waits for it
     },
   } });
