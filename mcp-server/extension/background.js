@@ -7088,7 +7088,7 @@ async function omridsSkjul(kald) {
 // service worker videre, og dens getManifest() svarer med de NYE filers version (maalt 24/12-2026, 1.35.0 -> 1.35.1). Broen spoerger efter
 // den ved opstart og genindlaeser udvidelsen, hvis den er en anden (genindlaesGammelBaggrund i offscreen.js). Skal foelge manifestets
 // version (test/release-coherence.test.mjs).
-const BAGGRUND_KODE = '1.37.0';
+const BAGGRUND_KODE = '1.38.0';
 
 // 1.35 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
 // udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script

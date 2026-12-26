@@ -32,7 +32,7 @@ export function parse(argv) {
     throw stop('brug koer.mjs frisk|reload|cli --plan eller --live-vindue GODKENDT-ID / --ci-run RUN-FORSØG med kandidatinput', 2);
   }
   if (values.plan) return { scenario, plan: true };
-  values.version ??= '1.37.0';
+  values.version ??= '1.38.0';
   const needsBase = scenario !== 'frisk';
   const paths = ['repo', 'zip', 'node-modules', ...(needsBase ? ['base-node-modules'] : [])];
   if (!/^1\.(?:3[6-9]|[4-9][0-9]|[1-9][0-9]{2,})\.(?:0|[1-9][0-9]*)$/.test(values.version) ||

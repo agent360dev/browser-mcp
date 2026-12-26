@@ -10,7 +10,7 @@
       "name": "browser-mcp",
       "source": "./plugin",
       "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "homepage": "https://browsermcp.dev",
       "repository": "https://github.com/agent360dev/browser-mcp",
       "license": "MIT",

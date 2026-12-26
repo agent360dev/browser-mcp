@@ -1,6 +1,6 @@
 {
   "name": "@agent360/browser-mcp",
-  "version": "1.37.0",
+  "version": "1.38.0",
   "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
   "mcpName": "io.github.agent360dev/browser-mcp",
   "type": "module",
