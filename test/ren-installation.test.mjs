@@ -51,7 +51,7 @@ test('runs on the three systems, each as its own job, and one failing system doe
   assert.ok(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= 30, 'a hanging job must not keep a runner for the default six hours');
 });
 
-test('runs by hand, on a push to main that touches what it tests, and once a week', needsRuby, () => {
+test('runs by hand, on a pull request and on a push to main that touches what it tests, and once a week', needsRuby, () => {
   const wf = parseWorkflow();
   const on = wf.on || wf.true;   // YAML 1.1 parsers read the unquoted GitHub key "on" as true
   assert.ok('workflow_dispatch' in on);
@@ -61,7 +61,7 @@ test('runs by hand, on a push to main that touches what it tests, and once a wee
   }
   assert.equal(on.schedule.length, 1);
   assert.match(on.schedule[0].cron, /^\d{1,2} \d{1,2} \* \* [0-6]$/, 'the schedule must be weekly: one fixed weekday');
-  assert.equal(on.pull_request, undefined, 'this job is not a gate on pull requests');
+  assert.deepEqual(on.pull_request, { paths: on.push.paths }, 'a pull request that touches what it tests starts the job too');
   assert.equal(on.pull_request_target, undefined);
 });
 
