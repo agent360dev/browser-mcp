@@ -6,7 +6,7 @@
 
 ---
 
-**Short answer:** Browser MCP does one thing - it gives an AI agent your real, already-logged-in Chrome. If your job does not need *your* browser, you are probably better served elsewhere: **CI/CD and headless scale → Playwright MCP**, **performance tracing → Chrome DevTools MCP**, **Python agent stacks → Browser Use**. And if the goal is evading bot detection on sites that prohibit automation, no - that is explicitly out of scope for this project.
+**Short answer:** Browser MCP does one thing - it gives an AI agent your real, already-logged-in Chrome. If your job does not need *your* browser, you are probably better served elsewhere: **CI/CD and headless scale → Playwright MCP**, **performance tracing → Chrome DevTools MCP**, **a Python agent library with its maker's cloud browser by default → Browser Use**. And if the goal is evading bot detection on sites that prohibit automation, no - that is explicitly out of scope for this project.
 
 ## Don't use it for CI/CD or scheduled server jobs
 
@@ -26,7 +26,7 @@ sections below are the rest of that list.
 
 ## Don't use it for parallel scraping fleets
 
-One user, one Chrome. Browser MCP supports multiple tabs and sessions inside that Chrome, but it will never fan out to 50 isolated instances. High-volume scraping wants isolated managed browsers (Playwright MCP, or Browser Use's cloud offering if you are in Python).
+One user, one Chrome. Browser MCP supports multiple tabs and sessions inside that Chrome, but it will never fan out to 50 isolated instances. High-volume scraping wants isolated managed browsers (Playwright MCP, or Browser Use's cloud browsers).
 
 ## Don't use it when a clean profile is the point
 
@@ -56,4 +56,4 @@ Not meaningfully. It needs a desktop Chrome with the extension installed and a l
 No. CAPTCHA assistance exists for accessibility on sites you are authorized to use; defeating bot detection on sites that prohibit automation is out of scope, permanently.
 
 **What should a Python team use?**
-Browser Use (124,125 stars, checked 22 December 2026) - an agent framework rather than a plain MCP toolset, with an optional cloud browser.
+Browser Use (124,125 stars, checked 22 December 2026) - a Python agent library that uses its maker's cloud browser by default and can also drive a local one; it also has a CLI and an MCP server (their README, read 26 December 2026).

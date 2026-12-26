@@ -6,7 +6,7 @@
 
 ---
 
-**Short answer:** change one line in your config. If your prompts were written for their `0.1.3`, eight of its thirteen tool names are identical here, two have a different name, and three do not exist here. That last list is the reason to read on before you switch.
+**Short answer:** start by changing one line in your config. If your prompts were written for their `0.1.3`, eight of its thirteen tool names are identical here, two have a different name, and three do not exist here. That last list is the reason to read on before you switch.
 
 ## Why you might be here
 
@@ -44,7 +44,7 @@ Claude:  [browser_navigate, then browser_screenshot]
 ```
 
 If you get an image back, the migration is done. If you get *"I don't have
-browser access"*, the client is still holding the old server - restart it. If a one-time code comes back instead, paste it in the extension, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
+browser access"*, the client is still holding the old server - restart it. If a one-time code comes back instead, paste it in the extension, press **Pair**, then say it again. The two codes are not interchangeable: browsermcp.io's extension 2.2.3 shows a six-digit code to compare before you click **Allow** (read in the published extension, 26 December 2026). Ours is a fallback code of 12 letters and digits that you paste into our extension and confirm with **Pair**. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 ## Their `0.1.3` tool names: eight are identical
 
@@ -77,7 +77,7 @@ And one difference that does not show up in a tool list: since 1.29.2 these tool
 No. Two teams, two GitHub organisations, two npm packages, two Chrome extensions. The name overlap is a coincidence, not a fork.
 
 **Can I run both at once?**
-You can install both extensions, but you should not. Chrome allows one debugger per tab, so the two fight over it and every mouse, key and file tool starts failing with errors that point at the page rather than at the conflict.
+You can install both. We have not tested them on the same tab, and two browser tools in one AI app give the model two ways to do the same thing, so most people should pick one.
 
 **Will my existing prompts break?**
 Where they name `browser_type`, `browser_get_console_logs` or one of the three we do not have, and where they call `browser_click`, `browser_hover`, `browser_select_option` or `browser_wait` with their arguments (a snapshot `ref`, `values`, or a number of seconds), or pass on a `ref` from their `browser_snapshot`: ours answers with selectors.

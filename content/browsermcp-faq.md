@@ -33,7 +33,7 @@ The popup says "Not connected - nothing on ports 9876-9895 yet" when nothing is 
 
 ## Browser MCP vs Playwright MCP? {#vs-playwright}
 
-Playwright MCP launches its own browser with a persistent profile by default, and can use your signed-in Chrome or Edge through its extension (`--extension`). Browser MCP only drives the Chrome you are already signed into. The Playwright MCP README lists 72 documented tools (counted 22 December 2026) and no tool that asks you a question mid-task and takes your answer. `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page and asks nothing (checked 22 December 2026). `browser_ask_user` does ask, then carries on in the same tab. For a reproducible browser in CI or headless, use Playwright MCP. The longer comparison is [Playwright MCP vs Browser MCP](/compare/playwright-mcp).
+Playwright MCP launches its own browser with a persistent profile by default, and can use your signed-in Chrome or Edge through its extension (`--extension`), or with `--cdp-endpoint` and remote debugging turned on in Chrome. Browser MCP only drives the Chrome you are already signed into. The Playwright MCP README lists 72 documented tools (counted 22 December 2026) and no tool that asks you a question mid-task and takes your answer. `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page and asks nothing (checked 22 December 2026). `browser_ask_user` does ask, then carries on in the same tab. For a reproducible browser in CI or headless, use Playwright MCP. The longer comparison is [Playwright MCP vs Browser MCP](/compare/playwright-mcp).
 
 ## Is this the same as browsermcp.io? {#browsermcp-io}
 

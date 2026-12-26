@@ -166,9 +166,9 @@ Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev
 
 | | Browser MCP | Playwright MCP |
 |---|---|---|
-| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension |
-| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension |
-| 2FA code or CAPTCHA | `browser_fill_secret` has you type the code in the extension's popup mid-run; a CAPTCHA the agent cannot clear, `browser_ask_user` asks you to solve | Reachable in extension mode, but nothing can ask you for a code |
+| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension or `--cdp-endpoint`. |
+| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension or `--cdp-endpoint` |
+| 2FA code or CAPTCHA | `browser_fill_secret` has you type the code in the extension's popup mid-run; a CAPTCHA the agent cannot clear, `browser_ask_user` asks you to solve | Reachable in extension mode or over `--cdp-endpoint`, but nothing can ask you for a code |
 | Human-in-the-loop | `browser_ask_user` pauses, asks you, and continues in the same tab; `browser_fill_secret` takes a code or password you type in the extension's popup | 72 tools (counted 22 December 2026), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026) |
 | Several agents at once | 20 concurrent, color-coded tab groups | Also supported via their extension: one tab group per connected client |
 | Provider dashboards | 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn); any other through browser_navigate and reading the page | None |

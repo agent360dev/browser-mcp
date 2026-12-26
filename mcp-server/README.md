@@ -68,7 +68,7 @@ Playwright MCP wins when the job has to be reproducible in CI. This one is for t
 
 | | Browser MCP | Playwright MCP | BrowserMCP.io (`BrowserMCP/mcp`) | mcp-chrome (`hangwin/mcp-chrome`) |
 |---|---|---|---|---|
-| Real signed-in Chrome | Only mode | Opt-in `--extension`. Default is a browser it launches | Yes. Your Chrome | Yes. Your daily Chrome |
+| Real signed-in Chrome | Only mode | Opt-in `--extension`, or `--cdp-endpoint` with remote debugging turned on. Default is a browser it launches | Yes. Your Chrome | Yes. Your daily Chrome |
 | Asks you for a CAPTCHA, or takes a 2FA code that the agent never sees | `browser_ask_user` (a CAPTCHA, a choice) and `browser_fill_secret` (a password or a code, from 1.37) | No such tool in the 72 documented tools counted 22 December 2026. `browser_annotate` waits for markup and asks nothing | Not in their README. Pairing is a click at setup (README, 22 December 2026) | Not in the README tool list (22 December 2026) |
 | Several agents, tab groups | Up to 20, each in its own colour-coded tab group | With `--extension`, each client gets a coloured tab group (`--session-color`, README 22 December 2026) | Each AI app gets tabs of its own; the extension covers tab groups (README, 22 December 2026) | Not in their README |
 | Open-source extension | Yes. MIT, source in this repo | Yes. Their README links to the public extension in the Playwright repo | Yes. Apache-2.0, `apps/extension` in the repo | Yes. MIT |
@@ -107,7 +107,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
-| **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension | Your real Chrome |
+| **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension or `--cdp-endpoint` | Your real Chrome |
 | **Maintained** | Actively - latest release v1.35.1 (2026-12-24) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 (all measured 22 December 2026) |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |

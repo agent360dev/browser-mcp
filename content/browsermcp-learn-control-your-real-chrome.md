@@ -36,7 +36,7 @@ Weekly npm downloads for 15-21 December 2026. All rows were fetched on 22 Decemb
 | Project | Downloads/week | Drives your existing Chrome? | Last commit |
 |---|---|---|---|
 | **Playwright MCP** (Microsoft) | 13,624,236 | Optional, via an extension or a CDP attach you set up | 2026-12-21 (measured 22 December 2026) |
-| **Chrome DevTools MCP** (Google) | 3,723,445 | Optional, via `--remote-debugging-port` | 2026-12-22 (measured 22 December 2026) |
+| **Chrome DevTools MCP** (Google) | 3,723,445 | Optional, via `--autoConnect` (Chrome 144+) | 2026-12-22 (measured 22 December 2026) |
 | **browsermcp.io** (`@browsermcp/mcp`) | 21,542 | Yes, extension | 2026-12-16 (measured 22 December 2026) |
 | **Browser MCP by Agent360** (ours) | 1,220 | Yes, extension | 2026-12-21 (measured 22 December 2026) |
 | **Vibe Browser** (`@vibebrowser/mcp`) | 195 | Yes, extension | 2026-12-21 (measured 22 December 2026) |
@@ -46,9 +46,9 @@ Weekly npm downloads for 15-21 December 2026. All rows were fetched on 22 Decemb
 
 ## How to choose, in one pass
 
-**You want scale, CI, or many browsers at once →** Playwright MCP. Nothing here competes with it, and pretending otherwise would waste your afternoon.
+**You want scale, CI, or many browsers at once →** Playwright MCP. It documents headless runs, isolated profiles and a Docker image. For many browsers at once, agent-browser and Browser Harness also document cloud browsers (checked 26 December 2026).
 
-**You want Chrome's own devtools - performance traces, network, the protocol itself →** Chrome DevTools MCP. It is Google's, and it exposes things no wrapper will.
+**You want Chrome's own devtools - performance traces, network and console debugging →** Chrome DevTools MCP. It is Google's, and it exposes things no wrapper will.
 
 **You want the Chrome you are already signed into, and you want it to keep working →** that is the extension group on npm: browsermcp.io, Vibe, and ours.
 
@@ -56,7 +56,7 @@ Weekly npm downloads for 15-21 December 2026. All rows were fetched on 22 Decemb
 
 **You use Claude and have a paid Anthropic plan →** Claude in Chrome is Anthropic's own, available in the Chrome side panel, Claude Cowork and Claude Code (measured 22 December 2026). Cursor and Codex are not on that list.
 
-**One thing to know about the most-downloaded of the three extension servers on npm.** `@browsermcp/mcp`'s public GitHub repo had no commits from 24 April 2025 to 27 October 2026 (its own changelog lists extension releases 1.3.4 on 7 May 2025 and 1.4.0 on 18 October 2026 in that period), and it has shipped six npm versions since, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Latest release: 2.5.0 on 12 November 2026 (npm `latest` and the changelog, measured 22 December 2026). Through the gap, the recurring reports - "No connection to browser extension", "MV3 service worker killed on idle", "No tab with given id" - had, as we read them at the time, one root cause: an MV3 service worker holds the connection, and Chrome evicts it after about 30 seconds idle. `2.0.0` was a rewrite: it replaced the thirteen named tools with a single `browser` tool, and the published `2.5.0` README describes reconnecting after a service-worker restart. We have not run `2.5.0`, so whether that ends the failure is unmeasured. If your prompts name the old tools, read [/compare/browsermcp-io/](https://browsermcp.dev/compare/browsermcp-io/) first.
+**One thing to know about the most-downloaded of the three extension servers on npm.** `@browsermcp/mcp`'s public GitHub repo had no commits from 24 April 2025 to 27 October 2026 (its own changelog lists extension releases 1.3.4 on 7 May 2025 and 1.4.0 on 18 October 2026 in that period), and it has shipped six npm versions since, `2.0.0` on 26 October to `2.5.0` on 12 November 2026. Latest release: 2.5.0 on 12 November 2026 (npm `latest` and the changelog, measured 22 December 2026). Through the gap, the recurring reports - "No connection to browser extension", "MV3 service worker killed on idle", "No tab with given id" - had, as we read them at the time, one root cause: an MV3 service worker holds the connection, and Chrome evicts it after about 30 seconds idle (Chrome docs, read 26 December 2026). That is our guess, not confirmed by their maintainers. `2.0.0` was a rewrite: it replaced the thirteen named tools with a single `browser` tool, and the published `2.5.0` README describes reconnecting after a service-worker restart. We have not run `2.5.0`, so whether that ends the failure is unmeasured. If your prompts name the old tools, read [/compare/browsermcp-io/](https://browsermcp.dev/compare/browsermcp-io/) first.
 
 ## What we do differently, and where we lose
 
@@ -64,7 +64,7 @@ Ours keeps the connection in an **offscreen document** instead of the service wo
 
 **Where we thought we lost, measured on 19 September 2026:** a framework-controlled `<select>`. The fault was our own test page, not React; 1.30.0 lands the choice on real React. The method, the raw result and the retraction are on [/learn/tools-that-lie/](https://browsermcp.dev/learn/tools-that-lie/), including the two other cases we measured where nobody lied.
 
-**And where the field beats us on size:** Vibe is about 6 times smaller than us by downloads (195 against our 1,220 in the week of 15-21 December 2026) and still ranked above us in the search that produced this page. They wrote the page answering the question; we had only per-client install guides. That is not a product gap, it is a writing gap, and this page exists because of it.
+**And where the field trails us on size:** Vibe is about 6 times smaller than us by downloads (195 against our 1,220 in the week of 15-21 December 2026).
 
 ## The question worth asking before any of them
 
@@ -77,13 +77,13 @@ Whichever you pick, try this once: point it at a background tab and ask it to cl
 ## Frequently asked questions
 
 **Is there one that works without any extension?**
-Yes - Playwright MCP and Chrome DevTools MCP can attach to a Chrome you started with `--remote-debugging-port`. The cost is that you have to start Chrome that way every time, and a browser with the debugging port open is a different security posture than your normal one. Browser Harness and agent-browser also attach without an extension: Browser Harness's README says to tick remote debugging in `chrome://inspect` on Chrome 144+ and click Allow, and agent-browser's documentation says Chrome 144+ shows a remote-debugging permission prompt on the first connection (both measured 22 December 2026).
+Yes - four of them. Playwright MCP (`--cdp-endpoint=remote-debugging://chrome`) and Chrome DevTools MCP (`--autoConnect`) attach once you turn on remote debugging in `chrome://inspect` (checked 26 December 2026). A debugging port is the older way: any program on your machine can use it, and Chrome requires a separate profile. Browser Harness and agent-browser also attach without an extension: Browser Harness's README says to tick remote debugging in `chrome://inspect` on Chrome 144+ and click Allow, and agent-browser's documentation says Chrome 144+ shows a remote-debugging permission prompt on the first connection (both measured 22 December 2026).
 
 **Do any of these see my passwords?**
-They see what the page shows, the same as any extension with page access. That includes a password field's contents if the page renders them. Read the permission list before installing any of the extension-based ones, ours included.
+They can read more than you see: the value of a filled-in field, anything page JavaScript can reach, and with some tools cookies. Treat an agent in your browser as able to read what you are signed into. Read the permission list before installing any of them, ours included.
 
 **Which one is most likely to still work in a year?**
 Playwright MCP and Chrome DevTools MCP have Microsoft and Google behind them, Claude in Chrome has Anthropic, and agent-browser is a Vercel Labs project (GitHub organization `vercel-labs`, measured 22 December 2026). Among the three extension servers on npm (browsermcp.io, Vibe and ours), judge by the last-commit column above rather than by the download column.
 
 **Why does browsermcp.io have the most downloads of the three extension servers on npm?**
-Because downloads measure installs, not fit. It was the obvious answer from its first npm release in April 2025, and configurations that reference it keep re-fetching it. That is also why this page leads with the measurement rather than with the ranking.
+Because downloads count installs and CI runs, not people. Its first npm release was in April 2025, and configs that point to `@browsermcp/mcp@latest` pick up each new version (checked 26 December 2026). That is also why this page leads with the measurement rather than with the ranking.

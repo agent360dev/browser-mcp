@@ -3,11 +3,11 @@
 
 # Browser MCP vs browser-use
 
-*Suggested URL: `/compare/browser-use` · Suggested title tag: "Browser MCP vs browser-use (2026): Which One Do You Need?" · Suggested meta description: "They solve different problems. One is a Python agent framework with its own browser; the other gives your coding agent the Chrome you are already signed into." · Last verified: December 22, 2026*
+*Suggested URL: `/compare/browser-use` · Suggested title tag: "Browser MCP vs browser-use (2026): Which One Do You Need?" · Suggested meta description: "They solve different problems. One is a Python agent library with a CLI and an MCP server; the other gives your coding agent the Chrome you are already signed into." · Last verified: December 22, 2026*
 
 ---
 
-**Short answer:** browser-use is a Python framework for building agents that browse. Browser MCP is a server that hands your existing coding agent the Chrome you are already signed into. If you are choosing between them, you are usually choosing between *writing a program* and *using the editor you already have open*.
+**Short answer:** browser-use is a browser agent you run from Python, and also a CLI and MCP server for coding agents. Browser MCP is an extension plus a server that hands your coding agent the Chrome you are signed into. The clearest choice is between *writing a program* with their Python library and *using the agent you already have open*.
 
 ## The question that decides it
 
@@ -30,14 +30,14 @@ Neither answer is better. They are different jobs.
 
 | | browser-use | Browser MCP (ours) |
 |---|---|---|
-| What it is | Python library and agent framework | MCP server plus a Chrome extension |
-| Where it runs | Your script, your server, CI | Inside the coding agent you already use |
-| Which browser | Its own, launched by the library | The Chrome you have open, with your sessions |
+| What it is | Python agent library, plus a CLI and an MCP server | MCP server plus a Chrome extension |
+| Where it runs | Your script or server, their cloud, or your coding agent through the CLI | Inside the coding agent you already use |
+| Which browser | Their cloud browser by default; a fresh local one or the Chrome you have open as options | The Chrome you have open, with your sessions |
 | GitHub stars | **124,125** | 73 |
 | Last commit | 16 December 2026 (measured 22 December 2026) | 21 December 2026 (measured 22 December 2026) |
-| You write | Python | nothing |
+| You write | Python with the library; nothing with the CLI, where your agent writes it | nothing |
 
-Yes, that star column is real, and it is not a typo. They are an established project with a large community. This page exists because the two get compared in search, not because we think we are their competitor.
+Yes, that star column is real, and it is not a typo. They are an established project with a large community. This page exists to show which one fits which job, not because we think we are their competitor.
 
 ## When browser-use is clearly right
 
@@ -53,11 +53,11 @@ Yes, that star column is real, and it is not a typo. They are an established pro
 - You want it inside Claude Code, Cursor, Codex or VS Code rather than in a file you have to run.
 - A step may need **you** mid-run - a 2FA code, a CAPTCHA, a choice only you can make.
 
-That last one is the difference that does not show up in a feature table. A script that hits two-factor authentication stops. An agent in your editor can ask you, wait, and carry on in the same tab.
+browser-use documents a handoff too: a person signs in through the cloud browser's live view and the run continues. With Browser MCP the question appears in the Chrome you are already using.
 
 ## The honest overlap
 
-browser-use can also drive an existing Chrome if you point it at one with remote debugging enabled, and it has an MCP mode. Its own team ships a tool for exactly that case: Browser Harness, which its README (`v0.1.16`, published 7 December 2026) says "is now the engine inside Browser Use" (measured 22 December 2026). So the line is not absolute. What differs is the default and the shape of the work: theirs is a program you write and run; ours is a tool your editor already has.
+browser-use can also drive an existing Chrome if you point it at one with remote debugging enabled, and it has an MCP mode. Its own team ships a tool for exactly that case: Browser Harness, which its README (`v0.1.16`, published 7 December 2026) says "is now the engine inside Browser Use" (measured 22 December 2026). So the line is not absolute. What differs is the default: their library starts a cloud browser, and their CLI drives your Chrome through remote debugging; ours uses an extension in the Chrome you already have open.
 
 ## Browser Harness, agent-browser and Claude in Chrome
 
@@ -74,13 +74,13 @@ If you want the same comparison against the other MCP servers - Playwright MCP, 
 ## Frequently asked questions
 
 **Can I use both?**
-Yes, and people do. browser-use for the scheduled work, an MCP server for the things you are doing right now in your editor.
+Yes. browser-use fits scheduled work, and an MCP server fits what you are doing right now in your editor.
 
 **Does browser-use need my passwords?**
-If it logs in, yes - something has to supply the credentials. Driving a browser you are already signed into avoids that question entirely, which is the main reason to prefer it for personal accounts.
+Not necessarily. It can drive the Chrome you have open, use a copy of your profile or keep logins in a cloud profile. If you want it to type a password, you pass that in as `sensitive_data` (their README, read 26 December 2026).
 
 **Which is faster to get a result from?**
-An MCP server, for a one-off task: no script to write. browser-use, for the hundredth run of the same task.
+We have not timed them. For a one-off task there is no script to write with an MCP server; for a task you repeat, a script you can schedule makes more sense.
 
 **Are you saying you are better than a project with 124,125 stars (GitHub API, measured 22 December 2026)?**
-No. We are saying they are a different tool for a different job, and that most people searching for this comparison want the one that works in the browser they already have open.
+No. We are saying they are a different tool for a different job. If you want the browser you already have open, ours is built only for that.

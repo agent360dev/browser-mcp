@@ -29,6 +29,8 @@ const read = (f) => readFileSync(join(rod, f), 'utf8');
 
 const NAMES = ['Browser Harness', 'agent-browser', 'Claude in Chrome'];
 const MEASURED = 'measured 22 December 2026';
+// Two lines were rewritten from sources read on 26 December and carry no number of 22 December (8.2, round 4).
+const CHECKED = '(checked 26 December 2026)';
 const MEASURED_NUMBERS = {
   'Browser Harness': ['19,565'],
   'agent-browser': ['56,695', '2,908,712'],
@@ -93,7 +95,7 @@ test('llms.txt describes the all-servers page as eight tools and names the three
 
 // ---- 2. every claim about them is dated --------------------------------------------------------------------------------
 
-// A line that names one of the three needs its own "measured 22 December 2026", unless the
+// A line that names one of the three needs its own "measured 22 December 2026" (or CHECKED), unless the
 // section it sits in has an earlier running line that says it. Headings and source comments carry no claim.
 test('every line about the three new tools carries "measured 22 December 2026", itself or through its section', () => {
   const undated = [];
@@ -104,7 +106,7 @@ test('every line about the three new tools carries "measured 22 December 2026", 
       if (line.startsWith('//')) return;
       // the table footnotes say "All rows were fetched on <date>": the same date in other words
       const own = line.includes(MEASURED) || line.includes('All rows were fetched on 22 December 2026');
-      if (NAMES.some((n) => line.includes(n)) && !own && !sectionDated) undated.push(`content/${name}.md:${i + 1}: ${line.slice(0, 80)}`);
+      if (NAMES.some((n) => line.includes(n)) && !own && !line.includes(CHECKED) && !sectionDated) undated.push(`content/${name}.md:${i + 1}: ${line.slice(0, 80)}`);
       if (own && !line.startsWith('|')) sectionDated = true;
     });
   }

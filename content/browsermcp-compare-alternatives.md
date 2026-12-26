@@ -33,7 +33,7 @@ Downloads are for the week of 15-21 December 2026, all fetched on 22 December 20
 | Project | Downloads/week | Last release | Drives your existing Chrome |
 |---|---|---|---|
 | **Playwright MCP** (Microsoft) | 13,624,236 | `0.0.88`, 17 December 2026 | Optional - extension mode, or a CDP attach you set up |
-| **Chrome DevTools MCP** (Google) | 3,723,445 | `1.17.0`, 17 December 2026 | Optional - `--remote-debugging-port` |
+| **Chrome DevTools MCP** (Google) | 3,723,445 | `1.17.0`, 17 December 2026 | Optional - `--autoConnect` (Chrome 144+) |
 | **`@browsermcp/mcp`** (browsermcp.io) | 21,542 | `2.5.0`, 12 November 2026 | Yes, extension |
 | **Browser MCP by Agent360** (ours) | 1,220 | `1.35.0`, 10 December 2026 | Yes, extension |
 | **`@vibebrowser/mcp`** (Vibe) | 195 | `0.3.6`, 21 August 2026 | Yes, extension |
@@ -52,24 +52,24 @@ Browser Harness has 19,565 GitHub stars and agent-browser 56,695 (GitHub API, me
 
 ## Why it has the most downloads of the extension-based three
 
-Because downloads measure installed base, not fit. It was the obvious answer from its first npm release in April 2025, and every config that references `@browsermcp/mcp@latest` re-fetches it on each run.
+Because downloads count installs and CI runs, not people. Its first npm release was in April 2025, and configs that point to `@browsermcp/mcp@latest` pick up each new version (checked 26 December 2026).
 
 During that gap in public commits, these were the failures people reported there. Our reading of them at the time, not re-measured since, was one bug wearing different clothes:
 
 - *"No connection to browser extension"*
 - *"MV3 service worker killed on idle"*
 - *"No tab with given id"* - always the **same** stale id
-- *"Read operations work but write operations fail"*
+- *"Read operations work but write operations (click, type, hover) fail"*
 
-Chrome evicts an MV3 service worker after about 30 seconds idle. In our reading, that worker held the socket to the local server and the tab id it was given. When it dies, the socket dies with it and the stored id goes stale, while the connection looks fine from outside. Reads survive because they resolve the active tab at call time; writes do not, because they use the stored id.
+Chrome evicts an MV3 service worker after about 30 seconds idle (Chrome docs, read 26 December 2026). In our reading, that worker held the socket to the local server and the tab id it was given. When it dies, the socket dies with it and the stored id goes stale, while the connection looks fine from outside. Our guess, not confirmed by their maintainers: reads look up the active tab, writes use the stored id.
 
-If that reading is right, no configuration could fix it. Their 2.x line is a rewrite, and its published `2.5.0` README describes a daemon that waits up to 10 seconds for a browser whose service worker restarted and keeps each session's tabs meanwhile. We have not run `2.5.0`, so we have not measured whether that ends the failure.
+If that reading is right, no configuration could fix it. Their 2.x line is a rewrite, and its published `2.5.0` README describes a daemon that waits up to 10 seconds for a browser whose service worker restarted and keeps each session's tabs meanwhile (README read 26 December 2026). We have not run `2.5.0`, so we have not measured whether that ends the failure.
 
 ## Choosing, in one pass
 
-**You need scale, CI, or many browsers at once** → Playwright MCP. Nothing on this page competes with it, and it would be dishonest to suggest otherwise.
+**You need scale, CI, or many browsers at once** → Playwright MCP. It documents headless runs, isolated profiles and a Docker image. For many browsers at once, agent-browser and Browser Harness also document cloud browsers (checked 26 December 2026).
 
-**You need Chrome's own devtools** - performance traces, the protocol itself → Chrome DevTools MCP.
+**You need Chrome's own devtools** - performance traces, network and console debugging → Chrome DevTools MCP.
 
 **You need the browser you are already signed into** → the extension group. Judge it by the last-release column, not the download column.
 
@@ -79,24 +79,24 @@ If that reading is right, no configuration could fix it. Their 2.x line is a rew
 
 ## Where ours wins, and where it loses
 
-**Wins:** the connection lives in an offscreen document rather than the service worker, so the eviction failure above does not occur. And when a step genuinely needs a person - a 2FA code or a choice only you can make - it stops and asks you on your own screen, then carries on in the same tab. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent. We could not find another MCP server in this group with a tool that does that.
+**Wins:** the connection lives in an offscreen document rather than the service worker, so the eviction failure above does not occur. And when a step genuinely needs a person - a 2FA code or a choice only you can make - it stops and asks you on your own screen, then carries on in the same tab. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent. We could not find another MCP server in this group with a tool that does that (checked 26 December 2026).
 
 **Lost, then retracted:** on 19 September we reported a miss on a framework-controlled `<select>`. The fault was our own test page, not React; 1.30.0 lands the choice on real React. Method, raw results and the retraction: [/learn/tools-that-lie/](https://browsermcp.dev/learn/tools-that-lie/), where we also publish the nine cases our own tools got wrong before we fixed them.
 
 ## If you are switching from `@browsermcp/mcp`
 
-If your prompts were written for their `0.1.3`, eight of its thirteen tool names are identical here, so the move is mostly a one-line config change. The full diff, including the three of theirs that do not exist here, is on [/migrate/from-browsermcp-io/](https://browsermcp.dev/migrate/from-browsermcp-io/).
+If your prompts were written for their `0.1.3`, eight of its thirteen tool names are identical here (compared with the published package, 26 December 2026), so the move starts with a one-line config change. Four of the eight take different arguments. The full diff, including the three of theirs that do not exist here, is on [/migrate/from-browsermcp-io/](https://browsermcp.dev/migrate/from-browsermcp-io/).
 
 ## Frequently asked questions
 
 **Is there an alternative that needs no extension at all?**
-Playwright MCP and Chrome DevTools MCP can attach to a Chrome started with `--remote-debugging-port`. The cost is starting Chrome that way every time, and a browser with the debugging port open has a different security posture than your normal one. Browser Harness and agent-browser also attach without an extension: their documentation describes ticking remote debugging in `chrome://inspect` on Chrome 144 and newer, then approving a prompt (measured 22 December 2026).
+Yes, four of them. Playwright MCP (`--cdp-endpoint=remote-debugging://chrome`), Chrome DevTools MCP (`--autoConnect`), Browser Harness and agent-browser attach once you turn on remote debugging in `chrome://inspect` (checked 26 December 2026). A debugging port is the older way: any program on your machine can use it, and Chrome requires a separate profile.
 
 **Which is most likely to still work in a year?**
 Playwright MCP and Chrome DevTools MCP have Microsoft and Google behind them, Claude in Chrome has Anthropic, and agent-browser is a Vercel Labs project (GitHub organization `vercel-labs`, measured 22 December 2026). Among the extension-based three of the first table, go by last release.
 
 **Do these see my passwords?**
-They see what the page shows, like any extension with page access. Read the permission list before installing any of them, ours included.
+They can read more than you see: the value of a filled-in field, anything page JavaScript can reach, and with some tools cookies. Treat an agent in your browser as able to read what you are signed into. Read the permission list before installing any of them, ours included.
 
 **Why does this page name a smaller competitor?**
-Because a comparison that only lists the ones we beat is not a comparison. Vibe is smaller than us and we still lost a search to them - that is worth saying out loud.
+Because a comparison that only lists the ones we beat is not a comparison. Vibe has fewer weekly npm downloads than us (195 against 1,220, 15-21 December 2026).

@@ -7,7 +7,7 @@
 
 ---
 
-**Short answer:** these two are the closest direct equivalents in the MCP world - both are a Chrome extension plus a local MCP server that let an AI agent drive your **real, already-logged-in browser** rather than a headless one. [mcp-chrome](https://github.com/hangwin/mcp-chrome) is by far the bigger project by GitHub stars (12,601 to our 73, both measured 22 December 2026). The difference that decides it for most people is activity: mcp-chrome's last commit was **6 January 2026**; this project's last commit was **21 December 2026** (both measured 22 December 2026). If you want the larger community, take mcp-chrome. If you want something with more recent commits, that is the gap we fill.
+**Short answer:** these two work the same way - both are a Chrome extension plus a local MCP server that let an AI agent drive your **real, already-logged-in browser** rather than a headless one. [mcp-chrome](https://github.com/hangwin/mcp-chrome) is by far the bigger project by GitHub stars (12,601 to our 73, both measured 22 December 2026). One measured difference is activity: mcp-chrome's last commit was **6 January 2026**; this project's last commit was **21 December 2026** (both measured 22 December 2026). If you want the larger community, take mcp-chrome. If you want something with more recent commits, that is the gap we fill.
 
 ## The numbers, dated
 
@@ -48,7 +48,7 @@ One practical note that has nothing to do with quality: 46 of 100 sampled open i
 
 We would rather you choose correctly than choose us:
 
-- **You want the larger, more proven user base.** 12,601 GitHub stars (measured 22 December 2026) against our 73 show a far larger community.
+- **You want the project with more GitHub stars.** 12,601 (measured 22 December 2026) against our 73.
 - **You already run it and it works.** A quiet repo is not a broken one. If mcp-chrome does what you need today, switching costs you time for no gain.
 
 ## Where this project fits instead
@@ -59,7 +59,7 @@ We would rather you choose correctly than choose us:
 
 ## The wider field
 
-Neither of these is the biggest browser-automation MCP server. Google's [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) (64,078 stars, last commit 22 December 2026, GitHub API, measured 22 December 2026) and [Playwright MCP](https://github.com/microsoft/playwright-mcp) are larger and better resourced - but both start from a browser they manage themselves. Each can also attach to a Chrome you are already signed into, Playwright MCP through its opt-in extension and Chrome DevTools MCP through a remote debugging port, as a setup of its own. Three more tools reach your signed-in Chrome, all measured 22 December 2026: **Browser Harness** (MIT, 19,565 GitHub stars, no extension, attaches over the DevTools Protocol after you tick remote debugging in `chrome://inspect`; latest release `v0.1.16`, 7 December 2026), **agent-browser** (Apache-2.0, 56,695 GitHub stars, 2,908,712 npm downloads for 15-21 December 2026; its own Chrome for Testing by default, `--auto-connect` or `--cdp` attaches to a running Chrome; latest release `0.45.1`, 15 December 2026) and **Claude in Chrome** (Anthropic's extension, available on paid Anthropic plans, in the Chrome side panel, Claude Cowork and Claude Code, per Anthropic's support page). The full dated matrix is on the [all-servers comparison](/compare/browser-automation-mcp-servers/).
+Neither of these is the biggest browser-automation MCP server. Google's [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) (64,078 stars, last commit 22 December 2026, GitHub API, measured 22 December 2026) and [Playwright MCP](https://github.com/microsoft/playwright-mcp) are larger, with Google and Microsoft behind them - but both start from a browser they manage themselves. Each can also attach to a Chrome you are already signed into, Playwright MCP through its opt-in extension and Chrome DevTools MCP with `--autoConnect` (Chrome 144+), as a setup of its own. Three more tools reach your signed-in Chrome, all measured 22 December 2026: **Browser Harness** (MIT, 19,565 GitHub stars, no extension, attaches over the DevTools Protocol after you tick remote debugging in `chrome://inspect`; latest release `v0.1.16`, 7 December 2026), **agent-browser** (Apache-2.0, 56,695 GitHub stars, 2,908,712 npm downloads for 15-21 December 2026; its own Chrome for Testing by default, `--auto-connect` or `--cdp` attaches to a running Chrome; latest release `0.45.1`, 15 December 2026) and **Claude in Chrome** (Anthropic's extension, available on paid Anthropic plans, in the Chrome side panel, Claude Cowork and Claude Code, per Anthropic's support page). The full dated matrix is on the [all-servers comparison](/compare/browser-automation-mcp-servers/).
 
 ## FAQ
 
@@ -67,10 +67,10 @@ Neither of these is the biggest browser-automation MCP server. Google's [chrome-
 The repository is not archived (GitHub API, measured 22 December 2026). Its last commit is 6 January 2026 (measured 22 December 2026) and 210 issues are open; check the repo for activity after that date.
 
 **Are these two projects related?**
-No. Different authors, different codebases, independently built around the same idea.
+No. Different authors and different repositories; neither is a fork of the other.
 
 **Can I run both?**
-Technically yes - they register as separate MCP servers - but they both drive your Chrome, so running them at once mostly creates confusion about which one owns a tab.
+We have not tested it. They register as separate MCP servers, but both drive your Chrome, so we suggest turning one off.
 
 **Which has more tools?**
 We document 51. We have not counted mcp-chrome's tool list, and would rather say that than guess.
