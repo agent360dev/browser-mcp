@@ -52,7 +52,8 @@ prove a fix without a browser. An outside contributor reproduced a real bug that
 September 2026, with no Chrome, no React and nothing installed.
 
 `npm run flow` drives an actual Chrome against `test/flow/fixture.html` and calls all 51 tools
-for real, reporting OK / FEJL / SPRUNGET per tool. It cannot run in CI. Run it before a release
+for real, reporting OK / FEJL / SPRUNGET per tool. It cannot run in CI (the clean-installation
+job below does, and fills one field in a background tab with `browser_fill`). Run it before a release
 and whenever you touch `extension/background.js` - it is the only layer that catches a tool that
 answers `ok: true` while the page did nothing.
 

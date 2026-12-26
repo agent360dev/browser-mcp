@@ -14,6 +14,8 @@
  *      themselves. A call that still answers `pairing-needed` when the deadline (120 s) is up is a failure
  *   7  the extension's own popup says "Connected" and lists exactly one paired server (it is a pairing, not an open door)
  *   8  `browser_list_tabs` answers again, without an error and without a code
+ *   9  `browser_fill` in a tab in the background: the text is in that tab's field, and the field in the visible tab is still empty. An
+ *      extension that finds that the tab gets no keys refuses with `tab-gets-no-keys` (from 1.38), and that is a failure here
  *
  * What is reused instead of rebuilt:
  *   - test/flow/parring-chrome.mjs: the CDP session, parrerSelv (opens the real popup with chrome.action.openPopup and reads what it
@@ -38,6 +40,7 @@
  * Usage (in CI only):  node scripts/ren-installation.mjs --tarball <path to agent360-browser-mcp-<version>.tgz>
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, cpSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, resolve } from 'node:path';
@@ -47,7 +50,7 @@ import { findChrome, installPaths, chromeArgs, loadUnpacked, npxArgs, redact, da
 import { CdpSession, lavChromeSele, lavRaaKald, parrerSelv, ikkeParret } from '../test/flow/parring-chrome.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const TOTAL = 8;
+const TOTAL = 9;
 const ATTEMPTS = 3;
 const WIN = process.platform === 'win32';
 const SERVER_NAME = 'agent360-browser';
@@ -303,6 +306,56 @@ async function secondCall(call) {
   throw new StepFailure(8, 'second call', `browser_list_tabs did not answer without an error within 40 s; the last answer was: ${shortAnswer(last)}`);
 }
 
+// ── step 9: text in a background tab ──────────────────────────────────────────────────────────────────────────────────────────────
+
+const TEXT = 'typed in the background';
+
+/** What a page itself says, over a DevTools connection of our own: never what the server answered. */
+async function readPage(sele, WebSocket, url) {
+  let s = null;
+  try {
+    const target = (await sele.maal()).find((t) => t.type === 'page' && t.url === url);
+    if (!target) return { value: null, visibility: 'no such tab' };
+    s = await CdpSession.aabn(WebSocket, target.webSocketDebuggerUrl);
+    return await s.evaluer(`(() => { const f = document.getElementById('field');
+      return { value: f && f.value, visibility: document.visibilityState, focus: document.hasFocus(), inField: Boolean(f) && document.activeElement === f }; })()`);
+  } catch (e) { return { value: null, visibility: `could not be read: ${e.message}` }; } finally { s?.luk(); }
+}
+
+async function fillInBackground(call, sele, cdpPort, WebSocket) {
+  const fail = (message) => new StepFailure(9, 'fill in the background', message);
+  // The visible page has the cursor in its field: keys that go to the wrong tab end up there, where they can be read.
+  const pages = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' })
+    .end(`<!doctype html><title>${req.url}</title><input id="field"${req.url === '/front' ? ' autofocus' : ''}>`));
+  // Port 0: the system picks a free one from its own high range, far from 9876-9895.
+  await new Promise((r, reject) => pages.once('error', reject).listen(0, '127.0.0.1', r));
+  const [front, back] = ['front', 'back'].map((name) => `http://127.0.0.1:${pages.address().port}/${name}`);
+  const read = async () => ({ front: await readPage(sele, WebSocket, front), back: await readPage(sele, WebSocket, back) });
+  const apart = (p) => p.front.visibility === 'visible' && p.back.visibility === 'hidden';
+
+  await fetch(`http://127.0.0.1:${cdpPort}/json/new?${front}`, { method: 'PUT' });
+  const opened = await call('browser_navigate', { url: back, new_tab: true }).catch((e) => ({ tekst: e.message }));
+  let before = await read();
+  for (const deadline = Date.now() + 10000; !(apart(before) && before.front.inField) && Date.now() < deadline;) {
+    await wait(100);
+    before = await read();
+  }
+  if (!apart(before) || !before.front.inField || before.front.value !== '' || before.back.value !== '') {
+    throw fail(`the two pages are not ready, one visible with the cursor in its empty field and one in the background: ${JSON.stringify(before)}. browser_navigate answered: ${shortAnswer(opened)}`);
+  }
+
+  // Called once: a refusal is the answer this step is here to find.
+  const answer = await call('browser_fill', { selector: '#field', value: TEXT }).catch((e) => ({ data: null, tekst: e.message, isError: true }));
+  const after = await read();
+  const d = dataOf(answer);
+  if (answer.isError || !d || d.ok === false || d.error || after.back.value !== TEXT || after.front.value !== '' || !apart(after)) {
+    throw fail(`browser_fill answered: ${shortAnswer(answer)}. The field in the background tab (${after.back.visibility}) holds ${JSON.stringify(after.back.value)}, expected ${JSON.stringify(TEXT)}; ` +
+      `the field in the visible tab (${after.front.visibility}) holds ${JSON.stringify(after.front.value)}, expected ""`);
+  }
+  ok(9, 'fill in the background', `the text is in the background tab's field and the visible tab's field is empty (method "${d.method}"; the background page had ${before.back.focus ? '' : 'no '}focus before the call)`);
+  pages.close();
+}
+
 // ── the run ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Steps 3 to 6: one attempt with a fresh browser profile and a fresh server. */
@@ -366,7 +419,8 @@ async function main() {
   const sele = lavChromeSele({ cdpPort: up.chrome.cdpPort, udvidelsesId: up.sw.id, WebSocket });
   await pairedByItself(up.call, sele);
   await secondCall(up.call);
-  console.log(`OK clean installation on ${process.platform}: the package of this commit (${version}) from the tarball -> extension in ${up.chrome.version} -> paired by itself, no code -> first call`);
+  await fillInBackground(up.call, sele, up.chrome.cdpPort, WebSocket);
+  console.log(`OK clean installation on ${process.platform}: the package of this commit (${version}) from the tarball -> extension in ${up.chrome.version} -> paired by itself, no code -> first call -> text in a background tab`);
   cleanup();
   process.exit(0);
 }

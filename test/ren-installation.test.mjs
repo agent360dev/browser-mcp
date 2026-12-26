@@ -155,6 +155,28 @@ test('the driver insists on a first call that works without a code, on a real pa
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
 });
 
+test('the driver fills a field in a background tab once, and reads both fields itself', () => {
+  const source = read(DRIVER);
+  const start = source.indexOf('async function readPage');
+  assert.ok(start > 0, 'the step is missing');
+  const step = source.slice(start, source.indexOf('// ── the run'));
+  assert.match(step, /listen\(0, '127\.0\.0\.1'/);
+  assert.match(step, /visibility: document\.visibilityState/);
+  assert.match(step, /p\.front\.visibility === 'visible' && p\.back\.visibility === 'hidden'/);
+  assert.match(step, /call\('browser_navigate', \{ url: back, new_tab: true \}\)/);
+  // One call, outside any loop: a refusal can not be tried away. The state is read right before it and right after it.
+  assert.equal(source.split("'browser_fill'").length, 2, 'browser_fill is called in one place');
+  assert.match(step, /\n  const answer = await call\('browser_fill', [^\n]+\n  const after = await read\(\);\n/);
+  assert.match(step, /if \(!apart\(before\) \|\| !before\.front\.inField \|\| before\.front\.value !== '' \|\| before\.back\.value !== ''\) \{\s*throw fail\(/);
+  assert.match(step, /if \(answer\.isError \|\| !d \|\| d\.ok === false \|\| d\.error \|\| after\.back\.value !== TEXT \|\| after\.front\.value !== '' \|\| !apart\(after\)\) \{\s*throw fail\(/);
+  assert.doesNotMatch(source, /browser_press_key|browser_switch_tab|bring_to_front/);
+  const run = source.slice(source.indexOf('async function main'));
+  assert.ok(run.indexOf('await secondCall(') < run.indexOf('await fillInBackground('));
+  assert.ok(run.indexOf('await fillInBackground(') < run.indexOf('OK clean installation'), 'the last line comes after the step');
+  assert.match(read(WORKFLOW), /browser_fill/);
+  assert.match(read('CONTRIBUTING.md'), /browser_fill/);
+});
+
 test('the extension lies where the server pairs by itself, and the profile where Chrome has it', async () => {
   const { installPaths } = await importFromRoot(LIB);
   const { erTilladtUdvidelse, idForMappe } = await importFromRoot('mcp-server/lokal-hemmelighed.js');
@@ -206,8 +228,8 @@ test('the first answer: works at once, works after a request for a code, and a c
 
 test('the driver prints one line per step and exits non-zero at the first failure', () => {
   const source = read(DRIVER);
-  for (let step = 1; step <= 8; step++) assert.match(source, new RegExp(`\\bok\\(${step}, '`), `step ${step} has no log line`);
-  assert.match(source, /const TOTAL = 8;/);
+  for (let step = 1; step <= 9; step++) assert.match(source, new RegExp(`\\bok\\(${step}, '`), `step ${step} has no log line`);
+  assert.match(source, /const TOTAL = 9;/);
   assert.match(source, /main\(\)\.catch\(\(e\) => \{[\s\S]*process\.exit\(1\);\s*\}\);/);
   assert.match(source, /FAILED - /);
 });
