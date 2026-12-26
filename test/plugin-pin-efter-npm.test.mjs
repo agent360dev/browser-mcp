@@ -7,8 +7,9 @@
  * trin. `claude plugin install` paa main gav derfor en server-version, npm svarede «findes ikke» paa, i dagevis mens Google
  * gennemgik udvidelsen. Husets regel er butikken foer npm, saa main maa aldrig love en npm-version der ikke er udgivet.
  *
- * Rettelsen: trin 1 roerer ikke plugin-mappen; `--plugin-pin` haever de fem filer EFTER npm publish, paa en gren, som en commit
+ * Rettelsen: trin 1 roerer ikke plugin-mappen; `--plugin-pin` haever de seks filer EFTER npm publish, paa en gren, som en commit
  * der gaar gennem en PR - og kun naar `npm view @agent360/browser-mcp@X.Y.Z version` svarer med netop versionen.
+ * 1.38: den sjette er skills/get-started/SKILL.md, som beder agenten koere installationen med samme faste version. Scriptet haevede fem og glemte den.
  * Proeverne koerer det AEGTE script i et lille repo med en attrap for npm (samme stil som butik-foerst.test.mjs).
  */
 import { test } from 'node:test';
@@ -22,13 +23,29 @@ import { fileURLToPath } from 'node:url';
 const POSIX_SKRIPT = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const PLUGIN = 'plugins/agent360-browser-mcp';
-const FILER = ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'plugin.json', '.mcp.json', 'mcp.json'].map((f) => `${PLUGIN}/${f}`);
+const FILER = ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'plugin.json', '.mcp.json', 'mcp.json', 'skills/get-started/SKILL.md'].map((f) => `${PLUGIN}/${f}`);
 const laes = (rel) => readFileSync(join(rod, rel), 'utf8');
 const script = () => laes('.internal/runbrowsermcpupdate.sh');
 const GAMMEL = JSON.parse(laes(`${PLUGIN}/plugin.json`)).version;   // det plugin-mappen peger paa i dag
 const NY = '98.76.54';                                              // en version langt foran alt andet
 // Den pin, plugin-mappen peger paa i dag (laest af .mcp.json, som pre-flight-vagten goer).
 const PIN_I_MAPPEN = JSON.parse(laes(`${PLUGIN}/.mcp.json`)).mcpServers['browser-mcp'].args.find((a) => a.startsWith('@agent360/browser-mcp@')).split('@').pop();
+
+const SKILL = `${PLUGIN}/skills/get-started/SKILL.md`;
+// Den version, hver af de tre filer beder npx hente. SKILL.md naevner ogsaa andre versioner i sin tekst; kun installationslinjen er en laas.
+const LAASE = {
+  [`${PLUGIN}/.mcp.json`]: (t) => JSON.parse(t).mcpServers['browser-mcp'].args.filter((a) => a.startsWith('@agent360/browser-mcp@')).map((a) => a.split('@').pop()),
+  [SKILL]: (t) => [...t.matchAll(/npx -y @agent360\/browser-mcp@(\S+) install --skip-extension/g)].map((m) => m[1]),
+};
+LAASE[`${PLUGIN}/mcp.json`] = LAASE[`${PLUGIN}/.mcp.json`];
+const ensLaas = (hent) => {
+  const staar = Object.fromEntries(Object.entries(LAASE).map(([f, find]) => [f, find(hent(f))]));
+  for (const [f, v] of Object.entries(staar)) assert.equal(v.length, 1, `${f} har ${v.length} laase: ${v}`);
+  assert.equal(new Set(Object.values(staar).flat()).size, 1, `filerne beder npx om hver sin version: ${JSON.stringify(staar)}`);
+  return Object.values(staar)[0][0];
+};
+// Filen, som den skal se ud paa version v: i SKILL.md skifter kun installationslinjen, i de andre hver naevnelse.
+const paa = (f, tekst, v) => (f === SKILL ? tekst.replace(/(npx -y @agent360\/browser-mcp@)\S+(?= install)/, `$1${v}`) : tekst.split(GAMMEL).join(v));
 
 // «npm view @agent360/browser-mcp@X version» svarer kun for versionerne i NPM_HAR (kommasepareret); ellers 404 som npm.
 const NPM_ATTRAP = `#!/bin/bash
@@ -129,7 +146,7 @@ test('--plugin-pin: npm har ikke versionen -> intet aendres, intet committes, og
   } finally { r.oprydning(); }
 });
 
-test('--plugin-pin: npm har versionen -> de fem filer haeves, i én commit, og intet andet roeres', { skip: POSIX_SKRIPT }, () => {
+test('--plugin-pin: npm har versionen -> de seks filer haeves, i én commit, og intet andet roeres', { skip: POSIX_SKRIPT }, () => {
   const r = opsaet();
   try {
     const foer = filerFoer();
@@ -137,20 +154,60 @@ test('--plugin-pin: npm har versionen -> de fem filer haeves, i én commit, og i
     assert.equal(u.kode, 0, `--plugin-pin fejlede selv om npm har ${NY}:\n${u.ud}`);
     for (const f of FILER) {
       // Praecis versionen og pinnen skifter; hver anden byte, layoutet inkluderet, staar.
-      assert.equal(r.fil(f), foer[f].split(GAMMEL).join(NY), `${f} efter --plugin-pin`);
-      assert.ok(!r.fil(f).includes(GAMMEL), `${f} naevner stadig ${GAMMEL}`);
+      assert.equal(r.fil(f), paa(f, foer[f], NY), `${f} efter --plugin-pin`);
+      if (f !== SKILL) assert.ok(!r.fil(f).includes(GAMMEL), `${f} naevner stadig ${GAMMEL}`);
     }
+    assert.equal(ensLaas(r.fil), NY);
     assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '2', 'forventede praecis én ny commit');
     const vist = r.git('show', '--name-only', '--format=%s', 'HEAD').trim().split('\n');
     assert.equal(vist[0], `release: plugin-pin v${NY} (after npm publish)`);
     // git show --format=%s saetter en tom linje mellem emnet og filerne (maalt 8/12, delta136b: proeven var roed paa den).
-    assert.deepEqual(vist.slice(1).filter(Boolean).sort(), [...FILER].sort(), 'commit\'en skal indeholde de fem plugin-filer og intet andet');
+    assert.deepEqual(vist.slice(1).filter(Boolean).sort(), [...FILER].sort(), 'commit\'en skal indeholde de seks plugin-filer og intet andet');
     assert.equal(r.git('status', '--porcelain').trim(), '', 'traeet er ikke rent efter commit\'en');
     // En genkoersel er harmloes: pinnen staar der allerede, og der kommer ingen ny commit.
     const igen = r.koer([NY, '--plugin-pin'], { npmHar: NY });
     assert.equal(igen.kode, 0, igen.ud);
     assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '2', 'en genkoersel committede igen');
   } finally { r.oprydning(); }
+});
+
+test('laasen: installationslinjen i SKILL.md naevner samme version som .mcp.json og mcp.json, og en, der er haevet alene, bliver set', () => {
+  assert.equal(ensLaas(laes), PIN_I_MAPPEN);
+  for (const alene of Object.keys(LAASE)) {
+    assert.throws(() => ensLaas((f) => (f === alene ? laes(f).split(`browser-mcp@${PIN_I_MAPPEN}`).join(`browser-mcp@${NY}`) : laes(f))), /hver sin version/, `${alene} haevet alene`);
+  }
+});
+
+test('--plugin-pin: kan én af de seks filer ikke skrives, eller fejler commit\'en, er ingen af dem haevet', { skip: POSIX_SKRIPT || (process.getuid?.() === 0 && 'root skriver ogsaa i en skrivebeskyttet fil') }, () => {
+  const fejl = [...FILER.map((f) => [f, (r) => chmodSync(join(r.d, f), 0o444)]),
+    ['commit', (r) => { mkdirSync(join(r.d, '.git/hooks'), { recursive: true }); writeFileSync(join(r.d, '.git/hooks/pre-commit'), '#!/bin/bash\nexit 1\n'); chmodSync(join(r.d, '.git/hooks/pre-commit'), 0o755); }]];
+  for (const [hvad, oedelaeg] of fejl) {
+    const r = opsaet();
+    try {
+      const foer = filerFoer();
+      oedelaeg(r);
+      const u = r.koer([NY, '--plugin-pin'], { npmHar: NY });
+      assert.notEqual(u.kode, 0, `${hvad}: scriptet sagde ja:\n${u.ud}`);
+      uaendret(r, foer);
+      assert.equal(r.git('status', '--porcelain').trim(), '', `${hvad}: traeet er beskidt`);
+      assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '1', `${hvad}: der kom en commit`);
+    } finally { r.oprydning(); }
+  }
+});
+
+test('--plugin-pin: SKILL.md uden installationslinjen, eller paa en nyere version, stopper det hele', { skip: POSIX_SKRIPT }, () => {
+  for (const [tekst, moenster] of [[laes(SKILL).replace(/npx -y @agent360\/browser-mcp@\S+ install/, 'npx install'), /har 0 linjer/], [paa(SKILL, laes(SKILL), '99.0.0'), /staar allerede paa 99\.0\.0/]]) {
+    const r = opsaet();
+    try {
+      writeFileSync(join(r.d, SKILL), tekst); r.git('commit', '-qam', 'skill');
+      const foer = { ...filerFoer(), [SKILL]: tekst };
+      const u = r.koer([NY, '--plugin-pin'], { npmHar: NY });
+      assert.notEqual(u.kode, 0, u.ud);
+      assert.match(u.ud, moenster, u.ud);
+      uaendret(r, foer);
+      assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '2', 'der kom en commit');
+    } finally { r.oprydning(); }
+  }
 });
 
 test('--plugin-pin: nægter paa main, med beskidt traee, sammen med --ship, og naar det ville saenke pinnen', { skip: POSIX_SKRIPT }, () => {
@@ -183,7 +240,7 @@ test('trin 1 og resten af scriptet skriver ikke i plugin-mappen - kun --plugin-p
   const blok = m[1];
   assert.ok(blok.includes('npm view') && blok.indexOf('npm view') < blok.indexOf('node -e'), '--plugin-pin skriver, foer den har spurgt npm');
   assert.ok(blok.indexOf('npm view') < blok.indexOf('git add'), '--plugin-pin committer, foer den har spurgt npm');
-  // Trin 1's liste over de filer der bumpes maa ikke rumme nogen af de fem.
+  // Trin 1's liste over de filer der bumpes maa ikke rumme nogen af de seks.
   const liste = kode.match(/^JSON_FILES="([^"]+)"/m);
   assert.ok(liste, 'JSON_FILES blev ikke fundet');
   for (const f of FILER) assert.ok(!liste[1].split(/\s+/).includes(f), `${f} staar i JSON_FILES - trin 1 (--prepare) ville haeve pinnen foer npm`);

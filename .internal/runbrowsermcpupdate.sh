@@ -23,7 +23,7 @@
 #   5b. MCP registry → mcp-publisher publish (what MCP clients/directories discover)
 #   6. Local install → refresh ~/.browser-mcp/extension/ (then reload chrome://extensions)
 #   7. Plugin pin    → a SEPARATE run after npm has the version: --plugin-pin (3 plugin manifests + the pinned npx
-#                      version in .mcp.json and mcp.json), on a branch, committed, then a PR (8/12-2026, review F4)
+#                      version in .mcp.json, mcp.json and the get-started SKILL.md), on a branch, committed, then a PR (8/12-2026, review F4)
 #
 # SAFE BY DEFAULT: runs as a DRY-RUN unless you pass --ship.
 # EXCEPTION: --prepare and --plugin-pin write and commit locally without --ship (no push, no publish; there is no preview first).
@@ -136,10 +136,13 @@ if [[ "$SKIP_TESTS" == 1 ]]; then export CWS_SKIP_TESTS=1; fi   # butiksscriptet
 # (.claude-plugin/marketplace.json, .cursor-plugin/marketplace.json) peger paa plugin-mappen paa MAIN, og main faar kandidaten ved
 # PR-merget - foer butikken og foer `npm publish`. `claude plugin install` paa main gav saa en server-version, npm svarede
 # «findes ikke» paa, i dagevis mens butikken gennemgik udvidelsen. Husets regel er butikken foer npm, saa main maa aldrig love en
-# npm-version der ikke er udgivet: trin 1 roerer ikke plugin-mappen, og de fem filer haeves her, EFTER npm har versionen.
+# npm-version der ikke er udgivet: trin 1 roerer ikke plugin-mappen, og de seks filer haeves her, EFTER npm har versionen.
+# 1.38: SKILL.md (get-started) beder agenten koere installationen med samme faste version. Den er den sjette fil; foer blev den glemt.
 # Foerst naar npm svarer med netop versionen, paa en gren, som en commit der gaar gennem en PR. Intet skubbes og intet udgives.
 # test/plugin-pin-efter-npm.test.mjs koerer denne blok mod en npm der siger ja/nej.
-PLUGIN_FILER="plugins/agent360-browser-mcp/.claude-plugin/plugin.json plugins/agent360-browser-mcp/.cursor-plugin/plugin.json plugins/agent360-browser-mcp/plugin.json plugins/agent360-browser-mcp/.mcp.json plugins/agent360-browser-mcp/mcp.json"
+PLUGIN_FILER="plugins/agent360-browser-mcp/.claude-plugin/plugin.json plugins/agent360-browser-mcp/.cursor-plugin/plugin.json plugins/agent360-browser-mcp/plugin.json plugins/agent360-browser-mcp/.mcp.json plugins/agent360-browser-mcp/mcp.json plugins/agent360-browser-mcp/skills/get-started/SKILL.md"
+# Traeet er rent, naar --plugin-pin skriver, saa enhver fejl derefter tager alle seks filer tilbage: enten er de alle haevet, eller ingen.
+plugin_pin_fortryd() { git checkout -q HEAD -- $PLUGIN_FILER || die "plugin-filerne kunne ikke saettes tilbage - se git status, foer du goer mere"; }
 plugin_pin() {
   [[ "$SHIP" == 0 && "$PREPARE" == 0 && "$GENOPTAG" == 0 ]] \
     || die "--plugin-pin staar alene: den koerer EFTER npm publish, ikke sammen med --ship, --prepare eller --genoptag"
@@ -149,7 +152,7 @@ plugin_pin() {
     || die "--plugin-pin laves paa en gren, ikke paa main - pinnen skal gennem en PR som resten af udgivelsen"
   if [[ -n "$(git status --porcelain)" ]]; then
     git status --short
-    die "arbejdstraeet er ikke rent - --plugin-pin committer kun de fem plugin-filer"
+    die "arbejdstraeet er ikke rent - --plugin-pin committer kun de seks plugin-filer"
   fi
   udgivet="$(npm view "@agent360/browser-mcp@${NEW_VERSION}" version 2>/dev/null || true)"
   [[ "$udgivet" == "$NEW_VERSION" ]] \
@@ -162,7 +165,14 @@ plugin_pin() {
     const PIN='@agent360/browser-mcp@';
     const exactPin = (a) => typeof a === 'string' && a.startsWith(PIN) && (/^[0-9]+[.][0-9]+[.][0-9]+/.exec(a.slice(PIN.length)) || [])[0] === a.slice(PIN.length);
     const nyere = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
-    const parsed = files.map(f => ({f, j: JSON.parse(fs.readFileSync(f,'utf8'))}));   // validate all first
+    const LINJE = new RegExp('(npx -y ' + PIN + ')([0-9]+[.][0-9]+[.][0-9]+)(?= install)', 'g');   // the install line of SKILL.md
+    const parsed = files.filter(f => f.endsWith('.json')).map(f => ({f, j: JSON.parse(fs.readFileSync(f,'utf8'))}));   // validate all first
+    const tekster = files.filter(f => f.endsWith('.md')).map(f => ({f, t: fs.readFileSync(f,'utf8')}));
+    for (const {f,t} of tekster) {
+      const staar = [...t.matchAll(LINJE)].map(m => m[2]);
+      if (staar.length !== 1) { console.error(f + ' har ' + staar.length + ' linjer med npx -y ' + PIN + 'X.Y.Z install, ventet 1'); process.exit(4); }
+      if (nyere(staar[0], V)) { console.error(f + ' staar allerede paa ' + staar[0] + ', nyere end ' + V); process.exit(3); }
+    }
     for (const {f,j} of parsed) {                                                      // never lower a pin
       const staar = [j.version, ...Object.values(j.mcpServers || {}).flatMap(s => (s && s.args || []).filter(exactPin).map(a => a.slice(PIN.length)))];
       for (const v of staar) if (typeof v === 'string' && nyere(v, V)) { console.error(f + ' staar allerede paa ' + v + ', nyere end ' + V); process.exit(3); }
@@ -174,15 +184,16 @@ plugin_pin() {
       }
       fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n');
     }
-  " || die "plugin-filerne blev ikke haevet (en pin kan ikke saenkes, og filerne skal vaere gyldig JSON)"
-  git add -- $PLUGIN_FILER
+    for (const {f,t} of tekster) fs.writeFileSync(f, t.replace(LINJE, (_, foer) => foer + V));
+  " || { plugin_pin_fortryd; die "plugin-filerne blev ikke haevet, og ingen af dem er aendret (en pin kan ikke saenkes, JSON-filerne skal vaere gyldige, og SKILL.md skal have sin installationslinje)"; }
+  git add -- $PLUGIN_FILER || { plugin_pin_fortryd; die "kunne ikke laegge plugin-filerne i commit'en - ingen af dem er aendret"; }
   if git diff --cached --quiet; then
     ok "plugin-mappen peger allerede paa v${NEW_VERSION} paa '${gren}' - intet at committe"
   else
-    git commit -q -m "release: plugin-pin v${NEW_VERSION} (after npm publish)" || die "kunne ikke committe plugin-pinnen"
+    git commit -q -m "release: plugin-pin v${NEW_VERSION} (after npm publish)" || { plugin_pin_fortryd; die "kunne ikke committe plugin-pinnen - ingen af filerne er aendret"; }
     ok "plugin-pinnen er v${NEW_VERSION} paa '${gren}' ($(git rev-parse --short HEAD)) - intet er skubbet eller udgivet"
   fi
-  say "naeste: skub grenen og aabn en PR mod main med de fem plugin-filer - foerst naar den er merget, peger markedspladsen paa v${NEW_VERSION}"
+  say "naeste: skub grenen og aabn en PR mod main med de seks plugin-filer - foerst naar den er merget, peger markedspladsen paa v${NEW_VERSION}"
 }
 if [[ "$PLUGIN_PIN" == 1 ]]; then plugin_pin; exit 0; fi
 
