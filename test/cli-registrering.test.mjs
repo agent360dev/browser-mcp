@@ -1,3 +1,4 @@
+import './hjaelp/ens-extension.mjs';
 /**
  * `npx @agent360/browser-mcp install` skal registrere serveren hos de klienter brugeren faktisk har.
  *
@@ -81,7 +82,9 @@ function installer({ klienter = [], fejler = [], codeKanAddMcp = true, cursor = 
       // 20/10: PATH bar hele nodes mappe, og dér ligger globalt installerede klienter (codex kom i nvm's mappe 20/10 17.29) -
       // installeren fandt saa den RIGTIGE codex og «registrerede» i en proeve, hvor ingen klienter maa findes. Kun node selv
       // laegges ind, som et link i attrap-mappen.
-      : { PATH: `${bin}:/usr/bin:/bin`, HOME: hjem, USERPROFILE: hjem, ...ekstra },
+      // 10.13: /usr/bin and /bin can also contain real clients. The stubs use /bin/sh
+      // directly, and node already has its own link; no system PATH entry is needed.
+      : { PATH: bin, HOME: hjem, USERPROFILE: hjem, ...ekstra },
   });
   const fund = undersoeg ? undersoeg(hjem, foer) : undefined;
   // MAALT 19/9: paa Windows koeres klienterne gennem cmd.exe med citerede argumenter

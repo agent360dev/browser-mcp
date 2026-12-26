@@ -275,7 +275,7 @@ test('soklen lukker midt i optagelsen: den slutter med connection-closed, og fil
     await vent(200);
     u.ws.terminate();
     let st = null;
-    for (let i = 0; i < 200; i++) { st = await s.kald('browser_recording', { action: 'status' }); if (st.json?.saved !== undefined) break; await vent(30); }
+    for (let i = 0; i < 200; i++) { st = await s.kald('browser_recording', { action: 'status' }); if (typeof st.json?.saved === 'string') break; await vent(30); }
     assert.equal(st.json.reason, 'connection-closed');
     assert.equal(st.json.saved, join(arbejd, 'luk.mp4'));
     assert.equal(tjekMp4(readFileSync(join(arbejd, 'luk.mp4'))).fragmenter, 1);

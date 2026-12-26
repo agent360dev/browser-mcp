@@ -1,3 +1,4 @@
+import './hjaelp/ens-extension.mjs';
 /**
  * R137 (maalt 19/10, panel-mappen R137-hang): paa en side med 50-200 navigationer i sekundet lammes Chromes browsertraad.
  * Udvidelsen svarer `execute_script` og `select_frame` til tiden (29,5 s efter at den modtog kaldet), men svaret naaede ikke
@@ -45,6 +46,10 @@ async function startServer() {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let fejl = ''; const ud = []; let rest = '';
+  let doed = null;
+  p.on('error', (e) => { doed = e.message; });
+  p.on('exit', (kode, signal) => { doed = signal ? `signal ${signal}` : `exit ${kode}`; });
+  p.stdin.on('error', () => {}); // exit/error above provides the startup diagnostic
   p.stderr.on('data', (d) => { fejl += d.toString(); });
   p.stdout.on('data', (d) => {
     rest += d.toString();
@@ -55,18 +60,31 @@ async function startServer() {
     }
   });
   const skriv = (o) => p.stdin.write(JSON.stringify(o) + '\n');
-  skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
-  for (let i = 0; i < 100 && !ud.find((x) => x.m.id === 1); i++) await vent(50);
-  skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  // Porten bindes foerst ved det foerste vaerktoejskald (den falske udvidelse besvarer det).
-  skriv({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_list_tabs', arguments: {} } });
-  for (let i = 0; i < 200; i++) {
-    const m = fejl.match(/listening on ws:\/\/127\.0\.0\.1:(\d+)/);
-    if (m) return { proces: p, port: Number(m[1]), ud, skriv, fejl: () => fejl };
-    await vent(50);
+  // Startup is not part of the measured tool deadline. Allow a loaded CI runner
+  // the same 120 s as hjaelp/aegte-server, but fail immediately when the child dies.
+  const ventPaa = async (klar, trin) => {
+    const frist = Date.now() + 120000;
+    while (Date.now() < frist) {
+      if (doed) throw new Error(`${trin}: ${doed}; ${fejl}`);
+      const svar = klar();
+      if (svar) return svar;
+      await vent(50);
+    }
+    throw new Error(`${trin}: no answer within 120 s; ${fejl}`);
+  };
+  try {
+    skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
+    const init = await ventPaa(() => ud.find((x) => x.m.id === 1), 'initialize');
+    if (init.m.error) throw new Error(`initialize: ${JSON.stringify(init.m.error)}`);
+    skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    // Porten bindes foerst ved det foerste vaerktoejskald (den falske udvidelse besvarer det).
+    skriv({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_list_tabs', arguments: {} } });
+    const m = await ventPaa(() => fejl.match(/listening on ws:\/\/127\.0\.0\.1:(\d+)/), 'listening');
+    return { proces: p, port: Number(m[1]), ud, skriv, fejl: () => fejl };
+  } catch (e) {
+    p.kill();
+    throw e;
   }
-  p.kill();
-  throw new Error('serveren bandt aldrig en port: ' + fejl);
 }
 
 /** Falsk udvidelse: besvarer alt straks, undtagen `maal`, som besvares efter `svarEfterMs` (null = aldrig). */
@@ -89,8 +107,9 @@ async function udvidelse(port, maal, svarEfterMs, svar) {
 /** Kalder vaerktoejet og venter paa resultatet; giver resultatet og tiden fra udvidelsen fik kaldet. */
 async function kald(navn, metode, args, svarEfterMs, svar = null) {
   const s = await startServer();
+  let u;
   try {
-    const u = await udvidelse(s.port, metode, svarEfterMs, svar);
+    u = await udvidelse(s.port, metode, svarEfterMs, svar);
     // det bindende kald (id 2) skal vaere besvaret, foer maalingen begynder
     for (let i = 0; i < 160 && !s.ud.find((x) => x.m.id === 2); i++) await vent(50);
     assert.ok(s.ud.find((x) => x.m.id === 2), 'det foerste kald blev aldrig besvaret - proeven kan ikke maale noget: ' + s.fejl());
@@ -104,7 +123,12 @@ async function kald(navn, metode, args, svarEfterMs, svar = null) {
     const antal = u.fik.filter((x) => x.m.method === metode).length;
     u.ws.close();
     return { res: ud.m.result, ms: ud.t - sendt.t, antal };
-  } finally { s.proces.kill(); }
+  } finally {
+    u?.ws.terminate();
+    if (s.proces.exitCode === null && s.proces.signalCode === null) {
+      await new Promise((ok) => { s.proces.once('exit', ok); s.proces.kill(); });
+    }
+  }
 }
 
 const CALL_TIMEOUT = { ok: false, error: 'call-timeout', sent: false, retry: true,
@@ -115,7 +139,7 @@ const VAERKTOEJER = [
   ['browser_select_frame', 'select_frame', { frame_index: 0, code: '1' }],
 ];
 
-describe('R137: serverens frist for agentkodens to vaerktoejer', { concurrency: true }, () => {
+describe('R137: serverens frist for agentkodens to vaerktoejer', { concurrency: 1 }, () => {
   for (const [navn, metode, args] of VAERKTOEJER) {
     test(`(a) ${navn}: udvidelsens svar lidt efter standardfristen naar frem - det ER resultatet`, async () => {
       const { res, ms } = await kald(navn, metode, args, SENT_SVAR_MS, CALL_TIMEOUT);
