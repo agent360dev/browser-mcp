@@ -177,6 +177,6 @@ test('#90: action-required er en fejl for klienten (isError) - fra udvidelsen og
   const fraVagten = await vaerktoejskald({ leave_page: true }, { ok: true, armed: true, action: 'accept' });
   assert.ok(fraVagten, 'intet svar fra serveren');
   assert.equal(fraVagten.isError, true, JSON.stringify(fraVagten));
-  assert.match(fraVagten.content[0].text, /"error": "action-required"/, 'den gamle udvidelse fik kaldet uden action');
-  assert.match(fraVagten.content[0].text, /"sent": false/);
+  assert.match(fraVagten.content[0].text, /"error": ?"action-required"/, 'den gamle udvidelse fik kaldet uden action');
+  assert.match(fraVagten.content[0].text, /"sent": ?false/);
 }, 120000);

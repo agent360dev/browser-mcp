@@ -1,0 +1,225 @@
+{
+  "source": "Real isolated Chrome; local pages; not the historical 2,050 answers",
+  "records": [
+    {
+      "name": "browser_list_tabs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"tabs\": [],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/page-0",
+        "new_tab": true
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"ok\": true,\n  \"title\": \"Token sample /page-0\",\n  \"url\": \"http://127.0.0.1:20450/page-0\",\n  \"tab_id\": 687980799,\n  \"session\": \"Agent 1\",\n  \"active\": false,\n  \"active_note\": \"The new tab opened in the background: it is not the active tab in its window. Call browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_list_tabs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"tabs\": [\n    {\n      \"id\": 687980799,\n      \"url\": \"http://127.0.0.1:20450/page-0\",\n      \"title\": \"Token sample /page-0\",\n      \"active\": false\n    }\n  ],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/page-1",
+        "new_tab": true
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"title\": \"Token sample /page-1\",\n  \"url\": \"http://127.0.0.1:20450/page-1\",\n  \"tab_id\": 687980800,\n  \"session\": \"Agent 1\",\n  \"active\": false,\n  \"active_note\": \"The new tab opened in the background: it is not the active tab in its window. Call browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_list_tabs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"tabs\": [\n    {\n      \"id\": 687980799,\n      \"url\": \"http://127.0.0.1:20450/page-0\",\n      \"title\": \"Token sample /page-0\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980800,\n      \"url\": \"http://127.0.0.1:20450/page-1\",\n      \"title\": \"Token sample /page-1\",\n      \"active\": false\n    }\n  ],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/page-2",
+        "new_tab": true
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"title\": \"Token sample /page-2\",\n  \"url\": \"http://127.0.0.1:20450/page-2\",\n  \"tab_id\": 687980801,\n  \"session\": \"Agent 1\",\n  \"active\": false,\n  \"active_note\": \"The new tab opened in the background: it is not the active tab in its window. Call browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_list_tabs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"tabs\": [\n    {\n      \"id\": 687980799,\n      \"url\": \"http://127.0.0.1:20450/page-0\",\n      \"title\": \"Token sample /page-0\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980800,\n      \"url\": \"http://127.0.0.1:20450/page-1\",\n      \"title\": \"Token sample /page-1\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980801,\n      \"url\": \"http://127.0.0.1:20450/page-2\",\n      \"title\": \"Token sample /page-2\",\n      \"active\": false\n    }\n  ],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/page-3",
+        "new_tab": true
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"title\": \"Token sample /page-3\",\n  \"url\": \"http://127.0.0.1:20450/page-3\",\n  \"tab_id\": 687980802,\n  \"session\": \"Agent 1\",\n  \"active\": false,\n  \"active_note\": \"The new tab opened in the background: it is not the active tab in its window. Call browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_list_tabs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"tabs\": [\n    {\n      \"id\": 687980799,\n      \"url\": \"http://127.0.0.1:20450/page-0\",\n      \"title\": \"Token sample /page-0\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980800,\n      \"url\": \"http://127.0.0.1:20450/page-1\",\n      \"title\": \"Token sample /page-1\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980801,\n      \"url\": \"http://127.0.0.1:20450/page-2\",\n      \"title\": \"Token sample /page-2\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980802,\n      \"url\": \"http://127.0.0.1:20450/page-3\",\n      \"title\": \"Token sample /page-3\",\n      \"active\": false\n    }\n  ],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/reused"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"ok\": true,\n  \"title\": \"Token sample /reused\",\n  \"url\": \"http://127.0.0.1:20450/reused\",\n  \"tab_id\": 687980802,\n  \"session\": \"Agent 1\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_get_page_content",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"content\": \"Local sample /reused\\n\\nSpaces stay. Dansk æøå. Unicode 🧪.\\n\\nfirst line\\n  second line\\nNext page\",\n  \"url\": \"http://127.0.0.1:20450/reused\",\n  \"title\": \"Token sample /reused\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_snapshot",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"ok\": true,\n  \"url\": \"http://127.0.0.1:20450/reused\",\n  \"title\": \"Token sample /reused\",\n  \"tab_id\": 687980802,\n  \"count\": 1,\n  \"total\": 1,\n  \"elements\": [\n    {\n      \"href\": \"http://127.0.0.1:20450/next\",\n      \"name\": \"Next page\",\n      \"role\": \"link\",\n      \"selector\": \"a[href=\\\"/next\\\"]\"\n    }\n  ]\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_console_logs",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"logs\": [],\n  \"since\": \"2026-12-26T02:52:13.104Z\",\n  \"note\": \"Console messages and uncaught errors of the current page since it loaded (since). Not included: earlier pages, what console.clear() removed, network and security messages of the browser itself, and frames from other sites.\"\n}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_batch",
+      "args": {
+        "steps": [
+          {
+            "tool": "browser_list_tabs"
+          },
+          {
+            "tool": "browser_get_page_content"
+          }
+        ]
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "✓ 1 browser_list_tabs\n{\n  \"tabs\": [\n    {\n      \"id\": 687980799,\n      \"url\": \"http://127.0.0.1:20450/page-0\",\n      \"title\": \"Token sample /page-0\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980800,\n      \"url\": \"http://127.0.0.1:20450/page-1\",\n      \"title\": \"Token sample /page-1\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980801,\n      \"url\": \"http://127.0.0.1:20450/page-2\",\n      \"title\": \"Token sample /page-2\",\n      \"active\": false\n    },\n    {\n      \"id\": 687980802,\n      \"url\": \"http://127.0.0.1:20450/reused\",\n      \"title\": \"Token sample /reused\",\n      \"active\": false\n    }\n  ],\n  \"session\": \"Agent 1\",\n  \"color\": \"blue\"\n}\n✓ 2 browser_get_page_content\n{\n  \"content\": \"Local sample /reused\\n\\nSpaces stay. Dansk æøå. Unicode 🧪.\\n\\nfirst line\\n  second line\\nNext page\",\n  \"url\": \"http://127.0.0.1:20450/reused\",\n  \"title\": \"Token sample /reused\"\n}\nSteps 1-2 ran - do not resend them."
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "args": {
+        "url": "http://127.0.0.1:20450/unused",
+        "partition": "not-a-lane"
+      },
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"ok\": false,\n  \"error\": \"partition-not-found\",\n  \"sent\": false,\n  \"partition\": \"not-a-lane\",\n  \"note\": \"This server has no partition with that id. Partition ids look like \\\"p1\\\" and come from browser_partition with action \\\"new\\\"; browser_about lists them. Nothing was sent, and the call did not go to the default partition instead.\"\n}"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "name": "browser_unknown_11_2",
+      "args": {},
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Unknown tool: browser_unknown_11_2"
+          }
+        ],
+        "isError": true
+      }
+    }
+  ]
+}

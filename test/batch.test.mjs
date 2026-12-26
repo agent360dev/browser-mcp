@@ -907,7 +907,7 @@ async function opgivBatch(S, ext, trinListe) {
     kaldet.then((x) => { svaret = x; }, () => {});
     await ventPaa(() => ext.sendt.length > foer || svaret !== null, `det foerste trin (${metode}) hos udvidelsen`);
     if (ext.sendt.length > foer) break;
-    if (!(svaret.isError && /"error": "lane-busy"/.test(txt(svaret))) || forsoeg >= 200) throw new Error(`batchen blev afvist foer det foerste trin: ${txt(svaret).slice(0, 300)}`);
+    if (!(svaret.isError && /"error": ?"lane-busy"/.test(txt(svaret))) || forsoeg >= 200) throw new Error(`batchen blev afvist foer det foerste trin: ${txt(svaret).slice(0, 300)}`);
     await vent(25);
   }
   S.annuller(kaldet.id);
@@ -921,7 +921,7 @@ async function opgivBatch(S, ext, trinListe) {
 async function naesteSvarPaaBanen(S, tool = 'browser_list_tabs', args = {}) {
   for (let i = 0; i < 100; i++) {
     const svar = await S.kald(tool, args);
-    if (!(svar.isError && /"error": "lane-busy"/.test(txt(svar)))) return svar;
+    if (!(svar.isError && /"error": ?"lane-busy"/.test(txt(svar)))) return svar;
     await vent(25);
   }
   throw new Error('banen blev ved med at vaere optaget');
@@ -938,7 +938,7 @@ const batch = (steps, ekstra = {}) => ({ steps: steps.map(([tool, args]) => ({ t
  * saa banen varmes op, som en agent goer efter serverens eget raad («try the command again in a moment»): hoejst tre forsoeg, og kun
  * paa de to svar. Ethvert andet svar gaar direkte videre til proevens tjek.
  */
-const IKKE_FORBUNDET_ENDNU = /has not connected yet|"error": "profile-not-connected"/;
+const IKKE_FORBUNDET_ENDNU = /has not connected yet|"error": ?"profile-not-connected"/;
 async function varmOp(kald, forsoeg = 3) {
   let svar;
   for (let i = 0; i < forsoeg; i++) {
@@ -1119,7 +1119,7 @@ test('server: stopsignaler - hvert svar stopper batchen, trinnet efter naar ALDR
     // det stoppende svar staar sidst; kun fill's vaerdi-felter (value, actual, expected) er skjult (F4), alt andet uaendret
     const sidste = svar.content.at(-1).text;
     const forventet = tool === 'browser_fill' && 'actual' in svarFraUdvidelsen ? { ...svarFraUdvidelsen, actual: SKJULT } : svarFraUdvidelsen;
-    assert.equal(sidste, JSON.stringify(forventet, null, 2), `${navn}: det stoppende svar er ikke uaendret`);
+    assert.equal(sidste, JSON.stringify(forventet), `${navn}: det stoppende svar er ikke uaendret`);   // packed: the same JSON without indentation
     assert.equal(svar.content.at(-2).text, tool === 'browser_fill' ? `Full answer of step 1 (${tool}), with the values you sent hidden:` : `Full answer of step 1 (${tool}), unchanged:`, navn);
   }
   // Positiv kontrol: samme tre trin med normale svar koerer alle (ellers beviser ovenstaaende intet om stopreglerne).
@@ -1352,7 +1352,7 @@ test('server (review F2): et stoppende trin med sent:false koerte aldrig - «ran
   assert.match(t, /^Steps 1-1 ran - do not resend them\.$/m, 'trin 2 blev aldrig sendt, men staar som koert');
   assert.match(t, /^Steps 2-3 not run \(step 2 answered navigation-in-progress and sent nothing\)\.$/m);
   assert.match(t, /^✗ 2 browser_navigate https:\/\/x\.dk\/2 - navigation-in-progress$/m, 'linjen for trinnet staar stadig');
-  assert.equal(svar.content.at(-1).text, JSON.stringify(hel, null, 2), 'det fulde svar staar stadig til sidst');
+  assert.equal(svar.content.at(-1).text, JSON.stringify(hel), 'det fulde svar staar stadig til sidst');
   // sent:true og sent:'unknown' er sendt: de taeller som koert (der er intet bevis for, at de ikke naaede siden)
   for (const sendt of [true, 'unknown']) {
     extA.nulstil();
@@ -1468,7 +1468,7 @@ test('server (review F4): de vaerdier, agenten selv sendte, staar ikke i trinlin
   const klik = { ok: false, error: 'covered', actual: 'staar-der', value: 'og-der' };
   extA.handlers.click = () => klik;
   const k = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }]]));
-  assert.equal(k.content.at(-1).text, JSON.stringify(klik, null, 2));
+  assert.equal(k.content.at(-1).text, JSON.stringify(klik));
   assert.equal(k.content.at(-2).text, 'Full answer of step 1 (browser_click), unchanged:');
 
   // Den note, der gemmes, naar klienten opgiver kaldet, er uden de sendte vaerdier

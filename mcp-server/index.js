@@ -2227,8 +2227,21 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   }
   if (kald.laneKald && !kald.laneBusy) faneVagt.noteCall(kald.bane);   // 1.37 (row 8.1): the session has had a call, so its tabs are looked at
   faneVagt.withNote(kald.bane, svar);   // ... and what the guard did since the last answer is said now
-  return medForbindelsesNote(svar, kald.bane);
+  return taet(medForbindelsesNote(svar, kald.bane));
 });
+
+// Pack indented JSON at the shared reply boundary, after all notes have been added.
+// Only our exact layout is touched; text whose numbers, keys or spelling would change stays unchanged.
+function taet(svar) {
+  for (const c of svar?.content || []) {
+    if (c.type !== 'text' || !/^[{[]\n/.test(c.text)) continue;
+    try {
+      const o = JSON.parse(c.text);
+      if (JSON.stringify(o, null, 2) === c.text) c.text = JSON.stringify(o);
+    } catch { /* not JSON: unchanged */ }
+  }
+  return svar;
+}
 
 // 1.37 (row 2.5b, «Godkend login»): browser_fill_secret. The card lives 2 minutes in the extension, so the call waits that long and a little more.
 // The value never reaches this server: the person types it in the extension's popup and the extension writes it into the field, so

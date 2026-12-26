@@ -233,7 +233,7 @@ describe('E7: væg, handover, skrivebordstrin, retur til samme fane (ægte serve
     assert.deepEqual(trin, { ok: true, vindue: 1 }, 'attrappen skal finde netop agentens vindue, ikke det andet');
     const efter = await s.kald('browser_upload_file', { selector: '#f', files: filer });
     assert.equal(handoverAf(efter), null, `væggen er væk; ${vis(efter)}`);
-    assert.match(efter.tekst, /"ok": true/, vis(efter));
+    assert.match(efter.tekst, /"ok": ?true/, vis(efter));
     assert.deepEqual(v.valgte, ['a.png']);
     assert.ok(v.injektioner.length && v.injektioner.every((id) => id === 41), `alt ramte fane 41: ${v.injektioner}`);
     assert.equal(aktivFane(), 41);
