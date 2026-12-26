@@ -128,11 +128,13 @@ This copies the Chrome extension to `~/.browser-mcp/extension/` and prints the p
    - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
    - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
-### No npm? Manual zip download
+### Manual extension zip
+
+This downloads only the extension. The server still needs Node.js and npm.
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder. Skip the `npx` command in the unpacked instructions below.
 4. Add the server in ZCode using the JSON block from Step 2 - no `npx install` run needed for this path.
 
 ---

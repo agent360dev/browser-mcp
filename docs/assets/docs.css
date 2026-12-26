@@ -30,6 +30,7 @@ code{font-family:var(--mono);font-size:.88em;background:var(--tint);border:1px s
 .side a:hover{color:var(--ink);background:var(--tint)}
 .side a.active{color:var(--ink);background:var(--tint);font-weight:600;box-shadow:inset 3px 0 0 var(--ink)}
 .content{min-width:0;max-width:46rem;overflow-wrap:break-word}
+.anchor-alias{display:block;scroll-margin-top:5rem}
 h1,h2,h3,h4{letter-spacing:-.025em;text-wrap:balance;scroll-margin-top:5rem}
 h1{font-weight:700;font-size:clamp(1.9rem,3.8vw,2.7rem);line-height:1.08;margin:0 0 .6rem}
 h2{font-weight:700;font-size:1.55rem;line-height:1.15;margin:2.6rem 0 .5rem;padding-top:1.5rem;border-top:1px solid var(--line)}
@@ -41,7 +42,7 @@ hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
 hr:has(+h2){display:none}
 .code{margin:1.1rem 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:relative;display:flex;align-items:flex-start}
 .code pre{flex:1 1 auto;min-width:0;margin:0;padding:1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.88rem;line-height:1.55;color:var(--ink)}
-.copy{flex:none;margin:.55rem .55rem 0 0;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
+.copy{flex:none;margin:.55rem .55rem 0 .4rem;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
 @media (prefers-reduced-motion:no-preference){.copy:active{transform:scale(.97)}}
 .copy.done{color:var(--green);border-color:var(--green)}
 blockquote{margin:1.2rem 0;padding:.85rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0}

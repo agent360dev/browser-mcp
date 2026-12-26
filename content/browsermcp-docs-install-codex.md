@@ -32,7 +32,26 @@ Everything below is the long version.
 
 ## Install
 
-### Step 1: Add the MCP server to Codex
+### Step 1: Load the Chrome extension (one-time)
+
+The MCP server needs a companion Chrome extension to actually drive the browser - this part is identical no matter which MCP client you use.
+
+**Recommended - Chrome Web Store (auto-updates, zero config):**
+
+1. [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
+
+**Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
+
+1. [Download the latest release zip](https://github.com/agent360dev/browser-mcp/releases/latest) and unzip it anywhere
+2. Open Chrome → `chrome://extensions`
+3. Toggle **Developer mode** on (top right)
+4. Click **Load unpacked** (top left) and select the unzipped folder
+5. The Agent360 Browser MCP icon appears in your toolbar
+
+With the manual zip route, Chrome does not fetch store updates. Download a new zip, extract it into the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`.
+
+### Step 2: Add the MCP server to Codex
 
 ```bash
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
@@ -53,25 +72,6 @@ Unless you set these, Codex waits 60 seconds for a tool call. For a server to st
 Default location: `~/.codex/config.toml` on Mac/Linux (`%USERPROFILE%\.codex\config.toml` on Windows). You can also scope it to one project with a `.codex/config.toml` in that repo, if it's a trusted project.
 
 **No `codex` command - only the ChatGPT desktop app?** From 1.37, run `npx @agent360/browser-mcp install`. It uses `codex mcp add` when it finds it; without it, it writes the same `[mcp_servers.browser-mcp]` entry into `config.toml` itself. It only does that when the Codex folder already exists (`~/.codex`, or `CODEX_HOME` if you set it), and only by adding to the end of the file. A file that already has a `browser-mcp` entry is left as it is. A file it cannot read safely, a read-only file and a file with other hard links are never touched - for those it prints the lines for you to add. Or add it in the app: **Settings → MCP servers → Add server**, choose STDIO, set **Command to launch** to `npx` and add the argument `@agent360/browser-mcp@latest`.
-
-### Step 2: Load the Chrome extension (one-time)
-
-The MCP server needs a companion Chrome extension to actually drive the browser - this part is identical no matter which MCP client you use.
-
-**Recommended - Chrome Web Store (auto-updates, zero config):**
-
-1. [Install from the Chrome Web Store →](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)
-2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle; [update details](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
-
-**Alternative - manual load (no Chrome Web Store account, or you want the dev version):**
-
-1. [Download the latest release zip](https://github.com/agent360dev/browser-mcp/releases/latest) and unzip it anywhere
-2. Open Chrome → `chrome://extensions`
-3. Toggle **Developer mode** on (top right)
-4. Click **Load unpacked** (top left) and select the unzipped folder
-5. The Agent360 Browser MCP icon appears in your toolbar
-
-With the manual zip route, Chrome does not fetch store updates. Download a new zip, extract it into the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`.
 
 ### Step 3: Restart Codex and verify
 

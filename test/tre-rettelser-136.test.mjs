@@ -1,7 +1,8 @@
+import './docs-install-1015-common.mjs';
 /**
  * 1.36: three small corrections (Q3, plan part 5.3).
  *
- * 1. The popup's setup command for VS Code, Cursor and Claude Desktop is `npx @agent360/browser-mcp install`. Whoever sees the popup
+ * 1. The popup's setup command for VS Code, Cursor and Claude Desktop is `npx @agent360/browser-mcp@latest install`. Whoever sees the popup
  *    already has the extension, so the command must carry `--skip-extension` (the flag exists in bin/cli.js and skips the extension copy).
  * 2. One sentence about pinning the icon: in the pairing card of the popup (both copies) and in the pairing-needed note the server gives
  *    the agent (mcp-server/index.js). The plan's own check looks for /pin (it|the (icon|extension))/i in all three.
@@ -25,9 +26,9 @@ const FASTGOER = /pin (it|the (icon|extension))/i;   // the plan's own regex (IM
 test('the popup tells whoever has the extension to run install with --skip-extension (both copies)', () => {
   for (const mappe of KOPIER) {
     const html = laes(`${mappe}/popup.html`);
-    assert.match(html, /<code>npx @agent360\/browser-mcp install --skip-extension<\/code>/, `${mappe}/popup.html: the install command has no --skip-extension`);
+    assert.match(html, /<code>npx @agent360\/browser-mcp@latest install --skip-extension<\/code>/, `${mappe}/popup.html: the install command has no --skip-extension`);
     // No install command without the flag is left anywhere in the popup.
-    assert.doesNotMatch(html, /browser-mcp install(?! --skip-extension)/, `${mappe}/popup.html: a bare install command is left`);
+    assert.doesNotMatch(html, /browser-mcp(?:@[^\s<]+)? install(?! --skip-extension)/, `${mappe}/popup.html: a bare install command is left`);
   }
 });
 

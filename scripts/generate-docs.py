@@ -68,6 +68,10 @@ _ny, _antal = re.subn(r'(<h3>Add the Chrome extension</h3>)<p>.*?</p>',
                      lambda m: m.group(1) + _install, _forside.read_text(encoding='utf-8'))
 if _antal != 1:
     raise ValueError('Forsidens installationsafsnit blev ikke fundet entydigt')
+# The hand-written home header needs the same narrow-screen limit as docs.css.
+_home_narrow = '@media (max-width:26rem){.top .nav a.navcta{display:none}}'
+if _home_narrow not in _ny:
+    _ny = _ny.replace('</style>', _home_narrow + '\n</style>', 1)
 _forside.write_text(_fyld_formularer(_ny), encoding='utf-8')
 OG='https://browsermcp.dev/og-image.jpg'
 PAGES=[
@@ -688,6 +692,46 @@ def follow_efter_trin(body):
     kasse = '<div class="follow-inline"><h2>Follow what we build</h2>' + follow_form() + '</div>'
     return body[:ind] + kasse + body[ind:]
 
+def legacy_install_anchors(body, url):
+    """Keep old install links at the matching section after steps are reordered."""
+    client = url.removeprefix('/docs/install-')
+    servers = {
+        'claude-code': 'register-the-mcp-server-with-claude-code',
+        'cursor': 'point-cursor-at-the-mcp-server',
+        'vscode': 'register-the-mcp-server-with-vs-code',
+        'zcode': 'add-the-mcp-server-in-zcode',
+        'codex': 'add-the-mcp-server-to-codex',
+    }
+    if client not in servers:
+        return body
+    aliases = {'step-2-' + servers[client]: ['step-1-' + servers[client]]}
+    if client == 'codex':
+        aliases['step-1-load-the-chrome-extension-one-time'] = ['step-2-load-the-chrome-extension-one-time']
+    else:
+        aliases['step-1-add-the-extension-from-the-chrome-web-store'] = [
+            'step-2-add-the-extension-from-the-chrome-web-store', 'no-developer-mode-chrome-web-store']
+        old_files = {
+            'claude-code': 'step-2-load-the-extension-in-chrome',
+            'cursor': 'step-1-run-the-installer-gets-the-chrome-extension-onto-disk',
+            'vscode': 'step-1-install-the-chrome-extension-files',
+            'zcode': 'step-1-get-the-extension-files',
+        }
+        aliases['unpacked-install-developer-mode'] = [old_files[client]]
+        if client != 'claude-code':
+            aliases['unpacked-install-developer-mode'].append('step-3-load-the-extension-in-chrome')
+        reloads = {'cursor': 'reload-cursor', 'vscode': 'start-the-server-and-switch-to-agent-mode',
+                   'zcode': 'confirm-its-enabled-and-reload-zcode'}
+        if client in reloads:
+            aliases['step-3-' + reloads[client]] = ['step-4-' + reloads[client]]
+        aliases['manual-extension-zip'] = ['no-npm-manual-zip-download']
+    for current, old_names in aliases.items():
+        heading = '<h3 id="%s">' % current
+        if body.count(heading) != 1:
+            raise ValueError('Missing install heading: %s %s' % (url, current))
+        anchors = ''.join('<span class="anchor-alias" id="%s"></span>' % name for name in old_names)
+        body = body.replace(heading, anchors + heading)
+    return body
+
 nfaq=0
 for fn,grp,label,url in LIVE:
     lines=clean_lines(SOURCES[url])
@@ -695,7 +739,7 @@ for fn,grp,label,url in LIVE:
     title=title_of(lines); desc=meta_desc(lines, SOURCES[url], fm)
     faq=faq_fra_overskrifter(lines, 2) if _citatfelt(fm.get('faq_headings',''))=='h2' else extract_faq(lines)
     nfaq+=1 if faq else 0
-    body=md_to_html(lines)
+    body=legacy_install_anchors(md_to_html(lines), url)
     body=subhero(url,grp,body)
     if url.startswith('/docs/install-'):
         body=follow_efter_trin(body)

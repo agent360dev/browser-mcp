@@ -6,8 +6,9 @@ description: Set up Browser MCP after installing the plugin - make sure the Chro
 Browser MCP needs both the MCP server and the Agent360 Browser MCP extension in Google Chrome.
 
 If the plugin is active or the server is already registered, go straight to step 1. If your AI client still needs
-the server, point the user to the install instructions at https://browsermcp.dev/#install and ask them to restart the
-client afterwards. The user installs the Chrome extension in step 1.
+the server, ask them to run `npx -y @agent360/browser-mcp@1.35.1 install --skip-extension` to register it with a supported
+client, then restart that client. For a client the installer does not find, use the install instructions at
+https://browsermcp.dev/#install. The user installs the Chrome extension in step 1.
 
 1. Ask the user to install the extension from the Chrome Web Store and keep Chrome open:
    https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl

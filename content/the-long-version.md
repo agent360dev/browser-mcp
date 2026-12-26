@@ -44,13 +44,13 @@ It copies the extension to `~/.browser-mcp/extension/` and **prints that path in
 
 Then restart Claude Code, as in Step 2.
 
-### Alternative: Manual zip download (no npm)
+### Alternative: Manual extension zip
 
-If you don't want to use npm, download the extension directly:
+Download only the extension directly. The server still needs Node.js and npm:
 
 1. [Download the extension zip](https://github.com/agent360dev/browser-mcp/releases/latest) (`agent360-browser-mcp-<version>.zip`) from the latest GitHub release
 2. Unzip the file (anywhere - e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow the unpacked install above, but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder. Skip the `npx` command in the unpacked instructions above.
 4. Register the server - run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`, or add this to `~/.claude.json` by hand:
    ```json
    {

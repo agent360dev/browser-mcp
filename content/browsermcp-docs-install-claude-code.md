@@ -67,14 +67,6 @@ Prefer to edit the config by hand? Add this to `~/.claude.json`:
 
 The `@latest` matters: it is what makes the server update itself on every run.
 
-If you want the extension files on disk too (for the [unpacked install](#unpacked-install-developer-mode)), run:
-
-```bash
-npx @agent360/browser-mcp install
-```
-
-It copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it for the unpacked install. It also registers the server with Claude Code (it runs the same `claude mcp add` for you), Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop, so Step 2 may already be done; run it again and it says "Already registered" instead of adding a second entry.
-
 ### Step 3 - Restart Claude Code
 
 Restart Claude Code so it picks up the new MCP server. The extension stays quiet until your agent first uses the browser; then a green badge with the number of connected agents appears on its icon (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 51 browser tools are now available in any Claude Code conversation.
@@ -119,11 +111,13 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 
 ## Alternative installs
 
-### No npm? Manual zip download
+### Manual extension zip
+
+This downloads only the extension. The server still needs Node.js and npm.
 
 1. Download the extension zip from the [latest GitHub release](https://github.com/agent360dev/browser-mcp/releases/latest)
 2. Unzip it anywhere (e.g. `~/Downloads/browser-mcp-extension/`)
-3. Follow the [unpacked install](#unpacked-install-developer-mode), but select the unzipped folder instead of `~/.browser-mcp/extension/`
+3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the unzipped folder. Skip the `npx` command in the unpacked instructions below.
 4. Wire up Claude Code manually - add this to `~/.claude.json`:
 
 ```json

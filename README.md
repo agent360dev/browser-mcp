@@ -598,6 +598,8 @@ Full policy: https://browsermcp.dev/privacy
 
 ## Also by Agent360
 
+- [Jesper AI](https://jesperai.com)
+
 - **[Computer MCP](https://computermcp.dev?ref=browsermcp-readme)** ([GitHub](https://github.com/agent360dev/computerMCP), [npm](https://www.npmjs.com/package/@agent360/computer-mcp)) - Your AI agent uses your Mac like you do. Free, open source, runs locally.
 
 ## License
