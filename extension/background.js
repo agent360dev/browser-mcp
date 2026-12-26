@@ -10768,7 +10768,7 @@ async function koerAgentKode(tabId, kode, { sessionId = null, uniqueContextId = 
       fejl = String(e?.message || e);
       // R132 (maalt i Opus' karrusel): forsvandt konteksten, foer Chrome slog den op, er udtrykket aldrig oversat eller
       // koert - V8 afviser kaldet ved opslaget. Saa er intet koert, og kalderen maa gerne proeve igen.
-      if (/Cannot find context with specified id|uniqueContextId not found/i.test(fejl)) { v.sendt = false; break; }
+      if (/uniqueContextId not found/i.test(fejl)) { v.sendt = false; break; }
       // MAALT 10/9 af Astra: faldt debuggeren af EFTER at koden var sendt, koerte en gentagelse BRUGERENS kode igen - op til
       // fire gange. Vi kan ikke se, om et vilkaarligt script muterer. Er det sendt, gentages det ikke; kun en fejl FOER
       // afsendelsen proeves igen. (Samme regel som for Runtime.evaluate i cdpSend.)

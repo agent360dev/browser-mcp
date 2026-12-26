@@ -548,13 +548,32 @@ test('select_frame: forsvinder konteksten, foer Chrome slaar den op, er intet ko
     frames: toFrames, par: toPar,
     traeer: { '': topTrae([{ id: 'CDP-BARN', url: BARN }]) },
     kontekster: { '': [ctx(1, 'TOP'), ctx(2, 'CDP-BARN')] },
-    evaluate: () => { throw new Error('{"code":-32000,"message":"Cannot find context with specified id"}'); },
+    evaluate: () => { throw new Error('{"code":-32602,"message":"uniqueContextId not found"}'); },
   });
   ikkeNaaet(await fang(m.kald('select_frame', { frame_index: 1, code: 'window.__n = 1' })), true);
   assert.equal(m.evalueringer().length, 1, 'ingen gentagelse i samme kald');
   // execute_script: samme fejl siger, at intet er koert (ikke «MAY already have run»).
   const e = await fang(m.kald('execute_script', { code: '1' }));
   assert.match(e.kastet || '', /not run \(nothing was sent\)/);
+});
+
+test('select_frame: fjerner koden sin egen frame, har den koert - svaret siger «MAY already have run», aldrig sent:false (11.3)', async () => {
+  // Maalt i Chrome 159: koden koerer faerdig, framen forsvinder, og Chrome svarer saa «Cannot find context with specified id».
+  // En kontekst, der var vaek FOER koerslen, svarer «uniqueContextId not found» (proeven ovenfor).
+  let koert = 0;
+  const vaek = [];
+  const m = sele({
+    frames: toFrames, par: toPar, vaek,
+    traeer: { '': topTrae([{ id: 'CDP-BARN', url: BARN }]) },
+    kontekster: { '': [ctx(1, 'TOP'), ctx(2, 'CDP-BARN')] },
+    evaluate: () => { koert++; vaek.push(5); throw new Error('{"code":-32000,"message":"Cannot find context with specified id"}'); },
+  });
+  const svar = await fang(m.kald('select_frame', { frame_index: 1, code: "parent.document.querySelector('iframe').remove()" }));
+  assert.equal(koert, 1, 'koden skal koere én gang og ikke gentages');
+  assert.notEqual(svar.sent, false, `koden har koert, men svaret siger sent:false: ${JSON.stringify(svar)}`);
+  assert.notEqual(svar.retry, true, `koden har koert, men svaret beder om et nyt forsoeg: ${JSON.stringify(svar)}`);
+  assert.doesNotMatch(JSON.stringify(svar), /nothing was (run|sent)|not run/i);
+  assert.match(svar.kastet || '', /MAY already have run/);
 });
 
 // ── R133 (Astra): numeriske kontekst-id'er kan genbruges paa tvaers af processer; uniqueId kan ikke ──
