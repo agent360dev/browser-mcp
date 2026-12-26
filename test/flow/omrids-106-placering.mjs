@@ -49,6 +49,8 @@ if (!UDVIDELSES_ID || !CDP_PORT) { console.error('Koer via scripts/flow-isoleret
 const DSF = Number(process.env.BMCP_ISOLERET_DSF || 1);
 const TOLERANCE = 4;      // pixels, paa hver kant
 const PAUSE_MS = 1000;    // popuppens laengste valg
+const TEGN_MS = 250;      // udvidelsens egen frist for at tegne (OMRIDS.tegnMs i background.js)
+const FORSOEG = 3;
 const MAL = { w: 200, h: 50 };   // CSS-pixels
 const vent = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -171,20 +173,33 @@ async function maal() {
   // 1 · placering ---------------------------------------------------------------------------------------------------------------
   console.log('\n── 1 placering (browser_click, pause 1 s) ──');
   await saetKontakt(true, PAUSE_MS);
-  await midtstil('mal'); await vent(300);
-  const base1b64 = await skaerm();
-  const base1 = png(base1b64);
-  const sand1 = magenta(base1);
-  console.log(`  elementet uden fremhaevning: ${fmt(sand1)}`);
-  if (sand1.n < 100 || Math.abs((sand1.x1 - sand1.x0 + 1) - MAL.w * DSF) > 3) throw new Kalibrering(`elementet ses ikke som ${MAL.w * DSF} px bredt (${fmt(sand1)}): maalingen har intet at maale efter`);
-  const k1 = await klikTal();
-  const a = await underPausen('#mal', base1b64);
-  console.log(`  svaret: ${kort(a.svar)} · ${a.varighed} ms, fremhaevningen set efter ${a.tMed} ms`);
-  if (!a.med) throw new Kalibrering('instrumentet saa ingen fremhaevning under pausen (billedet aendrede sig aldrig): enten tegnes den ikke, eller maalingen kan ikke se den');
-  domP('1 placering', placering(sand1, forskel(png(a.med), base1)));
-  const k1e = await klikTal();
-  dom('1 klikket', svarOk(a.svar) && k1e === k1 + 1, `svaret ${svarOk(a.svar) ? 'ok' : 'FEJL'} · siden fik ${k1e - k1} klik (skal vaere 1)`);
-  dom('1 pausen', a.varighed >= PAUSE_MS, `klikket tog ${a.varighed} ms med pausen ${PAUSE_MS} ms`);
+  // Er omridset ikke tegnet inden for TEGN_MS, springer udvidelsen pausen over med vilje, saa klikket ikke venter paa en langsom maskine.
+  // Kun derfor tages et for kort klik om. Blev omridset set i tide, mangler pausen, og proeven er roed med det samme.
+  const placeringer = [], klikkene = [], tider = [];
+  let pausen = null;
+  for (let nr = 1; !pausen; nr++) {
+    await midtstil('mal'); await vent(300);
+    const base1b64 = await skaerm();
+    const base1 = png(base1b64);
+    const sand1 = magenta(base1);
+    console.log(`  forsoeg ${nr} · elementet uden fremhaevning: ${fmt(sand1)}`);
+    if (sand1.n < 100 || Math.abs((sand1.x1 - sand1.x0 + 1) - MAL.w * DSF) > 3) throw new Kalibrering(`elementet ses ikke som ${MAL.w * DSF} px bredt (${fmt(sand1)}): maalingen har intet at maale efter`);
+    const k1 = await klikTal();
+    const a = await underPausen('#mal', base1b64);
+    console.log(`  svaret: ${kort(a.svar)} · ${a.varighed} ms, fremhaevningen set efter ${a.tMed} ms`);
+    if (!a.med) throw new Kalibrering('instrumentet saa ingen fremhaevning under pausen (billedet aendrede sig aldrig): enten tegnes den ikke, eller maalingen kan ikke se den');
+    placeringer.push(placering(sand1, forskel(png(a.med), base1)));
+    const k1e = await klikTal();
+    klikkene.push({ ok: svarOk(a.svar) && k1e === k1 + 1, tekst: `svaret ${svarOk(a.svar) ? 'ok' : 'FEJL'} · siden fik ${k1e - k1} klik (skal vaere 1)` });
+    tider.push(`${a.varighed} ms (omridset set efter ${a.tMed} ms)`);
+    if (a.varighed >= PAUSE_MS) pausen = { ok: true, tekst: `klikket tog ${tider.join(', ')} med pausen ${PAUSE_MS} ms` };
+    else if (a.tMed <= TEGN_MS) pausen = { ok: false, tekst: `omridset kom i tide, men pausen paa ${PAUSE_MS} ms mangler: ${tider.join(', ')}` };
+    else if (nr === FORSOEG) pausen = { ok: false, tekst: `alle ${FORSOEG} omrids kom senere end ${TEGN_MS} ms, saa pausen er ikke maalt: ${tider.join(', ')}` };
+  }
+  const samlet = (forsoeg) => forsoeg.find((x) => !x.ok) || forsoeg.at(-1);   // hvert forsoeg skal staa
+  domP('1 placering', samlet(placeringer));
+  domP('1 klikket', samlet(klikkene));
+  domP('1 pausen', pausen);
 
   // 2 · rulning -----------------------------------------------------------------------------------------------------------------
   console.log('\n── 2 rulning (siden rulles 40 px, mens fremhaevningen staar) ──');
