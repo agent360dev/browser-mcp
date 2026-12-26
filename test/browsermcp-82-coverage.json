@@ -2246,10 +2246,10 @@
    ]
   },
   {
-   "key": "31c6ae4044bc236e45827e33b6983d605664da87e1713d545960201afa77039e",
+   "key": "0d0849e7a008dffd07a0097a2aead22d4c38b10724d86a7420cddf1419ccf7ea",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "(intro)",
-   "text": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Three more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, and Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below). All rows of the table were pulled from public APIs on 22 December 2026; other figures on the page carry their own dates.",
+   "text": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Four more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below), and the ChatGPT browser extension is OpenAI's own, used from ChatGPT and from Codex chats in the ChatGPT desktop app (read 26 December 2026). The first eight rows of the table were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026; other figures on the page carry their own dates.",
    "kind": "claims",
    "bucket": "C",
    "sources": [
@@ -2292,12 +2292,27 @@
      "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/README.md",
      "quote": "actionable performance insights",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "browsermcp.io",
-     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Three more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, and Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below). All rows of the table were pulled from public APIs on 22 December 2026; other figures on the page carry their own dates.",
+     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Four more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below), and the ChatGPT browser extension is OpenAI's own, used from ChatGPT and from Codex chats in the ChatGPT desktop app (read 26 December 2026). The first eight rows of the table were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026; other figures on the page carry their own dates.",
      "partial": true,
      "refs": [
       {
@@ -2308,7 +2323,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Three more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, and Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below). All rows of the table were pulled from public APIs on 22 December 2026; other figures on the page carry their own dates.",
+     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Four more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below), and the ChatGPT browser extension is OpenAI's own, used from ChatGPT and from Codex chats in the ChatGPT desktop app (read 26 December 2026). The first eight rows of the table were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026; other figures on the page carry their own dates.",
      "partial": true,
      "refs": [
       {
@@ -2319,7 +2334,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Three more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, and Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below). All rows of the table were pulled from public APIs on 22 December 2026; other figures on the page carry their own dates.",
+     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Four more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below), and the ChatGPT browser extension is OpenAI's own, used from ChatGPT and from Codex chats in the ChatGPT desktop app (read 26 December 2026). The first eight rows of the table were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026; other figures on the page carry their own dates.",
      "partial": true,
      "refs": [
       {
@@ -2330,7 +2345,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Three more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, and Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below). All rows of the table were pulled from public APIs on 22 December 2026; other figures on the page carry their own dates.",
+     "claim": "Short answer: for CI/CD and headless scale, use Playwright MCP. For performance tracing and DevTools-grade debugging, use Chrome DevTools MCP. For a Python agent library that uses its maker's cloud browser by default and can also drive a local one, use Browser Use. If the job needs your real, already-logged-in Chrome - your cookies, your 2FA, your sessions - that is the niche the two projects named \"Browser MCP\" occupy: browsermcp.io (much larger, and shipping again since 26 October 2026: latest release 2.5.0 on 12 November 2026 (measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27) and Browser MCP by Agent360 (this site - smaller). Four more tools reach your real Chrome without being a Browser MCP: Browser Harness and agent-browser attach over Chrome's remote-debugging switch, Claude in Chrome is Anthropic's own extension, available on paid Anthropic plans (all three measured 22 December 2026, details below), and the ChatGPT browser extension is OpenAI's own, used from ChatGPT and from Codex chats in the ChatGPT desktop app (read 26 December 2026). The first eight rows of the table were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026; other figures on the page carry their own dates.",
      "partial": true,
      "refs": [
       {
@@ -2343,9 +2358,9 @@
    "changed": true
   },
   {
-   "key": "9411514768391988036c65e63ea4edd322f7d361cadd9ea50dce02735fe2f377",
+   "key": "769e88a4f7369cfd70987140f508606d48d418c82f59248107f17ca51959a99f",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Playwright MCP41,3382026-12-21 (measured 22 December 2026)13,624,2360.0.88 (2026-12-17)Own managed profile (isolated or persistent); real Chrome via opt-in --extension or --cdp-endpoint",
    "kind": "claims",
    "bucket": "C",
@@ -2387,9 +2402,9 @@
    "changed": true
   },
   {
-   "key": "6b37884c7b11f767dd0e721d67e95355c7e7e74b874d2df77182de07f879e960",
+   "key": "644f108214d17580003b1825e1127dc0864c891c3d193383c01aa10a6cff35aa",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Chrome DevTools MCP64,0782026-12-22 (measured 22 December 2026)3,723,4451.17.0 (2026-12-17)Own dedicated profile; attach to your running Chrome via opt-in --autoConnect (Chrome 144+), or to a separate profile via --browser-url",
    "kind": "claims",
    "bucket": "A",
@@ -2441,9 +2456,9 @@
    "changed": true
   },
   {
-   "key": "5555914fe30c1e7351ae4723b5a174b1a23f50662b2a32c3bc11e7cbf0b9d7e2",
+   "key": "e42024eb3b66f7cb138e4c5eabbd37a6c31bd9bc2f91f737437c1e58cc5dda56",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Browser Use124,1252026-12-16 (measured 22 December 2026)n/a (Python/PyPI)1.0.12 (2026-12-08)A Browser Use Cloud browser by default; a fresh local one or your open Chrome (Browser('chrome')) as documented options",
    "kind": "claims",
    "bucket": "C",
@@ -2490,9 +2505,9 @@
    "changed": true
   },
   {
-   "key": "cdac6428f7683315c0d7621c16d7822a30f818c995a4cf60bf7dba27df355432",
+   "key": "aa7cf2b4a24279750b1b5d74ae04b39d5cd66a524ca3e8feeaf344c50b61fbb8",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "browsermcp.io7,5302026-12-16 (measured 22 December 2026)21,5422.5.0 (2026-11-12)Your real Chrome (extension)",
    "kind": "claims",
    "bucket": "A",
@@ -2539,9 +2554,9 @@
    ]
   },
   {
-   "key": "2e50ef07635a9466d2ad48d6ea191c3a761974e6fbde100f9a7b7a376be768fd",
+   "key": "a2e4b3611cef3f83344cc8fe0d37eeb693d0aab92ba22fed60718660d96714d1",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Browser Harness19,5652026-12-09 (measured 22 December 2026)n/a (Python/PyPI)v0.1.16 (2026-12-07)Your running Chrome, attached over the DevTools Protocol once you tick remote debugging in chrome://inspect; no extension",
    "kind": "claims",
    "claims": [
@@ -2576,9 +2591,9 @@
    "missing": []
   },
   {
-   "key": "5b5b171c81ae9167bc17824232587e1939d7225e8a58cd48875ce0573428726c",
+   "key": "40c7cffb36c86f59991262d593039c6d9b2592ca611832f03ae8fff99fb296fd",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "agent-browser56,6952026-12-22 (measured 22 December 2026)2,908,7120.45.1 (2026-12-15)Own Chrome for Testing by default; your running Chrome through opt-in --auto-connect or --cdp",
    "kind": "claims",
    "claims": [
@@ -2601,9 +2616,9 @@
    "missing": []
   },
   {
-   "key": "47d03a91b877acea1d7708d18e3125e99a0f2fac6fe59039caf4be755c299401",
+   "key": "aef18901dbadb8a497c95d5cc673a80d2c9da29dfb37b994590d061809802028",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Claude in Chromen/a (Chrome Web Store extension)n/an/a1.0.121 (extension version in its Chrome Web Store listing, measured 22 December 2026)Your real Chrome (extension); available on paid Anthropic plans, in the Chrome side panel, Claude Cowork and Claude Code",
    "kind": "claims",
    "claims": [
@@ -2634,10 +2649,10 @@
    "missing": []
   },
   {
-   "key": "581290fce8252b7ba6cbd099ea9dce226fd11b171b6d59cef1ba19da49b49bee",
+   "key": "74ccb4764b0b4caf89ba99ab496543553dc42f2b6d06750bc19e465ad7d4f892",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
-   "text": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+   "section": "The nine projects at a glance",
+   "text": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
    "kind": "claims",
    "bucket": "A",
    "sources": [
@@ -2655,12 +2670,27 @@
      "source": "https://github.com/browser-use/browser-harness/blob/main/README.md",
      "quote": "uv tool install browser-use",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg",
+     "quote": "Version 1.26.1217.11231 Updated December 18, 2026",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "Playwright",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2671,7 +2701,7 @@
     },
     {
      "product": "Chrome DevTools",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2682,7 +2712,7 @@
     },
     {
      "product": "browser-use",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2693,7 +2723,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2704,7 +2734,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2715,7 +2745,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2726,7 +2756,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2737,7 +2767,7 @@
     },
     {
      "product": "Playwright",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2748,7 +2778,7 @@
     },
     {
      "product": "Chrome DevTools",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2759,7 +2789,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2770,7 +2800,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "(All rows were fetched on 22 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row. Browser Harness ships on PyPI and Claude in Chrome through the Chrome Web Store, so neither has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
+     "claim": "(The first eight rows were fetched on 22 December 2026 and the ChatGPT row on 26 December 2026, from the GitHub API, the npm registry and downloads APIs, PyPI and the Chrome Web Store listing. \"Last commit\" is the newest commit on each default branch, not the repository's pushed_at. Downloads are for the week of 15-21 December 2026 in every row that has them. Browser Harness ships on PyPI, and Claude in Chrome and the ChatGPT extension ship through the Chrome Web Store, so none of the three has an npm figure. Star counts and downloads move daily; the dates are the durable signal.)",
      "partial": true,
      "refs": [
       {
@@ -2832,10 +2862,10 @@
    "changed": true
   },
   {
-   "key": "d2e9e1db3dfe6a7f6aa2fd416a5e41c82b673275d781043e39f95005b13e0486",
+   "key": "fcf2019db13311279a82f1fc5f0aa8f5cad81fefba27b1b686c5fbc4e24a91ef",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "Which browser does each one actually drive?",
-   "text": "Your real, logged-in Chrome: the two Browser MCPs and Claude in Chrome, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
+   "text": "Your real, logged-in Chrome: the two Browser MCPs, Claude in Chrome and the ChatGPT browser extension, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026; ChatGPT read 26 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
    "kind": "claims",
    "bucket": "D",
    "sources": [
@@ -2848,12 +2878,27 @@
      "source": "https://github.com/browser-use/browser-harness/blob/main/README.md",
      "quote": "use your real Chrome browser: open pages, click, type, read and download, logged in as you",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "Browser Harness",
-     "claim": "Your real, logged-in Chrome: the two Browser MCPs and Claude in Chrome, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
+     "claim": "Your real, logged-in Chrome: the two Browser MCPs, Claude in Chrome and the ChatGPT browser extension, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026; ChatGPT read 26 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
      "partial": true,
      "refs": [
       {
@@ -2864,7 +2909,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "Your real, logged-in Chrome: the two Browser MCPs and Claude in Chrome, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
+     "claim": "Your real, logged-in Chrome: the two Browser MCPs, Claude in Chrome and the ChatGPT browser extension, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026; ChatGPT read 26 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
      "partial": true,
      "refs": [
       {
@@ -2875,7 +2920,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Your real, logged-in Chrome: the two Browser MCPs and Claude in Chrome, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
+     "claim": "Your real, logged-in Chrome: the two Browser MCPs, Claude in Chrome and the ChatGPT browser extension, each through an extension, and Browser Harness, which has no extension and attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026; ChatGPT read 26 December 2026). The agent inherits the sessions you are signed into. The cost: it is your actual browser - not something you point at a farm of 50 parallel instances.",
      "partial": true,
      "refs": [
       {
@@ -3050,15 +3095,15 @@
    ]
   },
   {
-   "key": "1ac2b5eaf4b84dee31cc6d2c5eeb33fb13e54fa41ee1d06c32555f6ade9849c3",
+   "key": "cb72bea24efa103bfd2b6c93213d561c96cc7d4174c5793cd49e57c0595baed7",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "What about Browser Harness, agent-browser and Claude in Chrome?",
-   "text": "All figures in this section were measured 22 December 2026, on the version each project has published.",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
+   "text": "The figures for the first three were measured 22 December 2026, on the version each project has published. The ChatGPT entry was read 26 December 2026.",
    "kind": "claims",
    "claims": [
     {
      "product": "Browser Harness",
-     "claim": "All figures in this section were measured 22 December 2026, on the version each project has published.",
+     "claim": "The figures for the first three were measured 22 December 2026, on the version each project has published.",
      "refs": [
       {
        "ref": "K074",
@@ -3069,7 +3114,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "All figures in this section were measured 22 December 2026, on the version each project has published.",
+     "claim": "The figures for the first three were measured 22 December 2026, on the version each project has published.",
      "refs": [
       {
        "ref": "K074",
@@ -3080,7 +3125,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "All figures in this section were measured 22 December 2026, on the version each project has published.",
+     "claim": "The figures for the first three were measured 22 December 2026, on the version each project has published.",
      "refs": [
       {
        "ref": "K074",
@@ -3090,12 +3135,25 @@
      "review": "Sætningen er gennemgået mod de anførte citater og målerækker; egen produkttekst og redaktionel vurdering er ikke konkurrentbelæg."
     }
    ],
-   "missing": []
+   "missing": [],
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    }
+   ],
+   "bucket": "C"
   },
   {
-   "key": "9f4063cfe0066cc59f41e2c23c5c8f87988f5aa97ce8a7410db17fd01cd4df61",
+   "key": "cf5e04e21ba8108f46ede901accf2584e8d767fd74c39a9c74d17d7ded09f3cc",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "What about Browser Harness, agent-browser and Claude in Chrome?",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
    "text": "Browser Harness (browser-use/browser-harness, MIT): its README at v0.1.16 (published 7 December 2026) says it \"lets Claude Code, Codex or Cursor use your real Chrome browser\" and talks to Chrome over the DevTools Protocol. What you approve in your own Chrome, in its words: \"Whole browser: on Chrome 144+, tick remote debugging in chrome://inspect, then click Allow\". The same README says \"Browser Harness is now the engine inside Browser Use\", points to the browser-use CLI as the way in, and says the browser-harness command keeps working. 19,565 GitHub stars and a last commit on 2026-12-09 (measured 22 December 2026).",
    "kind": "claims",
    "claims": [
@@ -3134,9 +3192,9 @@
    "missing": []
   },
   {
-   "key": "1a3da660570a8ec5758eeca31a9ad8a6079c8169fade9d25d88fdf3ccba2ea66",
+   "key": "1336d17fbbb6cde36e1833b9bc007987ddca17ecb9037ce80e41108a6fae33be",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "What about Browser Harness, agent-browser and Claude in Chrome?",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
    "text": "agent-browser (vercel-labs/agent-browser, Apache-2.0): a command-line tool; its README (0.45.1, published 15 December 2026) says \"Chrome for Testing is the default browser. You can also attach to a running Chrome with --cdp or --auto-connect\", and agent-browser mcp starts an MCP server over stdio. Its CDP-mode page says \"Chrome 144+ shows a remote-debugging permission prompt on the first connection\". 56,695 GitHub stars, a last commit on 2026-12-22, and 2,908,712 npm downloads in the week of 15-21 December 2026 (measured 22 December 2026; downloads count installs and CI runs, not people).",
    "kind": "claims",
    "bucket": "A",
@@ -3216,9 +3274,9 @@
    ]
   },
   {
-   "key": "c0ad790dc0e428106cfb28292e37416e9adcd041d7b67fc0a7eb0e843ef423fc",
+   "key": "8b45bc60859e2ea2d5fdba5f783b50204ce27da4dc889f4bc210a8f2dc2a0986",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "What about Browser Harness, agent-browser and Claude in Chrome?",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
    "text": "Claude in Chrome (Anthropic): Anthropic's support page says it \"is available on paid plans (Pro, Max, Ultra, Team, and Enterprise), in the Chrome side panel, Claude Cowork, and Claude Code\". Its Claude Code documentation adds that Claude \"shares your browser’s login state\" and, at a login page or CAPTCHA, \"pauses and asks you to handle it manually\", and that signing in to Claude Code with an API key or a claude setup-token token keeps the Chrome integration off. Its Chrome Web Store listing shows version 1.0.121 (measured 22 December 2026).",
    "kind": "claims",
    "claims": [
@@ -3249,10 +3307,10 @@
    "missing": []
   },
   {
-   "key": "8a3aac6759bdf9ed7f6e1486ea4f09d4e190d00a20424659f95776ebab419254",
+   "key": "5ead03c8eb8fdb1e84536087286c478bd11e9148ec5a5cf3350e92eddb08f7af",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "What about Browser Harness, agent-browser and Claude in Chrome?",
-   "text": "So the line between Claude in Chrome and Browser MCP is not who asks you at a CAPTCHA: both do. It is where each runs and what it needs. Browser MCP is an MCP server for any MCP client that can run local stdio servers and needs no Anthropic plan; Claude in Chrome runs in the three Anthropic places above and needs a paid Anthropic plan. Browser Harness and agent-browser reach your Chrome through its remote-debugging switch; Browser MCP reaches it through an extension.",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
+   "text": "So the line between Claude in Chrome and Browser MCP is not who asks you at a CAPTCHA: both do. It is where each runs and what it needs. Browser MCP is an MCP server for any MCP client that can run local stdio servers and needs no Anthropic plan; Claude in Chrome runs in the three Anthropic places above and needs a paid Anthropic plan. The same line separates the ChatGPT extension (read 26 December 2026): it runs from ChatGPT, and Browser MCP from the MCP client you choose. If you work in ChatGPT, or in Codex chats in its desktop app, start with OpenAI's own extension. Browser Harness and agent-browser reach your Chrome through its remote-debugging switch; Browser MCP reaches it through an extension.",
    "kind": "claims",
    "claims": [
     {
@@ -3293,13 +3351,26 @@
      "review": "Sætningen er gennemgået mod de anførte citater og målerækker; egen produkttekst og redaktionel vurdering er ikke konkurrentbelæg."
     }
    ],
-   "missing": []
+   "missing": [],
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    }
+   ],
+   "bucket": "C"
   },
   {
-   "key": "dcbfdac83f9f8db15906dd36228d4e93eb05dbffeb1399a6c46397bdb12e6d3c",
+   "key": "77860a6c5257f7c63d5fd63fc11dcaeb65760c77e0110a17bda0be74b4eb5db8",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "Which is most actively maintained?",
-   "text": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+   "text": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
    "kind": "claims",
    "bucket": "A",
    "sources": [
@@ -3322,12 +3393,27 @@
      "source": "https://api.github.com/repos/agent360dev/browser-mcp/activity?per_page=100",
      "quote": "2026-12-21T10:49:23Z",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg",
+     "quote": "Version 1.26.1217.11231 Updated December 18, 2026",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "Chrome DevTools",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3338,7 +3424,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3349,7 +3435,7 @@
     },
     {
      "product": "Playwright",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3360,7 +3446,7 @@
     },
     {
      "product": "Agent360",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3371,7 +3457,7 @@
     },
     {
      "product": "browser-use",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3382,7 +3468,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3393,7 +3479,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3404,7 +3490,7 @@
     },
     {
      "product": "Puppeteer",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3415,7 +3501,7 @@
     },
     {
      "product": "Puppeteer",
-     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome, a Chrome Web Store extension. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
+     "claim": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09). The table has no commit date for Claude in Chrome or the ChatGPT extension, which are both Chrome Web Store extensions. The archived official Puppeteer MCP (@modelcontextprotocol/server-puppeteer) deserves a mention because it still shows about 26k npm downloads/week (25,675 for 15-21 December 2026): it was moved to modelcontextprotocol/servers-archived and last saw a commit 2025-05-15 (measured 22 December 2026) - if you are choosing a dependency, choose something maintained.",
      "partial": true,
      "refs": [
       {
@@ -3427,10 +3513,10 @@
    ]
   },
   {
-   "key": "47ed588d6025ba29ca1ed8f06b9bc0d4aa8c8aaa245591278f6cde3eba8c4a75",
+   "key": "f2096c60ce0de64d6d15b78ca99104579fd9c2ba396ac2c2590bbc1447a8eeba",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "When should you not pick each?",
-   "text": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
+   "text": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. The ChatGPT extension is used from ChatGPT and from Codex chats in its desktop app (read 26 December 2026): if your agent is Claude Code, Cursor or another MCP client, pick a tool that connects to it. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
    "kind": "claims",
    "bucket": "C",
    "sources": [
@@ -3468,12 +3554,22 @@
      "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/README.md",
      "quote": "Performance tools may send trace URLs to the Google CrUX API",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "Claude in Chrome",
-     "claim": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
+     "claim": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. The ChatGPT extension is used from ChatGPT and from Codex chats in its desktop app (read 26 December 2026): if your agent is Claude Code, Cursor or another MCP client, pick a tool that connects to it. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3484,7 +3580,7 @@
     },
     {
      "product": "Chrome DevTools",
-     "claim": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
+     "claim": "Every tool on this page loses somewhere. Playwright MCP starts signed out unless you opt in to its extension or a CDP attach. The real-Chrome tools (including ours) are the wrong tool for CI pipelines, serverless scale-out, or anything that must run 50 instances in parallel - we say so explicitly in When NOT to use Browser MCP. Browser Use's library assumes Python; its CLI and MCP server work from your coding agent. Browser Harness and agent-browser are command-line tools that your agent runs from a shell (both also offer an MCP server), and both reach your Chrome through its remote-debugging prompt rather than an extension. Anthropic's support page names the Chrome side panel, Claude Cowork and Claude Code as the places Claude in Chrome is available, on paid plans (measured 22 December 2026): Cursor and Codex are not on that list, so if you work there, or have no paid Anthropic plan, pick another tool. The ChatGPT extension is used from ChatGPT and from Codex chats in its desktop app (read 26 December 2026): if your agent is Claude Code, Cursor or another MCP client, pick a tool that connects to it. Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default (both can be disabled with flags - documented in its README, checked 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3541,10 +3637,10 @@
    ]
   },
   {
-   "key": "287ed7cdc1ce5b103edc388718fd846e38adfa05af93ec9ddb6dd2edf0712fc8",
+   "key": "439b51c1a496466755b5b1dafb69a7c55cbe9446f8294a6fac162b52a1e65da7",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "FAQ",
-   "text": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+   "text": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
    "kind": "claims",
    "bucket": "A",
    "sources": [
@@ -3572,12 +3668,27 @@
      "source": "README.md:71",
      "quote": "| Real signed-in Chrome | Only mode |",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "browsermcp.io",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3588,7 +3699,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3599,7 +3710,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3610,7 +3721,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3621,7 +3732,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3632,7 +3743,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3643,7 +3754,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (all three measured 22 December 2026).",
+     "claim": "Which MCP server can use my existing Chrome logins? The two \"Browser MCP\" projects drive your real Chrome by default. Both are shipping code: browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026). Claude in Chrome does too, on a paid Anthropic plan, the ChatGPT browser extension does it for ChatGPT and for Codex chats in its desktop app (read 26 December 2026), and Browser Harness and agent-browser can attach to a running Chrome through its remote-debugging prompt (Claude in Chrome, Browser Harness and agent-browser measured 22 December 2026).",
      "partial": true,
      "refs": [
       {
@@ -3718,10 +3829,10 @@
    ]
   },
   {
-   "key": "796f1ad21bf09b3e86f2807701014cdc1788c77c8b9408ef233704700fa07b16",
+   "key": "ad8052a2fbb3c6a58ad0a8f240bdd0a3c626baae97977234f5ab80c5eaca8cf5",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "FAQ",
-   "text": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+   "text": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
    "kind": "claims",
    "bucket": "A",
    "sources": [
@@ -3749,12 +3860,27 @@
      "source": "https://github.com/BrowserMCP/mcp/blob/main/README.md",
      "quote": "Everything runs on your computer.",
      "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg",
+     "quote": "Version 1.26.1217.11231 Updated December 18, 2026",
+     "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "Playwright",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3765,7 +3891,7 @@
     },
     {
      "product": "Chrome DevTools",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3776,7 +3902,7 @@
     },
     {
      "product": "browser-use",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3787,7 +3913,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3798,7 +3924,7 @@
     },
     {
      "product": "Browser Harness",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3809,7 +3935,7 @@
     },
     {
      "product": "agent-browser",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3820,7 +3946,7 @@
     },
     {
      "product": "Agent360",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3831,7 +3957,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -3842,7 +3968,7 @@
     },
     {
      "product": "Claude in Chrome",
-     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
+     "claim": "Are these tools free? The seven with a GitHub repository are open source (Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026). Claude in Chrome is distributed through the Chrome Web Store, and Anthropic lists it as available on paid plans (measured 22 December 2026). The ChatGPT browser extension comes from the Chrome Web Store too, and OpenAI's extension page names no plan (read 26 December 2026). Browser Use additionally offers a paid cloud browser, and Browser Harness and agent-browser can also drive cloud browsers; the two Browser MCP projects run on your computer.",
      "partial": true,
      "refs": [
       {
@@ -6058,6 +6184,136 @@
    ],
    "note": "The block says that it is not tested. Nothing about running both was found.",
    "changed": true
+  },
+  {
+   "key": "d2ad79daf49ac75500508b793e7b38ebfe06097ed57dea555c8074942501ddf5",
+   "route": "/compare/browser-automation-mcp-servers",
+   "section": "The nine projects at a glance",
+   "text": "ChatGPT browser extensionn/a (Chrome Web Store extension)n/an/a1.26.1217.11231 (extension version in its Chrome Web Store listing, updated 18 December 2026, read 26 December 2026)Your real browser (extension): Chrome, Edge, Brave, Opera or Vivaldi; used from ChatGPT, and from Codex chats in the ChatGPT desktop app",
+   "kind": "claims",
+   "bucket": "C",
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg",
+     "quote": "Version 1.26.1217.11231 Updated December 18, 2026",
+     "read": "2026-12-26"
+    }
+   ]
+  },
+  {
+   "key": "8264f98482ad54a29e546f778f99d9eaca02fe09ffb4135a0492b6194025a0a6",
+   "route": "/compare/browser-automation-mcp-servers",
+   "section": "What about Browser Harness, agent-browser, Claude in Chrome and ChatGPT's extension?",
+   "text": "ChatGPT browser extension (OpenAI): OpenAI's documentation says it works \"in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app\" and that ChatGPT \"can read or act on sites where you're already signed in\". You start a task from \"a new ChatGPT or Codex chat with access to your computer\". OpenAI's help page adds that you can use it with ChatGPT on the web without installing the desktop app. \"By default, ChatGPT asks before it interacts with each new website\", and you can allow a site once, always, or allow all sites. The extension page names no plan and does not mention the Codex CLI; it says availability \"can depend on rollout and your workspace settings\". Its Chrome Web Store listing shows version 1.26.1217.11231, updated 18 December 2026 (all read 26 December 2026).",
+   "kind": "claims",
+   "bucket": "C",
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "By default, ChatGPT asks before it interacts with each new website.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Allow once to let ChatGPT use the website one time. Allow for this site so ChatGPT can use the website again without asking. Allow for all sites so ChatGPT can use websites without asking.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Browser availability can depend on rollout and your workspace settings.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://help.openai.com/en/articles/20001277-using-the-built-in-browser-in-the-chatgpt-desktop-app",
+     "quote": "You can also use the ChatGPT browser extension with ChatGPT on the web. You do not need to install the ChatGPT desktop app to use the extension.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg",
+     "quote": "Version 1.26.1217.11231 Updated December 18, 2026",
+     "read": "2026-12-26"
+    }
+   ]
+  },
+  {
+   "key": "c043f3a5031b94bf12d1e86a1a2dec7bac0d3eea8c5ac7293d9049134028fe39",
+   "route": "/compare/browser-automation-mcp-servers",
+   "section": "FAQ",
+   "text": "Should I use the ChatGPT browser extension or Browser MCP? Use OpenAI's extension if you work in ChatGPT, or in Codex chats in its desktop app: it runs in Chrome, Edge, Brave, Opera and Vivaldi and asks before each new website by default (OpenAI's documentation, read 26 December 2026). Use Browser MCP if your agent is an MCP client that can run local stdio servers, such as Claude Code, Cursor or the Codex CLI.",
+   "kind": "claims",
+   "bucket": "C",
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "By default, ChatGPT asks before it interacts with each new website.",
+     "read": "2026-12-26"
+    }
+   ]
+  },
+  {
+   "key": "cc151d68c5de7c1d88f88a7a9d77f962732b1cc08396cc0c36c889e8db95b8b2",
+   "route": "/compare/browser-mcp-alternatives",
+   "section": "Choosing, in one pass",
+   "text": "You work in ChatGPT, or in Codex chats in its desktop app → OpenAI's own ChatGPT browser extension uses the browser you are signed into (read 26 December 2026). It is not in the table on this page; its row is on all servers compared.",
+   "kind": "claims",
+   "bucket": "C",
+   "sources": [
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "Use the ChatGPT browser extension to work in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "After setup, start a new ChatGPT or Codex chat with access to your computer.",
+     "read": "2026-12-26"
+    },
+    {
+     "source": "https://learn.chatgpt.com/docs/chrome-extension",
+     "quote": "ChatGPT can read or act on sites where you're already signed in, such as LinkedIn, Salesforce, Gmail, or internal tools.",
+     "read": "2026-12-26"
+    }
+   ]
   }
  ],
  "recommendations": [
@@ -6480,17 +6736,17 @@
    "reason": "Kun eget produkt/egen målehistorik; ingen egenskab ved en konkurrent."
   },
   {
-   "key": "0dd3df22576946a7135fdf30bbae22f6a79c369232383e9d7bfbb5d14064c33f",
+   "key": "7143f063b2ca41b76f8b43665ceddd7839baf408fec39cdd66d58924a327017f",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "ProjectGitHub starsLast commitnpm downloads/weekLatest releaseDrives which browser?",
    "kind": "structure",
    "reason": "Tabelhoved, spørgsmål, kildevejviser eller redaktionel navigation uden ekstern produktpåstand."
   },
   {
-   "key": "46ea496601a9a57c8b4b93548261b63e0da6575037f80a86bde751c704e0e458",
+   "key": "b10f418f331a093f44e958017b477974d4bfc029284702c7183e6f4d0134f4ad",
    "route": "/compare/browser-automation-mcp-servers",
-   "section": "The eight projects at a glance",
+   "section": "The nine projects at a glance",
    "text": "Browser MCP by Agent360732026-12-21 (measured 22 December 2026)1,2201.35.0 (2026-12-10)Your real Chrome (extension) - only mode",
    "kind": "own",
    "reason": "Kun eget produkt/egen målehistorik; ingen egenskab ved en konkurrent."

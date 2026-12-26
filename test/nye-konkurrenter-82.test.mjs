@@ -12,6 +12,10 @@
  *   Claude in Chrome  Chrome Web Store listing fcoeoabgfenejglbffodgkkbkcdhcgfn: version 1.0.121 (user count left out: read from embedded data, not visible text)
  * Re-measuring means changing MEASURED_NUMBERS here and the pages in the same commit.
  *
+ * ChatGPT browser extension (OpenAI), added 26 December 2026: the ninth row of the all-servers page, read that day from
+ * learn.chatgpt.com/docs/chrome-extension, help.openai.com and the Chrome Web Store listing. The two pages that count eight
+ * options name it in one line outside their tables.
+ *
  * Part 8.2b (section 7 below): the learn page /learn/control-your-real-chrome/ said "five" and "All five give an agent your
  * browser" after the comparison pages had moved to eight. It now has the same eight rows, the same date, the same numbers (it is
  * one of the SOURCES every dating, relative-word and number check below runs over), and says precisely that agent-browser starts
@@ -28,6 +32,8 @@ const rod = resolve(process.env.BROWSER_MCP_REPO_ROOT || repo);
 const read = (f) => readFileSync(join(rod, f), 'utf8');
 
 const NAMES = ['Browser Harness', 'agent-browser', 'Claude in Chrome'];
+const CHATGPT = 'ChatGPT browser extension';
+const CHATGPT_READ = 'read 26 December 2026';
 const MEASURED = 'measured 22 December 2026';
 // Two lines were rewritten from sources read on 26 December and carry no number of 22 December (8.2, round 4).
 const CHECKED = '(checked 26 December 2026)';
@@ -68,15 +74,16 @@ test('all six comparison pages name Browser Harness, Claude in Chrome and agent-
   assert.deepEqual(missing, []);
 });
 
-test('the all-servers table has one row per new tool, and the page says eight, not five', () => {
+test('the all-servers table has one row per new tool, and the page says nine, not five or eight', () => {
   const src = source('browsermcp-compare-mcp-servers');
   const rows = src.split('\n').filter((l) => l.startsWith('|'));
-  for (const n of NAMES) assert.equal(rows.filter((l) => l.split('|')[1].includes(n)).length, 1, `${n}: one table row`);
-  assert.match(src, /^## The eight projects at a glance$/m);
-  assert.doesNotMatch(src, /The five projects at a glance|All five (?:rows|are open source)/);
+  for (const n of [...NAMES, CHATGPT]) assert.equal(rows.filter((l) => l.split('|')[1].includes(n)).length, 1, `${n}: one table row`);
+  assert.equal(rows.length, 2 + 9, 'a header, the |---| line and nine rows');
+  assert.match(src, /^## The nine projects at a glance$/m);
+  assert.doesNotMatch(src, /The (?:five|eight) projects at a glance|All five (?:rows|are open source)|All rows (?:were fetched|of the table)/);
   const html = page('browser-automation-mcp-servers');
-  assert.match(html, /<meta name="description" content="[^"]*eight browser automation tools/);
-  assert.match(html, /<h2 id="the-eight-projects-at-a-glance">/);
+  assert.match(html, /<meta name="description" content="[^"]*nine browser automation tools/);
+  assert.match(html, /<h2 id="the-nine-projects-at-a-glance">/);
 });
 
 test('the alternatives page says eight options in its title and description, not "the five that exist"', () => {
@@ -86,11 +93,11 @@ test('the alternatives page says eight options in its title and description, not
   assert.match(html, /<meta name="description" content="[^"]*Eight real options/);
 });
 
-test('llms.txt describes the all-servers page as eight tools and names the three', () => {
+test('llms.txt describes the all-servers page as nine tools and names the three and the ChatGPT extension', () => {
   const line = read('docs/llms.txt').split('\n').find((l) => l.includes('/compare/browser-automation-mcp-servers/'));
   assert.ok(line, 'the all-servers line is missing from llms.txt');
-  assert.doesNotMatch(line, /five-way/);
-  for (const n of NAMES) assert.ok(line.includes(n), `llms.txt: ${n}`);
+  assert.match(line, /nine-way/);
+  for (const n of [...NAMES, CHATGPT]) assert.ok(line.includes(n), `llms.txt: ${n}`);
 });
 
 // ---- 2. every claim about them is dated --------------------------------------------------------------------------------
@@ -104,8 +111,8 @@ test('every line about the three new tools carries "measured 22 December 2026", 
     source(name).split('\n').forEach((line, i) => {
       if (/^#{1,4}\s/.test(line)) { sectionDated = false; return; }
       if (line.startsWith('//')) return;
-      // the table footnotes say "All rows were fetched on <date>": the same date in other words
-      const own = line.includes(MEASURED) || line.includes('All rows were fetched on 22 December 2026');
+      // the table footnotes say "All rows were fetched on <date>" (or "The first eight rows"): the same date in other words
+      const own = line.includes(MEASURED) || /(?:All|The first eight) rows were fetched on 22 December 2026/.test(line);
       if (NAMES.some((n) => line.includes(n)) && !own && !line.includes(CHECKED) && !sectionDated) undated.push(`content/${name}.md:${i + 1}: ${line.slice(0, 80)}`);
       if (own && !line.startsWith('|')) sectionDated = true;
     });
@@ -185,6 +192,28 @@ test('the Browser Harness and agent-browser claims are quotes from their publish
     'Chrome for Testing is the default browser. You can also attach to a running Chrome with `--cdp` or `--auto-connect`',
     'Chrome 144+ shows a remote-debugging permission prompt on the first connection',
   ]) assert.ok(src.includes(quote), `quote missing: ${quote}`);
+});
+
+test('the ChatGPT extension claims are quotes from OpenAI, dated, and say that Codex chats in its desktop app can use it too', () => {
+  const src = source('browsermcp-compare-mcp-servers');
+  for (const quote of [
+    'in Google Chrome, Microsoft Edge, Brave, Opera, or Vivaldi from the ChatGPT desktop app',
+    "can read or act on sites where you're already signed in",
+    'a new ChatGPT or Codex chat with access to your computer',
+    'By default, ChatGPT asks before it interacts with each new website',
+    'can depend on rollout and your workspace settings',
+  ]) assert.ok(src.includes(quote), `quote missing: ${quote}`);
+  const wrong = [];
+  for (const name of ['browsermcp-compare-mcp-servers', 'browsermcp-compare-alternatives', LEARN]) {
+    const lines = source(name).split('\n').filter((l) => !/^(?:\/\/|#|\*\*[^*]*\?\*\*$)/.test(l) && /ChatGPT/.test(l));
+    assert.ok(lines.length, `content/${name}.md does not name the ChatGPT extension`);
+    for (const l of lines) {
+      if (!l.includes(CHATGPT_READ) && !l.includes('the ChatGPT row on 26 December 2026') && !/no commit date|which are both Chrome Web Store/.test(l)) wrong.push(`${name}: undated: ${l.slice(0, 90)}`);
+      // OpenAI's page starts tasks from "a new ChatGPT or Codex chat": only the Codex CLI is not mentioned there.
+      if (/Use Browser MCP if[^.\n]*\bCodex\b(?! CLI| chat)/.test(l)) wrong.push(`${name}: Codex users sent away from OpenAI's extension: ${l.slice(0, 90)}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('the Playwright tab-group and background claims point at the published package, not only at main', () => {

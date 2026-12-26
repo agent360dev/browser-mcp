@@ -77,6 +77,8 @@ If that reading is right, no configuration could fix it. Their 2.x line is a rew
 
 **You use Claude and have a paid Anthropic plan** → Claude in Chrome is Anthropic's own, available in the Chrome side panel, Claude Cowork and Claude Code (measured 22 December 2026).
 
+**You work in ChatGPT, or in Codex chats in its desktop app** → OpenAI's own ChatGPT browser extension uses the browser you are signed into (read 26 December 2026). It is not in the table on this page; its row is on [all servers compared](/compare/browser-automation-mcp-servers/).
+
 ## Where ours wins, and where it loses
 
 **Wins:** the connection lives in an offscreen document rather than the service worker, so the eviction failure above does not occur. And when a step genuinely needs a person - a 2FA code or a choice only you can make - it stops and asks you on your own screen, then carries on in the same tab. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent. We could not find another MCP server in this group with a tool that does that (checked 26 December 2026).

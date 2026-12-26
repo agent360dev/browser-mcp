@@ -156,6 +156,19 @@
         "2025-05-12",
         "2026-12-22"
       ]
+    },
+    "ChatGPT": {
+      "pattern": "ChatGPT|OpenAI",
+      "urls": [
+        "https://learn.chatgpt.com/docs/chrome-extension",
+        "https://help.openai.com/en/articles/20001277-using-the-built-in-browser-in-the-chatgpt-desktop-app",
+        "https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg"
+      ],
+      "dates": [
+        "2026-12-18",
+        "2026-12-22",
+        "2026-12-26"
+      ]
     }
   },
   "releaseDates": {

@@ -1,7 +1,7 @@
 /**
  * Part 8.2: every statement on the six comparison pages is bound to its evidence in test/browsermcp-82-coverage.json.
  *
- * 121 blocks carry a source (URL or file:line), a verbatim quote and the day it was read; the rest carry a row of the
+ * 127 blocks carry a source (URL or file:line), a verbatim quote and the day it was read; the rest carry a row of the
  * 22 December 2026 measurement (test/sider-82/maaling-2212.json) or a one-line reason why they state nothing about another
  * product. A block is keyed by its exact text, so a new or changed block is red until its source has been read.
  * After a deliberate change: read the source, then update the block's entry (key, text, sources) in the same commit.
@@ -26,8 +26,8 @@ test('the six comparison pages: every block has its evidence, numbers and dates 
   assert.match(run.stdout, /6 sammenligningssider; \d+ paastandsblokke/);
 });
 
-test('each of the 121 blocks names a source, a verbatim quote and the day it was read', () => {
-  assert.equal(bound.length, 122, '121 blocks and the one added line under Sources');
+test('each of the 127 blocks names a source, a verbatim quote and the day it was read', () => {
+  assert.equal(bound.length, 128, '127 blocks and the one added line under Sources');
   for (const b of bound) {
     assert.ok(b.sources.length, b.key);
     for (const s of b.sources) {

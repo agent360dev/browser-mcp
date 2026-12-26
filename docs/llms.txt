@@ -77,7 +77,7 @@
 
 - [vs Playwright MCP](https://browsermcp.dev/compare/playwright-mcp/): real logged-in Chrome vs managed profiles - honest about when Playwright wins.
 - [vs browsermcp.io](https://browsermcp.dev/compare/browsermcp-io/): dated, sourced comparison with the similarly-named, unaffiliated project.
-- [All servers compared](https://browsermcp.dev/compare/browser-automation-mcp-servers/): eight-way matrix (Playwright, Chrome DevTools, Browser Use, the two Browser MCPs, Browser Harness, agent-browser, Claude in Chrome).
+- [All servers compared](https://browsermcp.dev/compare/browser-automation-mcp-servers/): nine-way matrix (Playwright, Chrome DevTools, Browser Use, the two Browser MCPs, Browser Harness, agent-browser, Claude in Chrome, the ChatGPT browser extension).
 - [Browser MCP alternatives](https://browsermcp.dev/compare/browser-mcp-alternatives/)
 - [vs browser-use](https://browsermcp.dev/compare/browser-use/)
 - [vs mcp-chrome](https://browsermcp.dev/compare/mcp-chrome/)
