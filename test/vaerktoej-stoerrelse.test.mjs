@@ -244,7 +244,7 @@ const SNAPSHOT = {
   browser_network: "E action=read,start,stop | I include_body[]:number | P action:string | P include_body:array | P include_headers:boolean | P limit:number | P method:string | P partition:string | P resource_type:string | P since_id:number | P status:string | P tab_id:integer | P url_contains:string | R .=action",
   browser_emulate: "E color_scheme=dark,light | E preset=desktop,phone,tablet | P color_scheme:string | P device_scale_factor:number | P height:number | P mobile:boolean | P partition:string | P preset:string | P reset:boolean | P touch:boolean | P user_agent:string | P width:number",
   browser_pdf: "E format=A3,A4,Legal,Letter | P format:string | P landscape:boolean | P overwrite:boolean | P page_ranges:string | P partition:string | P path:string | P prefer_css_page_size:boolean | P print_background:boolean | P scale:number | R .=path",
-  browser_recording: "E action=start,status,stop | P action:string | P max_duration_s:number | P max_fps:number | P max_width:number | P overwrite:boolean | P partition:string | P path:string | R .=action",
+  browser_recording: "E action=start,status,stop | E mode=frames,video | P action:string | P max_duration_s:number | P max_fps:number | P max_width:number | P mode:string | P overwrite:boolean | P partition:string | P path:string | R .=action",
   // 2.5c: download a file the page offers. One of selector or url, a path, and the two switches every file writer has.
   browser_download: "P overwrite:boolean | P partition:string | P path:string | P selector:string | P timeout_ms:number | P url:string | R .=path",
   browser_fetch: "P body:string | P headers:object | P method:string | P partition:string | P url:string | R .=url",

@@ -876,6 +876,13 @@
               "status"
             ]
           },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "video",
+              "frames"
+            ]
+          },
           "path": {
             "type": "string"
           },

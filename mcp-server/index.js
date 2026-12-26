@@ -2593,11 +2593,8 @@ function stiTjek(name, method, args) {
   // Optagelsen svarer JSON med beskrivelsens fejlkoder (e2e 2/12: en fil, der fandtes, gav ren tekst og aldrig file-exists).
   if (name === 'browser_recording' && args) {
     const felter = TOOLS.find(t => t.name === name).inputSchema.properties;
-    // 10.17: mode og quality staar i vaerktoejets beskrivelse, ikke i skemaet (de laaste skema-proever; se klargoering/10.17/BRIEF.md).
-    const fejl = Object.keys(args).filter(k => !Object.hasOwn(felter, k) && k !== 'mode' && k !== 'quality').map(k => `"${k}" is an unknown field`);
+    const fejl = Object.keys(args).filter(k => !Object.hasOwn(felter, k)).map(k => `"${k}" is an unknown field`);
     if (args.mode !== undefined && args.mode !== 'video' && args.mode !== 'frames') fejl.push('"mode" must be "video" or "frames"');
-    if (args.quality !== undefined && !(Number.isInteger(args.quality) && args.quality >= 1 && args.quality <= 100)) fejl.push('"quality" must be a whole number from 1 to 100');
-    if (args.quality !== undefined && args.mode !== 'frames') fejl.push('"quality" is only for mode "frames"');
     if (args.mode === 'frames') {
       for (const k of ['overwrite', 'max_fps', 'max_width']) if (args[k] !== undefined && args[k] !== false) fejl.push(`"${k}" is only for mode "video"`);
     }
@@ -3851,7 +3848,6 @@ async function handleRecording(args, bane) {
   const sti = resolve(process.cwd(), String(args.path));
   let rodReel = resolve(process.cwd()); try { rodReel = realpathSync.native(rodReel); } catch {}
   const billeder = args.mode === 'frames';
-  const kvalitet = args.quality ?? 90;
   let reg;
   try {
     reg = billeder ? optagelser.aabnMappe({ sti, rodReel, tjekSti: (s) => downloadStiInde(join(s, 'frames.jsonl')), bane })
@@ -3863,7 +3859,7 @@ async function handleRecording(args, bane) {
   let res;
   try {
     res = await sendTilBane(bane, 'recording', billeder
-      ? { action: 'start', id: reg.id, mode: 'frames', quality: kvalitet, max_duration_s: tal.max_duration_s }
+      ? { action: 'start', id: reg.id, mode: 'frames', max_duration_s: tal.max_duration_s }
       : { action: 'start', id: reg.id, max_fps: tal.max_fps, max_width: tal.max_width,
       max_duration_s: tal.max_duration_s }, KALD_FRIST_MS);
   } catch (e) {
@@ -3880,7 +3876,7 @@ async function handleRecording(args, bane) {
   if (billeder) {
     optagelser.noter(reg.id, { tab_id: res.tab_id, waiting: res.waiting });
     return jsonSvar({ ok: true, recording: true, id: reg.id, mode: 'frames', path: sti, tab_id: Number.isFinite(res.tab_id) ? res.tab_id : null,
-      quality: kvalitet, max_duration_s: tal.max_duration_s, ...(reg.stats.waiting ? { waiting: reg.stats.waiting } : {}),
+      max_duration_s: tal.max_duration_s, ...(reg.stats.waiting ? { waiting: reg.stats.waiting } : {}),
       note: (reg.stats.waiting === 'tab-not-visible' ? 'Chrome sends no pictures now: the tab is not the active tab in its window, or the window is minimized. Call browser_switch_tab. ' : '') +
         'Saving this session\'s tab as numbered JPEG files, with one line for each in frames.jsonl. Chrome sends a picture only when the page is drawn again: a page that stands still gives one. ' +
         'Call browser_recording with action "stop" to end it; "status" shows how far it has come.' + (tal.kappet.length ? ` ${tal.kappet.join('; ')}.` : '') });

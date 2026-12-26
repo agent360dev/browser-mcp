@@ -96,7 +96,7 @@ export const TOOLS = [
   {
     name: 'browser_execute_script',
     annotations: { title: 'Run JavaScript in page', readOnlyHint: false, destructiveHint: true },
-    description: 'Run a JavaScript expression in the page and get its value (a promise is awaited). Sees the page\'s globals; the page\'s CSP does not block it. On error dialog-open, use browser_handle_dialog; with sent:true your code opened it, so do not run it again. If no answer comes (no-answer), the code MAY have run; it is not repeated, so call again only if it is safe to run twice.',
+    description: 'Run a JavaScript expression in the page and get its value (a promise is awaited). Sees the page\'s globals; the page\'s CSP does not block it. On error dialog-open, use browser_handle_dialog; with sent:true your code opened it, so do not run it again. With sent:false (also on call-timeout and dialog-open) nothing ran: the same call is safe to repeat. If no answer comes (no-answer), the code MAY have run; it is not repeated, so call again only if it is safe to run twice.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -420,16 +420,17 @@ export const TOOLS = [
   {
     name: 'browser_recording',
     annotations: { title: 'Record tab as video', readOnlyHint: false, destructiveHint: true },
-    description: 'Record this session\'s tab without bringing Chrome forward: a video (MP4, no sound) or, with mode: \'frames\', JPEG files and frames.jsonl in path, a new or empty folder (quality 1-100, default 90; a picture only when the page is redrawn, none from an inactive tab). start records only that tab, the one active then; browser_switch_tab does not move it, and the user\'s own tabs are never recorded. One recording at a time. Chrome shows a notification. Videos end in .mp4. path stays inside the working directory (also through links); an existing file is not replaced unless overwrite is true. Open to anything that can read the working folder, you too. What the page shows (a code, a mail) is in the video, as in a screenshot; password fields show as dots. No frames are taken while browser_ask_user waits there, or while Chrome cannot draw the tab (for example under heavy load). It ends on stop, at max_duration_s or 500 MB, on Stop all agents (the file is kept), or when the tab closes, when the debugger is detached or the connection ends (also when a client restarts this server after each answer). stop on one already ended gives the same final result again; not-recording is the answer only when this server has not started any recording. While recorded, even a background page runs requestAnimationFrame about 6-8 times a second, and its main thread works harder (up to about a quarter of its time on a heavy page). A tab that is not the active tab in its window records at about 0.4 frames a second (measured on Windows with Chrome 158): call browser_switch_tab first. Error extension-too-old-for-recording (update the extension).',
+    description: 'Record this session\'s tab without bringing Chrome forward: a video (MP4, no sound) or, with mode frames, JPEG files and frames.jsonl in path, a new or empty folder (a picture only when the page is redrawn, none from an inactive tab). start records only that tab, the one active then; browser_switch_tab does not move it, and the user\'s own tabs are never recorded. One recording at a time. Chrome shows a notification. path (video: .mp4) stays inside the working directory (also through links); an existing file is not replaced unless overwrite is true. Open to anything that can read the working folder, you too. What the page shows (a code, a mail) is in the video, as in a screenshot; password fields show as dots. No frames while browser_ask_user waits there, or while Chrome cannot draw the tab (for example under heavy load). It ends on stop, at max_duration_s or 500 MB, on Stop all agents (the file is kept), when the tab closes, when the debugger is detached or the connection ends (also when a client restarts this server after each answer). stop on one already ended gives the same final result again; not-recording is the answer only when this server has not started any recording. While recorded, even a background page runs requestAnimationFrame about 6-8 times a second, with a busier main thread (up to about a quarter of its time on a heavy page). A tab that is not the active tab in its window records at about 0.4 frames a second (measured on Windows with Chrome 158): call browser_switch_tab first. Error extension-too-old-for-recording (update the extension).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'start (takes the rest), stop (finish) or status.' },
+        action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'start (takes the rest), stop or status.' },
+        mode: { type: 'string', enum: ['video', 'frames'], description: 'Default video.' },
         path: { type: 'string', description: 'Where to save.' },
-        overwrite: { type: 'boolean', description: 'Replace an existing file.' },
-        max_fps: { type: 'number', description: 'Video frames a second, default and max 2.' },
-        max_width: { type: 'number', description: 'Video max width and height, 160 to 1920 px (default 1280).' },
-        max_duration_s: { type: 'number', description: 'Max seconds (default 600, max 3600).' },
+        overwrite: { type: 'boolean', description: 'Replace the file.' },
+        max_fps: { type: 'number', description: 'Video frames/s, default and max 2.' },
+        max_width: { type: 'number', description: 'Max video width and height, 160 to 1920 px (default 1280).' },
+        max_duration_s: { type: 'number', description: 'Seconds (default 600, max 3600).' },
       },
       required: ['action'],
     },
@@ -575,7 +576,7 @@ export const TOOLS = [
   {
     name: 'browser_select_frame',
     annotations: { title: 'Run JavaScript in frame', readOnlyHint: false, destructiveHint: true },
-    description: 'Run JavaScript in one frame (iframe), also from another site; other tools are not switched to that frame. Get the index from browser_list_frames. A returned promise is awaited. Error frame-not-reachable: nothing ran. Error no-answer: the code MAY have run, so call again only if it is safe to run twice.',
+    description: 'Run JavaScript in one frame (iframe), also from another site; other tools are not switched to that frame. Get the index from browser_list_frames. A returned promise is awaited. Error frame-not-reachable: nothing ran. With sent:false (also on call-timeout and dialog-open) nothing ran: the same call is safe to repeat. Error no-answer: the code MAY have run, so call again only if it is safe to run twice.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -798,7 +799,7 @@ cookieSchema.properties.cookies.items = {
 // server-lokale (about, provide_feedback) og partitionsvaerktoejet selv har den ikke.
 const PARTITION_PARAM = {
   type: 'string',
-  description: 'browser_partition id. An unknown or closed id is an error, never the default.',
+  description: 'browser_partition id; unknown or closed id is an error, never the default.',
 };
 for (const t of TOOLS) {
   if (['browser_about', 'browser_provide_feedback', 'browser_partition'].includes(t.name)) continue;

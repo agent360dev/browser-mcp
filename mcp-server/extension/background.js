@@ -1700,6 +1700,7 @@ const OPT_FRISTER = {
   start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
 };
 const OPT_JPEG_KVALITET = 80;
+const OPT_BILLED_KVALITET = 90;   // mode "frames": fast
 const OPT_MAERKE = '● REC';       // maerket i fanegruppens navn, mens den optager (S8)
 const OPT_GRUNDE_FRA_SERVER = new Set(['stop', 'disk-full', 'write-error', 'size-cap', 'invalid-data', 'disk-too-slow', 'start-failed',
   'start-refused', 'server-shutdown', 'ended']);
@@ -1933,7 +1934,7 @@ async function optStroemStart(r) {
   r.ugyldig = false;
   r.stroemFra = Date.now();
   try {
-    await optKald(r.tabId, 'Page.startScreencast', { format: 'jpeg', quality: r.kvalitet });
+    await optKald(r.tabId, 'Page.startScreencast', { format: 'jpeg', quality: OPT_BILLED_KVALITET });
   } catch (e) { r.stroem = false; throw e; }
 }
 async function optStroemSlut(r) {
@@ -2166,7 +2167,7 @@ async function optagelseStart(port, params) {
   const session = getSession(port);
   // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
   const r = { id, port, session, gen: session.gen ?? null, tabId: null, billedfiler: params.mode === 'frames',
-    kvalitet: Math.round(tal(params.quality, 90, 1, 100)), tabt: 0, usynlig: false, fps: tal(params.max_fps, 2, 0.1, 2),
+    tabt: 0, usynlig: false, fps: tal(params.max_fps, 2, 0.1, 2),
     maxBredde: Math.round(tal(params.max_width, 1280, 160, 1920)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
     bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
     sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,

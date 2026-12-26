@@ -275,7 +275,7 @@ function sele({ skriv = null } = {}) {
     af: (m) => kald.filter((k) => k.metode === m),
     gemt: () => beskeder.filter((m) => m?.type === 'bmcp_rec_frame'),
     grund: () => beskeder.find((m) => m?.type === 'bmcp_rec_end')?.reason,
-    start: (p = {}) => u.hent('dispatch')(PORT, 'recording', { action: 'start', id: ID, mode: 'frames', quality: 90, max_duration_s: 600, ...p }).then(ren),
+    start: (p = {}) => u.hent('dispatch')(PORT, 'recording', { action: 'start', id: ID, mode: 'frames', max_duration_s: 600, ...p }).then(ren),
     haendelse: (metode, p, tabId = 5) => u.fyr('debugger.onEvent', { tabId }, metode, p),
     billede: (nr = sid, data = 'QUJD', tid = Date.now() / 1000 + 1) => s.haendelse('Page.screencastFrame', { data, metadata: { timestamp: tid }, sessionId: nr }),
     get sid() { return sid; },
@@ -294,10 +294,10 @@ function sele({ skriv = null } = {}) {
 }
 const proev = (navn, fn, valg) => test(navn, async () => { const s = sele(valg); try { await fn(s); } finally { await s.ryd(); } });
 
-proev('SW: startScreencast er JPEG uden maks-maal og med kvaliteten; billede og tid gaar uaendret videre; intet captureScreenshot', async (s) => {
-  const r = await s.iGang({ quality: 71 });
+proev('SW: startScreencast er JPEG uden maks-maal og med fast kvalitet 90; billede og tid gaar uaendret videre; intet captureScreenshot', async (s) => {
+  const r = await s.iGang();
   assert.equal(r.mode, 'frames');
-  assert.deepEqual(s.af('Page.startScreencast').map((k) => k.p), [{ format: 'jpeg', quality: 71 }]);
+  assert.deepEqual(s.af('Page.startScreencast').map((k) => k.p), [{ format: 'jpeg', quality: 90 }]);
   s.billede(1, 'WFla', 1798300000.123456);
   await venteTil(() => s.gemt().length === 2, 'billede 2');
   assert.deepEqual(s.gemt()[1], { type: 'bmcp_rec_frame', id: ID, data: 'WFla', timestamp: 1798300000.123456 });
@@ -499,9 +499,9 @@ test('den aegte server: start, billeder med kvittering, status, stop - og afslag
     const optag = (a) => s.kald('browser_recording', { action: 'start', path: 'b', mode: 'frames', ...a });
     fs.mkdirSync(join(arbejd, 'fuld')); fs.writeFileSync(join(arbejd, 'fuld/x'), 'x'); fs.writeFileSync(join(arbejd, 'fil'), 'x');
     fs.symlinkSync(tmpdir(), join(arbejd, 'link'));
-    for (const [a, fejl] of [[{ mode: 'gif' }, 'invalid-argument'], [{ quality: 0 }, 'invalid-argument'], [{ quality: 101 }, 'invalid-argument'],
-      [{ quality: 1.5 }, 'invalid-argument'], [{ overwrite: true }, 'invalid-argument'], [{ max_fps: 1 }, 'invalid-argument'], [{ max_width: 640 }, 'invalid-argument'],
-      [{ mode: 'video', path: 'x.mp4', quality: 80 }, 'invalid-argument'], [{ path: '../ude' }, 'invalid-argument'], [{ path: '.git' }, 'invalid-argument'], [{ path: 'link' }, 'invalid-argument'],
+    for (const [a, fejl] of [[{ mode: 'gif' }, 'invalid-argument'], [{ ukendt: 1 }, 'invalid-argument'],
+      [{ overwrite: true }, 'invalid-argument'], [{ max_fps: 1 }, 'invalid-argument'], [{ max_width: 640 }, 'invalid-argument'],
+      [{ path: '../ude' }, 'invalid-argument'], [{ path: '.git' }, 'invalid-argument'], [{ path: 'link' }, 'invalid-argument'],
       [{ path: 'fuld' }, 'folder-not-empty'], [{ path: 'fil' }, 'file-exists']]) {
       const r = await optag(a);
       assert.deepEqual([r.isError, r.json?.error, r.json?.sent], [true, fejl, false], JSON.stringify(a) + r.tekst);
@@ -510,8 +510,9 @@ test('den aegte server: start, billeder med kvittering, status, stop - og afslag
     assert.deepEqual(fs.readdirSync(arbejd).sort(), ['fil', 'fuld', 'link']);
     const r = await optag({ path: 'ny/mappe' });
     assert.equal(r.isError, false, r.tekst);
-    assert.deepEqual(u.kald, [{ action: 'start', id: r.json.id, mode: 'frames', quality: 90, max_duration_s: 600 }]);
-    assert.deepEqual([r.json.mode, r.json.quality, r.json.tab_id], ['frames', 90, 7]);
+    assert.deepEqual(u.kald, [{ action: 'start', id: r.json.id, mode: 'frames', max_duration_s: 600 }]);
+    assert.deepEqual([r.json.mode, r.json.tab_id], ['frames', 7]);
+    assert.deepEqual(Object.keys(r.json).sort(), ['id', 'max_duration_s', 'mode', 'note', 'ok', 'path', 'recording', 'tab_id']);
     u.skub({ frame: jpeg().toString('base64'), timestamp: 1798300000.5, stats: { waiting: null, dropped_frames: 0 } });
     await venteTil(() => u.fra.some((m) => m.type === 'recording_written'), 'recording_written');
     assert.deepEqual(u.fra.find((m) => m.type === 'recording_written'), { type: 'recording_written', id: r.json.id, seq: 1 });
@@ -552,7 +553,14 @@ test('den aegte server: processen draebes midt i en optagelse, og frames.jsonl k
   } finally { await s.stop(); }
 });
 
-test('teksterne: vaerktoejet naevner mode, mappen, kvaliteten og hvornaar Chrome intet sender', () => {
+test('teksterne: vaerktoejet naevner mode, mappen og hvornaar Chrome intet sender', () => {
   const d = TOOLS.find((t) => t.name === 'browser_recording').description;
-  for (const x of [/mode: 'frames'/, /frames\.jsonl/, /new or empty folder/, /quality 1-100, default 90/, /only when the page is redrawn/, /none from an inactive tab/]) assert.match(d, x);
+  for (const x of [/with mode frames, JPEG files/, /frames\.jsonl/, /new or empty folder/, /only when the page is redrawn/, /none from an inactive tab/]) assert.match(d, x);
+});
+
+test('skemaet: mode (video | frames) er det eneste nye felt i browser_recording', () => {
+  const p = TOOLS.find((t) => t.name === 'browser_recording').inputSchema.properties;
+  assert.deepEqual([p.mode?.type, p.mode?.enum], ['string', ['video', 'frames']], 'mode mangler i skemaet');
+  assert.match(p.mode.description, /default video/i);
+  assert.deepEqual(Object.keys(p).sort(), ['action', 'max_duration_s', 'max_fps', 'max_width', 'mode', 'overwrite', 'partition', 'path']);
 });
