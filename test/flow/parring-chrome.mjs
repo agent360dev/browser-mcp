@@ -365,6 +365,7 @@ export function lavRaaKald(proc, foerstId = 1000) {
       if (m.id != null && venter.has(m.id)) { venter.get(m.id)(m); venter.delete(m.id); }
     }
   });
+  proc.stdout.resume();   // en tidligere laeser (readline.close) efterlader stroemmen sat paa pause, og saa kom der aldrig et svar
   return async (navn, args = {}, ms = 60000) => {
     const r = await new Promise((ok, fejl) => {
       const id = ++n; venter.set(id, ok);

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
-import { keepCliSession, measureCliFirstCalls, navigateSynthetic } from './live.mjs';
+import { lavRaaKald } from '../../test/flow/parring-chrome.mjs';
+import { initialize, keepCliSession, measureCliFirstCalls, navigateSynthetic } from './live.mjs';
 import { observeWelcome } from './welcome.mjs';
 
 const welcome = 'https://browsermcp.dev/welcome/';
@@ -28,6 +29,20 @@ test('inputsvaret fra 1.35 bruger tab_id; tabId accepteres ikke', async () => {
   assert.deepEqual(logged, [['syntetisk-fane', { id: 47, url: page }]]);
   const wrong = { call: async () => ({ data: { ok: true, url: page, tabId: 99 } }) };
   await assert.rejects(navigateSynthetic(wrong, page, lib.dataOf, () => {}), /Syntetisk navigation/);
+});
+
+test('serverens svar læses stadig efter initialize', async t => {
+  // Reading the first answer with readline and closing it leaves stdout paused: every later call then timed out in the first live run.
+  const proc = spawn(process.execPath, ['-e', `require('readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method } = JSON.parse(line);
+    const result = method === 'initialize' ? { serverInfo: { name: 'agent360-browser', version: '1.37.0' } }
+      : { content: [{ type: 'text', text: '{"tabs":[]}' }] };
+    if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  })`], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const exited = once(proc, 'exit');
+  t.after(async () => { proc.kill(); await exited; });
+  await initialize(proc, '1.37.0');
+  assert.deepEqual((await lavRaaKald(proc)('browser_list_tabs', {}, 10000)).data, { tabs: [] });
 });
 
 test('CLI måler den samme levende 1.35-proces og port gennem opdatering; forkert port og timeout registreres', async t => {

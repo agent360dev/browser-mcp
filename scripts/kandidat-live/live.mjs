@@ -67,7 +67,7 @@ function stopOwned(proc) {
   return exit;
 }
 
-async function initialize(proc, version) {
+export async function initialize(proc, version) {
   const reader = createInterface({ input: proc.stdout });
   let timer;
   try {
