@@ -44,7 +44,7 @@ Claude:  [browser_navigate, then browser_screenshot]
 ```
 
 If you get an image back, the migration is done. If you get *"I don't have
-browser access"*, the client is still holding the old server - restart it. If a one-time code comes back instead, paste it in the extension, press **Pair**, then say it again. With an extension older than 1.35, the calls still work and each answer carries a warning until Chrome has updated it.
+browser access"*, the client is still holding the old server - restart it. If a one-time code comes back instead, paste it in the extension, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 ## Their `0.1.3` tool names: seven are identical
 

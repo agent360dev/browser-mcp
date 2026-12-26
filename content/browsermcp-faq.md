@@ -17,11 +17,11 @@ Claude:  [browser_navigate, then browser_screenshot]
          <image>
 ```
 
-An image back means both halves are talking. If you get a one-time code instead, paste it in the extension and say it again.
+An image back means both halves are talking. If you get a one-time code instead, paste it in the extension, press Pair, then say it again.
 
 ## How do I let Claude Code use my real, signed-in Chrome? {#claude-code}
 
-Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. Restarting starts the server. The server opens a port only on the first browser call, so the extension shows no badge until then. Say "Open example.com and take a screenshot." An image back means both halves are talking. From 1.35.1 the two pair by themselves on the same computer. If the agent gives you a one-time code instead, the badge shows PAIR: open the popup, paste the code within 10 minutes, press Pair, then say it again. With an extension older than 1.35, the call works and each answer carries a warning until Chrome has updated it.
+Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. Restarting starts the server. The server opens a port only on the first browser call, so the extension shows no badge until then. Say "Open example.com and take a screenshot." An image back means both halves are talking. From 1.35.1 the two pair by themselves on the same computer. If the agent gives you a one-time code instead, the badge shows PAIR: open the popup, paste the code within 10 minutes, press Pair, then say it again. With an extension older than 1.35, the call may still work, with a warning, until Chrome has updated it.
 
 ## Why does Browser MCP say "Not connected"? {#not-connected}
 

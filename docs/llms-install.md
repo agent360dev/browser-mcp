@@ -6,7 +6,7 @@ extension - and it is called out clearly. Do not claim the setup is finished unt
 
 ## What this server needs to work
 
-Browser MCP has **two parts** that must both be present:
+Browser MCP needs Node.js 20 or newer, and it has **two parts** that must both be present:
 
 1. **The MCP server** (`@agent360/browser-mcp`, npm, stdio) - you can configure this.
 2. **A Chrome extension** - this is what actually drives the user's real, logged-in Chrome.
@@ -106,14 +106,16 @@ user to confirm they have completed it before proceeding.
 
 ## Step 3 - verify
 
+If the browser tools are not there yet, restart or reload the client: that is what starts the server.
 Ask the user to make sure **Chrome is open**, then call `browser_list_tabs`. A successful
 response (even with an empty tab list) means the server and extension are connected. From 1.35.1 they
 pair by themselves on the same computer; there is nothing for the user to do.
 
 **Fallback code (only if the answer is `pairing-needed`).** This happens when the two cannot pair by
 themselves, for example with WSL, a container or a browser in a folder the server does not know. The
-answer carries a one-time `code`. Give it to the user, ask them to open the Browser MCP extension (its
-icon in the Chrome toolbar), paste it and press **Pair**. The code works once, for 10 minutes, and
+answer carries a one-time `code`. If it also has `retries_by_itself_in_seconds`, wait that long and call
+again before you ask the user for anything. If the answer is still `pairing-needed`, give the code to the
+user, ask them to open the Browser MCP extension (its icon in the Chrome toolbar), paste it and press **Pair**. The code works once, for 10 minutes, and
 asking again before then gives the same code. When they have pasted it, call `browser_list_tabs`
 again. If the answer instead carries a warning that the extension is older than this server and cannot
 pair yet, the calls still work: Chrome updates a store install by itself.

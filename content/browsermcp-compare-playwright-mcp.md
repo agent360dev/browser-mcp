@@ -65,8 +65,6 @@ Honestly, in most cases.
 
 Try it: [Add Browser MCP to Chrome](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), then follow the [Claude Code guide](https://browsermcp.dev/docs/install-claude-code/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) (or [Cursor](https://browsermcp.dev/docs/install-cursor/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [VS Code](https://browsermcp.dev/docs/install-vscode/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [Codex](https://browsermcp.dev/docs/install-codex/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)). Source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
-The Chrome Web Store update to 1.35 is rolling out; until the listing shows 1.35, install the extension from the [GitHub release zip](https://github.com/agent360dev/browser-mcp/releases/tag/v1.35.0).
-
 ## FAQ
 
 ### Does Playwright MCP use my logged-in Chrome?
@@ -91,4 +89,4 @@ Browser MCP is maintained by Agent360. It is open source under the MIT license a
 - Playwright Extension in the Chrome Web Store (as linked from that README): https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
 - Playwright CLI (linked from the Playwright MCP README): https://github.com/microsoft/playwright-cli
 - Star counts and licenses: GitHub API, https://api.github.com/repos/microsoft/playwright-mcp and https://api.github.com/repos/agent360dev/browser-mcp
-- Browser MCP README on main (1.35.0): https://github.com/agent360dev/browser-mcp/blob/main/README.md
+- Browser MCP README on main (1.35.1): https://github.com/agent360dev/browser-mcp/blob/main/README.md

@@ -23,7 +23,7 @@ Claude:  [browser_navigate, then browser_screenshot]
 problem below, not a broken install.
 
 **A one-time code** (only when the two cannot pair by themselves) - paste it in the extension, press **Pair**, then say it
-again. With an extension older than 1.35 the call works, with a warning, until Chrome has updated it. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
+again. With an extension older than 1.35 the call may still work, with a warning, until Chrome has updated it. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
 
 **"I don't have browser access"** - the client never loaded the server. Restart the
 client, then check the config file for your client on its install page.

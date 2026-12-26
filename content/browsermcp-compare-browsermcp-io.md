@@ -64,8 +64,6 @@ Coming from `@browsermcp/mcp` 1.x and your tool names stopped working? Their doc
 
 Try ours: [Add Browser MCP by Agent360 to Chrome](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl?utm_source=browsermcp.dev&utm_medium=compare-browsermcp-io&utm_campaign=growth), then the [Claude Code guide](https://browsermcp.dev/docs/install-claude-code/?utm_source=browsermcp.dev&utm_medium=compare-browsermcp-io&utm_campaign=growth). Source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
-The Chrome Web Store update to 1.35 is rolling out; until the listing shows 1.35, install the extension from the [GitHub release zip](https://github.com/agent360dev/browser-mcp/releases/tag/v1.35.0).
-
 ## FAQ
 
 ### Is browsermcp.dev the same as browsermcp.io?
@@ -91,4 +89,4 @@ Browser MCP on browsermcp.dev is maintained by Agent360 and is not affiliated wi
 - browsermcp.io privacy policy (Road to Ramen LLC, last updated 12 Nov 2026): https://browsermcp.io/privacy
 - npm registry, `@browsermcp/mcp` latest 2.5.0 (published 12 Nov 2026): https://registry.npmjs.org/@browsermcp/mcp
 - Star counts and licenses: GitHub API, https://api.github.com/repos/BrowserMCP/mcp and https://api.github.com/repos/agent360dev/browser-mcp
-- Browser MCP by Agent360 README on main (1.35.0): https://github.com/agent360dev/browser-mcp/blob/main/README.md
+- Browser MCP by Agent360 README on main (1.35.1): https://github.com/agent360dev/browser-mcp/blob/main/README.md
