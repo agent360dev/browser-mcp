@@ -41,7 +41,7 @@ export function parse(argv) {
       !/^[\w./-]{1,120}$/.test(values['live-vindue'] ?? values['ci-run']) ||
       (values['ci-run'] && !/^\d+-\d+$/.test(values['ci-run'])) || !/^[\w./-]{1,120}$/.test(values.artifact ?? '') ||
       (needsBase && !COMMIT.test(values['base-sha'] ?? ''))) {
-    throw stop('kræver absolutte inputstier, fuld kildecommit, zipdigest, artefakt-id, godkendt vindue og 1.35-base i reload/cli', 2);
+    throw stop('kræver absolutte inputstier, fuld kildecommit, zipdigest, artefakt-id, godkendt vindue og 1.35.1-base i reload/cli', 2);
   }
   return { scenario, ...values };
 }
@@ -128,7 +128,7 @@ function prepare(ctx, dir, env, proof) {
     throw stop('CLI: serverpakkens extension/ afviger fra indsendelseszippen');
   }
   const base = ctx.scenario === 'frisk' ? null :
-    snapshot(ctx, dir, env, 'basis', ctx['base-sha'], ctx['base-node-modules'], '1.35.0', true);
+    snapshot(ctx, dir, env, 'basis', ctx['base-sha'], ctx['base-node-modules'], '1.35.1', true);
   return { candidate, base };
 }
 

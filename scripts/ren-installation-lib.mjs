@@ -1,7 +1,7 @@
 // The parts of scripts/ren-installation.mjs that decide something, kept apart from the part that starts a browser, so that a
 // test can run them without one: where the installed Google Chrome lives, and what counts as an answer from the server.
 import { existsSync } from 'node:fs';
-import { win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 // ── Chrome ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 //
@@ -33,6 +33,25 @@ export function findChrome(platform, env = process.env, exists = existsSync) {
   throw new Error(
     `Google Chrome is not installed on this ${platform} machine (looked at: ${candidates.join(', ') || 'no known location for this system'}). ` +
     'This job tests with the Chrome the runner already has and downloads no browser.');
+}
+
+// ── where a user has the files ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Where the extension and Chrome's profile lie under one home, on a user's own computer: the folder `browser-mcp install`
+ * unpacks to, and Google Chrome's own user data dir. The server pairs by itself only there (mcp-server/lokal-hemmelighed.js:
+ * erTilladtUdvidelse and knownRoots); test/ren-installation.test.mjs holds the extension's folder up against that file.
+ */
+export function installPaths(platform, home) {
+  const { join } = platform === 'win32' ? win32 : posix;
+  const localAppData = join(home, 'AppData', 'Local');
+  return {
+    extensionDir: join(home, '.browser-mcp', 'extension'),
+    profileDir: platform === 'win32' ? join(localAppData, 'Google', 'Chrome', 'User Data')
+      : platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Google', 'Chrome')
+        : join(home, '.config', 'google-chrome'),
+    localAppData,
+  };
 }
 
 // ── loading the extension ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -127,4 +146,22 @@ export function dataOf(r) {
 export function answerOk(r) {
   const d = dataOf(r);
   return !r.isError && Boolean(d) && d.ok !== false && Array.isArray(d.tabs);
+}
+
+/**
+ * The first call of a clean installation. Asks until `browser_list_tabs` works or `ms` has passed, and gives back the last answer and
+ * how many of the answers asked for a code. While the time runs, a request for a code is not final (the extension tries again by
+ * itself, mcp-server/index.js `retries_by_itself_in_seconds`); the caller fails when the LAST answer still asks for one.
+ * `asksForCode` is ikkeParret in test/flow/parring-chrome.mjs. No code is ever used here.
+ */
+export async function firstAnswer(call, asksForCode, { ms = 120000, pause = 1500 } = {}) {
+  let answer = null;
+  let codes = 0;
+  for (const deadline = Date.now() + ms; Date.now() < deadline;) {
+    answer = await call('browser_list_tabs', {}, 70000).catch((e) => ({ data: null, tekst: e.message, isError: true }));
+    if (answerOk(answer)) break;
+    if (asksForCode(answer)) codes++;
+    await new Promise((r) => setTimeout(r, pause));
+  }
+  return { answer, codes };
 }

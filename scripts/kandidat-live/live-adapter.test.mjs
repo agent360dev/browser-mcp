@@ -52,7 +52,7 @@ test('CLI måler den samme levende 1.35-proces og port gennem opdatering; forker
   t.after(async () => { proc.kill(); await exited; });
   const records = [];
   const calls = [];
-  const base = { version: '1.35.0' };
+  const base = { version: '1.35.1' };
   const page = url + '/anden';
   const tab = { id: 47, url: page };
   const baseline = { sessions: { 9877: { tabIds: [47] } } };

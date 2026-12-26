@@ -41,7 +41,7 @@ function syntheticCandidate(root) {
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', version);
     return git('rev-parse', 'HEAD');
   };
-  const baseSha = commit('1.35.0');
+  const baseSha = commit('1.35.1');
   const sourceSha = commit('1.36.0');
   writeFileSync(join(repo, 'mcp-server/index.js'), 'WORKTREE-ÆNDRING');
   const zip = join(root, 'fixture.zip');
@@ -80,7 +80,7 @@ test('alle scenarier overdrager samme reelt verificerede zip til adapteren og ry
         assert.equal(input.candidate.version, '1.36.0');
         assert.equal(readFileSync(join(input.candidate.server, 'index.js'), 'utf8'),
           'throw Error("Fixture-server må ikke startes");');
-        assert.equal(input.base?.version, scenario === 'frisk' ? undefined : '1.35.0');
+        assert.equal(input.base?.version, scenario === 'frisk' ? undefined : '1.35.1');
         return { complete: true, detail: 'egen attrap' };
       },
     });
@@ -315,21 +315,21 @@ test('planprøven binder faktiske producentforsøg, trin og artefakter i en delv
     },
     reload: { 'reload-onInstalled': { status: 'MÅLT', reason: 'update' } },
     cli: {
-      'CLI-disk': { before: '1.35.0', after: version, fileParity: true },
+      'CLI-disk': { before: '1.35.1', after: version, fileParity: true },
       'CLI-indlaest-efter': { status: 'MÅLT', version },
       'CLI-anden-session-foer': session, 'CLI-anden-session': lost,
     },
   };
   const byCode = { before: 'pairing-needed', popup: 'Paired.' };
   const bySelf = { before: 'self-paired', popup: 'Connected' };
-  function log(scenario, mode = 'live', after = lost, paired = scenario === 'frisk' ? bySelf : byCode) {
+  function log(scenario, mode = 'live', after = lost, paired = bySelf) {
     const row = (step, value) => JSON.stringify({ step, scenario, mode, ciRun: run, candidateSha256: digest, ...value });
     const data = [
       row('start', { source }), row('zipbinding', { proof }),
       row('indlæs', { build: 'Chrome/134.0.0.1', method: 'Extensions.loadUnpacked' }),
       row('parring', paired),
       row('foerste-kald', { ok: true, fixtureDocument: true }),
-      row('server', { entry: 'index.js', version: scenario === 'cli' ? '1.35.0' : version, port, pid }),
+      row('server', { entry: 'index.js', version: scenario === 'cli' ? '1.35.1' : version, port, pid }),
       ...Object.entries(rows[scenario]).map(([step, value]) => row(step, step === 'CLI-anden-session' ? after : value)),
     ];
     if (scenario !== 'frisk') data.push(
@@ -356,7 +356,7 @@ test('planprøven binder faktiske producentforsøg, trin og artefakter i en delv
   log('frisk', 'live', lost, byCode);   // a candidate that still asks for a code is not the release
   denied(/frisk: parring eller første kald er umålt/);
   log('frisk');
-  log('reload', 'live', lost, bySelf);   // the 1.35.0 base cannot pair by itself: then something else was measured
+  log('reload', 'live', lost, byCode);   // the 1.35.1 base pairs by itself: with a code something else was measured
   denied(/reload: parring eller første kald er umålt/);
   log('reload');
   writeFileSync(join(root, 'workflow.yml'), workflow.replace('run: bash kontrol/scripts/kandidat-live/ci.sh', 'run: echo notice'));

@@ -74,9 +74,8 @@ def observations(directory, sha, digest, artifact, run, version)
     load = read.call('indlæs')
     check(load['build'].match?(/\AChrome\/\d+(?:\.\d+){3}\z/) &&
       load['method'] == 'Extensions.loadUnpacked', "#{scenario}: installeret Chrome og automatisk indlæsning er umålt")
-    # The candidate pairs by itself in the fresh profile; the 1.35.0 base in the two upgrade scenarios is paired with the code.
-    paired = scenario == 'frisk' ? ['self-paired', 'Connected'] : ['pairing-needed', 'Paired.']
-    check(read.call('parring').values_at('before', 'popup') == paired &&
+    # Both the candidate in the fresh profile and the 1.35.1 base in the two upgrade scenarios pair by themselves.
+    check(read.call('parring').values_at('before', 'popup') == ['self-paired', 'Connected'] &&
       read.call('foerste-kald').values_at('ok', 'fixtureDocument') == [true, true],
       "#{scenario}: parring eller første kald er umålt")
     if scenario == 'frisk'
@@ -100,7 +99,7 @@ def observations(directory, sha, digest, artifact, run, version)
       else
         servers = rows.select { |row| row['step'] == 'server' }
         check(servers.any? { |row| row.values_at('entry', 'version', 'port') == ['bin/cli.js', version, 9878] } &&
-          read.call('CLI-disk').values_at('before', 'after', 'fileParity') == ['1.35.0', version, true] &&
+          read.call('CLI-disk').values_at('before', 'after', 'fileParity') == ['1.35.1', version, true] &&
           read.call('CLI-indlaest-efter').values_at('status', 'version') == ['MÅLT', version],
           'cli: kandidatens CLI, worker eller zipparitet er umålt')
         before = read.call('CLI-anden-session-foer')
@@ -108,8 +107,8 @@ def observations(directory, sha, digest, artifact, run, version)
         check(before.values_at('port', 'stored', 'visible', 'callable') == [9877, true, true, true] &&
           before.values_at('pid', 'port', 'tab') == after.values_at('pid', 'port', 'tab') &&
           after['processAlive'] == true && before['pid'].is_a?(Integer) &&
-          servers.any? { |row| row.values_at('entry', 'version', 'port', 'pid') == ['index.js', '1.35.0', 9877, before['pid']] },
-          'cli: den samme levende 1.35-klient er umålt')
+          servers.any? { |row| row.values_at('entry', 'version', 'port', 'pid') == ['index.js', '1.35.1', 9877, before['pid']] },
+          'cli: den samme levende 1.35.1-klient er umålt')
         completed = after.values_at('firstCallOk', 'firstCallOutcome') == [true, 'ok']
         kept = completed && after.values_at('outcome', 'preserved', 'stored', 'visible', 'callable') ==
           ['BEVARET', true, true, true, true]

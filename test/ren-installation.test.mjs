@@ -1,7 +1,8 @@
 // The clean-installation job (.github/workflows/ren-installation.yml, scripts/ren-installation.mjs) can only run on GitHub's three
 // machines. What can be proven here, without a browser, a program or the net, is that the job is built the way it must be:
 // three systems, no secrets, no downloaded browser, the server started from the `npm pack` tarball of this commit, and a driver
-// that insists on `pairing-needed` first and on a clean `browser_list_tabs` answer after the pairing.
+// that insists on a first `browser_list_tabs` answer without a code (from 1.37 the two pair by themselves), on the pairing in the
+// extension's popup and on a clean answer after it.
 //
 // Set REN_INSTALLATION_ROOT to a saved source tree (same layout) to show the tests red against the files as they were before.
 import { test } from 'node:test';
@@ -123,28 +124,84 @@ test('the driver starts the server only from the tarball, with npx, and Chrome o
   assert.match(source, /info\?\.version !== ctx\.version/);
   assert.match(source, /agent360-browser-mcp-\$\{version\}\.tgz/);
   // The extension is the checkout's own, loaded over the debugging pipe: the installed Chrome ignores --load-extension.
-  assert.match(source, /cpSync\(join\(ROOT, 'extension'\), join\(dir, 'ext'\)/);
-  assert.match(source, /spawn\(ctx\.chromePath, chromeArgs\(join\(dir, 'profil'\), cdpPort\),\s*\{ stdio: \['ignore', 'ignore', 'pipe', 'pipe', 'pipe'\]/);
+  assert.match(source, /cpSync\(join\(ROOT, 'extension'\), extensionDir, /);
+  assert.match(source, /spawn\(ctx\.chromePath, chromeArgs\(profileDir, cdpPort\),\s*\{ stdio: \['ignore', 'ignore', 'pipe', 'pipe', 'pipe'\]/);
   assert.match(source, /loadUnpacked\(chrome\.proc\.stdio\[3\], chrome\.proc\.stdio\[4\], chrome\.extensionDir\)/);
-  assert.match(source, /extensionDir: join\(dir, 'ext'\)/);
+  assert.match(source, /const \{ extensionDir, profileDir \} = installPaths\(process\.platform, join\(dir, 'hjem'\)\);/);
+  assert.match(source, /const home = join\(session\.dir, 'hjem'\);/, 'the server has the same home');
   assert.match(source, /findChrome\(process\.platform\)/);
 });
 
-test('the driver insists on pairing-needed first, pastes the code in the popup, and insists on a clean answer after it', () => {
+test('the driver insists on a first call that works without a code, on a real pairing in the popup, and on a clean second call', () => {
   const source = read(DRIVER);
-  const first = source.slice(source.indexOf('async function firstCall'), source.indexOf('async function pairInPopup'));
-  assert.match(first, /ikkeParret\(answer\)/);
-  assert.match(first, /'browser_list_tabs'/);
-  assert.match(first, /the first call succeeded without pairing/);
-  assert.match(first, /CODE_FORM\.test\(code\)/);
-  assert.match(source, /await parViaPopup\(sele, code\)/);
+  const first = source.slice(source.indexOf('async function firstCall'), source.indexOf('async function pairedByItself'));
+  assert.match(first, /await firstAnswer\(call, ikkeParret\)/, 'the deadline is the default one: 120 s');
+  assert.match(first, /if \(ikkeParret\(answer\)\) \{\s*throw new StepFailure\(6,/);
+  assert.match(first, /if \(!answerOk\(answer\)\) \{\s*throw new StepFailure\(6,/);
+  assert.ok(first.lastIndexOf('throw new StepFailure(6,') < first.indexOf('ok(6,'));
+  assert.doesNotMatch(source, /succeeded without pairing/, 'a first call that works is what the job asks for');
+  // Nothing in the driver can paste a code: a pairing that needs one can never turn green here.
+  assert.doesNotMatch(source, /parViaPopup|parSomBruger|insertText|indsaetKode/);
+  const paired = source.slice(source.indexOf('async function pairedByItself'), source.indexOf('async function secondCall'));
+  assert.match(paired, /await parrerSelv\(\{ raaKald: call, sele \}\)/);
+  assert.match(paired, /own\?\.syn\.antalFjern !== 1 \|\| !\/\^Connected\/\.test\(own\.syn\.label\)/);
   const second = source.slice(source.indexOf('async function secondCall'), source.indexOf('// ── the run'));
   assert.match(second, /'browser_list_tabs'/);
   assert.match(second, /answerOk\(last\)/);
   assert.match(second, /ikkeParret\(last\)/);
-  // The order of the steps: the first call, then the pairing, then the second call.
+  // The order of the steps: the first call, then the look in the popup, then the second call.
   const run = source.slice(source.indexOf('async function main'));
-  assert.ok(run.indexOf('up = await bringUp') < run.indexOf('await pairInPopup(') && run.indexOf('await pairInPopup(') < run.indexOf('await secondCall('));
+  const order = ['up = await bringUp', 'await pairedByItself(', 'await secondCall('].map((text) => run.indexOf(text));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
+});
+
+test('the extension lies where the server pairs by itself, and the profile where Chrome has it', async () => {
+  const { installPaths } = await importFromRoot(LIB);
+  const { erTilladtUdvidelse, idForMappe } = await importFromRoot('mcp-server/lokal-hemmelighed.js');
+  for (const platform of ['linux', 'darwin']) {
+    const { extensionDir } = installPaths(platform, '/h/hjem');
+    assert.equal(await erTilladtUdvidelse(idForMappe(extensionDir, platform), { hjem: '/h/hjem', platform }), true);
+    assert.equal(await erTilladtUdvidelse(idForMappe('/h/ext', platform), { hjem: '/h/hjem', platform }), false, 'another folder needs a code');
+  }
+  assert.equal(installPaths('linux', '/h').profileDir, '/h/.config/google-chrome');
+  assert.equal(installPaths('darwin', '/h').profileDir, '/h/Library/Application Support/Google/Chrome');
+  assert.equal(installPaths('win32', 'C:\\h').profileDir, 'C:\\h\\AppData\\Local\\Google\\Chrome\\User Data');
+  assert.equal(installPaths('win32', 'C:\\h').extensionDir, 'C:\\h\\.browser-mcp\\extension');
+});
+
+test('the first answer: works at once, works after a request for a code, and a call that keeps asking still asks when the time is up', async () => {
+  const { firstAnswer, answerOk } = await importFromRoot(LIB);
+  const { ikkeParret } = await importFromRoot('test/flow/parring-chrome.mjs');
+  const good = { data: { tabs: [], session: 'Claude 1' }, tekst: '', isError: false };
+  const code = { data: { ok: false, error: 'pairing-needed', code: 'ABCD-EFGH-JKMN' }, tekst: '', isError: true };
+  const answers = (...list) => {
+    const asked = [];
+    const call = async (name) => {
+      asked.push(name);
+      const next = list.length > 1 ? list.shift() : list[0];
+      if (next instanceof Error) throw next;
+      return next;
+    };
+    return { call, asked };
+  };
+  const quick = { ms: 5000, pause: 1 };
+
+  const atOnce = answers(good);
+  assert.deepEqual(await firstAnswer(atOnce.call, ikkeParret, quick), { answer: good, codes: 0 });
+  assert.deepEqual(atOnce.asked, ['browser_list_tabs'], 'one call is enough');
+
+  const later = answers(new Error('timeout'), code, good);
+  assert.deepEqual(await firstAnswer(later.call, ikkeParret, quick), { answer: good, codes: 1 });
+
+  const never = await firstAnswer(answers(code).call, ikkeParret, { ms: 60, pause: 5 });
+  assert.equal(ikkeParret(never.answer), true, 'the driver turns this red');
+  assert.equal(answerOk(never.answer), false);
+  assert.ok(never.codes > 0);
+
+  const silent = await firstAnswer(answers(new Error('timeout')).call, ikkeParret, { ms: 60, pause: 5 });
+  assert.equal(answerOk(silent.answer), false);
+  assert.equal(ikkeParret(silent.answer), false);
+  assert.match(read(LIB), /firstAnswer\(call, asksForCode, \{ ms = 120000, pause = 1500 \} = \{\}\)/, 'the deadline is 120 s');
 });
 
 test('the driver prints one line per step and exits non-zero at the first failure', () => {

@@ -35,7 +35,7 @@ Gem JSON-linjen per scene med observerede udfald, en separat scenariolog og den 
 - `screenshot` åbner example.com og beder om et Browser MCP-skærmbillede. Notér kold installation og parring, Browser MCP-værktøjskaldets resultat, det faktiske fanegruppenavn og gem et renset billede fra det syntetiske mål eller klientens rapporterede artefakt, mens det er tilgængeligt. Expect 51 tools in Cursor and document the observed count.
 - `docs` stiller E5-spørgsmålet om den installerede Browser MCP og dens dokumentation. Bevar en afgrænset observation af svaret, herunder om svaret peger på `browsermcp.dev`.
 - `2fa` opretter kortvarigt en lokal testformular med en fast dummyværdi. Runneren skriver den syntetiske værdi til operatøren på stderr. Svar kun i testens `browser_ask_user`-dialog. Log den viste anmodning, browserens accepterede udfald og signalet `synthetic_form_accepted`. Brug ingen virkelige login, beskeder eller engangskoder.
-- `pairing-needed` køres i den uparrede profil. Dokumentér værktøjets faktiske signal, den viste besked og at browseren forblev uparret.
+- `pairing-needed` findes kun, efter at parringen er fjernet med «Remove» i udvidelsens popup: ellers parrer udvidelsen og serveren selv, og kaldet lykkes. Tryk «Remove», før scenen køres. Dokumentér værktøjets faktiske signal, den viste besked og at browseren forblev uparret.
 - `ask-user-90s` køres for Codex under den aftalte frist og profil. Svar efter 90 sekunder. Registrér start- og svartid, gældende værktøjsfrist og det observerede udfald i scenariologgen.
 - Planens samtidighedsscenarie måles særskilt med de to autoriserede klientejere på samme aftalte Chrome og deres scenariologge. GUI-forløb, 10-gangsbevis, workflow og installationssider følger planens øvrige ejere og porte.
 

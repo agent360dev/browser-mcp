@@ -364,26 +364,14 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
       return { proc, port, call: flow.lavRaaKald(proc) };
     }
 
-    async function pair({ proc, call }) {
-      // From 1.35.1 the extension and the server pair by themselves on the same computer. The candidate must do so in a fresh profile:
-      // no code is asked for, and the popup lists the server it paired with. Only the 1.35.0 base still needs the code from the popup.
-      if (!base) {
-        const own = await flow.parrerSelv({ raaKald: call, sele: selector });
-        if (own?.syn.antalFjern !== 1 || !/^Connected/.test(own.syn.label)) {
-          throw new Error('Parring: kandidaten parrede ikke selv, eller popuppen viser ikke præcis én forbundet server');
-        }
-        record('parring', { before: 'self-paired', popup: 'Connected' });
-        return;
+    async function pair({ call }) {
+      // From 1.35.1 the extension and the server pair by themselves on the same computer. The candidate must do so in a fresh profile,
+      // and so must the 1.35.1 base before the upgrade: no code is asked for, and the popup lists the server it paired with.
+      const own = await flow.parrerSelv({ raaKald: call, sele: selector });
+      if (own?.syn.antalFjern !== 1 || !/^Connected/.test(own.syn.label)) {
+        throw new Error(`Parring: ${base ? 'basis' : 'kandidaten'} parrede ikke selv, eller popuppen viser ikke præcis én forbundet server`);
       }
-      const offer = await poll(proc, 70, 'Parring: pairing-needed', async () => {
-        const result = await call('browser_list_tabs', {}, 7000).catch(() => null);
-        if (!result) return null;
-        if (lib.answerOk(result)) throw new Error('Frisk HOME og profil gav adgang før parring');
-        return flow.ikkeParret(result) ? lib.dataOf(result) : null;
-      }, signal);
-      if (!lib.CODE_FORM.test(offer?.code ?? '')) throw new Error('Parring: uventet kodeformat');
-      await flow.parViaPopup(selector, offer.code);
-      record('parring', { before: 'pairing-needed', popup: 'Paired.' });
+      record('parring', { before: 'self-paired', popup: 'Connected' });
     }
 
     const initial = await server(base ?? candidate);

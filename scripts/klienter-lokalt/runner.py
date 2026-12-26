@@ -55,7 +55,10 @@ def prompt(scene, target):
             "synthetic code, fill the form with the returned value and report whether it says Accepted. "
             "Never request a real code or include the synthetic code in your final answer."
         ),
-        "pairing-needed": "Try to open example.com. If the result is pairing-needed, report it and stop without pairing.",
+        "pairing-needed": (
+            "The operator has removed the pairing with Remove in the extension popup. Try to open example.com. "
+            "If the result is pairing-needed, report it and stop without pairing. If the page opens, report only that it opened."
+        ),
         "ask-user-90s": (
             "Use Browser MCP browser_ask_user to ask the operator to reply after 90 seconds for a timing test. "
             "Report whether the tool returned the reply. Do not send further prompts."

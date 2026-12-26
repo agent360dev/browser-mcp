@@ -1,22 +1,23 @@
 #!/usr/bin/env node
 /**
- * Clean installation, the way a new user goes: the package -> the extension -> pairing -> the first call.
+ * Clean installation, the way a new user goes: the package -> the extension -> they pair by themselves -> the first call.
  *
  * Runs on GitHub's three machines from .github/workflows/ren-installation.yml (macos-latest, ubuntu-latest, windows-latest).
  * One line per step; the exit code is non-zero at the first step that fails.
  *
  *   1  the tarball from `npm pack` of THIS commit exists and carries the version in mcp-server/package.json
  *   2  the Google Chrome the runner already has installed is found (scripts/ren-installation-lib.mjs)
- *   3  that Chrome starts with a fresh profile
- *   4  the checkout's extension/ is loaded (Extensions.loadUnpacked) and is among the browser's service workers (asked by name, never by URL)
+ *   3  that Chrome starts with a fresh profile, in the folder Chrome has under a fresh home
+ *   4  the checkout's extension/ is loaded (Extensions.loadUnpacked) from ~/.browser-mcp/extension in that home, and is among the browser's service workers (asked by name, never by URL)
  *   5  the server starts from the tarball with `npx --yes --package <tarball> browser-mcp` and answers initialize with that same version
- *   6  the first browser call answers `pairing-needed` with a one-time code
- *   7  the code goes into the extension's own popup and the popup says "Paired."
- *   8  `browser_list_tabs` answers again, without an error and without a new code
+ *   6  the first browser call answers with the tab list, and nobody pastes a code: from 1.37 the extension and the server pair by
+ *      themselves. A call that still answers `pairing-needed` when the deadline (120 s) is up is a failure
+ *   7  the extension's own popup says "Connected" and lists exactly one paired server (it is a pairing, not an open door)
+ *   8  `browser_list_tabs` answers again, without an error and without a code
  *
  * What is reused instead of rebuilt:
- *   - test/flow/parring-chrome.mjs: the CDP session, the popup steps (chrome.action.openPopup, Input.insertText, a real mouse
- *     click on "Pair") and the JSON-RPC skeleton over the server's stdio. Pairing goes through the real popup, as a user does it.
+ *   - test/flow/parring-chrome.mjs: the CDP session, parrerSelv (opens the real popup with chrome.action.openPopup and reads what it
+ *     shows; scripts/kandidat-live/live.mjs asks the same) and the JSON-RPC skeleton over the server's stdio.
  *   - scripts/flow-isoleret.mjs: the way Chrome is started (flags, own profile directory, finding the extension's service worker
  *     by asking it for its name), and its answer to a flaky first connection: start over with a fresh browser, at most three times.
  *
@@ -27,6 +28,9 @@
  *     Google-branded Chrome has dropped `--load-extension` and that only Chrome for Testing kept it, so the extension is loaded
  *     with the DevTools command Extensions.loadUnpacked over Chrome's debugging pipe instead (scripts/ren-installation-lib.mjs).
  *     If step 4 fails on a machine, the log says what Chrome answered and lists what the browser did start.
+ *   - The extension and the profile lie where a user has them (installPaths in scripts/ren-installation-lib.mjs). The server pairs by
+ *     itself only with the store's extension or the copy in ~/.browser-mcp/extension, and on Windows it looks for the profile only in the
+ *     browsers' own folders (mcp-server/lokal-hemmelighed.js). From any other folder it asks for a code, and rightly so.
  *   - It does not move the extension's port range: the server and the extension use their defaults, like a user's install.
  *     That is why it refuses to run anywhere but on a GitHub runner: on a person's own Mac the person's own Chrome extension
  *     scans the same ports.
@@ -39,8 +43,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { findChrome, chromeArgs, loadUnpacked, npxArgs, CODE_FORM, redact, dataOf, answerOk } from './ren-installation-lib.mjs';
-import { CdpSession, lavChromeSele, lavRaaKald, parViaPopup, ikkeParret } from '../test/flow/parring-chrome.mjs';
+import { findChrome, installPaths, chromeArgs, loadUnpacked, npxArgs, redact, dataOf, answerOk, firstAnswer } from './ren-installation-lib.mjs';
+import { CdpSession, lavChromeSele, lavRaaKald, parrerSelv, ikkeParret } from '../test/flow/parring-chrome.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TOTAL = 8;
@@ -101,12 +105,15 @@ function teardown(session) {
 
 async function startChrome(session, ctx) {
   const dir = session.dir;
-  cpSync(join(ROOT, 'extension'), join(dir, 'ext'), { recursive: true });
+  const { extensionDir, profileDir } = installPaths(process.platform, join(dir, 'hjem'));
+  cpSync(join(ROOT, 'extension'), extensionDir, { recursive: true });
+  // 0700, as Chrome makes it: the server refuses a profile folder that others can write to.
+  mkdirSync(profileDir, { recursive: true, mode: 0o700 });
   // A fresh port per attempt: a browser from the previous attempt that has not died yet must not answer for the new one
   // (flow-isoleret.mjs, measured 23/9).
   const cdpPort = 19340 + Math.floor(Math.random() * 400);
   // Descriptors 3 and 4 are the debugging pipe that step 4 loads the extension over.
-  const proc = spawn(ctx.chromePath, chromeArgs(join(dir, 'profil'), cdpPort),
+  const proc = spawn(ctx.chromePath, chromeArgs(profileDir, cdpPort),
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true });
   let tail = '';
   proc.stderr.on('data', (b) => { tail = (tail + b).slice(-3000); });
@@ -129,7 +136,7 @@ async function startChrome(session, ctx) {
     throw new StepFailure(3, 'chrome started', `the debugging port ${cdpPort} did not answer within 30 s. Chrome's last output: ${tail.trim().split('\n').slice(-6).join(' | ')}`, { retry: true });
   }
   ok(3, 'chrome started', `${version} (headless, fresh profile)`);
-  return { proc, cdpPort, version, extensionDir: join(dir, 'ext') };
+  return { proc, cdpPort, version, extensionDir };
 }
 
 async function ourServiceWorker(cdpPort, WebSocket, extensionName) {
@@ -170,7 +177,7 @@ async function loadExtension(chrome, ctx, WebSocket) {
       `Targets the browser did start: ${await listTargets(chrome.cdpPort)}`, { retry: true });
   }
   if (sw.id !== id) throw new StepFailure(4, 'extension loaded', `Chrome loaded the extension as ${id}, but the service worker found has id ${sw.id}`);
-  ok(4, 'extension loaded', `the checkout's extension/ via Extensions.loadUnpacked, service worker of "${ctx.extensionName}" found (id ${sw.id})`);
+  ok(4, 'extension loaded', `the checkout's extension/ from ~/.browser-mcp/extension via Extensions.loadUnpacked, service worker of "${ctx.extensionName}" found (id ${sw.id})`);
   return sw;
 }
 
@@ -180,6 +187,9 @@ function startServer(session, ctx) {
   const home = join(session.dir, 'hjem');
   mkdirSync(home, { recursive: true });
   const env = { ...process.env, HOME: home, USERPROFILE: home };
+  // The browsers' folders are looked up under this home too, not under the runner's own.
+  delete env.XDG_CONFIG_HOME;
+  if (WIN) env.LOCALAPPDATA = installPaths(process.platform, home).localAppData;
   // Defaults only, like a user's install: no pinned extension id, no moved ports, no leftover token.
   for (const k of Object.keys(env)) if (k.startsWith('BROWSER_MCP_')) delete env[k];
   // npx is a .cmd file on Windows, and Node starts those only through a shell.
@@ -244,55 +254,49 @@ async function startServerFromTarball(session, ctx) {
   return server;
 }
 
-// ── step 6 to 8: pairing and the first call ───────────────────────────────────────────────────────────────────────────────────
+// ── step 6 to 8: the first call and the pairing ───────────────────────────────────────────────────────────────────────────────────
 
 const shortAnswer = (r) => redact(String(r.tekst).replace(/\s+/g, ' ')).slice(0, 300);
 
 async function firstCall(server) {
   const call = lavRaaKald(server.proc);
-  let answer = null;
-  for (const deadline = Date.now() + 120000; Date.now() < deadline;) {
-    answer = await call('browser_list_tabs', {}, 70000).catch((e) => ({ data: null, tekst: e.message, isError: true }));
-    if (ikkeParret(answer)) break;
-    if (answerOk(answer)) {
-      throw new StepFailure(6, 'first call', 'the first call succeeded without pairing. A clean installation has to ask for pairing first.');
-    }
-    await wait(1500);
-  }
-  if (!ikkeParret(answer)) {
+  const { answer, codes } = await firstAnswer(call, ikkeParret);
+  if (ikkeParret(answer)) {
     throw new StepFailure(6, 'first call',
-      `no pairing-needed within 120 s; the last answer was: ${shortAnswer(answer)}. The server's last output: ${redact(server.log).trim().split('\n').slice(-6).join(' | ')}`, { retry: true });
+      `the server still asks for a pairing code after 120 s (${codes} answers with pairing-needed). From 1.37 the extension and the server have to pair by themselves. ` +
+      `The last answer was: ${shortAnswer(answer)}`);
   }
-  const pairing = dataOf(answer);
-  const code = String(pairing?.code);
-  if (!CODE_FORM.test(code)) {
-    throw new StepFailure(6, 'first call', `pairing-needed carried no code of the form XXXX-XXXX-XXXX: ${shortAnswer(answer)}`);
+  if (!answerOk(answer)) {
+    throw new StepFailure(6, 'first call',
+      `no answer with a tab list within 120 s; the last answer was: ${shortAnswer(answer)}. The server's last output: ${redact(server.log).trim().split('\n').slice(-6).join(' | ')}`, { retry: true });
   }
-  ok(6, 'first call', `browser_list_tabs answered pairing-needed with a one-time code (valid ${pairing.expires_in_seconds} s)`);
-  return { call, code };
+  const d = dataOf(answer);
+  ok(6, 'first call', `browser_list_tabs answered with ${d.tabs.length} tabs (session "${d.session}"), and nobody pasted a code` +
+    (codes ? ` (pairing-needed came ${codes} times before that)` : ''));
+  return { call };
 }
 
-async function pairInPopup(sele, code) {
-  try {
-    await parViaPopup(sele, code);
-  } catch (e) {
-    throw new StepFailure(7, 'pairing in the popup', redact(e.message));
+/** The call may not succeed because the door is open: the popup has to list the one server it paired with, connected. */
+async function pairedByItself(call, sele) {
+  const own = await parrerSelv({ raaKald: call, sele }).catch((e) => { throw new StepFailure(7, 'paired by itself', redact(e.message)); });
+  if (own?.syn.antalFjern !== 1 || !/^Connected/.test(own.syn.label)) {
+    throw new StepFailure(7, 'paired by itself',
+      `the extension popup does not show exactly one paired and connected server: ${own ? redact(JSON.stringify(own.syn)).slice(0, 300) : 'no paired server, or a call that asked for a code'}`);
   }
-  ok(7, 'pairing in the popup', 'the code was pasted in the extension popup, and the popup says "Paired." with the server and a Remove button');
+  ok(7, 'paired by itself', 'the extension popup says "Connected" and lists one paired server with a Remove button');
 }
 
-async function secondCall(call, firstCode) {
+async function secondCall(call) {
   let last = null;
   for (const deadline = Date.now() + 40000; Date.now() < deadline;) {
     last = await call('browser_list_tabs', {}, 40000).catch((e) => ({ data: null, tekst: e.message, isError: true }));
     if (answerOk(last)) {
       const d = dataOf(last);
-      ok(8, 'second call', `browser_list_tabs answered without an error (${d.tabs.length} tabs, session "${d.session}") and without a new code`);
+      ok(8, 'second call', `browser_list_tabs answered without an error (${d.tabs.length} tabs, session "${d.session}") and without a code`);
       return;
     }
     if (ikkeParret(last)) {
-      const again = String(dataOf(last)?.code) === firstCode ? 'the same code' : 'a new code';
-      throw new StepFailure(8, 'second call', `after the pairing the server asked for pairing again (${again}): the key was not recognized.`);
+      throw new StepFailure(8, 'second call', 'after the pairing the server asked for a code: the key was not recognized.');
     }
     await wait(1000);
   }
@@ -306,8 +310,8 @@ async function bringUp(session, ctx, WebSocket) {
   const chrome = await startChrome(session, ctx);
   const sw = await loadExtension(chrome, ctx, WebSocket);
   const server = await startServerFromTarball(session, ctx);
-  const { call, code } = await firstCall(server);
-  return { chrome, sw, server, call, code };
+  const { call } = await firstCall(server);
+  return { chrome, sw, server, call };
 }
 
 function readArgs(argv) {
@@ -360,9 +364,9 @@ async function main() {
   }
 
   const sele = lavChromeSele({ cdpPort: up.chrome.cdpPort, udvidelsesId: up.sw.id, WebSocket });
-  await pairInPopup(sele, up.code);
-  await secondCall(up.call, up.code);
-  console.log(`OK clean installation on ${process.platform}: the package of this commit (${version}) from the tarball -> extension in ${up.chrome.version} -> pairing -> first call`);
+  await pairedByItself(up.call, sele);
+  await secondCall(up.call);
+  console.log(`OK clean installation on ${process.platform}: the package of this commit (${version}) from the tarball -> extension in ${up.chrome.version} -> paired by itself, no code -> first call`);
   cleanup();
   process.exit(0);
 }
