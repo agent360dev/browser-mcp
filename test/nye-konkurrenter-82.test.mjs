@@ -229,9 +229,9 @@ test('front page: the block makes no promise the guide does not hold (one human 
   const text = visible(front().match(PASTE)[1]);
   assert.match(text, /the step only you can do, adding the Chrome extension, and to ask you for help with pairing only if the two cannot pair by themselves/);
   const guide = read('content/llms-install.md');
-  assert.match(guide, /one step only a human can do/);
-  assert.match(guide, /loading the Chrome\s+extension - and a second one only if the extension and the server cannot pair by themselves/);
-  assert.match(guide, /pasting a\s+one-time pairing code/);
+  assert.match(guide, /\*\*One step always needs a human\*\* - loading the Chrome\s+extension/);
+  assert.match(guide, /Only if the two halves cannot pair by themselves does the user also paste a\s+one-time\s+code/);
+  assert.equal((guide.match(/HUMAN action required/g) || []).length, 1, 'the guide marks one step, and only one, as always needing a human');
   assert.doesNotMatch(text, /[–—]/, 'no long dashes on the front page');
 });
 

@@ -144,7 +144,8 @@ again before you ask the user for anything. If the answer is still `pairing-need
 user, ask them to open the Browser MCP extension (its icon in the Chrome toolbar), paste it and press **Pair**. If they cannot see the icon, Chrome keeps new extensions behind the puzzle-piece button in its toolbar: they open it and pin the icon. The code works once, for 10 minutes, and
 asking again before then gives the same code. When they have pasted it, call `browser_list_tabs`
 again. If the answer instead carries a warning that the extension is older than this server and cannot
-pair yet, that call still went through: Chrome updates a store install by itself, and activates the update when it restarts.
+pair yet, that call still went through: Chrome activates a store update when it restarts (restarting Chrome, or Reload at chrome://extensions,
+applies one it has already downloaded), and pairing happens on the first call after that.
 
 If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.
