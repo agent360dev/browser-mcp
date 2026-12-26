@@ -14,6 +14,9 @@ Exit code 0 = all green; 1 = failures (printed).
 """
 import os, re, sys, glob, subprocess
 
+# Windows reads and writes cp1252 by default: every open() below names utf-8, and a failure line ("✗ ...") must be printable there too.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DOCS = os.path.join(ROOT, 'docs')
 fails = []
@@ -21,7 +24,7 @@ fails = []
 def fail(msg): fails.append(msg)
 
 # Generated pages = the PAGES registry in generate-docs.py (parse it, single source of truth)
-gen_src = open(os.path.join(ROOT, 'scripts', 'generate-docs.py')).read()
+gen_src = open(os.path.join(ROOT, 'scripts', 'generate-docs.py'), encoding='utf-8').read()
 # MAALT 19/9: her stod en liste over kendte praefikser - docs, compare, use-cases, learn.
 # En ny side paa /migrate/ slap derfor HELT uden om gaten: ingen head-tjek, intet
 # sitemap-krav, ingen noindex-regel. En vagt der kun ser de mapper den blev foedt med,
@@ -76,7 +79,7 @@ if _dubletter:
     fail('%d sider aabner med samme saetning to gange: %s' % (len(_dubletter), '; '.join(_dubletter)))
 
 # ---- 1. tool count ----------------------------------------------------------
-TOOLCOUNT = len(re.findall(r"""name: ['\"]browser_""", open(os.path.join(ROOT, 'mcp-server', 'tools.js')).read()))
+TOOLCOUNT = len(re.findall(r"""name: ['\"]browser_""", open(os.path.join(ROOT, 'mcp-server', 'tools.js'), encoding='utf-8').read()))
 claim_files = glob.glob(DOCS + '/**/*.html', recursive=True) + \
               glob.glob(os.path.join(ROOT, 'content', '*.md')) + [os.path.join(ROOT, 'README.md')] + \
               [os.path.join(DOCS, 'llms.txt'), os.path.join(ROOT, 'llms-install.md')]   # R25: det AI'erne laeser
@@ -170,7 +173,7 @@ for f in claim_files:
 # ---- 1b. tools reference page lists exactly the tools.js tool set ----------
 tools_page = os.path.join(DOCS, 'docs', 'tools', 'index.html')
 if os.path.isfile(tools_page):
-    defined = set(re.findall(r"""name: ['\"](browser_[a-z_]+)['\"]""", open(os.path.join(ROOT, 'mcp-server', 'tools.js')).read()))
+    defined = set(re.findall(r"""name: ['\"](browser_[a-z_]+)['\"]""", open(os.path.join(ROOT, 'mcp-server', 'tools.js'), encoding='utf-8').read()))
     documented = set(re.findall(r'\b(browser_[a-z_]+)\b', open(tools_page, encoding='utf-8').read()))
     for miss in sorted(defined - documented):
         fail('tools page does not document %s (defined in tools.js)' % miss)

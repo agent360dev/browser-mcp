@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROD } from './hjaelp/udvidelses-sele.mjs';
 import { lavHarness } from './hjaelp/hemmelig-sele.mjs';
@@ -394,7 +394,7 @@ test('(f2) the old promises are gone: «the agent never gets it» on the keychai
 
 test('(f3) every page that advises on a key names browser_snapshot as the way to the element and never sends the agent to read the provider\'s dashboard: ALL of content/ and docs/, both READMEs, CHANGELOG, llms-install.md', () => {
   const filer = [];
-  const gaa = (d) => { for (const n of readdirSync(join(ROD, d))) { const sti = join(d, n); if (statSync(join(ROD, sti)).isDirectory()) gaa(sti); else if (/\.(md|html|txt)$/.test(n)) filer.push(sti); } };
+  const gaa = (d) => { for (const n of readdirSync(join(ROD, d))) { const sti = join(d, n); if (statSync(join(ROD, sti)).isDirectory()) gaa(sti); else if (/\.(md|html|txt)$/.test(n)) filer.push(sti.split(sep).join('/')); } };
   gaa('content'); gaa('docs'); filer.push('README.md', 'mcp-server/README.md', 'CHANGELOG.md', 'llms-install.md');
   const raad = [], slemme = [];
   for (const f of filer) {

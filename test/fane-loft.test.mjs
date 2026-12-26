@@ -481,7 +481,8 @@ describe('round 2b (1.37): footprint gets 30 s, and is read one at a time', () =
     assert.equal(L.FOOTPRINT_TIMEOUT_MS, 30000);
   });
 
-  test('(9) a footprint reading that takes 12 s still answers, and the tab over the limit is closed (the real makeSystem, a stand-in footprint program that sleeps 12 s)', async () => {
+  test('(9) a footprint reading that takes 12 s still answers, and the tab over the limit is closed (the real makeSystem, a stand-in footprint program that sleeps 12 s)', async (t) => {
+    if (platform() === 'win32') return t.skip('the stand-in footprint is a /bin/sh script, and the guard reads memory on a Mac only');
     const d = lavMappe();
     writeFileSync(join(d.bin, 'footprint'), `#!/bin/sh\necho "footprint $*" >> '${d.dir}/args.log'\nsleep 12\ncat "${d.dir}/fp-$2.txt" 2>/dev/null || exit 1\n`);
     chmodSync(join(d.bin, 'footprint'), 0o755);
@@ -512,7 +513,8 @@ describe('round 2b (1.37): footprint gets 30 s, and is read one at a time', () =
     assert.deepEqual(h.lukkede(), [11, 12]);
   });
 
-  test('(9) the real makeSystem: a footprint program that does not answer in time is stopped, and the guard says that it timed out (limit shortened to 1 s for the test)', async () => {
+  test('(9) the real makeSystem: a footprint program that does not answer in time is stopped, and the guard says that it timed out (limit shortened to 1 s for the test)', async (t) => {
+    if (platform() === 'win32') return t.skip('the stand-in footprint is a /bin/sh script, and the guard reads memory on a Mac only');
     const d = lavMappe();
     writeFileSync(join(d.bin, 'footprint'), `#!/bin/sh\nsleep 3\ncat "${d.dir}/fp-$2.txt" 2>/dev/null || exit 1\n`);
     chmodSync(join(d.bin, 'footprint'), 0o755);

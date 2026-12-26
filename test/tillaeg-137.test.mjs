@@ -17,7 +17,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rod = process.env.SITE_ROOT || dirname(dirname(fileURLToPath(import.meta.url)));
@@ -101,7 +101,7 @@ function tekstfiler(mappe, ud = []) {
     const rel = join(mappe, n);
     const st = statSync(join(rod, rel));
     if (st.isDirectory()) { if (!['node_modules', '.git', 'test', 'extension', 'assets', 'screenshots'].includes(n)) tekstfiler(rel, ud); }
-    else if (/\.(md|html|txt)$/.test(n)) ud.push(rel);
+    else if (/\.(md|html|txt)$/.test(n)) ud.push(rel.split(sep).join('/'));
   }
   return ud;
 }
@@ -116,7 +116,7 @@ test('T4: the ChatGPT desktop app is not said to be registered "when ~/.codex ex
   assert.deepEqual(gamle, [], `the old wording is still on: ${gamle.join(', ')}`);
   const kort = filer.filter((f) => /ChatGPT desktop app \(without codex on the PATH, only when the folder \$CODEX_HOME or ~\/\.codex exists\)/.test(les(f).replace(/<[^>]+>/g, '').replace(/`/g, '')));
   for (const f of ['content/browsermcp-docs-troubleshooting.md', 'content/browsermcp-docs-install-vscode.md', 'content/browsermcp-docs-install-claude-code.md', 'content/browsermcp-docs-install-cursor.md', 'content/browsermcp-docs-install-zcode.md', 'content/the-long-version.md', 'docs/the-long-version.md', 'docs/docs/troubleshooting/index.html', 'docs/docs/install-vscode/index.html', 'docs/docs/install-claude-code/index.html', 'docs/docs/install-cursor/index.html', 'docs/docs/install-zcode/index.html']) {
-    assert.ok(kort.includes(f), `${relative('.', f)}: the short form names $CODEX_HOME and the PATH`);
+    assert.ok(kort.includes(f), `${f}: the short form names $CODEX_HOME and the PATH`);
   }
   assert.ok(enLinje(les('docs/llms.txt')).includes('which writes the same entry when `$CODEX_HOME` (or `~/.codex`) exists'), 'docs/llms.txt');
 });

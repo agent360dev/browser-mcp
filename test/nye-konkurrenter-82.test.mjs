@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const rod = resolve(process.env.BROWSER_MCP_REPO_ROOT || repo);
@@ -243,7 +243,7 @@ test('front page: the block makes no promise the guide does not hold (one human 
 // our format moved towards theirs: write the difference in one sentence on /migrate/from-browsermcp-io/.
 test('our one-time code cannot be mistaken for browsermcp.io\'s six-digit code, so the migration page needs no sentence about it', async () => {
   // SVAERM_PARRING_PROTOKOL lets the red-before run point at a changed copy of the protocol file.
-  const P = await import(process.env.SVAERM_PARRING_PROTOKOL || join(repo, 'extension/parring-protokol.js'));
+  const P = await import(pathToFileURL(process.env.SVAERM_PARRING_PROTOKOL || join(repo, 'extension/parring-protokol.js')).href);
   const theirs = /^\d{3} \d{3}$/;
   assert.equal(P.KODE_TEGN, 12);
   for (let i = 0; i < 200; i++) {

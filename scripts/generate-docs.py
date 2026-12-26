@@ -159,7 +159,7 @@ def _citatfelt(v):
 TODAY=datetime.date.today().isoformat()
 SOURCES={}; LIVE=[]; FM={}
 for _fn,_grp,_label,_url in PAGES:
-    _fm,_body=front_matter(open(DRAFTS+_fn).read())
+    _fm,_body=front_matter(open(DRAFTS+_fn, encoding='utf-8').read())
     if _fm.get('publish_date','')>TODAY:
         print('  %-32s scheduled %s - held back' % (_url,_fm['publish_date']))
         continue
@@ -708,7 +708,7 @@ for fn,grp,label,url in LIVE:
     page+='<script src="/assets/docs.js?v=%s"></script><script src="/assets/hop.js?v=%s"></script></body></html>' % (JS_V, HOP_V)
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
-    open(disk,'w').write(page)
+    open(disk, 'w', encoding='utf-8').write(page)
     print('  %-32s desc=%dch faq=%d' % (url, len(desc), len(faq)))
 # MAALT 11/9 (SEO-teamet, curl 404): llms-install.md - installationsvejledningen som AI-assistenter laeser - laa i
 # repo-roden og blev aldrig lagt paa sitet. Fra 1.34 kopieres begge offentlige udgaver fra content/ ovenfor.
@@ -757,7 +757,7 @@ for _fn, _grp, _label, _url in LIVE:
     _sm.append('  <url><loc>https://browsermcp.dev%s/</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>'
                % (_url, git_datoer(_fn)[1]))
 _sm.append('</urlset>')
-open(REPO + 'sitemap.xml', 'w').write('\n'.join(_sm) + '\n')
+open(REPO + 'sitemap.xml', 'w', encoding='utf-8').write('\n'.join(_sm) + '\n')
 print('  sitemap.xml: %d adresser, lastmod fra sidste commit (%d noindex holdt ude)'
       % (len(FASTE_URLS) + len(LIVE) - len(NOINDEX), len(NOINDEX)))
 

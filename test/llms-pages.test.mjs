@@ -34,7 +34,7 @@ test('llms.txt links every published HTML and Markdown page found under docs', (
     .matchAll(/\[[^\]\n]+\]\((https:\/\/browsermcp\.dev[^\s)]+)\)/g)]
     .map(match => new URL(match[1]));
   const linked = new Set(links.map(normalized));
-  const missing = pages.map(path => relative(docs, path).replace(/(^|\/)index\.html$/, '$1'))
+  const missing = pages.map(path => relative(docs, path).split(sep).join('/').replace(/(^|\/)index\.html$/, '$1'))
     .map(path => new URL(path, 'https://browsermcp.dev/'))
     .filter(url => !linked.has(normalized(url)))
     .map(url => url.href).sort();
