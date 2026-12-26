@@ -25,13 +25,13 @@
 }
 ```
 
-**3 - Reload the Cursor window.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (with extension 1.35 or newer, after the one-time pairing code; until then it shows PAIR); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Reload the Cursor window.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to Cursor's agent:
 
 > Open example.com and take a screenshot.
 
-The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#now-what-things-to-actually-say)
 
@@ -85,7 +85,7 @@ Paste this to Cursor's agent:
 
 > Open example.com and take a screenshot.
 
-If you get an image back instead of *"I don't have browser access"*, both halves are talking to each other. That is the whole test. The first time with extension 1.35 or newer, a one-time code comes back instead: paste it in the extension, press **Pair**, then say it again.
+If you get an image back instead of *"I don't have browser access"*, both halves are talking to each other. That is the whole test. If a one-time code comes back instead, paste it in the extension, press **Pair**, then say it again.
 
 ### Now what - things to actually say
 

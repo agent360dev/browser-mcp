@@ -22,9 +22,8 @@ Claude:  [browser_navigate, then browser_screenshot]
 **An image back** - you are running; whatever you are chasing is a specific
 problem below, not a broken install.
 
-**A one-time code** (the first time with extension 1.35 or newer) - paste it in the extension, press **Pair**, then say it
-again. With an older extension from the store there is no code yet: the call works, with a warning, until Chrome has
-updated the extension to 1.35. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
+**A one-time code** (only when the two cannot pair by themselves) - paste it in the extension, press **Pair**, then say it
+again. With an extension older than 1.35 the call may still work, with a warning, until Chrome has updated it. See [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below.
 
 **"I don't have browser access"** - the client never loaded the server. Restart the
 client, then check the config file for your client on its install page.
@@ -141,7 +140,7 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 **Symptom:** a browser call answers one of these, and nothing is run in Chrome.
 
-- `pairing-needed`: the extension has to be paired with this computer once for this Chrome profile. The answer carries a one-time `code`: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
+- `pairing-needed`: from 1.35.1 the extension and the server pair by themselves on the same computer. You see this when they cannot: WSL, a container, a browser in a folder the server does not know, an extension other than the store one or the copy in `~/.browser-mcp/extension`, one half still at 1.35.0, or a server you removed with **Remove** in the popup (only a code pairs it again). If the answer has `retries_by_itself_in_seconds`, the extension is about to try again by itself: wait that long and call again first. If the answer is the same then, or it names no wait, use the one-time `code` in it: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
 - `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and either this computer has already completed a pairing or a newer extension (likely in another Chrome profile) is waiting to pair on the same port, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
 - `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server. If the message stays, either the new server is not on npm yet, or your client starts a locked copy: see the list below.
 - `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.

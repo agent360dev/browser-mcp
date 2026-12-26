@@ -17,15 +17,15 @@ Claude:  [browser_navigate, then browser_screenshot]
          <image>
 ```
 
-An image back means both halves are talking. The first time with extension 1.35 or newer you get a one-time code to paste in the extension instead; then say it again.
+An image back means both halves are talking. If you get a one-time code instead, paste it in the extension, press Pair, then say it again.
 
 ## How do I let Claude Code use my real, signed-in Chrome? {#claude-code}
 
-Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. Restarting starts the server. The server opens a port only on the first browser call, so the extension shows no badge until then. Say "Open example.com and take a screenshot." An image back means both halves are talking. The first time with extension 1.35 or newer, the agent gives you a one-time code and the badge shows PAIR: open the popup, paste the code within 10 minutes, press Pair, then say it again. Once per Chrome profile. With an older extension still in the store, the call works and each answer carries a warning until Chrome has updated the extension.
+Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl), then run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. Restarting starts the server. The server opens a port only on the first browser call, so the extension shows no badge until then. Say "Open example.com and take a screenshot." An image back means both halves are talking. From 1.35.1 the two pair by themselves on the same computer. If the agent gives you a one-time code instead, the badge shows PAIR: open the popup, paste the code within 10 minutes, press Pair, then say it again. With an extension older than 1.35, the call may still work, with a warning, until Chrome has updated it.
 
 ## Why does Browser MCP say "Not connected"? {#not-connected}
 
-The popup says "Not connected - nothing on ports 9876-9895 yet" when nothing is listening. The extension does nothing on its own. Register the server with your client and restart the client, which starts the server process. That process opens a port in 9876-9895 on the first browser call, and the extension scans that range every 2 seconds. A green badge with the number of connected agents appears on that call (with extension 1.35 or newer, after the one-time pairing code; until then the badge shows PAIR, and after that the number counts only connections that have proved the shared key). The icon itself never changes colour. While no client is running, the server has exited, and the popup stays on Not connected.
+The popup says "Not connected - nothing on ports 9876-9895 yet" when nothing is listening. The extension does nothing on its own. Register the server with your client and restart the client, which starts the server process. That process opens a port in 9876-9895 on the first browser call, and the extension scans that range every 2 seconds. A green badge with the number of connected agents appears on that call (if it takes a one-time code, the badge shows PAIR until you have pasted it and pressed Pair; once paired, the number counts only connections that have proved the shared key). The icon itself never changes colour. While no client is running, the server has exited, and the popup stays on Not connected.
 
 ## Can my agent handle a 2FA code or a CAPTCHA? {#2fa}
 

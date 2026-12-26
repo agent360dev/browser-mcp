@@ -1,13 +1,13 @@
 # Browser MCP - AI-assisted install guide
 
 This file is written for an AI assistant (e.g. Cline) setting up **Browser MCP by Agent360**.
-Follow it top to bottom. There are **two steps only a human can do** - loading the Chrome
-extension, and from 1.35 pasting a one-time pairing code into it - and both are called out
-clearly. Do not claim the setup is finished until both are confirmed.
+Follow it top to bottom. **One step always needs a human** - loading the Chrome extension - and it is
+called out clearly. Only if the two halves cannot pair by themselves does the user also paste a one-time
+code (Step 3). Do not claim the setup is finished until Step 3 succeeds.
 
 ## What this server needs to work
 
-Browser MCP has **two parts** that must both be present:
+Browser MCP needs Node.js 20 or newer, and it has **two parts** that must both be present:
 
 1. **The MCP server** (`@agent360/browser-mcp`, npm, stdio) - you can configure this.
 2. **A Chrome extension** - this is what actually drives the user's real, logged-in Chrome.
@@ -82,7 +82,7 @@ Claude Code, Codex, VS Code and Cursor through each client's own mechanism and l
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 
-**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing (from 1.35) needs no setting:
+**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing needs no setting:
 see Step 3.
 
 ## Step 2 - the Chrome extension (HUMAN action required)
@@ -107,15 +107,19 @@ user to confirm they have completed it before proceeding.
 
 ## Step 3 - verify
 
+If the browser tools are not there yet, restart or reload the client: that is what starts the server.
 Ask the user to make sure **Chrome is open**, then call `browser_list_tabs`. A successful
-response (even with an empty tab list) means the server and extension are connected.
+response (even with an empty tab list) means the server and extension are connected. From 1.35.1 they
+pair by themselves on the same computer; there is nothing for the user to do.
 
-**Pairing (HUMAN action required, with extension 1.35 or newer, once per Chrome profile).** The first call answers
-`pairing-needed` with a one-time `code`. Tell the user to open the Browser MCP extension (its icon
-in the Chrome toolbar), paste the code and press **Pair**. The code works once, for 10 minutes, and
-asking again before then gives the same code. When the user has pasted it, call `browser_list_tabs`
+**Fallback code (only if the answer is `pairing-needed`).** This happens when the two cannot pair by
+themselves, for example with WSL, a container or a browser in a folder the server does not know. The
+answer carries a one-time `code`. If it also has `retries_by_itself_in_seconds`, wait that long and call
+again before you ask the user for anything. If the answer is still `pairing-needed`, give the code to the
+user, ask them to open the Browser MCP extension (its icon in the Chrome toolbar), paste it and press **Pair**. The code works once, for 10 minutes, and
+asking again before then gives the same code. When they have pasted it, call `browser_list_tabs`
 again. If the answer instead carries a warning that the extension is older than this server and cannot
-pair yet, the calls still work: Chrome updates a store install by itself, and the code comes on the first call after that.
+pair yet, that call still went through: Chrome updates a store install by itself.
 
 If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.

@@ -37,7 +37,7 @@ Agent: [browser_ask_user] What is the code? I will carry on in the same tab when
 | Several agents at once | Each AI app gets tabs of its own, in a group named after the app. No limit is documented | 20 at once by default, each in its own colour-coded tab group. The port range can be widened |
 | Several Chrome profiles | Up to 8 browsers or Chrome profiles connect to one background process. Agents can use tabs in each | A profile per client, named in the extension popup (`BROWSER_MCP_PROFILE`) |
 | Asks you mid-task (2FA code, CAPTCHA, a choice) | Not in their README or command reference | `browser_ask_user` shows a card or a dialog on your screen, waits for you, then carries on. `browser_solve_captcha` tries the reCAPTCHA checkbox and hands the rest to you |
-| Pairing with the extension | Click **Allow** once per computer, after checking a six-digit code | Released in 1.35.0 (10 Dec 2026): paste a one-time code into the extension once per Chrome profile |
+| Pairing with the extension | Click **Allow** once per computer, after checking a six-digit code | From 1.35.1: by itself on the same computer; a one-time code only as fallback |
 | Stop button | **Stop** in the popup pauses every agent | Released in 1.35.0 (10 Dec 2026): **Stop all agents** in the popup |
 | Runs locally | Background process on 127.0.0.1. "Everything runs on your computer" | Local stdio server. No account, no server of ours in between |
 | Privacy / telemetry | Their privacy policy (Road to Ramen LLC, updated 12 Nov 2026) covers "our Chrome extension and web platform". It lists automatically collected usage data, device information and "Extension Data: Information about your browser extension usage and settings" | No telemetry or analytics in the extension or server ([privacy](https://browsermcp.dev/privacy?utm_source=browsermcp.dev&utm_medium=compare-browsermcp-io&utm_campaign=growth)) |
@@ -64,8 +64,6 @@ Coming from `@browsermcp/mcp` 1.x and your tool names stopped working? Their doc
 
 Try ours: [Add Browser MCP by Agent360 to Chrome](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl?utm_source=browsermcp.dev&utm_medium=compare-browsermcp-io&utm_campaign=growth), then the [Claude Code guide](https://browsermcp.dev/docs/install-claude-code/?utm_source=browsermcp.dev&utm_medium=compare-browsermcp-io&utm_campaign=growth). Source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
-The Chrome Web Store update to 1.35 is rolling out; until the listing shows 1.35, install the extension from the [GitHub release zip](https://github.com/agent360dev/browser-mcp/releases/tag/v1.35.0).
-
 ## FAQ
 
 ### Is browsermcp.dev the same as browsermcp.io?
@@ -91,4 +89,4 @@ Browser MCP on browsermcp.dev is maintained by Agent360 and is not affiliated wi
 - browsermcp.io privacy policy (Road to Ramen LLC, last updated 12 Nov 2026): https://browsermcp.io/privacy
 - npm registry, `@browsermcp/mcp` latest 2.5.0 (published 12 Nov 2026): https://registry.npmjs.org/@browsermcp/mcp
 - Star counts and licenses: GitHub API, https://api.github.com/repos/BrowserMCP/mcp and https://api.github.com/repos/agent360dev/browser-mcp
-- Browser MCP by Agent360 README on main (1.35.0): https://github.com/agent360dev/browser-mcp/blob/main/README.md
+- Browser MCP by Agent360 README on main (1.35.1): https://github.com/agent360dev/browser-mcp/blob/main/README.md

@@ -42,7 +42,7 @@ In extension mode, their extension README describes several clients connected at
 | Tool surface | 25 core tools, plus 47 more behind `--caps` (vision, pdf, network, storage, devtools, testing, config) | Separately named `browser_*` tools, listed at [browsermcp.dev/docs/tools](https://browsermcp.dev/docs/tools/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) |
 | Extras for testing | Code generation (TypeScript, Python, Java, C#), tracing, video, test assertions, storage-state files | Not a testing tool |
 | Transport | stdio, or HTTP with `--port` (also a standalone server) | stdio, local only |
-| Security stance | Their README: "Playwright MCP is **not** a security boundary" | Local only. Released in 1.35.0 (10 Dec 2026): the extension pairs with the server through a one-time code |
+| Security stance | Their README: "Playwright MCP is **not** a security boundary" | Local only. Released in 1.35.0 (10 Dec 2026): the extension is paired with the server |
 | License | Apache-2.0 | MIT |
 | GitHub stars (GitHub API, 2026-12-10) | 40,862 | 70 |
 | Install | `npx @playwright/mcp@latest`, plus the Playwright Extension and `--extension` for your own Chrome | The Chrome extension, plus `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` |
@@ -64,8 +64,6 @@ Honestly, in most cases.
 - **No account, no telemetry.** There is no server of ours between you and the page. What a tool reads goes only to the MCP client you configured ([privacy](https://browsermcp.dev/privacy?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)).
 
 Try it: [Add Browser MCP to Chrome](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), then follow the [Claude Code guide](https://browsermcp.dev/docs/install-claude-code/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth) (or [Cursor](https://browsermcp.dev/docs/install-cursor/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [VS Code](https://browsermcp.dev/docs/install-vscode/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth), [Codex](https://browsermcp.dev/docs/install-codex/?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)). Source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
-
-The Chrome Web Store update to 1.35 is rolling out; until the listing shows 1.35, install the extension from the [GitHub release zip](https://github.com/agent360dev/browser-mcp/releases/tag/v1.35.0).
 
 ## FAQ
 
@@ -91,4 +89,4 @@ Browser MCP is maintained by Agent360. It is open source under the MIT license a
 - Playwright Extension in the Chrome Web Store (as linked from that README): https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm
 - Playwright CLI (linked from the Playwright MCP README): https://github.com/microsoft/playwright-cli
 - Star counts and licenses: GitHub API, https://api.github.com/repos/microsoft/playwright-mcp and https://api.github.com/repos/agent360dev/browser-mcp
-- Browser MCP README on main (1.35.0): https://github.com/agent360dev/browser-mcp/blob/main/README.md
+- Browser MCP README on main (1.35.1): https://github.com/agent360dev/browser-mcp/blob/main/README.md
