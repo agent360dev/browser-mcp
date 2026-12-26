@@ -14544,6 +14544,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 // One download at a time in the browser. The armed state is kept in chrome.storage.session, so a restarted service worker switches Fetch off for the tab
 // (a paused response would otherwise wait for ever), and every paused response has a hard deadline (DL.pauseFristMs).
 const DL = {
+  klikFristMs: 2000,      // after the clean-up: the call's own click is given this long to finish its check in the page
   stykke: 1048576,        // one IO.read, and one piece of a blob or a data: file
   loft: 104857600,        // 100 MB
   standardMs: 30000,      // timeout_ms default
@@ -15084,6 +15085,13 @@ async function dlKoer(port, params, modtaget, vagt, kald) {
     return await d.faerdig;
   } finally {
     await dlRyd(d);
+    // The click of this call is still being checked in the page for a moment after the file was taken. That check clears the click guard's marks in the
+    // page, so an answer before it is over lets it take the marks of the NEXT click (measured: «the guard was gone» in 15 of 15). It ends after the clean-up.
+    if (d.klik) {
+      let ur = null;
+      await Promise.race([d.klik, new Promise((ok) => { ur = setTimeout(ok, DL.klikFristMs); })]);
+      clearTimeout(ur);
+    }
     dlLytterFra();
     if (download === d) download = null;
   }

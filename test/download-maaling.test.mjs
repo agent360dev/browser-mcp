@@ -730,6 +730,33 @@ test('the click: one that did not happen is click-failed; one that went out and 
   await vent(400);
 });
 
+// Measured in Chrome 26 Dec: the answer went out while the click behind it was still being checked in the page, and that check then took the target or
+// the guard of the NEXT click - «could not be checked in the page» in 1 of 15 after a navigate, «the guard was gone» in 15 of 15 on the same page.
+test('the answer waits until its own click has been checked, so the next click in the tab is not disturbed; a click that hangs is waited for at most 2 s', async () => {
+  const fil = () => ({ paused: [{ status: 200, headers: ATTACH }], stykker: [{ data: b64('x'), base64Encoded: true, eof: true }] });
+  let faerdig = false;
+  let h = sele({ klik: (u, afspil) => new Promise((ok) => { afspil(); setTimeout(() => { faerdig = true; ok({ ok: true, landed: true }); }, 400); }), ...fil() });
+  let svar = await h.sel({ timeout_ms: 5000 });
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.equal(faerdig, true, 'the download answered while its own click was still running');
+  assert.ok(h.log().includes('Page.stopLoading'), 'the taken request was not ended');
+  assert.equal(h.aktiv(), false, 'the download still holds its place');
+
+  // The click cannot be read back before the taken request has been ended: the clean-up comes first, then the wait.
+  let ryddet = null;
+  h = sele({ klik: (u, afspil) => new Promise((ok) => { afspil(); setTimeout(() => { ryddet = h.log().includes('Page.stopLoading'); ok({ ok: true, landed: true }); }, 400); }), ...fil() });
+  await h.sel({ timeout_ms: 5000 });
+  assert.equal(ryddet, true, 'the wait for the click came before the clean-up');
+
+  h = sele({ klik: (u, afspil) => { afspil(); return new Promise(() => {}); }, ...fil() });
+  const t = Date.now();
+  svar = await h.sel({ timeout_ms: 5000 });
+  const ms = Date.now() - t;
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.ok(ms >= 1900 && ms < 4000, `a click that never answers held the download for ${ms} ms`);
+  assert.equal(h.aktiv(), false, 'the download still holds its place');
+});
+
 // ── the hooks ──
 
 test('the debugger letting go, a closed tab, «Stop all agents» and the server\'s abort each end the download with their own code, and nothing is left armed', async () => {
