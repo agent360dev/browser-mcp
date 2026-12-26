@@ -12,6 +12,14 @@ name: ren-installation
 # The repository is public, so the runs cost nothing (macOS and Windows minutes included).
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mcp-server/**'
+      - 'extension/**'
+      - 'scripts/ren-installation.mjs'
+      - 'scripts/ren-installation-lib.mjs'
+      - 'test/flow/parring-chrome.mjs'
+      - '.github/workflows/ren-installation.yml'
   push:
     branches: [main]
     paths:

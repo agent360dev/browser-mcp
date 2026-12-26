@@ -56,7 +56,7 @@ for real, reporting OK / FEJL / SPRUNGET per tool. It cannot run in CI. Run it b
 and whenever you touch `extension/background.js` - it is the only layer that catches a tool that
 answers `ok: true` while the page did nothing.
 
-CI also runs a clean-installation job on macOS, Ubuntu and Windows (`.github/workflows/ren-installation.yml`): it packs the server from the commit with `npm pack`, starts it from that tarball, loads `extension/` into the Google Chrome the runner already has, pairs through the extension popup and makes a first `browser_list_tabs` call.
+CI also runs a clean-installation job on macOS, Ubuntu and Windows (`.github/workflows/ren-installation.yml`): it packs the server from the commit with `npm pack`, starts it from that tarball, loads `extension/` into the Google Chrome the runner already has, checks that the server and the extension pair by themselves (the popup is only needed after someone has pressed **Remove**) and makes a first `browser_list_tabs` call.
 
 ### Every new test has to be shown failing first
 
