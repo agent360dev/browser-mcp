@@ -240,7 +240,13 @@ test('teksterne siger det samme som koden', async () => {
   const { join } = await import('node:path');
   const { ROD } = await import('./hjaelp/udvidelses-sele.mjs');
   const laes = (f) => readFileSync(join(ROD, f), 'utf8');
-  assert.match(laes('mcp-server/tools.js'), /When the tab is the active one in its window, it scrolls with real wheel events, also at the bottom, so a feed that loads more rows on wheel \(Threads, X\) loads them\. A hidden page \(a background tab\) gets no wheel or scroll events, IntersectionObserver callbacks or animation frames, so a list that loads or renders rows while you scroll stops at what is already there; then reached_end is false and `note` says why\.[^']*reached_end, which is true only when the list stood at its bottom in a visible page with no new rows, growth or movement for stable_rounds rounds in a row/);
+  const description = (await import('../mcp-server/tools.js')).TOOLS.find(t => t.name === 'browser_extract_list').description;
+  for (const text of ['An active tab gets real wheel events, including at the bottom',
+    'Hidden pages get no wheel/scroll events, IntersectionObserver callbacks or animation frames',
+    'incomplete results have reached_end:false and a note', 'wheel, then script',
+    'True means a visible list stayed at the bottom without new rows, growth or movement for stable_rounds rounds']) {
+    assert.ok(description.includes(text), text);
+  }
   for (const f of ['README.md', 'mcp-server/README.md']) assert.match(laes(f), /\| `browser_extract_list` \|[^\n]*scrolls with real wheel events in the active tab[^\n]*in a hidden page \(a background tab\) a list that loads while scrolling stops early, and `reached_end` is false/, f);
   assert.match(laes('content/browsermcp-docs-tools.md'), /\| `browser_extract_list` \|[^\n]*In the active tab it scrolls with real wheel events, also at the bottom[^\n]*a hidden page \(a background tab\) gets no scroll events, so there a list that loads or renders while scrolling stops at what is already there, and `reached_end` is false/);
 });

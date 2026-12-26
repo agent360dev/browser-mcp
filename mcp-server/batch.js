@@ -180,14 +180,28 @@ export function normaliser(tool, args) {
 
 function typeFejl(v, def) {
   if (Array.isArray(def.enum) && !def.enum.includes(v)) return `must be one of ${def.enum.map((x) => JSON.stringify(x)).join(', ')}`;
+  if (typeof v === 'string' && def.pattern && !new RegExp(def.pattern).test(v)) return 'must contain non-whitespace text';
+  if (typeof v === 'string' && def.minLength && v.length < def.minLength) return 'must not be empty';
   switch (def.type) {
     case 'string': return typeof v === 'string' ? null : 'must be a string';
     case 'number': return typeof v === 'number' && Number.isFinite(v) ? null : 'must be a number';
     case 'integer': return Number.isInteger(v) ? null : 'must be an integer';
     case 'boolean': return typeof v === 'boolean' ? null : 'must be true or false';
-    case 'object': return erObjekt(v) ? null : 'must be an object';
+    case 'object': {
+      if (!erObjekt(v)) return 'must be an object';
+      for (const k of def.required || []) if (v[k] === undefined) return `field "${k}" is required`;
+      if (def.properties) {
+        for (const [k, x] of Object.entries(v)) {
+          if (!Object.hasOwn(def.properties, k)) return `field "${k}" is unknown`;
+          const f = typeFejl(x, def.properties[k]);
+          if (f) return `field "${k}" ${f}`;
+        }
+      }
+      return null;
+    }
     case 'array': {
       if (!Array.isArray(v)) return 'must be an array';
+      if (def.minItems && v.length < def.minItems) return 'must not be empty';
       if (def.items) {
         for (let i = 0; i < v.length; i++) {
           const f = typeFejl(v[i], def.items);
@@ -200,16 +214,31 @@ function typeFejl(v, def) {
   }
 }
 
-function skemaFejl(tool, n, udenKrav) {
+// Existing aliases stay accepted; unknown keys must not silently disappear.
+const ALIAS_FELTER = {
+  browser_select_option: { value: 'option', label: 'option' },
+  browser_execute_script: { script: 'code' },
+  browser_select_frame: { script: 'code' },
+  browser_upload_file: { file_path: 'file' },
+  browser_drop_file: { file_path: 'file' },
+};
+function skemaFejl(tool, n, udenKrav, original = n) {
   const skema = SKEMA.get(tool);
   const props = skema.properties || {};
   const fejl = [];
   for (const k of skema.required || []) {
     if (!udenKrav.has(k) && n[k] === undefined) fejl.push(`"${k}" is required`);
   }
-  for (const [k, v] of Object.entries(n)) {
-    if (v === undefined || !Object.hasOwn(props, k)) continue;   // ekstra felter afvises ikke (som i et enkeltkald i dag)
-    const f = typeFejl(v, props[k]);
+  if (skema.anyOf && !skema.anyOf.some(s => s.required.every(k => n[k] !== undefined))) {
+    fejl.push(skema.anyOf.map(s => s.required.map(k => `"${k}" is required`).join(' and ')).join(' OR '));
+  }
+  for (const [k, v] of Object.entries(original)) {
+    const alias = ALIAS_FELTER[tool];
+    const def = Object.hasOwn(props, k) ? props[k] : alias && Object.hasOwn(alias, k) ? props[alias[k]] : null;
+    if (!def) { fejl.push(`"${k}" is an unknown field`); continue; }
+    // files:"a.txt" is a supported legacy alias. Other wrong types are not normalized away.
+    const value = k === 'files' && typeof v === 'string' && ['browser_upload_file', 'browser_drop_file'].includes(tool) ? n.files : v;
+    const f = typeFejl(value, def);
     if (f) fejl.push(`"${k}" ${f}`);
   }
   return fejl;
@@ -219,15 +248,44 @@ function skemaFejl(tool, n, udenKrav) {
 function ekstraFejl(tool, n) {
   const fejl = [];
   if (tool === 'browser_drop_file' && !n.files) fejl.push('"files" (or "file", "file_path") is required');
+  if (tool === 'browser_upload_file' && !n.files) fejl.push('"files" is required (or "file", "file_path")');
   if (tool === 'browser_set_cookies' && Array.isArray(n.cookies)) {
     n.cookies.forEach((c, i) => {
       if (!erObjekt(c) || typeof c.name !== 'string' || typeof c.value !== 'string') fejl.push(`"cookies" item ${i + 1} needs a string name and a string value`);
     });
   }
-  if (tool === 'browser_handle_dialog' && n.wait === true) {
-    fejl.push('"wait": true holds the call until a dialog opens, and a batch cannot wait for something no later step can cause; arm without wait and put the step that opens the dialog right after it');
+  if (tool === 'browser_scroll') {
+    if (n.selector === undefined && n.x === undefined && n.y === undefined) fejl.push('"selector", "x" or "y" is required');
+    if (n.selector !== undefined) {
+      if (!n.selector?.trim?.()) fejl.push('"selector" must not be empty');
+      for (const k of ['x', 'y']) if (n[k] !== undefined) fejl.push(`"${k}" cannot be combined with "selector"; scroll to the element or by pixels in separate calls`);
+    }
+  }
+  if (tool === 'browser_fetch') {
+    try {
+      const u = new URL(n.url);
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1')) {
+        fejl.push('"url" must use HTTPS; plain HTTP is allowed only for 127.0.0.1 by the extension');
+      }
+      if (u.username || u.password) fejl.push('"url" must not contain credentials; use "headers" for authentication');
+    } catch { fejl.push('"url" must be an absolute HTTPS URL (or HTTP to 127.0.0.1)'); }
+    const method = typeof n.method === 'string' ? n.method.toUpperCase() : 'GET';
+    if (!/^[!#$%&'*+.^_`|~0-9A-Z-]+$/.test(method) || ['CONNECT', 'TRACE', 'TRACK'].includes(method)) fejl.push('"method" must be an HTTP method supported by fetch');
+    if (n.body !== undefined && ['GET', 'HEAD'].includes(method)) fejl.push('"body" cannot be used with GET or HEAD; set "method" to the intended method');
+    if (erObjekt(n.headers)) {
+      if (Object.values(n.headers).some(v => typeof v !== 'string')) fejl.push('"headers" values must be strings');
+      try { new Headers(n.headers); } catch { fejl.push('"headers" must contain valid HTTP header names and values'); }
+    }
   }
   return fejl;
+}
+
+/** Shared preflight for individual calls and batch steps. Never changes the sent arguments. */
+export function validerKald(tool, args) {
+  if (!SKEMA.has(tool)) return ['"name" is an unknown tool'];
+  if (!erObjekt(args)) return ['"arguments" must be an object'];
+  const { n, udenKrav } = normaliser(tool, args);
+  return [...skemaFejl(tool, n, udenKrav, args), ...ekstraFejl(tool, n)];
 }
 
 /**
@@ -238,6 +296,7 @@ export function valider(args, hj) {
   const fejl = [];
   const generelt = (...p) => fejl.push({ step: null, tool: null, problems: p });
   if (!erObjekt(args)) return { ok: false, fejl: [{ step: null, tool: null, problems: ['the arguments must be an object with a "steps" array'] }] };
+  for (const k of Object.keys(args)) if (!Object.hasOwn(SKEMA.get('browser_batch').properties, k)) generelt(`"${k}" is an unknown field`);
 
   let budget = BUDGET_STANDARD_MS;
   if (args.budget_ms !== undefined) {
@@ -261,6 +320,7 @@ export function valider(args, hj) {
     const p = [];
     const fejlHer = () => fejl.push({ step: nr, tool: erObjekt(s) && typeof s.tool === 'string' ? s.tool.slice(0, 60) : null, problems: p });
     if (!erObjekt(s)) { p.push('a step is an object { "tool": "browser_...", "args": { ... } }'); return fejlHer(); }
+    for (const k of Object.keys(s)) if (!['tool', 'args'].includes(k)) p.push(`"${k}" is an unknown step field`);
     const tool = s.tool;
     if (typeof tool !== 'string' || !SKEMA.has(tool)) { p.push(typeof tool === 'string' ? 'unknown tool' : '"tool" must be the name of a browser_ tool'); return fejlHer(); }
     if (Object.hasOwn(UDELUKKEDE, tool)) { p.push(`${tool} cannot be a step: ${UDELUKKEDE[tool]}`); return fejlHer(); }
@@ -270,8 +330,11 @@ export function valider(args, hj) {
       p.push('"partition" belongs at the top level of browser_batch, never inside a step: all steps run on the batch\'s own lane');
       return fejlHer();
     }
-    const { n, udenKrav } = normaliser(tool, a);
-    p.push(...skemaFejl(tool, n, udenKrav), ...ekstraFejl(tool, n));
+    const { n } = normaliser(tool, a);
+    p.push(...validerKald(tool, a));
+    if (tool === 'browser_handle_dialog' && n.wait === true) {
+      p.push('"wait": true holds the call until a dialog opens, and a batch cannot wait for something no later step can cause; arm without wait and put the step that opens the dialog right after it');
+    }
     // En armering staar lige foer det trin, der aabner dialogen (§6.8): som sidste trin har den intet at vente paa.
     if (tool === 'browser_handle_dialog' && nr === steps.length) {
       p.push('a dialog handler is armed for the NEXT dialog, so the step that opens the dialog must come right after it');

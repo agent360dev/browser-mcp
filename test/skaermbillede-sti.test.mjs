@@ -261,7 +261,9 @@ test('1.33: et billede, der findes, overskrives kun med overwrite: true', async 
 test('R173: overwrite skal vaere true - en sandhedsvaerdi som "yes" erstatter ikke', async () => {
   writeFileSync(join(arbejd, 'inde', 'ja.png'), 'BEHOLD');
   const svar = await skaermbillede('inde/ja.png', arbejd, { overwrite: 'yes' });
-  assert.match(JSON.stringify(svar), /already exists/, JSON.stringify(svar).slice(0, 200));
+  // 10.9: a value of the wrong type is refused before anything is sent; the file is untouched either way.
+  assert.match(JSON.stringify(svar), /invalid-argument/, JSON.stringify(svar).slice(0, 200));
+  assert.match(JSON.stringify(svar), /overwrite/, JSON.stringify(svar).slice(0, 400));
   assert.equal(readFileSync(join(arbejd, 'inde', 'ja.png'), 'utf8'), 'BEHOLD');
 });
 

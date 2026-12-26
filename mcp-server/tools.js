@@ -66,7 +66,7 @@ export const TOOLS = [
   {
     name: 'browser_extract_list',
     annotations: { title: 'Read a scrolling list', readOnlyHint: false, destructiveHint: false },
-    description: 'Read the rows of a long or virtualised list by scrolling its container until no new rows appear. Use this instead of browser_get_page_content for a repeating list longer than the viewport: those UIs keep only ~7 rows in the DOM, so a page read returns a sliver that looks complete. The scrollable ancestor is found automatically. When the tab is the active one in its window, it scrolls with real wheel events, also at the bottom, so a feed that loads more rows on wheel (Threads, X) loads them. A hidden page (a background tab) gets no wheel or scroll events, IntersectionObserver callbacks or animation frames, so a list that loads or renders rows while you scroll stops at what is already there; then reached_end is false and `note` says why. Every call reads from the top. Returns deduplicated row text, scroll_method (wheel or script) and reached_end, which is true only when the list stood at its bottom in a visible page with no new rows, growth or movement for stable_rounds rounds in a row. If the selector matches no rows with text, the answer is error "no-rows".',
+    description: "Read a long or virtualised list from the top, scrolling its container until no new rows appear. Use instead of browser_get_page_content when only visible rows exist in the DOM. Finds the scrollable ancestor automatically. An active tab gets real wheel events, including at the bottom, to load feeds such as Threads and X. Hidden pages get no wheel/scroll events, IntersectionObserver callbacks or animation frames: incomplete results have reached_end:false and a note. Returns deduplicated row text, scroll_method (wheel, script or \"wheel, then script\") and reached_end. True means a visible list stayed at the bottom without new rows, growth or movement for stable_rounds rounds. No matching nonempty rows: no-rows.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -220,7 +220,7 @@ export const TOOLS = [
   {
     name: 'browser_scroll',
     annotations: { title: 'Scroll the page', readOnlyHint: false, destructiveHint: false },
-    description: 'Scroll the page to an element or by pixel amount.',
+    description: 'Scroll to an element or by pixels. Use selector or x/y, never both. At least one is required.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -366,7 +366,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['start', 'read', 'stop'], description: 'start: begin capturing this tab. read: list the captured requests. stop: end the capture.' },
-        tab_id: { type: 'number', description: 'read, stop: the tab whose capture to act on (the tab_id that start answered with). Default: the active tab, or this chat\'s only capture.' },
+        tab_id: { type: 'integer', description: 'read, stop: the tab whose capture to act on (the tab_id that start answered with). Default: the active tab, or this chat\'s only capture.' },
         url_contains: { type: 'string', description: 'read: only requests whose URL contains this text (case-insensitive), e.g. "/api/"' },
         method: { type: 'string', description: 'read: only this HTTP method, e.g. "POST"' },
         status: { type: 'string', description: 'read: a code ("404"), a comparison (">=400", "<300"), a class ("4xx"), or "failed" for requests that never got a response' },
@@ -382,7 +382,7 @@ export const TOOLS = [
   {
     name: 'browser_emulate',
     annotations: { title: 'Emulate a device view', readOnlyHint: false, destructiveHint: false },
-    description: 'Show the current tab the way another device sees it, with Chrome\'s own DevTools emulation: viewport size, pixel density, mobile mode, touch, user agent and light/dark colour scheme. Presets: phone 390x844, tablet 820x1180, desktop 1280x800 (details in preset); or pass width and height. One call replaces the tab\'s whole emulation (what you leave out is reset), and the answer shows what is active. Only this session\'s own tab is touched, never the user\'s tabs. It stays until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents; if Chrome detaches the debugger in between, it is put back by the next tool that uses the debugger on the tab, and until then the answer says applied: false. With no parameters it only reports what is active. reset: true stands alone. A user agent is sent from the next request, so reload the page to get what the site serves to it. Needs extension 1.35 or newer.',
+    description: "Emulate viewport, density, mobile, touch, user agent and colour scheme with Chrome DevTools. Presets: phone 390x844, tablet 820x1180, desktop 1280x800; or give width and height. Replaces all emulation, resetting omitted settings. Only this session's tab, never the user's tabs. Lasts until reset, tab closure, disconnect or until the user stops all agents. After debugger detachment, reapplies on the next debugger tool; applied:false until then. No parameters reports current settings. reset:true stands alone. emulation-failed means Chrome refused a change; not_cleared_tabs lists tabs where reset failed. Reload for a changed user agent to reach the site. Needs extension 1.35 or newer.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -509,9 +509,9 @@ export const TOOLS = [
         secure: { type: 'boolean', description: 'Secure flag (default: true)' },
         httpOnly: { type: 'boolean', description: 'HttpOnly flag (default: false)' },
         sameSite: { type: 'string', enum: ['no_restriction', 'lax', 'strict'], description: 'SameSite attribute (default: lax)' },
-        cookies: { type: 'array', description: 'Array of cookie objects to set multiple at once', items: { type: 'object' } },
+        cookies: { type: 'array', minItems: 1, description: 'Array of cookie objects to set multiple at once', items: { type: 'object' } },
       },
-      required: ['name', 'value'],
+      anyOf: [{ required: ['name', 'value'] }, { required: ['cookies'] }],
     },
   },
   {
@@ -545,7 +545,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        message: { type: 'string', description: 'What the user needs to do or provide' },
+        message: { type: 'string', pattern: '\\S', description: 'What the user needs to do or provide' },
         title: { type: 'string', description: 'Dialog title (default: "Agent360 - Action Required")' },
         fields: {
           type: 'array',
@@ -593,7 +593,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         wait_ms: { type: 'number', description: 'How long to wait for the new tab to open, in ms (default 3000, max 10000).' },
-        tab_id: { type: 'number', description: 'One of the earlier_new_tabs of a no-new-tab-yet answer, instead of waiting.' }
+        tab_id: { type: 'integer', description: 'One of the earlier_new_tabs of a no-new-tab-yet answer, instead of waiting.' }
       }
     },
   },
@@ -604,7 +604,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        tab_id: { type: 'number', description: 'Tab ID to switch to' },
+        tab_id: { type: 'integer', description: 'Tab ID to switch to' },
         bring_to_front: { type: 'boolean', description: 'Also bring the Chrome window in front of the user. Takes the user\'s screen: only after the user agreed (browser_ask_user). Default false.' },
       },
       required: ['tab_id'],
@@ -613,11 +613,11 @@ export const TOOLS = [
   {
     name: 'browser_close_tab',
     annotations: { title: 'Close a tab', readOnlyHint: false, destructiveHint: true },
-    description: 'Close a browser tab by ID. Only tabs owned by the current session can be closed. If it is the last tab in Chrome\'s last window, an empty tab is left in that window (kept_window_open: true), because closing the window would close Chrome and disconnect the extension. If Chrome does not close the tab within 4 s (a "Leave site?" prompt or a busy page), the answer is tab-not-closed and the tab stays in the session.',
+    description: "Close a tab by ID. Only tabs owned by the current session can be closed. An open dialog gives dialog-open, sent: false; answer it before retrying. Closing the last tab in Chrome's last window leaves an empty tab to keep Chrome connected (kept_window_open:true). If Chrome has not closed it after 4 s (busy or \"Leave site?\"), returns tab-not-closed and keeps it in the session.",
     inputSchema: {
       type: 'object',
       properties: {
-        tab_id: { type: 'number', description: 'Tab ID to close (get from browser_list_tabs)' },
+        tab_id: { type: 'integer', description: 'Tab ID to close (get from browser_list_tabs)' },
       },
       required: ['tab_id'],
     },
@@ -643,10 +643,11 @@ export const TOOLS = [
       type: 'object',
       properties: {
         selector: { type: 'string', description: 'CSS or text selector for the file input (default: input[type="file"]); an invalid CSS selector answers invalid-selector' },
-        files: { type: 'array', items: { type: 'string' }, description: 'Array of absolute file paths to upload. E.g. ["/Users/me/photo.jpg"]' },
-        file: { type: 'string', description: 'Single file path (alternative to files array). Alias: `file_path`.' },
+        files: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 }, description: 'Array of absolute file paths to upload. E.g. ["/Users/me/photo.jpg"]' },
+        file_path: { type: 'string', minLength: 1, description: 'Alias for file.' },
+        file: { type: 'string', minLength: 1, description: 'Single file path (alternative to files array). Alias: `file_path`.' },
       },
-      required: ['files'],
+      anyOf: [{ required: ['files'] }, { required: ['file'] }, { required: ['file_path'] }],
     },
   },
   {
@@ -713,7 +714,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         what_happened: {
-          type: 'string',
+          type: 'string', pattern: '\\S',
           description: 'Required. What you tried and what actually happened, in one or two plain sentences. Include the exact error text if there was one.',
         },
         kind: {
@@ -791,6 +792,15 @@ export const TOOLS = [
     },
   },
 ];
+
+// The cookies[] alternative has the same field types as a single cookie.
+const cookieSchema = TOOLS.find(t => t.name === 'browser_set_cookies').inputSchema;
+cookieSchema.properties.cookies.items = {
+  type: 'object', required: ['name', 'value'],
+  properties: Object.fromEntries(Object.entries(cookieSchema.properties)
+    .filter(([name]) => name !== 'cookies')
+    .map(([name, { description, ...definition }]) => [name, definition])),
+};
 
 // 1.32 (#20): `partition` paa hvert vaerktoej, der naar browseren - ogsaa browser_extract_token, som selv navigerer. De
 // server-lokale (about, provide_feedback) og partitionsvaerktoejet selv har den ikke.

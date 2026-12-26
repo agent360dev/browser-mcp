@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { homedir } from 'os';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync, writeSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
-import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
+import { valider, validerKald, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 import { lavParring, LOKAL_VENT_MS } from './parring.js';
 import * as noeglering from './noeglering.js';
 import { dekrypterVaerdi, ROLLE_VAERDI_UDVIDELSE } from './extension/parring-protokol.js';
@@ -2560,6 +2560,12 @@ function stiTjek(name, method, args) {
   if (name === 'browser_pdf') filStiTjek(args, PDF_STI);
   // #133: optagelsens fil har PDF'ens regler (afgjort FOER Chrome optager noget), med .mp4. Kun start har en sti.
   // Optagelsen svarer JSON med beskrivelsens fejlkoder (e2e 2/12: en fil, der fandtes, gav ren tekst og aldrig file-exists).
+  if (name === 'browser_recording' && args) {
+    const felter = TOOLS.find(t => t.name === name).inputSchema.properties;
+    const fejl = Object.keys(args).filter(k => !Object.hasOwn(felter, k)).map(k => `"${k}" is an unknown field`);
+    if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') fejl.push('"overwrite" must be true or false');
+    if (fejl.length) return jsonFejl({ ok: false, error: 'invalid-argument', sent: false, note: `${fejl.join('; ')}. Nothing was recorded.` });
+  }
   if (name === 'browser_recording' && args && args.action === 'start') {
     try { filStiTjek(args, OPTAGELSE_STI); } catch (e) {
       return jsonFejl({ ok: false, error: e?.kode === 'file-exists' ? 'file-exists' : 'invalid-argument', sent: false, note: String(e?.message || e) });
@@ -2569,6 +2575,9 @@ function stiTjek(name, method, args) {
   if (name === 'browser_download') {
     const afvis = (error, note) => jsonFejl({ ok: false, error, sent: false, note: `${note} Nothing was downloaded.` });
     if (!args || typeof args !== 'object' || Array.isArray(args)) return afvis('invalid-argument', 'The arguments must be an object with path and exactly one of selector or url.');
+    const felter = TOOLS.find(t => t.name === name).inputSchema.properties;
+    const ukendt = Object.keys(args).filter(k => !Object.hasOwn(felter, k));
+    if (ukendt.length) return afvis('invalid-argument', `${ukendt.map(k => `"${k}" is an unknown field`).join('; ')}.`);
     const harSel = args.selector !== undefined && args.selector !== null;
     const harUrl = args.url !== undefined && args.url !== null;
     if (harSel === harUrl) return afvis('invalid-argument', 'Give exactly one of selector (the element to click) or url (the address to load).');
@@ -2592,9 +2601,53 @@ function stiTjek(name, method, args) {
   return null;
 }
 
+// Tools whose own check refuses these arguments before it acts, with a note that says what to do. The shared check in kaldVaerktoej
+// has no note, so it lets such a call go on, and the tool answers. Each line is true only when that check is certain to refuse:
+// anything it would accept or ignore (width: "390", null) stays with the shared check. The checks are here or in background.js.
+const givet = v => v !== undefined && v !== null;
+const ikkeTal = v => typeof v === 'string' && !Number.isFinite(Number(v));
+const udenFor = (v, liste) => givet(v) && typeof v !== 'object' && !liste.includes(String(v).toLowerCase());
+const EGET_AFSLAG = {
+  browser_download: () => true,
+  browser_recording: () => true,
+  browser_navigate: a => typeof a.url !== 'object' && !URL.canParse(String(a.url)),
+  browser_extract_list: a => typeof a.selector === 'number',   // answers no-rows with a note; nothing is scrolled
+  browser_press_key: a => typeof a.key !== 'string',
+  browser_dismiss_overlays: a => !!a.scope && !['non_critical', 'aggressive'].includes(a.scope),
+  browser_set_combobox: a => typeof a.selector === 'string' && !!a.selector && !Array.isArray(a.values) && (!givet(a.value) || a.value === ''),
+  browser_network: a => !['start', 'read', 'stop'].includes(a.action) || (a.action !== 'start' && ['string', 'number'].includes(typeof a.tab_id) && a.tab_id !== '' && !Number.isInteger(Number(a.tab_id))),
+  browser_emulate: a => (givet(a.reset) && typeof a.reset !== 'boolean') || udenFor(a.preset, ['phone', 'tablet', 'desktop']) ||
+    ['width', 'height', 'device_scale_factor'].some(k => ikkeTal(a[k])) || ['mobile', 'touch'].some(k => givet(a[k]) && typeof a[k] !== 'boolean') ||
+    (givet(a.color_scheme) && !['light', 'dark'].includes(a.color_scheme)),
+  browser_pdf: a => typeof a.path === 'string' && !!a.path.trim() && (udenFor(a.format, ['a4', 'letter', 'legal', 'a3']) || (givet(a.scale) && typeof a.scale !== 'number')),
+  browser_console_logs: a => a.count !== undefined && typeof a.count !== 'number',
+  browser_get_new_tab: a => givet(a.tab_id) && !Number.isInteger(a.tab_id),
+  browser_set_group_label: a => a.color !== '' && udenFor(a.color, GRUPPEFARVER),
+  browser_fill_secret: a => typeof a.selector !== 'string' || !a.selector.trim() || !givet(a.reason),
+  browser_secret_to_keychain: a => typeof a.selector !== 'string' || !a.selector.trim() || !noeglering.gyldigtNavn(a.service) || !noeglering.gyldigtNavn(a.account),
+  browser_partition: a => !['new', 'close'].includes(a.action) || (a.action === 'new' && givet(a.profile) && typeof a.profile !== 'string'),
+};
+const GRUPPEFARVER = TOOLS.find(t => t.name === 'browser_set_group_label').inputSchema.properties.color.enum;
+function svarerSelv(name, args) {
+  if (args === undefined) args = {};
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return name === 'browser_download';
+  // The lane is chosen before any tool runs, and an id that is not text is refused there with a note.
+  if (name !== 'browser_partition' && givet(args.partition) && typeof args.partition !== 'string' && Object.hasOwn(TOOLS.find(t => t.name === name).inputSchema.properties, 'partition')) return true;
+  return Object.hasOwn(EGET_AFSLAG, name) && EGET_AFSLAG[name](args);
+}
+
 async function kaldVaerktoej(request, kald = { bane: standardBane }) {
   const { name } = request.params;
   let args = request.params.arguments;
+  // Validate before choosing a lane, writing feedback or sending any command.
+  // Batch has its own whole-call preflight and uses this same check for each step.
+  // A call the tool's own check refuses with a note goes on to that check (see EGET_AFSLAG).
+  if (name !== 'browser_batch' && TOOLS.some(tool => tool.name === name) && !svarerSelv(name, args)) {
+    const problems = validerKald(name, args === undefined ? {} : args);
+    if (problems.length) return jsonFejl({ ok: false, error: 'invalid-argument', sent: false, tool: name, problems,
+      // On its own the tool would arm a handler for a wrong action and say so in its note, so the refusal says that nothing was armed.
+      ...(name === 'browser_handle_dialog' ? { note: `${problems.join('; ')}. No dialog handler was armed.` } : {}) });
+  }
   lastActivity = Date.now();
   let taeltPaa = null;   // review F5: banen, hvor dette enkeltkald er talt med i bane.enkelt (talt ned i finally, paa hver udgang)
 
@@ -2723,6 +2776,13 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       return hemmeligSvar(r);
     }
     const result = await sendToExtension(method, args || {}, timeout, bane);
+
+    if (name === 'browser_fetch' && result?.ok === false && result.error === 'Failed to fetch') {
+      return jsonFejl({ ...result,
+        note: 'Chrome did not report the cause of the fetch failure. Check url, network access and whether the server is reachable. ' +
+          'Connection, DNS, TLS or extension policy failures can look the same. The request may have reached the server; ' +
+          'check its state before you retry a request that changes data.' });
+    }
 
     if (name === 'browser_pdf') {
       if (result && result.ok === true) {
@@ -3745,7 +3805,7 @@ async function handleRecording(args, bane) {
     return jsonSvar(optagelser.svar(reg));
   }
   if (action !== 'start') {
-    return jsonFejl({ ok: false, error: 'invalid-action', note: 'action must be "start", "stop" or "status".' });
+    return jsonFejl({ ok: false, error: 'invalid-action', sent: false, note: 'action must be "start", "stop" or "status".' });
   }
   let tal;
   try { tal = optagelsesTal(args); } catch (e) { if (e.svar) return jsonFejl({ ...e.svar, sent: false }); throw e; }

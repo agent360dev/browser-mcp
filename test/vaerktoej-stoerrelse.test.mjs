@@ -1,3 +1,4 @@
+import './felter-10-9-kopier.mjs';
 /**
  * The tool definitions stay light, and tightening them never costs an interface or a safety rule (plan 8.4 (b)).
  *
@@ -211,6 +212,8 @@ function graenseflade(schema, sti, ud) {
 const linjeFor = (t) => { const ud = []; graenseflade(t.inputSchema, '', ud); return ud.sort().join(' | '); };
 
 // Written from the old file (git show 3ce8043d:mcp-server/tools.js) with the function above.
+// 10.9: tab_id is an integer; upload and cookies accept their documented alternatives.
+// anyOf, minItems and nonblank text are checked by felter-10-9.test.mjs.
 const SNAPSHOT = {
   browser_navigate: "P eget_vindue:boolean | P fokuser:boolean | P leave_page:boolean | P new_tab:boolean | P partition:string | P url:string | P vindue_bredde:number | P vindue_hoejde:number | P vindue_x:number | P vindue_y:number | R .=url",
   browser_get_page_content: "E format=html,text | P format:string | P max_chars:number | P partition:string | P selector:string",
@@ -238,7 +241,7 @@ const SNAPSHOT = {
   browser_set_date: "P date:string | P partition:string | P selector:string | P skip_picker:boolean | R .=date,selector",
   browser_handle_dialog: "E action=accept,dismiss | P action:string | P leave_page:boolean | P partition:string | P text:string | P timeout:number | P wait:boolean",
   browser_wait_for_network: "P partition:string | P timeout:number | P url_pattern:string",
-  browser_network: "E action=read,start,stop | I include_body[]:number | P action:string | P include_body:array | P include_headers:boolean | P limit:number | P method:string | P partition:string | P resource_type:string | P since_id:number | P status:string | P tab_id:number | P url_contains:string | R .=action",
+  browser_network: "E action=read,start,stop | I include_body[]:number | P action:string | P include_body:array | P include_headers:boolean | P limit:number | P method:string | P partition:string | P resource_type:string | P since_id:number | P status:string | P tab_id:integer | P url_contains:string | R .=action",
   browser_emulate: "E color_scheme=dark,light | E preset=desktop,phone,tablet | P color_scheme:string | P device_scale_factor:number | P height:number | P mobile:boolean | P partition:string | P preset:string | P reset:boolean | P touch:boolean | P user_agent:string | P width:number",
   browser_pdf: "E format=A3,A4,Legal,Letter | P format:string | P landscape:boolean | P overwrite:boolean | P page_ranges:string | P partition:string | P path:string | P prefer_css_page_size:boolean | P print_background:boolean | P scale:number | R .=path",
   browser_recording: "E action=start,status,stop | P action:string | P max_duration_s:number | P max_fps:number | P max_width:number | P overwrite:boolean | P partition:string | P path:string | R .=action",
@@ -248,17 +251,17 @@ const SNAPSHOT = {
   browser_list_tabs: "P partition:string",
   browser_get_cookies: "P domain:string | P partition:string | R .=domain",
   browser_get_local_storage: "P key:string | P partition:string",
-  browser_set_cookies: "E sameSite=lax,no_restriction,strict | I cookies[]:object | P cookies:array | P domain:string | P httpOnly:boolean | P name:string | P partition:string | P path:string | P sameSite:string | P secure:boolean | P url:string | P value:string | R .=name,value",
+  browser_set_cookies: "E cookies[].sameSite=lax,no_restriction,strict | E sameSite=lax,no_restriction,strict | I cookies[]:object | P cookies:array | P cookies[].domain:string | P cookies[].httpOnly:boolean | P cookies[].name:string | P cookies[].path:string | P cookies[].sameSite:string | P cookies[].secure:boolean | P cookies[].url:string | P cookies[].value:string | P domain:string | P httpOnly:boolean | P name:string | P partition:string | P path:string | P sameSite:string | P secure:boolean | P url:string | P value:string | R cookies[]=name,value",
   browser_set_local_storage: "P key:string | P partition:string | P value:string | R .=key,value",
   browser_console_logs: "P count:number | P partition:string",
   browser_ask_user: "E fields[].type=email,number,password,text | I fields[]:object | P fields:array | P fields[].label:string | P fields[].name:string | P fields[].type:string | P message:string | P partition:string | P timeout:number | P title:string | R .=message | R fields[]=label,name",
   browser_list_frames: "P partition:string",
   browser_select_frame: "P code:string | P frame_index:number | P partition:string | R .=frame_index",
-  browser_get_new_tab: "P partition:string | P tab_id:number | P wait_ms:number",
-  browser_switch_tab: "P bring_to_front:boolean | P partition:string | P tab_id:number | R .=tab_id",
-  browser_close_tab: "P partition:string | P tab_id:number | R .=tab_id",
+  browser_get_new_tab: "P partition:string | P tab_id:integer | P wait_ms:number",
+  browser_switch_tab: "P bring_to_front:boolean | P partition:string | P tab_id:integer | R .=tab_id",
+  browser_close_tab: "P partition:string | P tab_id:integer | R .=tab_id",
   browser_set_group_label: "E color=blue,cyan,green,grey,orange,pink,purple,red,yellow | P color:string | P label:string | P partition:string | R .=label",
-  browser_upload_file: "I files[]:string | P file:string | P files:array | P partition:string | P selector:string | R .=files",
+  browser_upload_file: "I files[]:string | P file:string | P file_path:string | P files:array | P partition:string | P selector:string",
   browser_extract_token: "P partition:string | P provider:string | R .=provider",
   browser_solve_captcha: "E action=ask_human,click_checkbox,click_grid,detect | E grid=3,4 | I cells[]:integer | P action:string | P cells:array | P grid:number | P partition:string",
   browser_about: "E intent=bug,info,use_case,wish | P body:string | P intent:string | P title:string",

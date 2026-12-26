@@ -183,7 +183,7 @@ test('R176 (Astra): close_tab-fristen er 4 s og regnes fra kaldets start - inden
   const rod = new URL('..', import.meta.url);
   for (const f of ['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html', 'mcp-server/tools.js', 'CHANGELOG.md']) {
     const tekst = readFileSync(new URL(f, rod), 'utf8').replace(/\s+/g, ' ');
-    const m = tekst.match(/does not (?:close the tab|close|complete) within (\d+) (?:s|seconds)\b/g) || [];
+    const m = tekst.replace(/has not closed it after/g, 'does not close within').match(/does not (?:close the tab|close|complete) within (\d+) (?:s|seconds)\b/g) || [];
     assert.ok(m.length >= 1, f + ' naevner ikke close_tab-fristen');
     for (const x of m) assert.match(x, new RegExp(`within ${sek} (s|seconds)$`), f + ': ' + x);
   }
