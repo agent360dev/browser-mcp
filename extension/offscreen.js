@@ -315,13 +315,36 @@ const alleNoegler = async () => (await lagerKald('readonly', (s) => s.getAll()))
 const alleBevist = async () => (await lagerKald('readonly', (s) => s.getAll(), BEVIST_STORE)) || [];
 // «Remove» er brugerens nej (1.35.1, S5): noeglen slettes, og server-id'et maerkes `fjernet` i den post, der overlever sletningen, i samme
 // transaktion. Saa laenge maerket staar, proeves den lokale vej aldrig for det id; kun en indsat kode parrer igen og fjerner maerket.
-const fjernNoegle = (serverId) => lagerKald('readwrite', (tx) => {
-  tx.objectStore(LAGER_STORE).delete(serverId);
-  const s = tx.objectStore(BEVIST_STORE), r = s.get(serverId);
-  r.onsuccess = () => { s.put({ serverId, senest: Number(r.result?.senest) || 0, fjernet: Date.now() }); };
-  return null;
-}, [LAGER_STORE, BEVIST_STORE]);
-const erFjernet = async (serverId) => Boolean((await lagerKald('readonly', (s) => s.get(serverId), BEVIST_STORE))?.fjernet);
+async function fjernNoegle(serverId) {
+  try { await fjernetMaerke('saet', serverId); } catch (e) { console.warn('[Offscreen] the copy of the Remove mark was not saved:', e?.message || e); }
+  return lagerKald('readwrite', (tx) => {
+    tx.objectStore(LAGER_STORE).delete(serverId);
+    const s = tx.objectStore(BEVIST_STORE), r = s.get(serverId);
+    r.onsuccess = () => { s.put({ serverId, senest: Number(r.result?.senest) || 0, fjernet: Date.now() }); };
+    return null;
+  }, [LAGER_STORE, BEVIST_STORE]);
+}
+// 10.12 g: Chrome may clear IndexedDB when the disk is full, and the mark went with it. A copy lives in chrome.storage.local, which only the
+// background can reach. Clearing all of the extension's data still removes both. A background that cannot read its copy answers ok:false, and
+// that throws: no local attempt then, only the code (maaProeveLokalt).
+async function fjernetMaerke(op, serverId) {
+  const svar = await sendTilBaggrund({ type: 'bmcp_fjernet', op, serverId });
+  if (svar?.ok === false) throw new Error(`the Remove mark could not be used (${svar.fejl || 'no reason'})`);
+  return svar?.fjernet === true;
+}
+// A key that is still here was made by a code AFTER the removal (Remove deletes the key), so a leftover copy means nothing then.
+async function erFjernet(serverId) {
+  if ((await lagerKald('readonly', (s) => s.get(serverId), BEVIST_STORE))?.fjernet) return true;
+  if (await hentNoegle(serverId)) return false;
+  await maerkerKopieret;
+  return fjernetMaerke('hent', serverId);
+}
+// Marks from 1.35.1-1.37, and marks whose copy failed, are copied when the document starts.
+async function kopierMaerker() {
+  try {
+    for (const b of await alleBevist()) if (b.fjernet) await fjernetMaerke('saet', b.serverId);
+  } catch (e) { console.warn('[Offscreen] the Remove marks were not copied:', e?.message || e); }
+}
 function bedOmVedvarendeLager() {
   try {
     const s = navigator.storage;
@@ -347,6 +370,10 @@ async function gemNoegle(serverId, kNoegle, { lokal = false, via = 'code' } = {}
     return null;
   }, [LAGER_STORE, BEVIST_STORE]);
   if (fjernet && lokal) throw new Error('the server was removed by the user');
+  if (!lokal) {
+    await maerkerKopieret;   // a copy still on its way must not land after this
+    try { await fjernetMaerke('ryd', serverId); } catch (e) { console.warn('[Offscreen] the copy of the Remove mark was not cleared:', e?.message || e); }
+  }
 }
 // 1.35.1: skal en lokal parring erstatte en noegle, vi har, gemmes den nye som `ny` ved siden af den gamle, foer serveren faar vores svar.
 // Serveren gemmer sin foerst; falder forbindelsen, foer kvitteringen er her, staar den ene side ellers med den gamle noegle og den anden
@@ -429,6 +456,7 @@ function bevisFaerdig(ws, st) {
   clearTimeout(st.lokalLoft);
   alarmer.delete(st.port);
   afvisteIndtil.delete(st.port);
+  opgivet.delete(st.port);
   udfald.delete(st.port);
   sendFuldHilsen(ws);
   noterBevist(st.serverId);
@@ -624,6 +652,7 @@ async function lokaltForsoeg(ws, st) {
 function lokalOpgivet(ws, st) {
   console.log(`[Offscreen] The program on port ${st.port} could not pair by itself`);
   clearTimeout(st.lokalLoft);
+  opgivetPause(st);
   st.tilstand = st.harNoegle ? 'tilbud-afvist' : 'tilbud';
   updateStatus();
 }
@@ -640,11 +669,25 @@ function lokalLoftNaaet(ws, st) {
 // En parring, der falder EFTER bekraeftelsen, ville scanneren ellers gentage hvert 2. sekund, og intet menneske er med til at stoppe det.
 function lokalPause(st) { afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS); }
 
+// 10.12 b: a port whose local attempts are used up. The first time there is no pause: a real server closes with 1013 to try again, or its agent is
+// restarted on the same port, and both must connect at once. Only a port that gives up again and again waits, 10 s longer each time, up to
+// AFVIST_PAUSE_MS. A proof forgets the count (bevisFaerdig), and so does a quiet OPGIVET_GLEM_MS.
+const OPGIVET_TRIN_MS = 10000;
+const OPGIVET_GLEM_MS = 10 * 60 * 1000;
+const opgivet = new Map();   // port -> { antal, tid }
+function opgivetPause(st) {
+  const nu = Date.now(), foer = opgivet.get(st.port);
+  const antal = foer && nu - foer.tid < OPGIVET_GLEM_MS ? foer.antal + 1 : 1;
+  opgivet.set(st.port, { antal, tid: nu });
+  if (antal > 1) afvisteIndtil.set(st.port, nu + Math.min((antal - 1) * OPGIVET_TRIN_MS, AFVIST_PAUSE_MS));
+}
+
 // Fejler sletningen, er hemmeligheden stadig brugt eller foraeldet: den passer kun til forbindelsens egne nonces.
 async function sletLokalHemmelighed() {
   try { await sendTilBaggrund({ type: 'bmcp_lokal', op: 'slet' }); } catch (e) { console.warn('[Offscreen] could not clear the local secret:', e?.message || e); }
 }
 const opryddet = sletLokalHemmelighed();   // en rest fra et dokument, der blev lukket midt i et forsoeg
+const maerkerKopieret = kopierMaerker();   // 10.12 g
 
 async function haandterBevis(P, ws, st, msg) {
   const lokal = st.tilstand === 'lokal-sendt' ? st.lokal : null;
@@ -963,21 +1006,34 @@ async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
 // gemmes, genindlaeses der ikke). En baggrund, der ikke svarer, er ikke et bevis for en gammel: saa sker der intet. Kommer svaret foerst efter
 // ventetiden, og er en forbindelse allerede bevist, genindlaeses der heller ikke: en agent kan vaere i gang, og det naeste dokument proever igen.
 const GENINDLAEST = 'bmcpGenindlaest';
+const GENINDLAESNING_VENTER = 'bmcpGenindlaesningVenter';
 const BAGGRUND_TJEK_MS = 3000;
 async function genindlaesGammelBaggrund() {
   const min = minVersion();
   if (!min) return false;
   const svar = await sendTilBaggrund({ type: 'bmcp_identitet' });
   if (svar?.ok !== true) return false;
-  if (svar.kode === min) { localStorage.removeItem(GENINDLAEST); return false; }
-  if (localStorage.getItem(GENINDLAEST) === min) return false;
+  if (svar.kode === min) {
+    localStorage.removeItem(GENINDLAEST);
+    localStorage.removeItem(GENINDLAESNING_VENTER);
+    return false;
+  }
+  if (localStorage.getItem(GENINDLAEST) === min) {
+    // Another document may have ordered the reload, which the background performs after 500 ms. Its sockets must not open in that gap.
+    // An abandoned request expires within the existing startup budget; the version marker still prevents a reload loop.
+    const rest = Number(localStorage.getItem(GENINDLAESNING_VENTER)) - Date.now();
+    if (rest > 0) await new Promise((ok) => setTimeout(ok, Math.min(rest, BAGGRUND_TJEK_MS)));
+    return false;
+  }
   if ([...connections.values()].some(erBevist)) return false;
+  localStorage.setItem(GENINDLAESNING_VENTER, String(Date.now() + BAGGRUND_TJEK_MS));
   localStorage.setItem(GENINDLAEST, min);
   console.warn(`[Offscreen] Chrome still runs the background part of an older version (${svar.kode || 'before 1.35.1'}): reloading the extension once to finish the update to ${min}`);
   // Porten 0 er ingen forbindelse: baggrundens reload_extension er den samme vej, som serveren bruger efter en opdatering med npx.
   const r = await sendTilBaggrund({ type: 'mcp_command', port: 0, gen: `${DOKUMENT_GEN}-0`, method: 'reload_extension', params: {} });
   if (r?.ok === true) return true;
   localStorage.removeItem(GENINDLAEST);   // afvist, fx af «Stop all agents»: det naeste dokument proever igen
+  localStorage.removeItem(GENINDLAESNING_VENTER);
   return false;
 }
 

@@ -100,7 +100,7 @@ function storage(root, profile = 'Default', id = STORE) {
 const write = (folder, log, name = '000003.log') => { fs.writeFileSync(path.join(folder, name), log.bytes ?? log, { mode: 0o600 }); return path.join(folder, name); };
 
 // A long deadline: on a busy machine the disk may be slow, and only the deadline's own test is about time.
-const quick = lavLokalLaeser({ frist: 60_000, pauser: [1, 1], runderPrMinut: 1e6 });
+const quick = lavLokalLaeser({ frist: 60_000, pauser: [1, 1], runderPrMinut: 1e6, runderPrInstans: 1e6 });
 const ask = (hjem, post, more = {}, find = quick) => find({
   extensionId: STORE, port: post.port, instans: post.instans, nonce: post.nonce, nu: () => NOW, uid: ME, hjem, platform: HOST, procesListe: async () => [], ...more,
 });

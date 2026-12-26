@@ -200,8 +200,9 @@ test('R3: en forbindelse, der lukkes fordi lageret ikke kan laeses, forsoeges ik
     }
     await vent(30);   // broens egen scanning ved indlaesning skal vaere sluppet laasen, foer proeven selv scanner
     b.autoAabn = true;
+    // The bridge opens the store at start (10.12 g: it copies the Remove marks), so the open store is closed in both cases before the next open fails.
+    const db = await b.ctx.aabnLager(); db.onversionchange();
     b.idb.fejl.open = true;
-    if (medNoegle) { const db = await b.ctx.aabnLager(); db.onversionchange(); }
     const foer = b.sokler.length;
     b.server(A, pr);
     await b.ctx.scanPorts();

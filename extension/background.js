@@ -6351,18 +6351,20 @@ async function findElement(tabId, selectorStr, ingenRul = false) {
 // broen blev revet ned - med WebSocket-forbindelsen og de svar, der var paa vej. Broen erstattes derfor kun efter to mistede
 // svar i traek: svarer den foerste ping ikke inden 1,5 s, sendes en til, og et svar paa en af dem inden for 1,5 s mere taeller.
 // Et afslag (ingen modtager) er et svar: det er der ingen grund til at vente paa.
+// 10.12 (8), measured in Chrome 159: a bridge whose thread was busy for 4.5 s was replaced, and its proven connection was lost with it. Closing a
+// busy document takes effect only when its thread is free again, so the short deadline won nothing. The second ping now waits 8.5 s (10 s in all).
 async function offscreenSvarer() {
   const ping = () => chrome.runtime.sendMessage({ type: 'bmcp_ping' });
-  const frist = () => new Promise((_, afvis) => setTimeout(() => afvis(new Error('no answer')), 1500));
+  const frist = (ms) => new Promise((_, afvis) => setTimeout(() => afvis(new Error('no answer')), ms));
   try {
     const foerste = ping();
     foerste.catch(() => {});
     let svar;
     try {
-      svar = await Promise.race([foerste, frist()]);
+      svar = await Promise.race([foerste, frist(1500)]);
     } catch (e) {
       if (e?.message !== 'no answer') throw e;
-      svar = await Promise.race([Promise.any([foerste, ping()]), frist()]);
+      svar = await Promise.race([Promise.any([foerste, ping()]), frist(8500)]);
     }
     if (svar?.ok !== true) return false;
     // "Svarer den?" er ikke nok — den skal ogsaa vaere den udgave vi koerer nu.
@@ -8371,7 +8373,29 @@ function lokalOp(msg) {
   return trin;
 }
 
+// 10.12 g: the copy of the user's «Remove» outside IndexedDB, which Chrome may clear when the disk is full. { serverId: time }; no key and no secret.
+const FJERNET_NOEGLE = 'bmcpFjernet';
+let fjernetKae = Promise.resolve();
+function fjernetOp({ op, serverId }) {
+  if (!/^(saet|ryd|hent)$/.test(op) || typeof serverId !== 'string' || !/^[0-9a-f]{32}$/.test(serverId)) return Promise.resolve({ ok: false, fejl: 'bad-request' });
+  const trin = fjernetKae.then(async () => {
+    const { [FJERNET_NOEGLE]: gemt } = await chrome.storage.local.get({ [FJERNET_NOEGLE]: {} });
+    const alle = gemt && typeof gemt === 'object' ? { ...gemt } : {};
+    if (op === 'hent') return { ok: true, fjernet: Object.hasOwn(alle, serverId) };
+    if (op === 'saet') alle[serverId] = Date.now(); else delete alle[serverId];
+    await chrome.storage.local.set({ [FJERNET_NOEGLE]: alle });
+    return { ok: true };
+  });
+  fjernetKae = trin.catch(() => {});
+  return trin;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'bmcp_fjernet') {
+    if (!erFraEgetOffscreen(sender)) { sendResponse({ ok: false, fejl: 'refused' }); return; }
+    fjernetOp(msg).then(sendResponse, () => sendResponse({ ok: false, fejl: 'storage-failed' }));
+    return true;
+  }
   if (msg.type === 'bmcp_lokal') {
     if (!erFraEgetOffscreen(sender)) { sendResponse({ ok: false, fejl: 'refused' }); return; }
     lokalOp(msg).then(sendResponse, () => sendResponse({ ok: false, fejl: 'storage-failed' }));

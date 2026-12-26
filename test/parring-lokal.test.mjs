@@ -131,7 +131,7 @@ class LokalUdvidelse extends FalskUdvidelse {
 
 // ── Serverens haandtryk i processen ───────────────────────────────────────────────────────────────────────────────────────────
 
-const rigtigLaeser = lavLokalLaeser({ frist: 60_000, pauser: [1, 1], runderPrMinut: 1e6 });
+const rigtigLaeser = lavLokalLaeser({ frist: 60_000, pauser: [1, 1], runderPrMinut: 1e6, runderPrInstans: 1e6 });
 /** Den aegte laeser med proevens egen hjemmemappe og uden maskinens procesliste. */
 const fraDisk = (hjem) => (o) => rigtigLaeser({ ...o, hjem, procesListe: async () => [] });
 

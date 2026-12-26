@@ -300,18 +300,19 @@ function dirsOf({ args, kommando }) {
 // ── The lookup ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A reader with its own limits (tests give smaller ones). The server uses findLokalHemmelighed below, so all its connections share
- * one budget: a program that floods the port with forged pairings cannot keep the disk busy.
+ * A reader with its own limits (tests give smaller ones). Each instance has a budget within the shared disk budget. Reconnecting
+ * with the same instance cannot spend the other profiles' allowance; changing instances still meets the shared limit. 18 is two whole
+ * connections (3 attempts of 3 rounds each): the first, and the one the server itself asks for after 30 s (LOKAL_IGEN_MS in parring.js).
  */
-export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], runderPrMinut = 60 } = {}) {
+export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], runderPrMinut = 60, runderPrInstans = 18 } = {}) {
   let spent = [];
   const lists = { quick: null, all: null }; // the last process list of each kind: { list, started, done }
 
-  function mayRead() {
+  function mayRead(instans) {
     const now = performance.now();
-    spent = spent.filter((t) => now - t < 60_000);
-    if (spent.length >= runderPrMinut) return false;
-    spent.push(now);
+    spent = spent.filter((r) => now - r.tid < 60_000);
+    if (spent.length >= runderPrMinut || spent.filter((r) => r.instans === instans).length >= runderPrInstans) return false;
+    spent.push({ tid: now, instans });
     return true;
   }
 
@@ -490,7 +491,7 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
     for (let round = 0; round <= pauser.length; round++) {
       if (round > 0) await new Promise((done) => { setTimeout(done, pauser[round - 1]); });
       if (state.stop) return no('timeout');
-      if (!mayRead()) return no('too-many-reads');
+      if (!mayRead(instans)) return no('too-many-reads');
       const known = await searchAll(roots);
       if (known.ok) return known;
       let running;
