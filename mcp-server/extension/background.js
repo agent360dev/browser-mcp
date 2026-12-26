@@ -12112,6 +12112,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // Tilslutningen skal ogsaa ligge inde i budgettet: en gentilslutning kan tage lang tid paa et haevet vindue.
         await medFrist(debuggerAttach(tab.id), budgetSlut - reserveret - Date.now());
         const standard = optag({ format: 'png' });
+        let standardFejl = null;
+        standard.catch((e) => { standardFejl = e; });
         try {
           const shot = await medFrist(standard, Math.min(foersteMs, budgetSlut - reserveret - Date.now()));
           return { image: 'data:image/png;base64,' + shot.data };
@@ -12144,8 +12146,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
             return { image: 'data:image/png;base64,' + shot.data,
               ...(aeldreBillede ? { stale: true, note: 'This picture was taken before the window was raised, because a new ' +
                 'one did not arrive in time. The page may have changed since; take another screenshot if it matters.' } : {}) };
-          } catch (andenFejl) {
-            const fejl = andenFejl instanceof AggregateError ? andenFejl.errors[andenFejl.errors.length - 1] : andenFejl;
+          } catch {
+            // 1.38: Chrome 159 afviser altid reserven («Only screenshots from surface are allowed.»). Reserven afgoer derfor aldrig
+            // svaret; det goer standardoptagelsens egen fejl, eller dens frist, hvis den stadig ikke har svaret.
+            const fejl = standardFejl || foersteFejl;
             if (foersteFejl?.ingenNyRunde && fejl && typeof fejl === 'object') fejl.ingenNyRunde = true;
             throw fejl;
           }
