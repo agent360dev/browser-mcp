@@ -1,3 +1,4 @@
+import './combobox-10-3-spejl.mjs';
 /**
  * `set_combobox` maa ikke bruge 8,5 sekunder paa at sige nej til en almindelig <select>.
  *
@@ -47,7 +48,9 @@ test('et rigtigt div-dropdown gaar stadig den lange vej', async () => {
 // and the filtered list is drawn `forsinket` polls after the text is typed.
 function liste({ synlig = false, vaelgerPaaMousedown = true, lukkerKun = false, tomEfterValg = false, forsinket = 0, byer = ['Copenhagen', 'Oslo'] } = {}) {
   const s = { value: '', valgt: null, aaben: false, laest: 0, mus: 0, data: {} };
-  const felt = { tagName: 'INPUT', get value() { return s.value; }, set value(v) { s.value = v; }, dispatchEvent: () => true, getAttribute: () => null, querySelectorAll: () => [] };
+  const felt = { tagName: 'INPUT', get value() { return s.value; }, set value(v) { s.value = v; }, dispatchEvent: () => true, getAttribute: () => null, querySelectorAll: () => [],
+    isConnected: true, setAttribute: () => {}, removeAttribute: () => {}, contains: x => x === felt,
+    focus: () => { document.activeElement = felt; }, click: () => { s.aaben = true; } };
   const lav = (tekst) => {
     const o = { textContent: tekst, offsetHeight: 20, classList: { contains: () => false }, getAttribute: () => null,
       setAttribute: () => { s.maerket = o; }, removeAttribute: () => { if (s.maerket === o) s.maerket = null; },
@@ -62,7 +65,7 @@ function liste({ synlig = false, vaelgerPaaMousedown = true, lukkerKun = false, 
   const boks = { offsetHeight: 100, querySelectorAll: (q) => (q.includes('role="option"') ? nu() : []) };
   const body = {};
   felt.parentElement = { parentElement: body, querySelectorAll: () => [felt] };
-  const document = { body, visibilityState: synlig ? 'visible' : 'hidden',
+  const document = { body, activeElement: felt, createDocumentFragment: () => ({ querySelector: () => null }), getElementById: () => null, visibilityState: synlig ? 'visible' : 'hidden',
     querySelector: (q) => (q === '[data-bmcp-opt]' ? s.maerket || null : felt),
     querySelectorAll: (q) => (q === '[data-bmcp-opt]' ? (s.maerket ? [s.maerket] : []) : s.aaben ? [boks] : []) };
   class Haendelse { constructor(type) { this.type = type; } }

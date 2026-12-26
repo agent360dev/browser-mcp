@@ -9954,6 +9954,28 @@ async function setCombobox(tabId, selector, values, opts = {}) {
   const waitIterations = Math.max(1, Math.ceil(waitMs / 100));
   const results = [];
 
+  // Bind text selectors once, then use CSS for every read and write. A label's control
+  // is the combobox; the label itself cannot hold the search text.
+  const originalSelector = selector;
+  const marker = 'c' + Math.random().toString(36).slice(2);
+  const rootSelector = `[data-bmcp-combo="${marker}"]`;
+  const fieldSelector = `[data-bmcp-combo-field="${marker}"]`;
+  const parsed = parseSelector(selector);
+  try {
+    const invalid = await ugyldigSelector(tabId, selector);
+    if (invalid) return ugyldigSvar(selector, invalid);
+    const bound = await debuggerEval(tabId, `(() => {
+      let el = ${parsed.type === 'text'
+        ? `(${klikMaal})(null, ${JSON.stringify(parsed.text)}, ${JSON.stringify(parsed.tag)}, false, true, true)`
+        : `document.querySelector(${JSON.stringify(selector)})`};
+      if (el?.tagName === 'LABEL' && el.control) el = el.control;
+      if (!el) return false;
+      el.setAttribute('data-bmcp-combo', ${JSON.stringify(marker)});
+      return true;
+    })()`);
+    if (!bound) return { ok: false, error: 'input-not-found', selector: originalSelector };
+    selector = rootSelector;
+
   // MAALT 9/9-2026: paa en aegte <select> brugte den her 8,5 sekunder paa at sige nej.
   // Den klikkede feltet, forsoegte at tomme det med en input-vaerdisaetter (en <select>
   // ER ikke et input), skrev tekst ind, og pollede saa 30 gange efter en listbox der
@@ -10005,7 +10027,22 @@ async function setCombobox(tabId, selector, values, opts = {}) {
           continue;
         }
       }
-      const aabneKlik = await debuggerClick(tabId, inputEl.x, inputEl.y);
+      if (inputEl.covered) { results.push({ value: val, ...daekketSvar(originalSelector, inputEl) }); continue; }
+      if (inputEl.hidden) { results.push({ value: val, ok: false, error: 'input-not-visible', sent: false }); continue; }
+      const visible = await debuggerEval(tabId, 'document.visibilityState === "visible"');
+      // In a hidden tab Chrome does not deliver mouse input. Choose the script path
+      // BEFORE sending anything, so a timeout can never cause a duplicate click.
+      const aabneKlik = visible ? await debuggerClick(tabId, inputEl.x, inputEl.y) : await debuggerEval(tabId, `(() => {
+        const el = document.querySelector(${JSON.stringify(rootSelector)});
+        if (!el) return { landed: false };
+        el.focus();
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+          const EventType = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+          el.dispatchEvent(new EventType(type, { bubbles: true, cancelable: true, button: 0 }));
+        }
+        el.click();
+        return { landed: true };
+      })()`);
       if (aabneKlik && aabneKlik.landed === false && !klikLandede(aabneKlik)) {
         results.push({ value: val, ok: false, error: 'click-did-not-open-list',
           note: 'The click meant to open the dropdown never reached the page, so the list cannot ' +
@@ -10016,24 +10053,50 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       }
       await new Promise(r => setTimeout(r, 120));
 
-      // Clear input only if non-empty. Backspace on empty multi-select deletes the previous chip
-      // (react-select, MUI Autocomplete, Meta combobox all behave this way) — so we use native
-      // value-setter to clear cleanly without ever pressing Backspace on an empty field.
-      const currentValue = await readBackValue(tabId, selector);
-      if (currentValue) {
-        await safeExecuteScript(tabId, (sel) => {
-          const el = document.querySelector(sel);
-          if (!el) return;
-          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-          if (setter) setter.call(el, ''); else el.value = '';
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        }, [selector]);
+      // A combobox may open its own search field, either inside its wrapper or in
+      // an explicitly controlled popup. An unrelated focused field is never ours.
+      const search = await debuggerEval(tabId, `(() => {
+        const root = document.querySelector(${JSON.stringify(rootSelector)});
+        const a = document.activeElement;
+        if (!root || !a) return false;
+        const ids = ((root.getAttribute('aria-controls') || '') + ' ' + (root.getAttribute('aria-owns') || '')).trim().split(/\\s+/);
+        const related = a === root || root.contains(a) || ids.some(id => {
+          const popup = document.getElementById(id); return popup && popup.contains(a);
+        });
+        if (!related || !['INPUT', 'TEXTAREA'].includes(a.tagName)) return false;
+        if (a.disabled || a.readOnly) return false;
+        a.setAttribute('data-bmcp-combo-field', ${JSON.stringify(marker)});
+        return true;
+      })()`);
+      if (!search) {
+        results.push({ value: val, ok: false, error: 'focus-moved',
+          note: 'The requested combobox did not keep focus or open an identifiable search field. Nothing was emptied or typed. Read the page and use the selector of its search field.' });
+        continue;
       }
-
-      // Type partial query via Input.insertText (bypasses per-keystroke validators)
+      selector = fieldSelector;
+      // Check and clear the SAME node in one page turn. Empty multi-select fields
+      // receive no Backspace, which would delete an existing chip.
+      const cleared = await debuggerEval(tabId, `(() => {
+        const el = document.querySelector(${JSON.stringify(fieldSelector)});
+        if (!el || el !== document.activeElement) return false;
+        if (el.value) {
+          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        return el.isConnected && el === document.activeElement;
+      })()`);
+      if (!cleared) {
+        results.push({ value: val, ok: false, error: 'focus-moved',
+          note: 'Focus moved while the search field was being emptied. No search text was sent; the requested field may now be empty. Read the page before trying again.' });
+        continue;
+      }
       const query = val.slice(0, Math.min(queryPrefixLen, val.length));
       await debuggerAttach(tabId);
+      if (await evalAttached(tabId, `document.activeElement === document.querySelector(${JSON.stringify(fieldSelector)})`) !== true) {
+        results.push({ value: val, ok: false, error: 'focus-moved', note: 'Focus moved before typing. No search text was sent; read the page before trying again.' });
+        continue;
+      }
       await cdpSend(tabId, 'Input.insertText', { text: query });
 
       // FUNDET 13/9 af Astra: naar listen ikke kom, svarede vi 'no-options-rendered' - som
@@ -10081,7 +10144,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       };
       if (!fundet || !fundet.method) {
         results.push(antal ? { value: val, ok: false, error: 'no-match-found', optionCount: antal, ...await iFeltet() }
-          : { value: val, ok: false, error: 'no-options-rendered', query, waitMs });
+          : { value: val, ok: false, error: 'no-options-rendered', query, waitMs, ...await iFeltet() });
         continue;
       }
 
@@ -10109,7 +10172,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         if (!nu) continue;
         const v = lav(nu.value), c = lav(chosen);
         const passer = !!v && (v === c || (v.length >= 3 && (c.includes(v) || v.includes(c))));
-        bevist = nu.marked || nu.chips > fundet.chips || (passer && v !== lav(query)) || (v === c && !!v && !nu.open);
+        bevist = nu.marked || nu.chips > fundet.chips || (passer && v !== lav(query));
       }
       await paaSiden('unmark');
 
@@ -10118,7 +10181,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         if (multi) {
           await new Promise(r => setTimeout(r, 250));
         }
-      } else if (nu && typeof nu.value === 'string' && lav(nu.value) === lav(query)) {
+      } else if (nu && typeof nu.value === 'string' && lav(nu.value) === lav(query) && lav(query) !== lav(chosen)) {
         results.push({ value: val, ok: false, error: 'not-selected', clicked: chosen, field_text: nu.value,
           note: 'The option was clicked, but the field still holds only the search text. Take a browser_snapshot and pick the ' +
                 'option with browser_click, or with browser_press_key ArrowDown and Enter.' });
@@ -10128,12 +10191,27 @@ async function setCombobox(tabId, selector, values, opts = {}) {
                 'Check the page before moving on.' });
       }
     } catch (e) {
-      results.push({ value: val, ok: false, error: e?.message || String(e) });
+      results.push({ value: val, ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
+        note: 'The combobox operation could not finish. A click or text may already have reached the page. Read the field and list before trying again.' });
+    } finally {
+      // Re-open the original control for the next value, never the popup's search field.
+      selector = rootSelector;
+      await debuggerEval(tabId, `document.querySelector(${JSON.stringify(fieldSelector)})?.removeAttribute('data-bmcp-combo-field')`).catch(() => {});
     }
   }
 
   const uvis = results.find((r) => r.verified === false);
   return { ok: results.every(r => r.ok), ...(uvis ? { unverified: true, note: uvis.note } : {}), results };
+  } catch (e) {
+    return { ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
+      note: 'The combobox could not be inspected. Read the page before trying again.' };
+  } finally {
+    await debuggerEval(tabId, `(() => {
+      document.querySelector(${JSON.stringify(rootSelector)})?.removeAttribute('data-bmcp-combo');
+      document.querySelector(${JSON.stringify(fieldSelector)})?.removeAttribute('data-bmcp-combo-field');
+      document.querySelector('[data-bmcp-opt]')?.removeAttribute('data-bmcp-opt');
+    })()`).catch(() => {});
+  }
 }
 
 // ── File Drop Helper (for drop-zones without <input type="file">) ───────────
@@ -12677,7 +12755,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // #106: foer hvert klik paa feltet. Kun den foerste vaerdi tager pausen (S2); tilslut: debuggerClick tilslutter lige efter (N3).
         omrids: (el, udenPause) => omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true, udenPause: !!udenPause }),
       });
-      const visibleErrors = r.ok ? [] : await collectVisibleErrors(tab.id, params.selector);
+      const visibleErrors = r.ok ? [] : await collectVisibleErrors(tab.id,
+        parseSelector(params.selector).type === 'css' ? params.selector : 'body').catch(() => []);
       return r.ok ? r : { ...r, visible_errors: visibleErrors };
     }
 
@@ -13017,6 +13096,11 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
     case 'double_click': {
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+      try {
+      if (await debuggerEval(tab.id, 'document.visibilityState === "hidden"') === true) {
+        return { ok: false, error: 'double-click-not-delivered', double_clicked: false, landed: false, sent: false,
+          note: 'This tab is in the background, where Chrome does not deliver a double-click. Nothing was sent. Use browser_switch_tab before trying again.' };
+      }
       let el = await resolveElement(tab.id, params.selector);
       if (!el) return await ikkeFundet(tab.id, params.selector);
       if (el.covered) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
@@ -13057,6 +13141,11 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       if (db.blokeret) return vagtSvar(params.selector, el, db);
       return haendelsesSvar(db, 'double-click-not-delivered',
         { double_clicked: db.landed === true, tag: el.tag, text: el.text });
+      } catch (e) {
+        if (!erCdpFrist(e)) throw e;
+        return { ok: false, error: 'double-click-interrupted', double_clicked: false, landed: null, maybe_landed: true,
+          note: 'Chrome stopped answering during the double-click. Part of the click may have reached the page. Read the page before trying again; no replacement click was sent.' };
+      }
     }
 
     case 'right_click': {

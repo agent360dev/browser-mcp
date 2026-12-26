@@ -46,6 +46,7 @@ function sele({ leverer = true } = {}) {
       if (metode === 'Page.captureScreenshot') return { data: 'aGVq' };
       if (metode === 'Runtime.evaluate') {
         const udtryk = String(p?.expression || '');
+        if (udtryk.includes("setAttribute('data-bmcp-combo',")) return { result: { value: true } };
         if (udtryk.includes('scrollX')) return { result: { value: { x: 0, y: 240 } } };
         if (udtryk.includes('activeElement')) return { result: { value: 'skrevet' } };
         if (udtryk.includes("tagName === 'SELECT'")) return { result: { value: false } };

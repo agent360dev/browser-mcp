@@ -1,3 +1,4 @@
+import './combobox-10-3-spejl.mjs';
 /**
  * `browser_fill` maa ikke svare ja paa et felt der staar tomt bagefter. Heller ikke
  * paa den ALMINDELIGE vej med en CSS-vaelger.
@@ -37,6 +38,13 @@ function sele({ slutVaerdi, ulaeseligt = false }) {
       if (metode === 'DOM.querySelector') return { nodeId: 2 };
       if (metode !== 'Runtime.evaluate') return {};
       const udtryk = String(p?.expression || '');
+      // The combobox now binds the target and checks focus through CDP.
+      // Model a present, writable field with stable focus; no option is rendered.
+      if (udtryk.includes("setAttribute('data-bmcp-combo',") ||
+          udtryk.includes("setAttribute('data-bmcp-combo-field',") ||
+          udtryk.includes('return el.isConnected && el === document.activeElement') ||
+          udtryk.startsWith('document.activeElement === document.querySelector') ||
+          udtryk === 'document.visibilityState === "visible"') return { result: { value: true } };
       if (udtryk.includes('isContentEditable')) return { result: { value: false } };
       if (ulaeseligt) return { result: { value: null } };
       // readBackValue svarer en JSON-streng, ikke en raa vaerdi.

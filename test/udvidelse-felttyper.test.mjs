@@ -1,3 +1,4 @@
+import './combobox-10-3-spejl.mjs';
 /**
  * De fire stoerste utestede funktioner: datovaelger, combobox, filslip, captcha.
  *
@@ -61,7 +62,12 @@ test('datovaelgeren melder fra naar feltet ikke findes - den lyver ikke', async 
 test('combobox skriver i feltet og rydder foerst - samme fejl som fill havde', async () => {
   const sendte = [];
   const u = indlaesUdvidelse({ svar: grund({
-    'debugger.sendCommand': (m, metode) => { sendte.push(metode); return {}; },
+    'debugger.sendCommand': (m, metode, p = {}) => {
+      sendte.push(metode);
+      if (metode !== 'Runtime.evaluate') return {};
+      if (p.expression.includes("el?.tagName === 'SELECT'")) return { result: { value: false } };
+      return { result: { value: true } };
+    },
   }) });
   const f = u.hent('setCombobox');
   assert.equal(typeof f, 'function');
