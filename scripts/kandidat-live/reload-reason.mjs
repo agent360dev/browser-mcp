@@ -23,6 +23,7 @@ export async function observeReason(socket, point, signal) {
   let nextId = 0;
   let settle;
   let closed = false;
+  const problems = [];
   const result = new Promise(resolve => { settle = resolve; });
 
   function send(method, params = {}, sessionId) {
@@ -31,7 +32,7 @@ export async function observeReason(socket, point, signal) {
       const id = ++nextId;
       const timer = setTimeout(() => {
         if (commands.delete(id)) reject(new Error(`Chrome debugger timeout: ${method}`));
-      }, 2000);
+      }, 10000);
       commands.set(id, response => {
         clearTimeout(timer);
         if (response.error) reject(new Error(`Chrome debugger afviste ${method}`));
@@ -88,12 +89,20 @@ export async function observeReason(socket, point, signal) {
       commands.delete(message.id);
       ready?.(message);
     } else {
-      event(message).catch(() => settle(null));
+      // En fejlet kommando afgør ikke målingen. Den gamle worker forsvinder netop under Reload, og dens fejl må ikke
+      // lukke for kandidatens senere svar. Kun den læste værdi eller en lukket forbindelse afslutter ventetiden.
+      event(message).catch(error => {
+        const { targetInfo, waitingForDebugger } = message.params;
+        const source = !targetInfo ? 'pauset worker' : waitingForDebugger && targetInfo.url === point.url
+          ? 'genstartet worker' : 'anden worker';
+        problems.push(`${source}: ${error.message}`);
+      });
     }
   });
   const close = () => {
     if (closed) return;
     closed = true;
+    problems.push('forbindelsen til debuggeren er lukket');
     signal.removeEventListener('abort', close);
     for (const resolve of commands.values()) resolve({ error: true });
     commands.clear();
@@ -108,7 +117,7 @@ export async function observeReason(socket, point, signal) {
       autoAttach: true, waitForDebuggerOnStart: true, flatten: true,
       filter: [{ type: 'service_worker' }, { exclude: true }],
     });
-    return { result, close };
+    return { result, problems, close };
   } catch (error) {
     close();
     throw error;

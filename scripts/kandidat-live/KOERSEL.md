@@ -30,6 +30,14 @@ node koer.mjs cli "${candidate[@]}" "${baseline[@]}" 2>&1 | tee "cli-$(date -u +
 
 Exit 0 kræver, at de faktiske observerede kriterier er opfyldt. Exit 3 betyder, at en nødvendig måling mangler. Andre ikke-nul koder er afvisninger eller fejl. Hver loglinje binder tidsstempel og scenarie til samme zipdigest. Driveren lukker de startede procesgrupper og rydder sin midlertidige arbejdsmappe ved afslutning.
 
+## Frister
+
+Ét svar fra Chrome har 10.000 ms (før 2.500, og 2.000 for `onInstalled`). Et trin, der venter på en tilstand, prøver igen efter et fejlet eller for sent svar inden for sin egen, uændrede grænse, og går fejlen ikke over, står den i `stop` efter trinnets navn. Et svar, der afgør sagen, fx to udvidelser fra samme kildesti, stopper straks.
+
+Flere trin gælder kortere end summen af deres frister. Der er tre frister i ét forsøg (liste, forbindelse, svar), altså op til 30 s. Registreringen har 15 s, den syntetiske side, sessionslageret og popuppens navn 10 s, og ventetiden på `onInstalled` efter første kald 5 s. Derfor afkortes fristen for et svar til resten af trinnet, dog aldrig under de gamle 2.500 ms. Summen af alle grænser i et forløb er også større end jobbets 20 minutter for tre forløb. Rammer mange trin deres grænse, stopper jobbet først.
+
+`reload-onInstalled` med UMÅLT har feltet `cause`: den debuggerkommando, der fejlede, eller at ingen fejl blev set.
+
 ## Nøglefri CI på kandidatgrenen
 
 I et godkendt GitHub Actions-vindue bruges `udgivelse` med kandidatens version, `kun_kandidat=true` og `ship=false`. `kandidat-live` bruger kandidatens testede commit, indsendelsesartefaktets id og SHA-256 fra `zip-kontrol`. Arkivet kan reproduceres med samme SHA-256 fra samme kildecommit, fordi pakningen bruger sortering og faste ZIP-metadata. Jobbet kører på `macos-latest` med `contents: read`, friske hjemmemapper, en engangsprofil pr. scenarie og Chromes mock-keychain. Produktets velkomstfane bruger den normale offentlige URL, og første kald bruger en syntetisk side på loopback. `udgiv` og dets efterfølgere springes over i kandidatkørslen.

@@ -33,16 +33,37 @@ const EXTENSIONS = 'chrome://extensions/';
 const short = AbortSignal.timeout;
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 
+// Fristen for ét svar fra Chrome. På en langsom maskine kommer svar efter mere end de 2.500 ms, der gjaldt før.
+const ANSWER = 10000;
+const LAST_ANSWER = 2500;
+
+// Et fejlet eller for sent svar prøves igen inden for trinnets egen grænse. Går fejlen ikke over, står den i beskeden.
+// En fejl med `final` er et svar, der afgør sagen, og stopper straks. `left()` er fristen for det næste svar: højst
+// ANSWER og højst resten af trinnet, dog mindst de 2.500 ms, et forsøg lige før grænsen altid har haft.
 async function poll(proc, seconds, stage, read, signal) {
   const end = Date.now() + seconds * 1000;
+  const left = () => Math.max(LAST_ANSWER, Math.min(ANSWER, end - Date.now()));
+  let failure;
   while (Date.now() < end) {
     signal.throwIfAborted();
     if (proc.exitCode !== null || proc.signalCode) throw new Error(`${stage}: proces afsluttet`);
-    const value = await read();
-    if (value) return value;
+    try {
+      const value = await read(left);
+      if (value) return value;
+      failure = undefined;
+    } catch (error) {
+      if (error.final) throw error;
+      failure = error;
+    }
     await wait(350, undefined, { signal });
   }
-  throw new Error(`${stage}: timeout efter ${seconds}s`);
+  throw new Error(`${stage}: timeout efter ${seconds}s${failure ? ` · ${failure.message}` : ''}`, { cause: failure });
+}
+
+// Læser én gang og tager svaret, som det er, også et tomt. Kun et svar, der fejler eller udebliver, prøves igen.
+async function readOnce(proc, seconds, stage, read, signal) {
+  const { value } = await poll(proc, seconds, stage, async left => ({ value: await read(left) }), signal);
+  return value;
 }
 
 async function portsFree() {
@@ -109,15 +130,13 @@ export function browserDebugger(value, port) {
 export async function prepareExtensionsPage({ proc, endpoint, evalAt, signal, request = fetch }) {
   const opened = await request(`${endpoint}/json/new?${EXTENSIONS}`, { method: 'PUT', signal: short(15000) });
   if (!opened.ok) throw new Error(`Chrome: udvidelsessiden kunne ikke åbnes (HTTP ${opened.status})`);
-  await poll(proc, 30, 'Chrome: udviklertilstand læst tilbage', async () => {
-    try {
-      const list = await (await request(`${endpoint}/json/list`, { signal: short(2500) })).json();
-      const page = list.find(t => t.type === 'page' && t.url === EXTENSIONS);
-      return Boolean(page) && await evalAt(page, `(async () => {
-        await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
-        return (await chrome.developerPrivate.getProfileConfiguration()).inDeveloperMode;
-      })()`) === true;
-    } catch { return false; }
+  await poll(proc, 30, 'Chrome: udviklertilstand læst tilbage', async left => {
+    const list = await (await request(`${endpoint}/json/list`, { signal: short(left()) })).json();
+    const page = list.find(t => t.type === 'page' && t.url === EXTENSIONS);
+    return Boolean(page) && await evalAt(page, `(async () => {
+      await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+      return (await chrome.developerPrivate.getProfileConfiguration()).inDeveloperMode;
+    })()`, left) === true;
   }, signal);
 }
 
@@ -131,11 +150,12 @@ export async function loadUnpacked(openSession, path) {
 }
 
 export function sourceId(items, ext) {
-  if (!Array.isArray(items)) throw new Error('Chrome: udvidelsesregisteret gav intet gyldigt svar');
+  const final = message => Object.assign(new Error(message), { final: true });
+  if (!Array.isArray(items)) throw final('Chrome: udvidelsesregisteret gav intet gyldigt svar');
   const matches = items.filter(item => item.path === ext);
   if (!matches.length) return null;
   if (matches.length !== 1 || !/^[a-p]{32}$/.test(matches[0].id ?? '')) {
-    throw new Error('Chrome: kildestien gav et tvetydigt eller ugyldigt udvidelses-id');
+    throw final('Chrome: kildestien gav et tvetydigt eller ugyldigt udvidelses-id');
   }
   return matches[0].id;
 }
@@ -184,7 +204,7 @@ export async function keepCliSession({ server, base, navigate, readStorage, targ
   const storedInPort = storage => storage?.sessions?.[client.port]?.tabIds?.includes(tab.id) ?? false;
   const before = await listTabs(client, lib);
   await poll(chrome, 10, 'CLI-basis: fanen i den særskilte sessions lager',
-    async () => storedInPort(await readStorage()), signal);
+    async left => storedInPort(await readStorage(left)), signal);
   const visibleBefore = (await targets()).some(target => target.type === 'page' && target.url === tab.url);
   if (!before.ok || !retained(before.tabs, tab) || !visibleBefore) {
     throw new Error('CLI-basis: samme fane skal kunne ses i Chrome, lager og kald før opgraderingen');
@@ -194,9 +214,11 @@ export async function keepCliSession({ server, base, navigate, readStorage, targ
   record('CLI-anden-session-foer', { pid, port, tab, stored: true, visible: true, callable: true });
   return { tab, async after(upgraded) {
     const first = await listTabs(client, lib);
+    let storageError;
     const [storage, pages] = await Promise.all([
-      Promise.resolve().then(readStorage).catch(() => null),
-      Promise.resolve().then(targets).catch(() => null),
+      readOnce(chrome, 10, 'CLI: sessionslageret efter opgraderingen', readStorage, signal)
+        .catch(error => { storageError = error.message; return null; }),
+      readOnce(chrome, 10, 'CLI: Chromes faner efter opgraderingen', targets, signal).catch(() => null),
     ]);
     const processAlive = proc.pid === pid && proc.exitCode === null && !proc.signalCode;
     const stored = storage?.sessions ? storedInPort(storage) : null;
@@ -208,7 +230,7 @@ export async function keepCliSession({ server, base, navigate, readStorage, targ
     record('CLI-anden-session', { pid, port, tab, processAlive, stored, visible, callable,
       firstCallOk: first.ok, firstCallOutcome: first.outcome, preserved,
       outcome: preserved === null ? 'UMÅLT' : preserved ? 'BEVARET' : 'TAB OBSERVERET' });
-    return { preserved, storage };
+    return { preserved, storage, storageError };
   } };
 }
 
@@ -265,19 +287,21 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
       } catch { return null; }
     }, signal);
     const endpoint = `http://127.0.0.1:${cdpPort}`;
-    const chromeJson = async path => {
-      const response = await fetch(`${endpoint}/json/${path}`, { signal: short(2500) });
+    // `left` er poll's frist for det næste svar. Uden for et poll-trin gælder ANSWER.
+    const answer = () => ANSWER;
+    const chromeJson = async (path, left = answer) => {
+      const response = await fetch(`${endpoint}/json/${path}`, { signal: short(left()) });
       if (!response.ok) throw new Error(`Chrome debugging: HTTP ${response.status}`);
       return response.json();
     };
     const { Browser: build, webSocketDebuggerUrl } = await chromeJson('version');
     if (!/^Chrome\/\d+(?:\.\d+){3}$/.test(build ?? '')) throw new Error('Chrome: uventet browseridentitet');
     const wsUrl = browserDebugger(webSocketDebuggerUrl, cdpPort);
-    const targets = () => chromeJson('list');
-    const registryAt = async () => (await targets()).find(t => t.type === 'page' && t.url === EXTENSIONS);
-    const evalAt = async (target, expr, ms = 2500) => {
-      const session = await flow.CdpSession.aabn(Socket, target.webSocketDebuggerUrl, 2500);
-      try { return await session.evaluer(expr, ms); }
+    const targets = left => chromeJson('list', left);
+    const registryAt = async left => (await targets(left)).find(t => t.type === 'page' && t.url === EXTENSIONS);
+    const evalAt = async (target, expr, left = answer, evalLeft = left) => {
+      const session = await flow.CdpSession.aabn(Socket, target.webSocketDebuggerUrl, left());
+      try { return await session.evaluer(expr, evalLeft()); }
       finally { session.luk(); }
     };
     await prepareExtensionsPage({ proc: chrome, endpoint, evalAt, signal });
@@ -285,13 +309,13 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     record('indlæs', { build, ext, version: base?.version ?? proof.version,
       method: automatic ? 'Extensions.loadUnpacked' : 'chrome://extensions/ · Indlæs udpakket' });
     const loadId = automatic && await loadUnpacked(
-      () => flow.CdpSession.aabn(Socket, wsUrl, 2500), ext,
+      () => flow.CdpSession.aabn(Socket, wsUrl, ANSWER), ext,
     );
-    const registeredId = async () => {
-      const registry = await registryAt();
+    const registeredId = async left => {
+      const registry = await registryAt(left);
       return registry && sourceId(await evalAt(registry, `(async () =>
         (await chrome.developerPrivate.getExtensionsInfo({})).map(({id, path}) => ({id, path}))
-      )()`), ext);
+      )()`, left), ext);
     };
     const id = await poll(chrome, automatic ? 15 : 150, 'Chrome: registrering fra præcis kildesti', registeredId, signal);
     if (loadId && loadId !== id) throw new Error('Chrome: CDP-id og udvidelsesregister afviger');
@@ -299,28 +323,26 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     const workerAt = async version => {
       const manifest = manifestAt();
       const workerUrl = `chrome-extension://${id}/${manifest.background?.service_worker}`;
-      const worker = await poll(chrome, 100, `Chrome: indlæst version ${version}`, async () => {
-        const target = (await targets()).find(t => t.type === 'service_worker' && t.url === workerUrl);
+      const worker = await poll(chrome, 100, `Chrome: indlæst version ${version}`, async left => {
+        const target = (await targets(left)).find(t => t.type === 'service_worker' && t.url === workerUrl);
         if (!target) return false;
-        try {
-          const loaded = await evalAt(target, 'chrome.runtime.getManifest()');
-          return loaded?.version === version && loaded.name === manifest.name && target;
-        } catch { return false; }
+        const loaded = await evalAt(target, 'chrome.runtime.getManifest()', left);
+        return loaded?.version === version && loaded.name === manifest.name && target;
       }, signal);
-      if (await registeredId() !== id) throw new Error('Chrome: udvidelsens kildesti ændrede sig');
+      if (await readOnce(chrome, 15, 'Chrome: kildesti efter indlæsning', registeredId, signal) !== id) throw new Error('Chrome: udvidelsens kildesti ændrede sig');
       return worker;
     };
     const selector = flow.lavChromeSele({ cdpPort, udvidelsesId: id, WebSocket: Socket });
     let worker = await workerAt(base?.version ?? proof.version);
     record('indlæst', { id, version: base?.version ?? proof.version });
-    const welcome = async () => (await targets()).filter(t => t.type === 'page' && t.url === WELCOME);
+    const welcome = async left => (await targets(left)).filter(t => t.type === 'page' && t.url === WELCOME);
     if (!base) {
-      const title = await poll(chrome, 45, 'Velkomst: synlig side', async () => {
-        const [page] = await welcome();
+      const title = await poll(chrome, 45, 'Velkomst: synlig side', async left => {
+        const [page] = await welcome(left);
         if (!page) return null;
         return evalAt(page, `document.readyState === 'complete' && document.visibilityState === 'visible' &&
           location.href === ${JSON.stringify(WELCOME)} && !document.querySelector('#main-frame-error') &&
-          document.body?.innerText.trim() && document.title`).catch(() => null);
+          document.body?.innerText.trim() && document.title`, left);
       }, signal);
       record('velkomst', { url: WELCOME, title, visible: true });
     } else {
@@ -340,8 +362,8 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
           await selector.lukAllePopups();
         }
       }
-      await poll(chrome, 90, 'Særskilt profilnavn', () => evalAt(worker,
-        `chrome.storage.local.get('bmcpProfil').then(x => x.bmcpProfil === ${JSON.stringify(PROFILE)})`).catch(() => false), signal);
+      await poll(chrome, 90, 'Særskilt profilnavn', left => evalAt(worker,
+        `chrome.storage.local.get('bmcpProfil').then(x => x.bmcpProfil === ${JSON.stringify(PROFILE)})`, left), signal);
       if ((await welcome()).length) throw new Error('Basis: velkomstfanen var allerede åben før opdateringen');
     }
 
@@ -378,16 +400,16 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     await pair(initial);
     const navigate = (client, path) => navigateSynthetic(client, url + path, lib.dataOf, record);
     const primary = await navigate(initial, '/primaer');
-    await poll(chrome, 10, 'Syntetisk side: faktisk dokument', async () => {
-      const page = (await targets()).find(target => target.type === 'page' && target.url === primary.url);
-      return page && await evalAt(page, "document.querySelector('h1')?.textContent === 'Kandidat 5.2'");
+    await poll(chrome, 10, 'Syntetisk side: faktisk dokument', async left => {
+      const page = (await targets(left)).find(target => target.type === 'page' && target.url === primary.url);
+      return page && await evalAt(page, "document.querySelector('h1')?.textContent === 'Kandidat 5.2'", left);
     }, signal);
     record('foerste-kald', { tool: 'browser_navigate', ok: true, fixtureDocument: true });
     if (!base) return { complete: true, detail: 'Velkomst, parring uden kode og første kald mod syntetisk side' };
 
-    const readStorage = () => evalAt(worker, `chrome.storage.local.get(['bmcpProfil','sessions']).then(x => ({
+    const readStorage = left => evalAt(worker, `chrome.storage.local.get(['bmcpProfil','sessions']).then(x => ({
       name: x.bmcpProfil, sessions: x.sessions ?? {}
-    }))`);
+    }))`, left);
     let other;
     if (ctx.scenario === 'cli') {
       other = await keepCliSession({ server, base, navigate, readStorage, targets, lib, record, chrome, signal });
@@ -406,7 +428,7 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
         const timer = setTimeout(() => {
           pending.close();
           reject(new Error('Chrome: timeout til browserens debugger'));
-        }, 2500);
+        }, ANSWER);
         pending.on('open', () => { clearTimeout(timer); resolve(pending); });
         pending.on('error', () => { clearTimeout(timer); reject(new Error('Chrome: browserens debugger utilgængelig')); });
       });
@@ -421,8 +443,8 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
         const point = reasonBreakpoint(proof.extract, json(join(proof.extract, 'manifest.json')), id);
         if (!point) throw new Error('Chrome: kandidatens handler kunne ikke bindes');
         reasonObserver = await observeReason(await openDebugger(), point, signal);
-      } catch {
-        record('reload-debugger', { status: 'UMÅLT' });
+      } catch (error) {
+        record('reload-debugger', { status: 'UMÅLT', cause: error.message });
       }
       renameSync(ext, join(dir, 'tidligere-extension'));
       renameSync(proof.extract, ext);
@@ -435,18 +457,21 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
             failQuietly: true, populateErrorForUnpacked: true
           });
           return !error;
-        })()`, 15000);
+        })()`, answer, () => 15000);
         if (!ok) throw new Error('Chrome: Reload af den indlæste kandidat fejlede');
       }
       worker = await workerAt(proof.version);
     }
-    let first, upgraded = true;
+    let first, upgraded = true, upgradeError, storageError;
     if (other) {
       const next = await server(candidate, true, CLI_PORT);
       const diskVersion = manifestAt().version;
       const parity = fileParity(ext, proof.extract);
       record('CLI-disk', { before: base.version, after: diskVersion, fileParity: parity });
-      const measured = await measureCliFirstCalls(next, lib, () => workerAt(proof.version), record);
+      const measured = await measureCliFirstCalls(next, lib, () => workerAt(proof.version).catch(error => {
+        upgradeError = error.message;
+        throw error;
+      }), record);
       first = measured.first;
       upgraded = Boolean(measured.worker);
       if (upgraded) worker = measured.worker;
@@ -461,12 +486,16 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     const welcomeTabs = await welcomeObserver?.finish() ?? null;
     record('opgradering-velkomst', { welcomeTabs, status: welcomeTabs === null ? 'UMÅLT' : 'MÅLT' });
     const aftermath = other ? await other.after(upgraded) : null;
-    const storage = other ? aftermath.storage : upgraded ? await readStorage().catch(() => null) : null;
+    const storage = other ? aftermath.storage
+      : await readOnce(chrome, 10, 'Opgradering: udvidelsens lager', readStorage, signal)
+        .catch(error => { storageError = error.message; return null; });
+    storageError ??= aftermath?.storageError;
     const otherRestored = aftermath?.preserved ?? null;
     record('opgradering-efter', { version: upgraded ? proof.version : null, profilePreserved: storage ? storage.name === PROFILE : null,
       welcomeTabs, otherSessionAndTabPreserved: otherRestored });
     if (!upgraded || !storage || welcomeTabs === null || (other && otherRestored === null)) {
-      return { complete: false, detail: 'En nødvendig opgraderingsobservation mangler.' };
+      return { complete: false, detail: ['En nødvendig opgraderingsobservation mangler.',
+        upgradeError, storageError].filter(Boolean).join(' · ') };
     }
     if (!first.ok || primaryRestored === false || storage.name !== PROFILE || welcomeTabs || (otherRestored === false && proof.version !== '1.36.0') ||
         (other && (manifestAt().version !== proof.version || !fileParity(ext, proof.extract)))) {
@@ -476,7 +505,9 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
       const reason = reasonObserver && await Promise.race([
         reasonObserver.result, wait(5_000, null, { signal, ref: false }),
       ]);
-      record('reload-onInstalled', { reason, status: reason ? 'MÅLT' : 'UMÅLT' });
+      record('reload-onInstalled', { reason, status: reason ? 'MÅLT' : 'UMÅLT',
+        ...(reason ? {} : { cause: !reasonObserver ? 'debuggeren blev ikke koblet på'
+          : reasonObserver.problems.join(' · ') || 'ingen fejl set i debuggeren' }) });
       if (!reason) return { complete: false, detail: 'Reload målte version og session. onInstalled blev ikke observeret.' };
       if (reason !== 'update') throw new Error(`Reload: onInstalled meldte reason=${reason}`);
       return { complete: true, detail: 'Reload målte reason=update, bevaret profil og session samt første kald' };

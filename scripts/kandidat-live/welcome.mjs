@@ -20,7 +20,7 @@ export async function observeWelcome(socket, url, signal) {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error(`Chrome: faneobservation timeout ved ${method}`));
-      }, 2500);
+      }, 10000);
       pending.set(id, response => {
         clearTimeout(timer);
         if (response.error || !response.result) reject(new Error(`Chrome: faneobservation afviste ${method}`));
