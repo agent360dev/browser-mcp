@@ -14902,7 +14902,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 //    as a stream (Fetch.takeResponseBodyAsStream, IO.read in 1 MB pieces) when Chrome would save it itself (an attachment, a type it does not show, a click on an
 //    <a download>), or when it is the tab's own navigation and a file: by address (url) whatever it is, like «Save link as»; by click (selector) when it is not a
 //    page (text/html), like a PDF or an image the click opens in the tab. Every other response, and every redirect, goes on at once (Fetch.continueResponse).
-//    After the last piece: IO.close, then Page.stopLoading (without it the tab's page stays stuck, measured), then Fetch.disable.
+//    After the last piece: IO.close, then Page.stopLoading for a main-frame navigation (otherwise it stays stuck), or Fetch.failRequest for a child frame, then Fetch.disable.
 //  - data: and blob:. Chrome announces them with Page.downloadWillBegin (a data: address is decoded here; a blob is read inside the page, 1 MB at a time).
 //    Chrome also saves its own copy of these in its download folder: the tool cannot stop that.
 //  - What Chrome does without a word is refused with its own code: a download in a NEW tab (download-new-tab), a response Chrome starts to save without
@@ -14920,7 +14920,6 @@ const DL = {
   sendFristMs: 20000,     // one piece handed to the bridge (it waits for the socket itself for 15 s)
   nyFaneMs: 3000,         // a tab the page opened, and nothing taken meanwhile: download-new-tab
   naaedeMs: 300,          // Chrome started a download we did not get: wait this long for a paused response before saying so
-  linkFristMs: 1500,      // a blob:/data: <a download> was clicked and Chrome announced nothing: read the link's own address
   oprydMs: 4000,          // the clean-up at the end is given this long in all
 };
 const DL_NOEGLE = 'bmcpDownloadArmeret';
@@ -15208,7 +15207,12 @@ function dlPauset(d, p) {
     return;
   }
   if (linkSvar && status >= 300 && status < 400) d.linkHop = rid;
-  if (status < 200 || status >= 300 || status === 204 || status === 205) { svar('Fetch.continueResponse', { requestId: rid }); return; }
+  if (status === 204 || status === 205) {
+    svar('Fetch.continueResponse', { requestId: rid });
+    if ((d.url !== null && hoved) || linkSvar) dlSlut(d, dlAfslag(d, 'no-download', `The server answered ${status} without a file. This tool saved nothing.`));
+    return;
+  }
+  if (status < 200 || status >= 300) { svar('Fetch.continueResponse', { requestId: rid }); return; }
   const cd = dlCdNavn(dlHoved(p.responseHeaders, 'content-disposition'));
   // An attachment or a type Chrome saves can come from any frame. The anchor's attribute applies only to its own response or the main frame.
   const ankerSvar = d.attr !== null && (linkSvar || (d.hovedRamme != null && p.frameId === d.hovedRamme));
@@ -15231,6 +15235,7 @@ function dlPauset(d, p) {
     return;
   }
   d.tager = rid;
+  d.tagerHoved = hoved;
   d.cdNavn = cd.navn;
   if (!ankerSvar) d.attr = null;
   d.adresse = adresse;
@@ -15262,7 +15267,7 @@ async function dlStroem(d, rid) {
     const b64 = r && r.base64Encoded === false ? dlTekstTilB64(r.data ?? '') : String((r && r.data) ?? '');
     const n = dlB64Laengde(b64);
     if (bytes + n > DL.loft) {
-      throw dlFejl('download-too-large', `The file is over the ${DL.loft / 1048576} MB this tool carries (its length was not given), so the download was stopped.`, { bytes: bytes + n });
+      throw dlFejl('download-too-large', `The file is over the ${DL.loft / 1048576} MB this tool carries (measured while reading the file), so the download was stopped.`, { bytes: bytes + n });
     }
     bytes += n;
     d.bytes = bytes;
@@ -15339,8 +15344,8 @@ async function dlBlob(d, adresse, p) {
   const r = await dlCdp(d, 'Runtime.evaluate', { expression: hent, awaitPromise: true, returnByValue: true }, DL.ioFristMs);
   const v = r && r.result && r.result.value;
   if (!v || v.ok !== true) {
-    throw dlFejl('blob-revoked', 'The page revoked the blob (or it could not be fetched) before it could be read. Chrome saved the file itself, in its download folder, and ' +
-      'this tool cannot read that. Ask the page for the file in another way, or read it with browser_execute_script.');
+    throw dlFejl('blob-revoked', 'The page revoked the blob (or it could not be fetched) before it could be read. Chrome may have saved a copy, but this tool has not checked its download folder. ' +
+      'Ask the page for the file in another way, or read it with browser_execute_script.');
   }
   if (!Number.isFinite(v.size) || v.size < 0) {
     throw dlFejl('download-failed', 'Chrome did not give a usable blob size. This tool did not read it.');
@@ -15417,7 +15422,7 @@ async function dlKoer(port, params, modtaget, vagt, kald) {
       if (selector !== null) {
         const anker = await Promise.race([dlAttr(d, selector).catch(() => null), d.faerdig]);
         if (d.svar) return d.svar;
-        if (anker) { d.attr = anker.navn; d.link = anker.href.split('#')[0]; d.anker = anker.href; }
+        if (anker) { d.attr = anker.navn; d.link = anker.href.split('#')[0]; }
       }
       // A file Chrome would show normally has to come from the main frame. If CDP provides no frame information, keep the existing fallback.
       d.hovedRamme = await Promise.resolve(dlCdp(d, 'Page.getFrameTree', {}, 2000)).then((r) => (r && r.frameTree && r.frameTree.frame && typeof r.frameTree.frame.id === 'string' ? r.frameTree.frame.id : null), () => null);
@@ -15437,7 +15442,6 @@ async function dlKoer(port, params, modtaget, vagt, kald) {
         if (r && r.ok === false && typeof r.error === 'string' && r.maybe_landed !== true && !d.tager && !d.dataVej && !d.sidste) {
           dlSlut(d, dlAfslag(d, 'click-failed', `The click did not happen: ${r.error.slice(0, 300)}`, { sent: false }));
         }
-        if (r && r.ok !== false && /^(blob|data):/i.test(d.anker || '')) d.linkUr = setTimeout(() => dlFraLink(d), DL.linkFristMs);
       }, (e) => {
         if (!d.tager && !d.dataVej && !d.sidste) dlSlut(d, dlAfslag(d, 'click-failed', `The click did not happen: ${String(e?.message || e).slice(0, 300)}`, { sent: false }));
       });
@@ -15462,14 +15466,7 @@ async function dlKoer(port, params, modtaget, vagt, kald) {
     if (download === d) download = null;
   }
 }
-// The link is <a download href=blob:|data:> and nothing was announced or paused: its address is the file.
-function dlFraLink(d) {
-  if (d.svar || d.tager || d.dataVej || d.sidste || d.nyFane) return;
-  d.dataVej = true;
-  d.fraLink = true;
-  const laes = /^data:/i.test(d.anker) ? dlData : dlBlob;
-  d.forloeb = laes(d, d.anker, null).catch((e) => { dlSlut(d, dlFejlSvar(d, e)); });
-}
+// A pre-click href is not evidence of the file the page downloaded. Wait for Chrome's response or download event.
 function dlKlik(port, selector, modtaget, vagt, kald) {
   return dispatchMetode(port, 'click', { selector }, modtaget, vagt, kald);
 }
@@ -15480,19 +15477,21 @@ async function dlAttr(d, selector) {
   const v = await debuggerEval(d.tabId, `(() => { const e = document.elementFromPoint(${Number(el.x)}, ${Number(el.y)}); const a = e && e.closest ? e.closest('a[download]') : null; return a ? { navn: String(a.getAttribute('download') || ''), href: a.href } : null; })()`);
   return typeof v?.navn === 'string' && typeof v.href === 'string' ? v : null;
 }
-// What the call undoes at its end, in this order: the stream is closed, the page's stuck load is stopped (without Page.stopLoading the tab hangs after a taken
-// response), the blob copy in the page is dropped, Fetch is switched off. The whole of it is given DL.oprydMs.
+// What the call undoes at its end: close the stream, end the taken request, drop the blob copy and release Fetch, within DL.oprydMs.
+// A main-frame navigation needs Page.stopLoading. For a child frame, cancel only its request: stopping the page also aborts unrelated fetches.
 async function dlRyd(d) {
   clearTimeout(d.ur);
   clearTimeout(d.nyFaneUr);
-  clearTimeout(d.linkUr);
   if (d.tabId == null || !d.armeret) return;
   const slut = Date.now() + DL.oprydMs;
   const frist = () => Math.max(300, slut - Date.now());
   const gem = (p) => Promise.resolve(p).catch(() => null);
   if (d.forloeb) await Promise.race([gem(d.forloeb), new Promise((ok) => setTimeout(ok, 500))]);
   if (d.stroem) await gem(dlCdp(d, 'IO.close', { handle: d.stroem }, frist()));
-  if (d.tager) await gem(dlCdp(d, 'Page.stopLoading', {}, frist()));
+  if (d.tager) {
+    if (d.tagerHoved) await gem(dlCdp(d, 'Page.stopLoading', {}, frist()));
+    else await gem(dlCdp(d, 'Fetch.failRequest', { requestId: d.tager, errorReason: 'Aborted' }, frist()));
+  }
   if (d.blobNoegle) await gem(dlCdp(d, 'Runtime.evaluate', { expression: `delete window[${JSON.stringify(d.blobNoegle)}]` }, frist()));
   d.fetchFri = true;
   await gem(fetchStyr(d.tabId, frist()));

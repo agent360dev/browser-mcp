@@ -11,7 +11,9 @@
  * What none of it can show is a real Chrome. The numbers behind the design (memory flat at 100 MB, what Chrome pauses and what it does not, the hang
  * without Page.stopLoading) were measured in fund/6-2.5c-maaling-2 and are only quoted here.
  */
-import { test, after, describe } from 'node:test';
+import { test, after, describe, beforeEach } from 'node:test';
+import { kraevSpejl } from './spejl-10-8.mjs';
+beforeEach(kraevSpejl);
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
@@ -510,23 +512,16 @@ test('data: over the cap is refused, and a data: address that is not base64 is r
   assert.equal((await h.sel()).error, 'download-failed');
 });
 
-// d-F3: a click on <a download href=blob:|data:> that Chrome announces nothing about used to end as no-download.
-test('a blob: or data: <a download> Chrome says nothing about is read from the link\'s own address, and the answer says so', async () => {
-  let h = sele({ klik: 'intet', tomAttr: { navn: 'd.csv', href: 'data:text/csv,a%2Cb%0A' } });
-  let svar = await h.sel({ timeout_ms: 5000 });
-  assert.deepEqual([svar.ok, svar.source, svar.filename, svar.bytes, svar.from_link], [true, 'data', 'd.csv', 4, true], JSON.stringify(svar));
-
-  h = sele({ klik: 'intet', tomAttr: { navn: 's.csv', href: 'blob:https://x.dk/abc' }, ekstra: { cdp: (metode, p) => {
-    if (metode !== 'Runtime.evaluate') return undefined;
-    if (/fetch\(/.test(p.expression)) return { result: { value: { ok: true, size: 3, type: 'text/csv' } } };
-    return /readAsDataURL/.test(p.expression) ? { result: { value: b64('x,y') } } : {};
-  } } });
-  svar = await h.sel({ timeout_ms: 5000 });
-  assert.deepEqual([svar.ok, svar.source, svar.filename, svar.from_link], [true, 'blob', 's.csv', true], JSON.stringify(svar));
-
-  // A click that did not happen reads nothing.
-  h = sele({ klik: () => ({ ok: false, error: 'covered' }), tomAttr: { navn: 'd.csv', href: 'data:text/csv,a' } });
-  assert.equal((await h.sel({ timeout_ms: 5000 })).error, 'click-failed');
+// 10.8 F9: no event means no proven download, even for an <a download>.
+test('an unannounced blob/data link is not read from its pre-click address', async () => {
+  for (const href of ['data:text/csv,a%2Cb%0A', 'blob:https://x.dk/abc']) {
+    const h = sele({ klik: 'intet', tomAttr: { navn: 'd.csv', href } });
+    const svar = await h.sel({ timeout_ms: 1000 });
+    assert.equal(svar.error, 'no-download', JSON.stringify(svar));
+    assert.equal(h.chunks().length, 0);
+  }
+  const h = sele({ klik: () => ({ ok: false, error: 'covered' }), tomAttr: { navn: 'd.csv', href: 'data:text/csv,a' } });
+  assert.equal((await h.sel()).error, 'click-failed');
   assert.equal(h.chunks().length, 0);
 });
 
@@ -561,12 +556,13 @@ test('blob: is fetched inside the tab and read in 1 MB slices - NEVER the whole 
   assert.ok(udtryk.some((e) => /^delete window\[/.test(e)), 'the copy of the blob was left in the page');
 });
 
-test('a blob the page revoked at once cannot be read: blob-revoked, said honestly (Chrome saved it itself)', async () => {
+test('a blob the page revoked at once cannot be read: blob-revoked without claiming Chrome completed a download', async () => {
   const h = sele({ klik: (u) => { u.fyr('debugger.onEvent', { tabId: TAB_ID }, 'Page.downloadWillBegin', { url: 'blob:https://x.dk/gone' }); return { ok: true, landed: true }; },
     ekstra: { cdp: (metode) => (metode === 'Runtime.evaluate' ? { result: { value: { ok: false } } } : undefined) } });
   const svar = await h.sel();
   assert.equal(svar.error, 'blob-revoked', JSON.stringify(svar));
-  assert.match(svar.note, /saved the file itself/);
+  assert.doesNotMatch(svar.note, /Chrome saved/);
+  assert.match(svar.note, /not checked/);
   assert.equal(h.chunks().length, 0);
 });
 
