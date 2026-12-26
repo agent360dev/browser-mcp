@@ -7,6 +7,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 **Known bugs fixed, and the tool texts are nearly a third shorter.**
 
+- **Vivaldi: text for a background tab could land in the tab you were looking at, passwords included.** Vivaldi sends the debugger's keystrokes to the visible tab. Browser MCP now checks that the keys arrive in the right tab before it types, and refuses with `sent: false` if they don't (or `maybe_landed: true` if they stop arriving while it types). A tab switch in the milliseconds between the check and the key can still slip through. Versions up to 1.35.1 are affected. Vivaldi is still not a supported browser.
 - **Dialogs:** a call on a tab with an open dialog answers within seconds and says what was sent. A confirm is never accepted without an action. Closing a tab that waits at "Leave site?" answers `dialog-open` instead of trying again, and closing a partition keeps it open (`partition-not-closed`) while a tab may still be open.
 - **Filling, lists and clicks:** text goes only into the field that was asked for, lists also work in tabs that are not in front, and a click says what it hit.
 - **Reading:** a page that never finishes loading can be read, and the console shows the content of Map, Set and DOM values.

@@ -2544,6 +2544,8 @@ function ikkeSendtFejl(besked) {
 // sendes intet - ellers kunne en langsom tilslutning skubbe afsendelsen forbi serverens frist.
 async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null, vagt = null) {
   await debuggerAttach(tabId);
+  // The last check before every key and every inserted text. A keyUp carries no text and always follows its keyDown, so it is not held back.
+  if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && params.type !== 'keyUp')) await tastVagtFoerSend(tabId);
   let lastMsg = '';
   // 4 total attempts (initial + 3 retries) for read-only methods; backoff 100/300/500ms.
   // Handles aggressive auto-detach on anti-automation sites (Apple ASC, Salesforce, etc.)
@@ -2587,6 +2589,104 @@ async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null
     }
   }
   throw new Error(`Debugger detached repeatedly during ${method} (4 attempts). Last: ${lastMsg}`);
+}
+
+// ── Keys only to a tab that gets them (1.38) ────────────────────────────────────────────────────────────────────────
+// Measured in Vivaldi 8.3 on Linux: Input.* sent to a background tab is acknowledged, and the keys land in the tab the user is looking at (20 of 20).
+// Vivaldi draws its own window as a page with the tabs inside it, and the browser sends keys, and page focus, to whichever part of the window has
+// focus. With the cursor in the address bar the text lands there, also when the tab is in front.
+// So the tab itself is asked: does its document have focus? If not, one silent event is sent: a `char` marked as a system key. It takes the
+// same way as a key and gives the page it reaches focus, but the page gets no key event for it (measured in Chrome, Edge, Brave, Opera and Vivaldi:
+// no event, no text and an unchanged selection in the visible tab). Chrome gives the tab focus, so its document says yes; in Vivaldi it still says no,
+// and nothing more is sent. It is behaviour, not a browser name, so a browser nobody has measured is asked the same way.
+const TAST_PROEVE = { type: 'char', isSystemKey: true };
+const TAST_BEVIS_MS = 50;
+const tastBevis = new Map();        // tabId -> { aktiv, tid }: the last yes. While focus is emulated the document always says yes, so this one counts then.
+const tastVerden = new Map();       // tabId -> our isolated world in the tab's document; the page can replace document.hasFocus in its own world
+const TAST_MAERKE = '__bmcpTast' + Math.random().toString(36).slice(2);   // the number of a world can be used again after a navigation: ours holds this mark
+const fokusEmuleret = new Set();    // tabs where fokusEmulering is on
+// MEASURED 27/12 in Vivaldi: for a moment after the user switches tab, the tab they left still says it has focus, while the keys already land in the new
+// one (the whole text, 14 of 20). So a tab that was in front, and is not any more, must be seen to lose focus once before its yes counts. Every browser
+// takes focus from a tab that is left; in Chrome the silent event then gives it back, as before.
+const tastFremme = new Set();       // tabs seen in front, and not yet seen to lose focus
+const TAST_SKIFT_MS = 1000;
+chrome.tabs.onActivated?.addListener(({ tabId }) => { tastFremme.add(tabId); });
+
+// MEASURED 27/12 in Chrome: a page that was busy for 1.8 s got the key before this check came, so the question waits as long as a slow page needs.
+// A page behind a dialog answers nothing until the dialog is answered: there the wait ends at once, and nothing is sent.
+const TAST_SVAR_MS = 10000;
+async function fanenHarFokus(tabId) {
+  const kald = async (metode, p) => {
+    const svar = cdpMedFrist(tabId, metode, p, null, TAST_SVAR_MS);
+    if (await ellerDialog(tabId, svar)) throw cdpFristFejl('The page has an open dialog and did not answer whether it gets keys');
+    return svar;
+  };
+  for (let forsoeg = 0; ; forsoeg++) {
+    try {
+      const ny = !tastVerden.has(tabId);
+      if (ny) {
+        const trae = await kald('Page.getFrameTree', {});
+        const v = await kald('Page.createIsolatedWorld', { frameId: trae?.frameTree?.frame?.id, worldName: 'bmcpTast' });
+        tastVerden.set(tabId, v?.executionContextId);
+      }
+      const r = await kald('Runtime.evaluate', { contextId: tastVerden.get(tabId), returnByValue: true,
+        expression: ny ? `globalThis.${TAST_MAERKE} = 1; document.hasFocus()` : `globalThis.${TAST_MAERKE} === 1 ? document.hasFocus() : null` });
+      if (r?.exceptionDetails || typeof r?.result?.value !== 'boolean') throw new Error('The page did not say whether it has focus');
+      return r.result.value;
+    } catch (e) {
+      tastVerden.delete(tabId);     // a navigation took the world with it: again in the new document
+      if (forsoeg > 1 || erCdpFrist(e)) throw e;
+    }
+  }
+}
+async function tasterNaarFanen(tabId, aktiv) {
+  if (aktiv) tastFremme.add(tabId);
+  else if (tastFremme.has(tabId)) {
+    for (const slut = Date.now() + TAST_SKIFT_MS; Date.now() < slut && await fanenHarFokus(tabId);) await new Promise((r) => setTimeout(r, 10));
+    tastFremme.delete(tabId);
+  }
+  if (await fanenHarFokus(tabId)) return true;
+  await cdpMedFrist(tabId, 'Input.dispatchKeyEvent', TAST_PROEVE, null, CDP_FRIST_INPUT_MS);
+  for (const ms of [0, 20, 60]) {   // a yes comes at once; only a no waits
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+    if (await fanenHarFokus(tabId)) return true;
+  }
+  return false;
+}
+const faneAktiv = (tabId) => Promise.resolve(chrome.tabs.get(tabId)).then((t) => t?.active === true, () => null);
+function ingenTasterFejl(midt) {
+  return Object.assign(new Error('The tab does not get the keys sent to it; they would land elsewhere in the browser, so they were not sent'), { ingenTaster: true, midt });
+}
+// Before a tool touches anything. Always asks anew. Throws ingenTasterFejl; nothing has been sent then.
+async function tastVagt(tabId, tilsluttet = false) {
+  if (!tilsluttet) await debuggerAttach(tabId);
+  tastBevis.delete(tabId);
+  const aktiv = await faneAktiv(tabId);
+  if (!await tasterNaarFanen(tabId, aktiv)) throw ingenTasterFejl(false);
+  tastBevis.set(tabId, { aktiv, tid: Date.now() });
+}
+// The answer is remembered for 50 ms, and through a fill with emulated focus, but only as long as the tab is still in front (or still is not).
+async function tastVagtFoerSend(tabId) {
+  const aktiv = await faneAktiv(tabId);
+  const emuleret = fokusEmuleret.has(tabId), b = tastBevis.get(tabId);
+  if (b && b.aktiv === aktiv && (emuleret || Date.now() - b.tid < TAST_BEVIS_MS)) return;
+  tastBevis.delete(tabId);
+  if (emuleret) await fokusEmulering(tabId, false);
+  if (!await tasterNaarFanen(tabId, aktiv)) throw ingenTasterFejl(true);
+  tastBevis.set(tabId, { aktiv, tid: Date.now() });
+  if (emuleret) await fokusEmulering(tabId, true);
+}
+// Nothing arrived although the tab said yes just before: did it lose the keys on the way (the user clicked in the address bar)? Then the answer is the
+// refusal, not the advice for Chrome to try again, which would send the keys to the wrong place once more.
+async function mistedeTaster(tabId) {
+  tastBevis.delete(tabId);
+  return tastVagtFoerSend(tabId).then(() => false, (e) => e?.ingenTaster === true);
+}
+function ingenTasterSvar(tabId, ekstra, midt) {
+  return { ok: false, ...ekstra, error: 'tab-gets-no-keys', ...(midt ? { maybe_landed: true } : { sent: false }), tab_id: tabId,
+    note: (midt ? 'The tab stopped getting keys on the way, so the tool stopped. The field may be empty or hold part of the text: read it first. '
+      : 'Nothing was typed: this browser would send the keys to what the user is looking at, not to this tab. ') +
+      'Show the tab with browser_switch_tab and bring_to_front: true (ask the user first), then try again. If it is already in front, click in the page first.' };
 }
 
 // Clean up debugger + session refs when tabs close
@@ -4316,7 +4416,7 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
 // for siden. Et fastsiddende Cmd goer det naeste tastetryk til en genvej.
 async function tastParAttached(tabId, ned, op) {
   let fejl = null;
-  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }); } catch (e) { fejl = e; }
+  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }); } catch (e) { if (e?.ingenTaster) throw e; fejl = e; }
   try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...op }); } catch (e) { fejl = fejl || e; }
   if (fejl) throw fejl;
 }
@@ -4681,7 +4781,10 @@ const fokusAndetsteds = (tabId, selector) => evalAttached(tabId, `(() => { /* bm
 // Measured in Chrome 25/12: in a tab or window without focus, el.focus() fires no focus event. The page got it with the first key instead, so a page
 // that moves focus on (a dialog) did it in the middle of Cmd+A, and another field was emptied. With focus emulated the page acts before anything is
 // touched. A key's time limit: a page whose focus handler opens an alert() holds the answer back, and fill must still answer in time.
-const fokusEmulering = (tabId, enabled) => cdpMedFrist(tabId, 'Emulation.setFocusEmulationEnabled', { enabled }, null, CDP_FRIST_INPUT_MS);
+const fokusEmulering = (tabId, enabled) => {
+  if (enabled) fokusEmuleret.add(tabId); else fokusEmuleret.delete(tabId);
+  return cdpMedFrist(tabId, 'Emulation.setFocusEmulationEnabled', { enabled }, null, CDP_FRIST_INPUT_MS);
+};
 
 // A page may open a dialog (an alert in a focus handler), and then nothing it was asked is answered until the dialog is. Resolves with that dialog as
 // soon as it stands, else with null when the promise has settled (its own error is thrown).
@@ -4771,6 +4874,9 @@ async function debuggerFill(tabId, selector, value) {
   if (fokusBoks) return { value: null, dialog: fokusBoks };
   await debuggerAttach(tabId);
   try {
+    // After el.focus(), so that a page without focus sees the same focus event as from the emulation below, and before anything is emptied.
+    const vagtBoks = await ellerDialog(tabId, tastVagt(tabId, true));
+    if (vagtBoks) return { value: null, dialog: vagtBoks };
     const emuBoks = await ellerDialog(tabId, fokusEmulering(tabId, true).catch((e) => { if (erCdpFrist(e)) throw e; }));
     if (emuBoks) return { value: null, dialog: emuBoks };
     if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'start' };
@@ -4875,6 +4981,7 @@ async function debuggerFill(tabId, selector, value) {
     }
     if (!landed) {
       if (await fokusAndetsteds(tabId, selector)) return { value: landed, fokusFlyttet: 'skrivning' };
+      if (await mistedeTaster(tabId)) throw ingenTasterFejl(true);   // before the text is typed a second time
       if (art?.shadowHost) {
         if (!await rydFokusFelt(tabId)) return { value: null, fokusFlyttet: 'toemning' };
       } else await clearFieldIfFilledAttached(tabId);
@@ -4905,6 +5012,7 @@ async function debuggerFill(tabId, selector, value) {
       landed = laesning && typeof laesning === 'object' ? laesning.v : laesning;
       rammeHoerte = laesning && typeof laesning === 'object' ? laesning.ramme : null;
     }
+    if (!landed && tasterLanded === false && await mistedeTaster(tabId)) throw ingenTasterFejl(true);
     return { value: landed, rammeHoerte: rammeHoerte, tasterLanded, linjeskift };
   } finally {
     await fokusEmulering(tabId, false).catch(() => {});
@@ -9278,7 +9386,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 });
 
 // 1.35 (#89): en lukket ny fane er ikke laengere et svar.
-chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { tastBevis.delete(tabId); tastVerden.delete(tabId); tastFremme.delete(tabId); fokusEmuleret.delete(tabId); nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
 // querySelectorDeep: finds elements inside shadow DOMs (Shopify, Salesforce, etc.)
@@ -9513,6 +9621,7 @@ async function setDateMaskedTyping(tabId, selector, iso, format) {
   await debuggerAttach(tabId);
   let noegle = null;
   try {
+    await tastVagt(tabId, true);
     // R126 + R127 (Astra i model, Opus i Chrome): et datofelt, hvis fokushaandtering flytter fokus til et andet felt, fik det
     // andet felts tekst slettet og datoen skrevet dér. Fokus tjekkes nu foer HVER skrivende handling (marker alt, slet,
     // indsaet); er det flyttet eller ukendt, stoppes der straks, og svaret siger hvad der naaede at blive aendret og hvor.
@@ -9570,6 +9679,7 @@ async function setDatePicker(tabId, selector, iso) {
 
   const inputEl = await resolveElement(tabId, selector);
   if (!inputEl) return { ok: false, error: 'input-not-found' };
+  await tastVagt(tabId);   // PageUp and PageDown may be needed; before the click, so that a refused call has touched nothing
   await debuggerClick(tabId, inputEl.x, inputEl.y);
 
   let opened = false;
@@ -10231,6 +10341,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         continue;
       }
       selector = fieldSelector;
+      await tastVagt(tabId);
       // Check and clear the SAME node in one page turn. Empty multi-select fields
       // receive no Backspace, which would delete an existing chip.
       const cleared = await debuggerEval(tabId, `(() => {
@@ -10270,6 +10381,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         return el.value;
       })()`).catch(() => null);
       if (efterSkrift === '') {
+        if (await mistedeTaster(tabId)) throw ingenTasterFejl(true);
         results.push({ value: val, ok: false, error: 'search-text-not-delivered', query,
           note: 'The field was empty after the search text was sent, so it never arrived. ' +
                 'The page is not missing options - it was never asked. The tab may be in the ' +
@@ -10348,6 +10460,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
                 'Check the page before moving on.' });
       }
     } catch (e) {
+      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, e.midt), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(e.midt ? {} : { sent: false }) }] };
       results.push({ value: val, ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
         note: 'The combobox operation could not finish. A click or text may already have reached the page. Read the field and list before trying again.' });
     } finally {
@@ -12557,10 +12670,12 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           if (!el) return { ok: false, error: 'Element not found: ' + params.selector, sent: false };
           if (el.covered) return daekketSvar(params.selector, el);
         }
+        await fyldLaesMedDialog(tab.id, () => tastVagt(tab.id));   // before the click, so that a refused call has touched nothing
         await fyldLaesMedDialog(tab.id, () => debuggerEval(tab.id, fyldFoerKlik(el)).catch(() => {}));
         fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
         } catch (e) {
           if (e?.boks) return fyldDialogSvar(tab.id, e.boks, false);
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, false);
           throw e;
         }
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
@@ -12589,6 +12704,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           // The field may be emptied by now (a page can also answer that with an alert), so a time limit here is not «nothing happened».
           const boks = (e && e.boks) || staaendeBoks(tab.id);
           if (boks) return fyldDialogSvar(tab.id, boks, true);
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, true);
           if (!erCdpFrist(e)) throw e;
           return { ok: false, method: 'debugger', error: 'typing-interrupted', maybe_landed: true,
             note: `${e.message}. The field may be empty or hold only part of the text now, and keys that were on their way may still land: read it before you fill it again.` };
@@ -12621,6 +12737,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         if (spaerret) return fieldBlockedAnswer(spaerret, 'debugger');
         if (efterTekst === '' && kunLinjeskift(params.value)) return kunLinjeskiftSvar({ method: 'debugger' }, ls);
         if (efterTekst === '') {
+          if (levering?.landed !== true && await mistedeTaster(tab.id)) return ingenTasterSvar(tab.id, { method: 'debugger' }, true);
           return medLinjeskift(tomtFeltSvar({ method: 'debugger' }, levering ? levering.landed : null,
             'The field was empty after the write, and the tool saw no key arrive. The click may not have hit a field, or the ' +
             'tab is in the background, where Chrome does not deliver keystrokes. Check the page before typing again (an ' +
@@ -12643,6 +12760,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
                         efterFyld?.rammeHoerte, efterFyld?.tasterLanded, efterFyld?.linjeskift), params.value, efterFyld?.linjeskift);
       } catch (e) {
         // A page behind a dialog answers nothing: the fallback below would wait for it until the server gave up (measured 25/12: 25-30 s).
+        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, e.midt);
         const midt = (e && e.boks) || staaendeBoks(tab.id);
         if (midt) return fyldDialogSvar(tab.id, midt, true);
         // MAALT 10/9 af Astra: debugger-vejen timede ud, og reserveloesningen skrev saa hele
@@ -12826,6 +12944,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
             tried.push({ path: 'masked', format: fmt.order.join(fmt.sep), value: v });
             if (valueLooksLikeIso(v, iso, fmt)) return { ok: true, method: 'masked', value: v, format: fmt.order.join(fmt.sep) };
           } catch (e) {
+            if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'masked' }, e.midt);
             // MAALT 10/9 af Astra: en frist her betyder ikke at intet skete. Tastetrykkene kan
             // allerede staa i feltet, og saa ville kalender-vejen nedenfor saette datoen EN GANG
             // TIL. Laes feltet foer vi proever noget andet.
@@ -12859,7 +12978,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // R125 (Opus, MAALT i Chrome): kalenderens klik kunne kaste (frist paa en skjult fane), og kaldet endte som en raa
         // fejl - mens den maskerede vej allerede havde skrevet i feltet. Fejlen er nu et svar, der siger hvad feltet indeholder.
         let r;
-        try { r = await setDatePicker(tab.id, params.selector, iso); } catch (e) { r = { ok: false, error: e.message }; }
+        try { r = await setDatePicker(tab.id, params.selector, iso); } catch (e) {
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, false);   // only PageUp/PageDown was held back; no text
+          r = { ok: false, error: e.message };
+        }
         await new Promise(r2 => setTimeout(r2, 200));
         const v = await readBackValue(tab.id, params.selector).catch(() => null);
         tried.push({ path: 'picker', ...r, value: v });
@@ -13048,6 +13170,11 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // sendt. En tast der kun er trykket ned, er en tast der haenger. Nu sendes keyUp altid,
       // og svaret siger om nedtrykket fejlede i stedet for at kaste raat.
       await debuggerAttach(tab.id);
+      try { await tastVagt(tab.id, true); } catch (e) {
+        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { key, landed: false }, false);
+        if (erCdpFrist(e)) return { ok: false, key, landed: false, sent: false, error: e.message, note: 'The page did not answer whether it gets keys, so no key was sent.' };
+        throw e;
+      }
       // Armeres FOER trykket. Fejler injektionen, bliver svaret unknown - aldrig et falskt ja.
       const bevisId = await armerTastBevis(tab.id, key).catch(() => null);
       let tastFejl = null;
@@ -13063,7 +13190,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
             ...vkParams,
             ...(kommando ? { commands: [kommando] } : {}),
           });
-        } catch (e) { tastFejl = e; }
+        } catch (e) {
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { key, landed: false }, false);   // refused before keyDown: no keyUp either
+          tastFejl = e;
+        }
         try {
           await cdpSend(tab.id, 'Input.dispatchKeyEvent', {
             type: 'keyUp',
@@ -13096,6 +13226,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           note: 'The key was sent, but whether the page received it could not be read. ' +
                 'Check the page before pressing again.' };
       }
+      if (await mistedeTaster(tab.id)) return ingenTasterSvar(tab.id, { key, landed: false }, true);
       return { ok: false, key, landed: false, error: 'key-not-delivered',
         note: 'Chrome acknowledged the keystroke, but no listener in the tab received it. The tab is ' +
               'probably in the background, and Chrome does not deliver mouse or keyboard input to a tab that is not ' +
