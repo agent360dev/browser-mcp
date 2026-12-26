@@ -9,6 +9,8 @@
  * WHAT IT TOUCHES, and it only reads. Everything else is refused here, before it reaches the disk (see `fence`):
  *  - the names in ~/Library/Application Support/Google/Chrome, and whether each of them has a folder for our own extension id
  *  - in that folder: the names, and the end of the newest logs, opened by the reader itself with the reader's own flags
+ *  - which folder it is (device and inode) for Chrome's folder, each folder above it, ~/Library/Containers and ~/Library/Group
+ *    Containers: the reader compares them since 1.37, to refuse a folder inside another app's sandbox. Nothing in those two is asked for.
  *  - ~/.Trash is opened and closed again without asking for a single name. macOS keeps that folder for programs with Full Disk Access,
  *    so the answer tells whether this program has it. If it has, nothing in Chrome's folder is touched, for a quiet run proves nothing.
  * Nothing from a file is printed, and no names from the profile: only counts, times, and the reader's fixed words.
@@ -66,7 +68,7 @@ async function read(tell) {
   tell({ answers, ...seen });
 }
 
-/** From here on node:fs/promises does the reader's own three kinds of lookup in the places named above, and nothing else. */
+/** From here on node:fs/promises does the reader's own five kinds of lookup in the places named above, and nothing else. */
 function fence(chrome, own, seen, id) {
   const real = { ...fsp };
   const missing = () => Object.assign(new Error('outside this proof'), { code: 'ENOENT' });
@@ -97,7 +99,16 @@ function fence(chrome, own, seen, id) {
     if (!allowed.includes(at)) { seen.outside.push(name); return Promise.reject(missing()); }
     return timed(name, () => real[name](p, ...more));
   };
-  fsp.realpath = (p) => (p === own ? real.realpath(p) : Promise.reject(missing()));
+  fsp.realpath = (p) => {
+    if (p === own) return real.realpath(p);
+    return p === chrome ? timed('realpath', () => real.realpath(p)) : Promise.reject(missing());
+  };
+  const known = new Set(['Containers', 'Group Containers'].map((name) => path.join(homedir(), 'Library', name)));
+  for (let at = chrome; !known.has(at); at = path.dirname(at)) known.add(at); // up to and with the root of the disk
+  fsp.stat = (p, ...more) => {
+    if (!known.has(p) || more.length > 0) { seen.outside.push('stat'); return Promise.reject(missing()); }
+    return timed('stat', () => real.stat(p));
+  };
   fsp.lstat = guard('lstat', ['', '*', 'settings', 'storage']);
   fsp.readdir = guard('readdir', ['', 'storage']);
   const open = guard('open', ['log']);
