@@ -12225,6 +12225,20 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         const standard = optag({ format: 'png' });
         let standardFejl = null;
         standard.catch((e) => { standardFejl = e; });
+        // Chrome 159 headless, measured 26/12: a background tab that has been still for some seconds often draws no frame, and the capture
+        // waits for one. A screencast makes Chrome draw. Only after 1.5 s of silence, and never on a tab that is being recorded.
+        const visning = (metode, p = {}) => Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId: tab.id }, metode, p)).catch(() => {});
+        let skubbet = false, faerdig = false;
+        // Only in a window that has focus: that one is neither covered nor minimized, so window-covered means what it did before.
+        const skub = setTimeout(async () => {
+          const vindue = await chrome.windows.get(tab.windowId).catch(() => null);
+          if (faerdig || !vindue?.focused || vindue.state === 'minimized' || optagelse?.tabId === tab.id) return;
+          skubbet = true;
+          visning('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16 });
+        }, 1500);
+        // A recording that started meanwhile and has its own screencast running stops it itself; a video has none, so ours is stopped here.
+        const skubSlut = () => { faerdig = true; clearTimeout(skub); if (skubbet && !(optagelse?.tabId === tab.id && optagelse.stroem)) visning('Page.stopScreencast'); skubbet = false; };
+        standard.then(skubSlut, skubSlut);
         try {
           const shot = await medFrist(standard, Math.min(foersteMs, budgetSlut - reserveret - Date.now()));
           return { image: 'data:image/png;base64,' + shot.data };

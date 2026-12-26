@@ -11,6 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 
 const REFUSED = '{"code":-32000,"message":"Only screenshots from surface are allowed."}';
@@ -117,4 +118,61 @@ test('e: Chrome 159 with a covered window: raised only with bring_to_front: true
   const yes = await shoot({ standard }, { bring_to_front: true });
   assert.match(String(yes.answer.image), /RAISED$/, yes.text);
   assert.ok(yes.u.optager.antal('windows.update') >= 1, 'the window was never raised');
+});
+
+// A background tab that has been still draws no frame, so the capture waits (Chrome 159, headless Linux). After 1.5 s a small screencast
+// makes Chrome draw, but only in a window that has focus (never covered, never minimized). It must stop again however the capture ends, touch neither tab nor window, and keep away from a tab being recorded.
+async function nudge(standard, { recording = null, startsLater = null, win = { id: 9, focused: true, state: 'normal' } } = {}) {
+  const calls = [];
+  const { u, seen } = browser({ standard: (s) => { calls.push('capture'); return standard(s, calls); } });
+  u.ctx.chrome.windows.get = async () => win;
+  const answer = u.ctx.chrome.debugger.sendCommand;
+  u.ctx.chrome.debugger.sendCommand = (target, method, p) => {
+    if (/creencast$/.test(method)) { calls.push(method.slice(5)); if (startsLater) vm.runInContext(`optagelse = ${startsLater}`, u.ctx); }
+    return answer(target, method, p);
+  };
+  u.ctx.skaermbilledeFrister = () => ({ foersteMs: 2500, samletMs: 6000, haevMs: 1000 });
+  const real = u.ctx.cdpFrist;
+  u.ctx.cdpFrist = (method, p) => (method === 'Page.captureScreenshot' ? 3000 : real(method, p));
+  if (recording !== null) vm.runInContext(`optagelse = { tabId: ${recording} }`, u.ctx);
+  const result = await u.hent('dispatch')(9876, 'screenshot', {}).catch((e) => ({ thrown: e.message }));
+  await new Promise((r) => setTimeout(r, 50));
+  untouched({ u, seen });
+  return { result, calls: calls.filter((c) => c !== 'capture') };
+}
+const whenDrawn = (_s, calls) => new Promise((ok) => { const t = setInterval(() => { if (calls.includes('startScreencast')) { clearInterval(t); ok({ data: 'DRAWN' }); } }, 20); t.unref?.(); });
+
+test('f: a silent capture is helped by one screencast, which is stopped when the picture is there', async () => {
+  const r = await nudge(whenDrawn);
+  assert.match(String(r.result.image), /DRAWN$/);
+  assert.equal(r.result.stale, undefined);
+  assert.deepEqual(r.calls, ['startScreencast', 'stopScreencast']);
+});
+
+test('f: a quick capture starts no screencast', async () => {
+  assert.deepEqual((await nudge(() => ({ data: 'QUICK' }))).calls, []);
+});
+
+test('f: the capture never answers: window-covered, and no screencast is left running', async () => {
+  const r = await nudge(never);
+  assert.equal(r.result.error, 'window-covered');
+  assert.deepEqual(r.calls, ['startScreencast', 'stopScreencast']);
+});
+
+test('f: a tab that is being recorded gets neither start nor stop; a recording of another tab does not matter', async () => {
+  assert.deepEqual((await nudge(() => later(2000, () => ({ data: 'SLOW' })), { recording: 1 })).calls, []);
+  assert.deepEqual((await nudge(whenDrawn, { recording: 2 })).calls, ['startScreencast', 'stopScreencast']);
+});
+
+test('f: a window without focus or a minimized one is left alone: window-covered as before', async () => {
+  for (const win of [{ id: 9, focused: false, state: 'normal' }, { id: 9, focused: true, state: 'minimized' }]) {
+    const r = await nudge(never, { win });
+    assert.equal(r.result.error, 'window-covered');
+    assert.deepEqual(r.calls, []);
+  }
+});
+
+test('f: a recording that starts meanwhile: a video has no screencast of its own, so ours is stopped; the one of mode frames is not', async () => {
+  assert.deepEqual((await nudge(whenDrawn, { startsLater: '{ tabId: 1 }' })).calls, ['startScreencast', 'stopScreencast']);
+  assert.deepEqual((await nudge(whenDrawn, { startsLater: '{ tabId: 1, billedfiler: true, stroem: true }' })).calls, ['startScreencast']);
 });
