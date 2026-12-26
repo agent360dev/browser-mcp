@@ -84,7 +84,15 @@ def maal(pinner=False):
                 raise SystemExit('CALIBRATION FAILED: chrome-devtools-mcp has no valid published version')
             url = ('https://raw.githubusercontent.com/ChromeDevTools/chrome-devtools-mcp/'
                    'v%s/docs/tool-reference.md' % version)
-        t = hent(url)
+            try:
+                t = hent(url)
+            except urllib.error.HTTPError as e:
+                # 26/12-2026: fra 1.17.0 hedder deres versionsmaerke «chrome-devtools-mcp-v1.17.0». Kun 404 proever det navn;
+                # findes heller ikke det, er vagten roed som foer.
+                if e.code != 404: raise
+                t = hent(url.replace('/v%s/' % version, '/chrome-devtools-mcp-v%s/' % version))
+        else:
+            t = hent(url)
         v = vaerktoejer(t)
         if skal_have and not v:
             raise SystemExit('KALIBRERING FEJLER: %s gav 0 vaerktoejer, men kilden skal have en '
