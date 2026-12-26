@@ -7095,6 +7095,8 @@ const HEMMELIG_UKENDT = 'unknown';
 // on the same chain). Code in the one can reach the other's document through window.open's handle and window.opener, so the other tab is not clean either,
 // and its documents do not stop counting when the page changes: like HEMMELIG_UKENDT it lasts until the tab closes.
 const HEMMELIG_TILKNYTTET = 'linked';
+// Part 10.11: stands in a tab's lock list until Chrome names the tab's first document. A tab that a locked page opened is locked for that document.
+const HEMMELIG_FOERSTE = 'first';
 let hemmelighed = null;          // the one pending request, or null
 let hemmeligPauseTil = 0;        // no new card before this time (after a refusal)
 // Both maps hold ids only (a tab, the documents of that tab), never anything the person typed. Every document the lock was bound to stays in
@@ -7137,7 +7139,7 @@ function hemmeligTilfoej(kort, tabId, dokId) {   // true when the id was new
   const s = kort.get(tabId) || new Set();
   const ny = !s.has(dokId);
   s.add(dokId);
-  for (const x of s) { if (s.size <= HEMMELIG_MAKS_DOKUMENTER) break; if (x !== HEMMELIG_UKENDT && x !== HEMMELIG_TILKNYTTET) s.delete(x); }   // the oldest id goes first; «unknown» and «linked» stay
+  for (const x of s) { if (s.size <= HEMMELIG_MAKS_DOKUMENTER) break; if (x !== HEMMELIG_UKENDT && x !== HEMMELIG_TILKNYTTET && x !== HEMMELIG_FOERSTE) s.delete(x); }   // the oldest id goes first; «unknown», «linked» and «first» stay
   kort.set(tabId, s);
   return ny;
 }
@@ -7160,11 +7162,16 @@ function hemmeligLaesLager() {
       if (Array.isArray(faner)) levende = new Set(faner.map((t) => t && t.id).filter((x) => typeof x === 'number'));
     } catch { /* keep every entry */ }
     let fjernet = false;
+    const lukkedeLaase = new Map();
     const ind = (kort, fra) => {
       for (const [t, ider] of Object.entries(fra && typeof fra === 'object' && !Array.isArray(fra) ? fra : {})) {
         const tabId = Number(t);
         if (!Array.isArray(ider) || !Number.isInteger(tabId)) continue;
-        if (hemmeligLukkedeFaner.has(tabId) || (levende && !levende.has(tabId))) { fjernet = true; continue; }
+        if (hemmeligLukkedeFaner.has(tabId) || (levende && !levende.has(tabId))) {
+          if (kort === laeseLaase) lukkedeLaase.set(tabId, new Set(ider));   // part 10.11: a locked page may have opened a tab and closed before this read
+          fjernet = true;
+          continue;
+        }
         for (const id of ider) if (typeof id === 'string' && id) hemmeligTilfoej(kort, tabId, id);
       }
     };
@@ -7183,6 +7190,7 @@ function hemmeligLaesLager() {
     for (const id of vaek) if (hemmeligLedLuk(id)) fjernet = true;
     hemmeligLukkedeFaner.clear();
     hemmeligTilstandLaest = true;
+    for (const a of hemmeligArvVenter.splice(0)) hemmeligArvStart(a, lukkedeLaase);   // part 10.11: tabs that were opened while the state was unknown, in order
     if (fjernet) hemmeligLagerSkidt = true;
     if (hemmeligLagerSkidt) hemmeligTilstandGem();   // what changed while the state was unknown (and the entries that fell away) is stored now
     return true;
@@ -7406,6 +7414,68 @@ async function hemmeligAabnerMaerke(tabId) {
     if (maerket && hemmeligTilfoej(agentKodeDok, tabId, HEMMELIG_TILKNYTTET)) hemmeligTilstandGem();
   } catch { /* the marks that are in memory still count */ }
 }
+// Part 10.11: a tab that a locked page opens is locked for its first document (its address is the page's own text, and can hold what was typed). The lock is
+// bound to that document like any other lock, and ends at the next one; about:blank does not count, because window.open('') gets its address afterwards.
+//  - Nothing is locked while the stored state is unread: the tab is remembered (hemmeligArvVenter) and settled when the read has answered. Until then
+//    every tab counts as locked anyway, but nothing is written about it.
+//  - The opener must show a LOCKED document, not only have had one: a page that comes after the login opens readable tabs. Which document it showed is asked
+//    for in the turn of the event. When that cannot be said (the opener closed or moved on at once), the new tab is locked: the safe direction, one document.
+//  - onCreatedNavigationTarget names the real opener; openerTabId is the tab strip's guess (measured in Chrome 159: a noopener link got the wrong one). The
+//    guess is used until the real one is named.
+const hemmeligArv = new Map();    // new tab id -> { barn, kilde, sikker, dok, nye, foerste, saet, laas, venter, nr }
+const hemmeligArvVenter = [];     // the ones to settle when the stored state has been read
+let hemmeligArvKoe = Promise.resolve();   // one after the other: a tab opened by a new tab needs that one settled first
+const erTomSide = (u) => !u || /^about:blank(?:[?#]|$)/.test(u);
+function hemmeligArvNy(barn, kilde, sikker) {   // no wait in here: the opener may be gone in the next turn
+  if (barn === kilde) return;
+  let a = hemmeligArv.get(barn);
+  if (a && (a.kilde === kilde || a.sikker || !sikker)) { a.sikker ||= sikker; return; }
+  if (!a) { a = { barn, foerste: null, saet: null, nr: 0 }; hemmeligArv.set(barn, a); }
+  hemmeligArvFjern(a);   // the guess was wrong
+  Object.assign(a, { kilde, sikker, dok: hovedDokument(kilde), nye: new Set(), laas: null, venter: true, nr: a.nr + 1 });
+  if (hemmeligTilstandLaest) hemmeligArvStart(a); else if (!hemmeligArvVenter.includes(a)) hemmeligArvVenter.push(a);
+}
+function hemmeligArvFjern(a) {
+  if (!a.saet || !a.saet.delete(HEMMELIG_FOERSTE)) return;
+  if (!a.saet.size && laeseLaase.get(a.barn) === a.saet) laeseLaase.delete(a.barn);
+}
+// The state is known. An opener without lock entries: nothing to do. Else the tab holds the lock while it is settled (hemmeligLaast waits for that).
+function hemmeligArvStart(a, lukkede = new Map()) {
+  a.laas = laeseLaase.get(a.kilde) || lukkede.get(a.kilde) || null;
+  if (!a.laas) { a.venter = false; return; }
+  const kort = hemmeligArv.get(a.barn) === a ? laeseLaase : lukkede;   // the new tab may have closed too, and have opened one itself
+  hemmeligTilfoej(kort, a.barn, HEMMELIG_FOERSTE);
+  a.saet = kort.get(a.barn);
+  const { nr } = a;
+  hemmeligArvKoe = hemmeligArvKoe.then(async () => {
+    const dok = await a.dok;
+    if (a.nr !== nr) return;
+    // `nye`: documents the opener went to after the tab was made. If it shows one of those, the one that opened the tab is not known.
+    const laast = !dok || erTomSide(dok.url) || a.laas.has(HEMMELIG_FOERSTE) || a.laas.has(dok.id) || a.nye.has(dok.id);
+    if (!laast) hemmeligArvFjern(a);
+    else if (a.foerste) hemmeligArvBind(a.saet, a.foerste);
+    a.venter = false;
+    hemmeligTilstandGem();
+  }).catch(() => { a.venter = false; });   // the lock stays: the safe direction
+}
+function hemmeligArvBind(saet, dokId) {   // «the first document» gets its id. True when it was open until now
+  if (!saet || !saet.delete(HEMMELIG_FOERSTE)) return false;
+  saet.add(dokId);
+  return true;
+}
+chrome.webNavigation.onCommitted.addListener((d) => hemmeligArvDokument(d).catch(() => {}));
+async function hemmeligArvDokument(d) {
+  if (!d || d.frameId !== 0 || typeof d.tabId !== 'number' || typeof d.documentId !== 'string') return;
+  for (const a of hemmeligArv.values()) if (a.venter && a.kilde === d.tabId) a.nye.add(d.documentId);
+  for (const a of hemmeligArvVenter) if (a.kilde === d.tabId) a.nye.add(d.documentId);   // a tab that has closed is only in this list
+  if (erTomSide(d.url)) return;
+  const a = hemmeligArv.get(d.tabId);
+  if (a) a.foerste ||= d.documentId;
+  if (a && a.venter) return;   // bound when it is settled
+  if (!hemmeligTilstandLaest && !(await hemmeligLaesLager())) return;   // a worker that was started by this event
+  if (hemmeligArvBind(laeseLaase.get(d.tabId), d.documentId)) hemmeligTilstandGem();
+}
+
 // A tab that is made by a tab with a mark is joined to it from the start (the second part of R1x). The state of a restarted worker is read back first; when it
 // cannot be read, the tab is marked anyway (the safe direction).
 // Round 4, R1x-k: the link is kept as well (in memory at once, before the first wait, so that a call that follows sees it), and the mark is shared along ALL the
@@ -7414,6 +7484,7 @@ chrome.tabs.onCreated.addListener((tab) => hemmeligNyFane(tab).catch(() => {}));
 async function hemmeligNyFane(tab) {
   if (!tab || typeof tab.id !== 'number' || typeof tab.openerTabId !== 'number') return;
   if (erNyFaneSide(tab.pendingUrl || tab.url)) return;
+  hemmeligArvNy(tab.id, tab.openerTabId, false);
   if (hemmeligLedTilfoej(tab.openerTabId, tab.id)) hemmeligTilstandGem();
   hemmeligLedMaerk(tab.id, await hemmeligLaesLager());
 }
@@ -7423,6 +7494,7 @@ async function hemmeligNyFane(tab) {
 chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => hemmeligNavMaal(d).catch(() => {}));
 async function hemmeligNavMaal(d) {
   if (!d || typeof d.sourceTabId !== 'number' || typeof d.tabId !== 'number') return;
+  hemmeligArvNy(d.tabId, d.sourceTabId, true);
   if (hemmeligLedTilfoej(d.sourceTabId, d.tabId)) hemmeligTilstandGem();
   hemmeligLedMaerk(d.tabId, await hemmeligLaesLager());
 }
@@ -7469,9 +7541,17 @@ function laeseMaal(port, method, params) {
 // while the stored lock could not be read (round 3, R3).
 async function hemmeligLaast(tabId) {
   if (!hemmeligTilstandLaest) return true;
+  while (hemmeligArv.get(tabId)?.venter) await hemmeligArvKoe;   // part 10.11: a new tab that is being settled
   if (typeof tabId !== 'number' || !laeseLaase.has(tabId)) return false;
   const dok = await hovedDokument(tabId);
-  return !dok || laeseLaase.get(tabId).has(dok.id);
+  const saet = laeseLaase.get(tabId);
+  if (!saet) return !dok;   // the tab closed while Chrome was asked
+  if (!dok) return true;
+  if (saet.has(HEMMELIG_FOERSTE)) {   // no document yet, or its event was missed (the extension was reloaded)
+    if (!erTomSide(dok.url) && hemmeligArvBind(saet, dok.id)) hemmeligTilstandGem();
+    return true;
+  }
+  return saet.has(dok.id);
 }
 
 // The read lock. Returns the answer to give, or null when the call may go on. The lock ends when the tab shows another document; it
@@ -7494,7 +7574,7 @@ async function laeseLaasSvar(port, method, params) {
   if (kendt && !(await hemmeligLaast(tabId))) return null;
   return { ok: false, error: 'tab-locked-for-secret', sent: false, tab_id: tabId,
     note: kendt
-      ? 'This tab is locked for reading: browser_fill_secret was called on this document, and the value the person gave may be on it, so page ' +
+      ? 'This tab is locked for reading: browser_fill_secret was called on this document or on the page that opened this tab, and the value the person gave may be on it, so page ' +
         'text, pictures, scripts, network reads, console logs, date fields, storage, cookies and frame lists are refused until the tab loads another ' +
         'document (browser_navigate, or the page\'s own navigation), its title is left out and its address is cut to the origin. Clicking and typing still work, but browser_fill answers without the field\'s text. Nothing was read.'
       : 'The extension could not read which tabs are locked for reading (browser_fill_secret was used on one), so every tab counts as locked until it can: page ' +
@@ -7506,7 +7586,7 @@ async function laeseLaasSvar(port, method, params) {
 async function hemmeligSiteSvar(port, method, params, sendt) {
   if (method !== 'get_local_storage' && method !== 'get_cookies') return null;
   const afvis = (tabId) => ({ ok: false, error: 'tab-locked-for-secret', sent: sendt, tab_id: tabId,
-    note: 'A tab of this site shows a document locked for reading (browser_fill_secret was called on it, and the page may have copied the typed value ' +
+    note: 'A tab of this site shows a document locked for reading (browser_fill_secret was called on it or on the page that opened it, and the page may have copied the typed value ' +
       'into storage or a cookie), so nothing from storage or cookies is passed on. Load another document in that tab (browser_navigate) first.' });
   if (!hemmeligTilstandLaest && !(await hemmeligLaesLager())) return afvis(sessions.get(port)?.activeTabId ?? null);
   if (!laeseLaase.size) return null;
@@ -7588,11 +7668,11 @@ async function laeseLaasEfter(port, method, params, svar, maal, dokFoer = null) 
   const afvis = (tabId, note) => ({ ok: false, error: 'tab-locked-for-secret', sent: true, tab_id: tabId, note });
   for (const tabId of new Set([maal, laeseMaal(port, method, params)])) {
     if (!(await hemmeligLaast(tabId))) continue;
-    return afvis(tabId, 'The tab showed a document locked for reading while the call ran (browser_fill_secret was called on it, and the value the person gave may be on it), ' +
+    return afvis(tabId, 'The tab showed a document locked for reading while the call ran (browser_fill_secret was called on it or on the page that opened it, and the value the person gave may be on it), ' +
       'so nothing the call returned is passed on. The call itself may have run. Load another document (browser_navigate) before you read the page.');
   }
   if (dokFoer !== null && (dokFoer === HEMMELIG_UKENDT || (await laasDokumentId(maal)) !== dokFoer)) {
-    return afvis(maal, 'The tab moved to another document while the call ran, and a document of this tab is locked for reading (browser_fill_secret was called on it, and the ' +
+    return afvis(maal, 'The tab moved to another document while the call ran, and a document of this tab is locked for reading (browser_fill_secret was called on it or on the page that opened it, and the ' +
       'value the person gave may have been on the page for a moment), so nothing the call returned is passed on. The call itself may have run. Read again once the page has ' +
       'settled, or load another document (browser_navigate) first.');
   }
@@ -8112,6 +8192,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   // The tab's lock and mark end with the tab, in memory and in the store. While the stored state is unknown the tab is remembered, so that its
   // stored entry is not read back in with the rest (round 3, R3).
   if (!hemmeligTilstandLaest) hemmeligLukkedeFaner.add(tabId);
+  hemmeligArv.delete(tabId);   // part 10.11
   const ledAendret = hemmeligLedLuk(tabId);   // round 4: what hung on the tab is joined directly (and again after the stored links have been read, if they were not)
   if ((laeseLaase.delete(tabId) | agentKodeDok.delete(tabId)) || ledAendret || !hemmeligTilstandLaest) hemmeligTilstandGem();
 });

@@ -151,7 +151,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
     },
     webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted'),
       // 1.37 round 4 (R1x-k): the window link between tabs. Chrome has the event; a stub without it makes background.js throw when it is loaded.
-      onCreatedNavigationTarget: haendelse('webNavigation.onCreatedNavigationTarget'), onErrorOccurred: haendelse('webNavigation.onErrorOccurred') },
+      onCommitted: haendelse('webNavigation.onCommitted'), onCreatedNavigationTarget: haendelse('webNavigation.onCreatedNavigationTarget'), onErrorOccurred: haendelse('webNavigation.onErrorOccurred') },
     notifications: { create: kald('notifications.create'), clear: kald('notifications.clear'), getAll: kald('notifications.getAll') },
     cookies: { getAll: kald('cookies.getAll'), set: kald('cookies.set'), getAllCookieStores: kald('cookies.getAllCookieStores') },
     permissions: { contains: kald('permissions.contains'), request: kald('permissions.request') },

@@ -119,7 +119,7 @@ test('r2 K1 the longest value the tool takes is ONE read of the program (at most
       const v = 'v'.repeat(N.VAERDI_MAKS_BYTES);
       const g = await N.gem({ service, account, vaerdi: bytes(v), erstat });
       const tilfoej = a.tilfoej();
-      assert.deepEqual(g, { ok: true, erstattet: erstat }, `${service.length}+${account.length} erstat=${erstat}: ${JSON.stringify(g)} (add line: ${tilfoej[0]?.length} characters)`);
+      assert.deepEqual(g, erstat ? { ok: false, error: 'keychain-write-unverified' } : { ok: true, erstattet: false }, `${service.length}+${account.length} erstat=${erstat}: ${JSON.stringify(g)} (add line: ${tilfoej[0]?.length} characters)`);
       assert.ok(tilfoej[0].length <= READ_MAKS, `the add line is ${tilfoej[0].length} characters with its break`);
       assert.equal(a.kommandoer.length, a.linjer.length, 'the program cut a line and ran the rest as another command');
       assert.equal(gemtVaerdi(a, 'browser-mcp.' + service, account), v, 'the keychain holds another value than the one given');
@@ -166,11 +166,13 @@ test('r2 K2 whatever the length, the answer and the keychain agree: «saved» me
         const g = await N.gem({ service: 'stripe', account: 'mainx', vaerdi: bytes(v), erstat });
         const gemt = gemtVaerdi(a, 'browser-mcp.stripe', 'mainx');
         const hvad = `${n} bytes, erstat=${erstat}: ${JSON.stringify(g)}, the keychain holds ${gemt === null ? 'nothing' : gemt.length + ' characters'}`;
-        if (g.ok) {
+        // Part 10.11: Replace is written, but never called «saved»: «unverified» is its answer when the program ran.
+        const skrevet = g.ok || g.error === 'keychain-write-unverified';
+        if (skrevet) {
           assert.equal(gemt, v, hvad);
-          assert.equal(g.erstattet, erstat, hvad);
+          assert.equal(g.ok, !erstat, hvad);
         } else assert.equal(gemt, erstat ? 'OLD-VALUE' : null, `a refusal that left the keychain changed: ${hvad}`);
-        assert.equal(g.ok, n <= MAKS, hvad);   // a value up to the ceiling is saved, one above it is refused
+        assert.equal(skrevet, n <= MAKS, hvad);   // a value up to the ceiling is written, one above it is refused
       } finally { N.saetKoerer(null); }
     }
   }
@@ -221,7 +223,7 @@ test('r2 M1 an item of another program, or one without a creator code, is foreig
     assert.deepEqual(a.items.get(noegle('browser-mcp.taget', 'main')), { creator: 'ABCD', hex: hexAf('theirs') });
     assert.deepEqual(a.items.get(noegle('browser-mcp.uden', 'main')), { creator: '', hex: hexAf('nocreator') });
     // Ours is still replaced, and the creator code stays ours.
-    assert.deepEqual(await N.gem({ service: 'vores', account: 'main', vaerdi: bytes(KEY), erstat: true }), { ok: true, erstattet: true });
+    assert.deepEqual(await N.gem({ service: 'vores', account: 'main', vaerdi: bytes(KEY), erstat: true }), { ok: false, error: 'keychain-write-unverified' });
     assert.deepEqual(a.items.get(noegle('browser-mcp.vores', 'main')), { creator: 'BMCP', hex: hexAf(KEY) });
   } finally { N.saetKoerer(null); }
 });

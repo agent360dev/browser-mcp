@@ -694,7 +694,7 @@ test('9.6 noeglering.js: an item that Browser MCP did not create is never replac
     // Ours: Replace uses -U, and a plain add of an item that is there is refused as changed.
     assert.deepEqual(await N.gem({ service: 'vores', account: 'main', vaerdi: bytesAf(KEY), erstat: false }), { ok: false, error: 'keychain-changed' });
     assert.equal(a.tilfoej().length, 0);
-    assert.deepEqual(await N.gem({ service: 'vores', account: 'main', vaerdi: bytesAf(KEY), erstat: true }), { ok: true, erstattet: true });
+    assert.deepEqual(await N.gem({ service: 'vores', account: 'main', vaerdi: bytesAf(KEY), erstat: true }), { ok: false, error: 'keychain-write-unverified' });   // part 10.11: written, never called «saved»
     assert.equal(a.tilfoej().length, 1);
     assert.match(a.tilfoej()[0], /^add-generic-password -s browser-mcp\.vores -a main -c BMCP -U -X [0-9a-f]+\n$/);
     assert.equal(gemtVaerdi(a, 'browser-mcp.vores', 'main'), KEY);
@@ -850,8 +850,10 @@ test('9.1+9.7 the whole way at the real server: sealed in, written once with -X 
     // 5. Replace: our own item gets -U, and the card said so (exists: ours).
     u.svarKommando = svarMed(KEY + '-v2');
     const igen = await s.kald('browser_secret_to_keychain', SK);
-    assert.equal(igen.json.saved, true, igen.tekst);
-    assert.equal(igen.json.replaced, true);
+    // Part 10.11: the attributes of an item that was there do not show that the value changed, so Replace answers «unverified», never «saved».
+    assert.deepEqual([igen.json.ok, igen.json.saved, igen.json.error, igen.json.sent], [false, false, 'keychain-write-unverified', 'unknown'], igen.tekst);
+    assert.ok(!('replaced' in igen.json));
+    assert.equal(Buffer.from(m.items().get(noegle('browser-mcp.stripe', 'main')).hex, 'hex').toString('utf8'), KEY + '-v2');
     assert.equal(u.kommandoer.filter((c) => c.method === 'secret_to_keychain').at(-1).params.exists, 'ours');
     assert.match(m.linjer().filter((l) => l.startsWith('add-generic-password')).at(-1), /^add-generic-password -s browser-mcp\.stripe -a main -c BMCP -U -X [0-9a-f]+\n$/);
     // 6. Nowhere: no answer, no stderr, no file under the server's home. (The keychain of the stand-in is outside it.)

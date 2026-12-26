@@ -185,7 +185,9 @@ export async function gem({ service, account, vaerdi, erstat }) {
     if (FEJL_ORD.test(alt)) return { ok: false, error: /already exists/i.test(alt) ? 'keychain-changed' : 'keychain-write-failed' };
     // The program said nothing wrong. Look for the item itself before «saved» is said (the exit code of `-i` is not trusted alone).
     const efter = await undersoeg(service, account);
-    if (efter !== 'ours' || !r || r.status === null) return { ok: false, error: 'keychain-write-unverified' };
+    // An existing item's attributes cannot confirm that -U changed its value. Do not read the
+    // password back (that would add a keychain access prompt); report the existing uncertainty.
+    if (erstat === true || efter !== 'ours' || !r || r.status !== 0 || r.fejl) return { ok: false, error: 'keychain-write-unverified' };
     return { ok: true, erstattet: erstat === true };
   } finally {
     vaerdi?.fill?.(0); hex?.fill(0); stdin?.fill(0);
