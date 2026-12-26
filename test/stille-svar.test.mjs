@@ -9,6 +9,7 @@
  * Proeverne maaler kontrakten mellem udvidelsen og Chrome (hvad der sendes, og hvad svaret bygger paa) gennem selen.
  * Om siden saa reagerer, maaler flowet i en aegte Chrome (test/flow/run.mjs).
  */
+import './spejl-107.mjs';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -85,13 +86,69 @@ test('console_logs: et objekt i en genafspillet linje vises med sit indhold, ikk
     { type: 'object', className: 'Object', description: 'Object', objectId: 'o3' },
     { type: 'object', subtype: 'error', className: 'Error', description: 'Error: nej\n    at x', objectId: 'o4' })],
   { objekter: { o1: { status: 500, body: { code: 'E42' } }, o2: [1, 2], o3: cirkel, o4: new Error('nej') } })();
-  assert.equal(r.logs[0].text, 'svar {"status":500,"body":{"code":"E42"}} [1,2] Object Error: nej\n    at x', JSON.stringify(r));
+  assert.equal(r.logs[0].text, 'svar {"status":500,"body":{"code":"E42"}} [1,2] {"sig":"[Circular]"} Error: nej\n    at x', JSON.stringify(r));
 });
 
 // A line written while the call runs does carry a preview, and is not looked up.
 test('console_logs: en linje med preview vises ud fra det', async () => {
   const r = await konsol([log('log', { type: 'object', description: 'Object', objectId: 'o1', preview: { properties: [{ name: 'a', value: '1' }] } })])();
   assert.equal(r.logs[0].text, '{a: 1}', JSON.stringify(r));
+});
+
+// Judge's own test for 10.7 (dom/bevis/preview-107.test.mjs), unchanged apart from the imports above.
+test('F5 live Map preview retains its entry content', async () => {
+  const tab = { id: 1, url: 'https://x.example/', active: true, windowId: 9 };
+  let u, lookups = 0;
+  u = indlaesUdvidelse({ svar: {
+    'tabs.get': tab, 'tabs.query': [tab],
+    'debugger.attach': undefined, 'debugger.detach': undefined,
+    'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'debugger.sendCommand': (_target, method, params = {}) => {
+      if (method === 'Runtime.evaluate') {
+        u.fyr('debugger.onEvent', { tabId: 1 }, 'Runtime.consoleAPICalled', {
+          type: 'log', timestamp: 1000, args: [{
+            type: 'object', subtype: 'map', className: 'Map', description: 'Map(1)', objectId: 'live-map',
+            preview: { type: 'object', subtype: 'map', description: 'Map(1)', overflow: false,
+              properties: [{ name: 'size', type: 'number', value: '1' }],
+              entries: [{ key: { type: 'string', description: 'alpha' }, value: { type: 'number', description: '17' } }] }
+          }]
+        });
+        return { result: { value: 1000 } };
+      }
+      if (method === 'Runtime.callFunctionOn') {
+        lookups++;
+        return { result: { value: vm.runInNewContext(`(${params.functionDeclaration}).call(new Map([['alpha', 17]]))`) } };
+      }
+      return {};
+    }
+  } });
+  u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 'test', color: 'blue' });
+  const result = await u.hent('dispatch')(9876, 'console_logs', {});
+  console.log(JSON.stringify({ result, lookups }));
+  assert.match(result.logs[0].text, /alpha/);
+  assert.match(result.logs[0].text, /17/);
+});
+
+// The same loss for the two other kinds whose preview has no usable content.
+test('F5 live Set and DOM previews retain their content', async () => {
+  const kinds = {
+    set: { preview: { subtype: 'set', properties: [{ name: 'size', type: 'number', value: '1' }] }, make: "new Set(['member'])", expected: /member/ },
+    node: { preview: { subtype: 'node', properties: [{ name: 'id', type: 'string', value: 'rich' }] },
+      make: `new (globalThis.Element = class { get outerHTML() { return '<div id="rich">Node content</div>'; } })()`, expected: /Node content/ },
+  };
+  for (const [subtype, kind] of Object.entries(kinds)) {
+    let u;
+    u = udvidelse({ 'debugger.sendCommand': (_target, method, params = {}) => {
+      if (method === 'Runtime.evaluate') {
+        u.fyr('debugger.onEvent', { tabId: 1 }, ...log('log', { type: 'object', subtype, description: subtype, objectId: 'live-' + subtype, preview: kind.preview }));
+        return { result: { value: ORIGIN } };
+      }
+      if (method === 'Runtime.callFunctionOn') return { result: { value: vm.runInNewContext(`(${params.functionDeclaration}).call(${kind.make})`) } };
+      return {};
+    } });
+    const result = await u.hent('dispatch')(9876, 'console_logs', {});
+    assert.match(result.logs[0].text, kind.expected, subtype + ': ' + JSON.stringify(result));
+  }
 });
 
 test('console_logs: ufangede fejl og afviste loefter kommer med som fejl', async () => {

@@ -3003,6 +3003,41 @@ function fejlsideRaad(tekst) {
     : tekst;
 }
 
+// Runs only against a console argument while its Runtime objectId is valid.
+function konsolObjekt() {
+  const sti = new WeakSet();
+  let budget = 200;
+  const laes = (v, dybde = 0) => {
+    if (typeof v === 'bigint') return String(v) + 'n';
+    if (v === null || typeof v !== 'object') return typeof v === 'function' ? '[Function]' : v;
+    if (sti.has(v)) return '[Circular]';
+    if (dybde >= 4 || --budget < 0) return '[…]';
+    if (typeof Element !== 'undefined' && v instanceof Element) return v.outerHTML.slice(0, 1000);
+    sti.add(v);
+    try {
+      if (v instanceof Map) {
+        const entries = [];
+        for (const [k, x] of v) { if (entries.length >= 30) { entries.push('[…]'); break; } entries.push([laes(k, dybde + 1), laes(x, dybde + 1)]); }
+        return { Map: entries };
+      }
+      if (v instanceof Set) {
+        const entries = [];
+        for (const x of v) { if (entries.length >= 30) { entries.push('[…]'); break; } entries.push(laes(x, dybde + 1)); }
+        return { Set: entries };
+      }
+      const ud = Array.isArray(v) ? [] : Object.create(null);
+      const keys = Array.isArray(v) ? Array.from({ length: Math.min(v.length, 30) }, (_, i) => String(i)) : Object.keys(v);
+      for (const k of keys.slice(0, 30)) {
+        const d = Object.getOwnPropertyDescriptor(v, k);
+        ud[k] = d && 'value' in d ? laes(d.value, dybde + 1) : '[Getter]';
+      }
+      if (Array.isArray(v) ? v.length > 30 : keys.length > 30) { if (Array.isArray(ud)) ud.push('[…]'); else ud['…'] = '[…]'; }
+      return ud;
+    } finally { sti.delete(v); }
+  };
+  try { return JSON.stringify(laes(this)).slice(0, 2001); } catch { return null; }
+}
+
 // One line of browser_console_logs from a Runtime event (null for any other event).
 function konsolLinje(method, ep) {
   const vaerdi = (a) => {
@@ -5728,6 +5763,35 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       // overskriften med ok:true. Foerste gennemgang tager derfor kun synlige KLIKBARE maal; ellers som foer.
       return kunSynlige ? null : toClickable(pool[0]);
     }
+    // Preserve an existing exact visible button/link match before adding field-name fallback.
+    if (!wantTag) {
+      const dlg = aabenDialog(all);
+      const exact = (t) => enRum(t) === soeg;
+      const kendt = (dlg && pick(all.filter((el) => inde(el, dlg)), exact, true)) || pick(all, exact, true);
+      if (kendt) return kendt;
+    }
+    // Named editors have no label text inside them. Keep the existing click guard and focus checks.
+    const feltNavn = (el) => {
+      const rod = el.getRootNode ? el.getRootNode() : document;
+      const ved = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map((id) => rod.getElementById?.(id)?.textContent || '').join(' ').trim();
+      if (ved) return enRum(ved);
+      const aria = el.getAttribute('aria-label');
+      if (aria) return enRum(aria.trim());
+      return enRum(Array.from(el.labels || []).map((l) => {
+        const kopi = l.cloneNode(true);
+        for (const f of kopi.querySelectorAll('input,textarea,select,[contenteditable]')) f.remove();
+        return kopi.textContent;
+      }).join(' ').trim());
+    };
+    const navngivne = all.filter((el) => tagOk(el) &&
+      (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' &&
+        ['text', 'search', 'email', 'tel', 'url', 'password', 'number'].includes(String(el.type || el.getAttribute('type') || 'text').toLowerCase())) ||
+        (el.getAttribute('contenteditable') != null && el.getAttribute('contenteditable').toLowerCase() !== 'false')) && feltNavn(el) === soeg);
+    const visteNavne = navngivne.filter(synlig);
+    if (visteNavne.length === 1) return visteNavne[0];
+    if (visteNavne.length > 1 || navngivne.length > 1) return null;
+    if (navngivne.length === 1) return navngivne[0];
     const eksakt = (t) => enRum(t) === soeg;
     const delvis = (t) => t && enLinje(t).includes(soegDelvis);
     const dlg = aabenDialog(all);
@@ -10825,6 +10889,31 @@ function snapshotSide(maks, rodVaelger, foelsomKilde, autoKilde, ekstraKilde, no
     try { return el.getRootNode && el.getRootNode() !== document ? true : document.querySelectorAll(s).length === 1; } catch { return false; }
   };
   const vaelgerFor = (el) => {
+    const tag = navnPaa(el);
+    const tekstFelt = tag === 'textarea' || (tag === 'input' && ['text', 'search', 'email', 'tel', 'url', 'password', 'number'].includes(typeAf(el)))
+      || (att(el, 'contenteditable') !== null && String(att(el, 'contenteditable')).toLowerCase() !== 'false');
+    if (tekstFelt && el.getRootNode && el.getRootNode() !== document) {
+      if (!/^\w+$/.test(tag)) return null;   // parseSelector's tag:text form only accepts a word tag
+      const feltNavn = (f) => {
+        const rod = f.getRootNode();
+        const ved = (att(f, 'aria-labelledby') || '').split(/\s+/).filter(Boolean)
+          .map((id) => udenFelter(rod.getElementById?.(id))).join(' ').trim();
+        return (ved || att(f, 'aria-label') || Array.from(f.labels || []).map(udenFelter).join(' ')).replace(/\s+/g, ' ').trim();
+      };
+      const n = feltNavn(el);
+      if (!n || n.length > 80 || harNoegle(n) || baererNoegle(n, forbudtNoegle)) return null;
+      // Count in the whole page, even when snapshot was limited to a subtree.
+      let antal = 0, besog = 0;
+      const tael = (rod) => {
+        for (const f of rod.querySelectorAll('*')) {
+          if (++besog > 20000) return;
+          if (navnPaa(f) === tag && erFelt(f) && feltNavn(f) === n) antal++;
+          if (f.shadowRoot) tael(f.shadowRoot);
+        }
+      };
+      tael(document);
+      return antal === 1 && besog <= 20000 ? `${tag}:text(${n})` : null;
+    }
     for (const c of kandidater(el)) if (entydig(c, el)) return c;
     const dele = [];
     let n = el;
@@ -11562,7 +11651,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
               if (Math.abs(skred) > 1) saet((c ? c.scrollTop : window.scrollY) + skred);
               return {};
             }
-            if (nu > 0 && rows.length) {
+            if (rows.length) {
               const el = rows.find((r) => r.getBoundingClientRect && r.getBoundingClientRect().bottom > kant() + 1);
               window.__bmcpListeRaekke = el ? { el, tekst: tekst(el), top: el.getBoundingClientRect().top - kant() } : null;
               saet(0);
@@ -13859,9 +13948,9 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       };
       // A replayed line has no preview of its objects, only their ids: ask for the content while Runtime is still on.
       const indhold = async (a) => {
-        if (!a || a.type !== 'object' || a.value !== undefined || a.preview || !a.objectId || (a.subtype && a.subtype !== 'array')) return;
+        if (!a || a.type !== 'object' || a.value !== undefined || (a.preview && !['map', 'set', 'node'].includes(a.subtype)) || !a.objectId || (a.subtype && !['array', 'map', 'set', 'node'].includes(a.subtype))) return;
         const r = await cdpSend(tab.id, 'Runtime.callFunctionOn', { objectId: a.objectId, returnByValue: true,
-          functionDeclaration: 'function () { try { return JSON.stringify(this).slice(0, 2001); } catch { return null; } }' }).catch(() => null);
+          functionDeclaration: konsolObjekt.toString() }).catch(() => null);
         if (typeof r?.result?.value === 'string') a.somTekst = r.result.value;
       };
       try {
@@ -14037,10 +14126,28 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       await markerAgentKode(tab.id);   // 1.37: as in execute_script
       const frameIndex = params.frame_index ?? 0;
       const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id });
-      if (!frames?.[frameIndex]) {
-        return { error: `Frame ${frameIndex} not found. Available: ${frames?.length || 0} frames`, sent: false, frames: frames?.map((f, i) => ({ index: i, url: f.url })) };
+      const session = getSession(port);
+      // Keep the listed identity across service-worker sleep as well. A new connection does not inherit another one's indices.
+      const noegle = `bmcpFrameList:${port}:${tab.id}`;
+      const gemt = (await chrome.storage.session.get(noegle))?.[noegle];
+      if (gemt && gemt.gen !== session.gen) return { ok: false, error: 'frame-list-stale', sent: false,
+        note: 'The connection changed. Call browser_list_frames before choosing an index again. Nothing was run.' };
+      const liste = gemt?.frames || null;
+      if (!Number.isInteger(frameIndex) || frameIndex < 0 || !frames || !(liste || frames)[frameIndex]) {
+        return { error: `Frame ${frameIndex} not found. Available: ${(liste || frames)?.length || 0} frames`, sent: false,
+          frames: (liste || frames)?.map((f, i) => ({ index: i,
+            url: frames?.find((n) => n.frameId === f.frameId && n.documentId === f.documentId)?.url || '' })) };
       }
-      const valgt = frames[frameIndex];
+      let valgt = frames[frameIndex];
+      if (liste) {
+        const foer = liste[frameIndex];
+        valgt = frames.find((f) => f.frameId === foer.frameId && f.documentId === foer.documentId);
+        if (!valgt) return { ok: false, error: 'frame-list-stale', sent: false,
+          note: 'The listed frame changed or disappeared. Nothing was run. Call browser_list_frames and choose its index again.' };
+      } else {
+        // A first select without list_frames keeps the old API; subsequent selects use that same map.
+        await chrome.storage.session.set({ [noegle]: { gen: session.gen, frames: frames.map(({ frameId, documentId }) => ({ frameId, documentId })) } });
+      }
       // Som i execute_script (v1.26): accepter `script` som alias for `code`. Samme navne-uoverensstemmelse har foer
       // faaet vaerktoejer til at se brudte ud i tavshed.
       if (params.code == null && typeof params.script === 'string') params.code = params.script;
@@ -14050,7 +14157,14 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       let maal;
       try {
         maal = await findFrameKontekst(tab.id, frames, valgt, slut);
+        const nu = valgt.documentId ? await inden(chrome.webNavigation.getFrame({ tabId: tab.id, frameId: valgt.frameId }), slut, 'checking the listed document') : valgt;
+        if (!nu || nu.documentId !== valgt.documentId) {
+          maal.ryd().catch(() => {});
+          return { ok: false, error: 'frame-list-stale', sent: false,
+            note: 'The listed document changed before the code could be sent. Call browser_list_frames and choose again.' };
+        }
       } catch (e) {
+        if (maal) maal.ryd().catch(() => {});
         // Er framen vaek i mellemtiden, er fejlen forbigaaende, uanset hvad opslaget sagde. Opslaget er ogsaa bundet af tiden.
         const findes = !!(e && e.varig) && await inden(Promise.resolve().then(() => chrome.webNavigation.getFrame({ tabId: tab.id, frameId: valgt.frameId })),
           Math.min(slut, Date.now() + 300), 'checking the frame').catch(() => null);
@@ -14084,6 +14198,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
     case 'list_frames': {
       const tab = await getSessionTab(port);
       const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id });
+      const session = getSession(port);
+      await chrome.storage.session.set({ [`bmcpFrameList:${port}:${tab.id}`]: { gen: session.gen, frames: (frames || []).map(({ frameId, documentId }) => ({ frameId, documentId })) } });
       return { frames: frames?.map((f, i) => ({ index: i, url: f.url, frame_id: f.frameId, parent_frame_id: f.parentFrameId })) || [] };
     }
 
