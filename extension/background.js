@@ -7573,7 +7573,8 @@ async function hemmeligNyFane(tab) {
 // Round 4, R1x-k: Chrome says which tab's page opened a new tab or window (window.open, target=_blank, target=name), whichever tab was active and whichever
 // window the new one landed in. That is the window link itself, not the tab strip's guess (openerTabId). The event can come before or after tabs.onCreated:
 // the link and the mark are made on both sides. The listener is registered in the first turn of the worker (MV3), like the others.
-chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => hemmeligNavMaal(d).catch(() => {}));
+// 1.38: the same event also gives a popup without an opener to its session (vinduesLedNav). One listener; the secret fields come first and on their own.
+chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => Promise.all([hemmeligNavMaal(d).catch(() => {}), vinduesLedNav(d).catch(() => {})]));
 async function hemmeligNavMaal(d) {
   if (!d || typeof d.sourceTabId !== 'number' || typeof d.tabId !== 'number') return;
   hemmeligArvNy(d.tabId, d.sourceTabId, true);
@@ -9107,7 +9108,32 @@ function erInput(metode) { return INPUT_METODER.has(metode); }
 function noterInput(port) { const s = sessions.get(port); if (s) s.inputNr = (s.inputNr || 0) + 1; }
 // R184 (Opus, LAEST i Chromium tab_strip_model.cc): Cmd+T og plus-knappen arver den AKTIVE fane som aabner. Er agentens fane aktiv,
 // blev brugerens nye fane ellers sessionens. En side kan ikke selv aabne chrome://newtab.
-const erNyFaneSide = (url) => /^(chrome|edge|brave):\/\/(newtab|new-tab-page)\b/i.test(String(url || ''));
+// MEASURED 26/12 (Ctrl+T): Opera's new tab is chrome://startpageshared/, with the agent's tab as its opener. So no list of names: every «scheme://»
+// that a page cannot open itself is the browser's own page, and a new tab with it is the person's. What a page opens has no address yet in onCreated.
+const erNyFaneSide = (url) => /^(?!(?:https?|file|ftp|data|javascript|chrome-extension):)[a-z][a-z0-9+.-]*:\/\//i.test(String(url || ''));
+
+// MEASURED 26/12: Edge gives a popup window no openerTabId in onCreated; it comes a moment later, so the agent never got a login popup. For such a tab
+// webNavigation.onCreatedNavigationTarget is the proof: it names the tab whose page opened it. The two events can come in either order, so the first one
+// waits here for the second, and the pair is used up once. A tab that has an address from birth was not opened by a page and is never taken this way.
+// The tab is only offered (browser_get_new_tab): the agent stays on its own tab, also for a login domain, as in the other browsers.
+const vinduesLed = new Map();   // tab id -> { kilde, url } (the link came first) or { foedt: true } (the tab came first)
+function vinduesLedVent(id, v) { vinduesLed.set(id, v); if (vinduesLed.size > 500) vinduesLed.delete(vinduesLed.keys().next().value); }
+function vinduesLedTilbyd(tabId, kilde, url) {
+  vinduesLed.delete(tabId);
+  const s = [...sessions.values()].find((x) => x.tabIds.has(kilde));
+  if (!s || erNyFaneSide(url)) return;
+  nyeFaner.set(tabId, { session: s, input: s.inputNr || 0 });
+  if (nyeFaner.size > 500) nyeFaner.delete(nyeFaner.keys().next().value);
+}
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.openerTabId != null || tab.pendingUrl || tab.url) return;   // the listener below decides
+  const led = vinduesLed.get(tab.id);
+  if (led) vinduesLedTilbyd(tab.id, led.kilde, led.url); else vinduesLedVent(tab.id, { foedt: true });
+});
+async function vinduesLedNav(d) {   // called by the one listener on the event, see hemmeligNavMaal
+  if (!d || typeof d.sourceTabId !== 'number' || typeof d.tabId !== 'number') return;
+  if (vinduesLed.get(d.tabId)?.foedt) vinduesLedTilbyd(d.tabId, d.sourceTabId, d.url); else vinduesLedVent(d.tabId, { kilde: d.sourceTabId, url: d.url });
+}
 
 chrome.tabs.onCreated.addListener(async (tab) => {
   let ejer = null;
@@ -9141,7 +9167,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 });
 
 // 1.35 (#89): en lukket ny fane er ikke laengere et svar.
-chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
 // querySelectorDeep: finds elements inside shadow DOMs (Shopify, Salesforce, etc.)
@@ -14563,11 +14589,23 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       if (session.groupId != null) {
         try { await chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session), color: session.color }); anvendt = true; }
         catch { /* gruppen er vaek; naeste gruppe tegnes med navnet */ }
+        // MEASURED 26/12: Vivaldi says yes to naming a group that does not exist, so the list of groups decides.
+        const grupper = await chrome.tabGroups.query({}).catch(() => null);
+        if (grupper && !grupper.some((g) => g.id === session.groupId)) { session.groupId = null; anvendt = false; }
+      }
+      let note = null;
+      if (!anvendt) {
+        // Asked of the tabs NOW, never of the browser's name or a kept mark. MEASURED 26/12: Opera and Vivaldi make no group for one tab,
+        // make one at two and dissolve it again at one; in every browser the person can dissolve the group.
+        const aabne = (await chrome.tabs.query({}).catch(() => [])).filter((t) => session.tabIds.has(t.id));   // not tabs.get: in Vivaldi it always says -1
+        note = !aabne.length ? 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
+            '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.'
+          : session.groupId == null && aabne.some((t) => t.groupId === -1) ? 'Your tab is open, but it is not in a tab group, so the name is not shown. ' +
+            'Do not open another tab to get a group: go on in the tab you have.'
+          : 'The browser did not change the name of the tab group just now. The name is kept: call again in a moment.';
       }
       persistSessions();
-      return { ok: true, label: session.label, color: session.color, applied: anvendt,
-        ...(anvendt ? {} : { note: 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
-          '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.' }) };
+      return { ok: true, label: session.label, color: session.color, applied: anvendt, ...(note ? { note } : {}) };
     }
 
     case 'switch_tab': {
