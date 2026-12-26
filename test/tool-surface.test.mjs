@@ -12,7 +12,9 @@
 // Testene er statiske (de laeser kilden) og har derfor ingen Chrome-afhaengighed -
 // de kan koere i CI og fanger praecis den drift der ellers foerst ses i brug.
 
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
+import { assertMirrors } from './hjaelp/captcha-spejl-10-5.mjs';
+beforeEach(assertMirrors);
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { caseBlok } from './hjaelp/kildeblok.mjs';
@@ -461,10 +463,13 @@ test('click_grid bruger agentens gitterstoerrelse, og gaetter kun naar den mangl
   const koer = async (cells, grid) => {
     const klik = [];
     const frame = { x: 100, y: 200, width: 428, height: 600 };
+    const iframe = { getBoundingClientRect: () => frame };
+    const page = { document: { visibilityState: 'visible', querySelector: () => iframe,
+      elementFromPoint: () => iframe }, innerWidth: 1000, innerHeight: 1000, JSON, Number };
     const ctx = {
       debuggerAttach: async () => {}, debuggerDetach: async () => {},
       cdpSend: async (_id, metode, args) => {
-        if (metode === 'Runtime.evaluate') return { result: { value: JSON.stringify({ found: true, ...frame }) } };
+        if (metode === 'Runtime.evaluate') return { result: { value: vm.runInNewContext(args.expression, page) } };
         klik.push({ metode, ...args }); return {};
       },
       dispatchTaalmodigt: async (_id, args) => { klik.push({ metode: 'Input.dispatchMouseEvent', ...args }); },

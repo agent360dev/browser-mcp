@@ -14599,6 +14599,9 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
   if (grid !== undefined && grid !== 3 && grid !== 4) {
     return { clicked: false, error: `grid must be 3 or 4 (the size of the image grid you see), not ${JSON.stringify(grid)}` };
   }
+  const clicked = [];
+  let uncertainCell = null;
+  let stoppedCell = null;
   try {
     await debuggerAttach(tabId);
     // Find the challenge iframe position and dimensions
@@ -14639,8 +14642,29 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
       return { clicked: false, error: `All cell indices out of bounds. Grid is ${cols}x${rows}, valid range: 0-${maxCell}` };
     }
 
-    const clicked = [];
+    // Check the actual randomized point, including clipping/overlays, before sending input.
+    // Do not scroll or switch tabs: a fresh screenshot must still describe the same grid.
+    const checkPoint = async (x, y) => {
+      const check = await cdpSend(tabId, 'Runtime.evaluate', {
+        expression: `(() => {
+          const iframe = document.querySelector('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"]');
+          if (!iframe || document.visibilityState !== 'visible') return false;
+          const rect = iframe.getBoundingClientRect();
+          const before = ${JSON.stringify(frame)};
+          return rect.width > 28 && rect.height > 100 &&
+            ['x', 'y', 'width', 'height'].every(k => rect[k] === before[k]) &&
+            Number.isFinite(${x}) && Number.isFinite(${y}) &&
+            ${x} >= 0 && ${y} >= 0 && ${x} < innerWidth && ${y} < innerHeight &&
+            document.elementFromPoint(${x}, ${y}) === iframe;
+        })()`,
+        returnByValue: true,
+      });
+      if (check.exceptionDetails || check.result?.value !== true) {
+        throw new Error('The cell cannot be clicked at its measured position: the tab or cell is hidden, covered, outside the viewport, or the challenge moved. Show the tab and take a new screenshot before continuing.');
+      }
+    };
     for (const cell of validCells) {
+      stoppedCell = cell;
       const row = Math.floor(cell / cols);
       const col = cell % cols;
       const x = Math.round(gridLeft + col * cellSize + cellSize / 2);
@@ -14650,18 +14674,25 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
       const ox = x + Math.round((Math.random() - 0.5) * cellSize * 0.3);
       const oy = y + Math.round((Math.random() - 0.5) * cellSize * 0.3);
 
+      await checkPoint(ox, oy);
       await cdpSend(tabId, 'Input.dispatchMouseEvent', {
         type: 'mouseMoved', x: ox, y: oy,
       });
       await new Promise(r => setTimeout(r, 150 + Math.random() * 300));
-      await dispatchTaalmodigt(tabId, {
+      await checkPoint(ox, oy); // The tab or layout may have changed during the delay.
+      uncertainCell = cell; // A missing acknowledgement does not mean input never landed.
+      const pressed = await dispatchTaalmodigt(tabId, {
         type: 'mousePressed', x: ox, y: oy, button: 'left', clickCount: 1,
       });
-      await dispatchTaalmodigt(tabId, {
+      if (pressed?.__dialogBlokerede) throw new Error('A dialog interrupted the cell click.');
+      const released = await dispatchTaalmodigt(tabId, {
         type: 'mouseReleased', x: ox, y: oy, button: 'left', clickCount: 1,
       });
-      await new Promise(r => setTimeout(r, 200 + Math.random() * 400));
+      if (released?.__dialogBlokerede) throw new Error('A dialog interrupted the cell click.');
       clicked.push({ cell, row, col, x: ox, y: oy });
+      uncertainCell = null;
+      stoppedCell = null;
+      await new Promise(r => setTimeout(r, 200 + Math.random() * 400));
     }
 
     await debuggerDetach(tabId);
@@ -14674,7 +14705,10 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
     };
   } catch (e) {
     try { await debuggerDetach(tabId); } catch {}
-    return { clicked: false, error: e.message };
+    return { clicked: false, cells: clicked, error: e.message,
+      ...(stoppedCell !== null ? { stopped_cell: stoppedCell } : {}),
+      ...(uncertainCell !== null ? { maybe_landed: true, uncertain_cell: uncertainCell } : {}),
+      note: 'Only cells in the cells list completed. When present, stopped_cell is the 0-indexed cell where processing stopped. An uncertain_cell may also have been clicked. Take a screenshot before continuing; do not blindly repeat completed or uncertain cells.' };
   }
 }
 
