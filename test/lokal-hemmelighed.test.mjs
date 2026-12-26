@@ -194,6 +194,99 @@ test('Opera keeps the profile in the root itself', async () => {
   assert.deepEqual(await ask(hjem, post), { ok: true, hemmelighed: post.hemmelighed });
 });
 
+// ── Folders a sandboxed app can write to ────────────────────────────────────────────────────────────────────────────────────
+
+const running = (...dirs) => async () => dirs.map((dir) => ({ uid: ME, args: ['chrome', `--user-data-dir=${dir}`] }));
+/** A profile with a record in this folder, and a browser of our own that says it runs from there. */
+function planted(folder, post = newPost()) { write(storage(folder), new Log().add(put(post))); return post; }
+
+test('a folder in an app\'s sandbox is never read on macOS, under whatever name it comes', { skip: !POSIX }, async (t) => {
+  for (const area of ['Containers', 'Group Containers']) {
+    const hjem = newHome();
+    const root = path.join(hjem, 'Library', area, 'com.example.app', 'Data', 'profile');
+    const post = planted(root);
+    const outside = path.join(hjem, 'out');
+    fs.symlinkSync(path.dirname(root), outside);
+    const names = {
+      plain: root, 'two dots': `${hjem}/Library/Application Support/../${area}/com.example.app/Data/profile`, 'a link from outside': path.join(outside, 'profile'),
+    };
+    const otherCase = path.join(hjem, 'library', area.toLowerCase(), 'com.example.app', 'Data', 'profile');
+    if (fs.existsSync(otherCase)) names['other letter case'] = otherCase; else t.diagnostic('letters matter on this disk');
+    if (fs.existsSync(`/System/Volumes/Data${root}`)) names['the data volume'] = `/System/Volumes/Data${root}`;
+    for (const [how, name] of Object.entries(names)) {
+      const answer = await ask(hjem, post, { procesListe: running(name) });
+      assert.deepEqual(answer, { ok: false, grund: 'unsafe' }, `${area}, ${how}`);
+    }
+    // The home under its other names is the same home.
+    refused(await ask(path.join(hjem, 'library', '..'), post, { procesListe: running(root) }), 'unsafe', post);
+  }
+});
+
+test('a link above the folder that is turned into a sandbox after the check changes nothing', { skip: !POSIX }, async () => {
+  const hjem = newHome();
+  const inside = path.join(hjem, 'Library', 'Containers', 'com.example.app', 'Data');
+  const post = planted(path.join(inside, 'profile'));
+  const harmless = path.join(hjem, 'harmless');
+  storage(path.join(harmless, 'profile'));
+  const link = path.join(hjem, 'link');
+  fs.symlinkSync(harmless, link);
+  const realpath = fsp.realpath;
+  let turned = false;
+  mock.method(fsp, 'realpath', async (p, ...r) => {
+    const real = await realpath(p, ...r);
+    if (String(p) === path.join(link, 'profile') && !turned) { turned = true; fs.unlinkSync(link); fs.symlinkSync(inside, link); }
+    return real;
+  });
+  const answer = await ask(hjem, post, { procesListe: running(path.join(link, 'profile')) });
+  assert.equal(turned, true, 'the link was never turned');
+  assert.equal(answer.ok, false);
+});
+
+test('a folder that only looks like a sandbox, or lies elsewhere, still pairs without a code', { skip: !POSIX }, async () => {
+  const hjem = newHome();
+  fs.mkdirSync(path.join(hjem, 'Library', 'Containers'), { recursive: true });
+  const shortTmp = fs.mkdtempSync('/tmp/bmcp-lokal-');
+  try {
+    for (const root of [
+      path.join(shortTmp, 'x'), path.join(newHome(), 'profile'), path.join(hjem, 'Containers', 'x'), path.join(hjem, 'Library', 'ContainersOfMine', 'x'),
+      path.join(hjem, 'Library', 'Application Support', 'mine'), path.join(hjem, 'work', 'Library', 'Containers', 'x'),
+    ]) {
+      const post = planted(root);
+      assert.deepEqual(await ask(hjem, post, { procesListe: running(root) }), { ok: true, hemmelighed: post.hemmelighed }, root);
+    }
+  } finally { fs.rmSync(shortTmp, { recursive: true, force: true }); }
+
+  // Another disk can give one of its folders the same number as the sandbox folder has on this one.
+  const root = path.join(newHome(), 'profile');
+  const post = planted(root);
+  const area = fs.statSync(path.join(hjem, 'Library', 'Containers'));
+  const stat = fsp.stat;
+  mock.method(fsp, 'stat', async (p, ...r) => {
+    const st = await stat(p, ...r);
+    if (path.resolve(String(p)) === path.dirname(root)) Object.assign(st, { ino: area.ino, dev: area.dev + 1 });
+    return st;
+  });
+  assert.deepEqual(await ask(hjem, post, { procesListe: running(root) }), { ok: true, hemmelighed: post.hemmelighed });
+});
+
+test('on Linux a known browser\'s own sandbox folder counts, another app\'s does not', { skip: !POSIX }, async () => {
+  for (const [folder, ok] of [
+    ['.var/app/com.google.Chrome/config/other-profile', true], ['.var/app/org.chromium.Chromium/x', true], ['snap/chromium/common/other-profile', true],
+    ['.var/app/com.example.App/config/google-chrome', false], ['.var/app/com.example.App/x', false], ['snap/example/common/chromium', false], ['snap/example/1/x', false],
+  ]) {
+    const hjem = newHome();
+    const root = path.join(hjem, folder);
+    const post = planted(root);
+    const answer = await ask(hjem, post, { platform: 'linux', procesListe: running(root) });
+    assert.deepEqual(answer, ok ? { ok: true, hemmelighed: post.hemmelighed } : { ok: false, grund: 'unsafe' }, folder);
+  }
+  // Snap's `current` is a link to the folder of the installed revision, and the known folders go through it.
+  const hjem = newHome();
+  const post = planted(path.join(hjem, 'snap', 'brave', '412', '.config', 'BraveSoftware', 'Brave-Browser'));
+  fs.symlinkSync('412', path.join(hjem, 'snap', 'brave', 'current'));
+  assert.deepEqual(await ask(hjem, post, { platform: 'linux' }), { ok: true, hemmelighed: post.hemmelighed });
+});
+
 // ── The newest word ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('P10: the newest record decides, and the old bytes are never used', async () => {

@@ -4,6 +4,341 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
+## 1.37.0 (2026-12-26)
+
+**`browser_fill_secret`: the person types a password or a one-time code, and the agent never gets it.** The agent names a CSS selector and a
+short reason. A card in the extension's popup (the toolbar button shows KEY; Browser MCP never opens the popup for you) shows the page's origin, the
+field's name and the agent's reason, marked as the agent's own words. You type the value into a password box there and press Fill; the
+extension writes it into that one field, and the agent gets `filled: true`, the field's name, the page's origin and a short note (`differs: true` if the page
+changed the value), never the value ([test](test/godkend-login.test.mjs)).
+
+- **What it keeps out:** the value goes from the popup to the field inside the extension. It is never sent to the server, never put in an
+  answer, the action log, the feedback log or on disk, and the server only passes on a fixed list of answer fields.
+- **What it does not stop:** an agent that wants the value. The page holds it until you leave the page, so tools outside Browser MCP
+  (another browser agent, Computer MCP, any program running as you) can read it there.
+- **Only your own page, only an editable text field:** a CSS selector (no text selector) for a text, password, email, phone, number,
+  search or URL input in the top document. A field in a frame (3-D Secure, MitID), a disabled, read-only or hidden field, a button or a
+  document that your agent's own JavaScript has run in (`browser_execute_script`, `browser_select_frame`) is refused.
+  A tab that opened such a tab, or was opened by it, is refused as well until it is closed.
+- **Reading is locked afterwards:** from the moment the card shows, for as long as the tab shows that document (it counts again when the
+  same document comes back from the back/forward cache, and after the extension's service worker has restarted or the extension has been
+  reloaded or updated), page text, pictures, scripts, network, console and date fields answer `tab-locked-for-secret`. Clicks and typing
+  still work, but the answers of the tools that click, hover, fill or pick an option leave out the page's own text, and
+  `field_text_hidden: true` says when something was left out ([test](test/godkend-login-runde3.test.mjs)). A test calls every method of the extension on
+  the locked tab and fails if the value is in any answer ([test](test/godkend-login-feje.test.mjs)).
+- **A reload or an update does not open the lock.** The lock and the mark for a document that your agent's own JavaScript has run in are kept
+  as tab and document ids in `chrome.storage.local`, never a value. If the extension cannot read them back, every tab counts as locked
+  until it can, and nothing stored is overwritten. A script that ran in a document the extension could not identify marks the tab until it
+  closes, and the refusal says to close the tab and open the page in a new one ([test](test/godkend-login-runde3.test.mjs)).
+- **The lock is looked at after the call as well.** A reading tool whose tab shows the locked document again by the time it answers (the
+  person presses Back, or a script runs `history.back()`) answers `tab-locked-for-secret`, and nothing of its answer is passed on
+  ([test](test/godkend-login-runde4.test.mjs)). So does a call whose tab has moved to another document by the time it answers, on a tab that
+  has a locked document: the id of the tab's document is kept from before the call, so a locked document that came and went again while the
+  call ran cannot slip through.
+- **Recording:** a recording that was started on another document takes no picture while the tab shows the locked document, and throws away a
+  picture taken while the tab changed document. `browser_recording` status says `waiting: "locked-for-secret"` meanwhile; the video holds
+  its last picture.
+- **`browser_click_xy` answers with less.** Its answer no longer carries a fingerprint of the page's fields (`landed`, `unknown` and
+  `fallbackFired` remain): a six-digit code can be worked out of such a fingerprint.
+- **No card while a recording runs in the tab:** the call is refused with `recording-active`, so a code field never lands in a video.
+- **One card at a time:** it expires after 2 minutes, and after a refusal the next card waits 30 seconds. A refusal, an expiry, a closed
+  tab, a navigation and a restart each answer with a fixed error code and no value. `browser_batch` cannot contain it.
+- **No new Chrome permission.** The popup card needs only what the extension already asks for. The popup message is only accepted from
+  the extension's own popup, never from a tab.
+- **Server advice:** the startup instructions and `browser_ask_user` now point to `browser_fill_secret` for passwords and 2FA codes.
+- **Needs extension 1.37 or newer;** with an older one the answer is `extension-too-old-for-fill-secret`.
+
+**`browser_secret_to_keychain`: a key that a page shows goes into your macOS keychain, and the tool never puts it in an answer or a log.** The agent names a CSS
+selector and a keychain name (`service`, `account`), never a value. The extension reads the element once. A card in the extension's popup
+(the toolbar button shows KEY) shows the page's origin, the element's name, up to the first and last 4 characters (a value of 16 or more shows 4 at each end, a shorter one a quarter of it at each end, so never more than half), the keychain name
+(`browser-mcp.<service>`) and whether an item with that name is already there. You press Save (Replace if it is) or Refuse. The value
+then goes sealed to the server, which writes it with `security -i`, and the agent gets `saved: true` and the names
+([test](test/gem-i-noeglering.test.mjs)).
+
+- **The value goes one way only:** from the page into the extension's memory, sealed (AES-256-GCM, the session key of the pairing,
+  bound to the command) from the extension's bridge page to the server, and into the keychain. A bridge that has no proven key sends nothing
+  (`secret-needs-pairing`), and a value that is not sealed for this connection and this command is never saved. It is never in an answer,
+  the action log or the feedback log. The agent gets the last 4 characters only for a value of 20 characters or more.
+- **What it keeps out, and what it does not:** browser_secret_to_keychain never puts the value in its answer or its logs. `browser_snapshot` hides what looks like a key, so an agent that finds the element with it does not see the value; a key it does not recognize (for example one under 20 characters in a field, or one in the address or title of the page itself) can still stand there. An agent that reads the page with `browser_get_page_content` or a screenshot sees the key.
+- **What it does not stop:** an agent that wants the value. It stays on the page until you leave it, and any program running as you, a terminal agent
+  included, can read the keychain item.
+- **Finding the key without reading it:** `browser_snapshot` lists an element whose own text looks like a key with `role: "secret"`, `sensitive: true` and a
+  selector that `browser_click` and `browser_secret_to_keychain` resolve to that element, never the text. Every text the map hands out (a name, a label, a title, the text of
+  a link, a value, an address, a selector) is looked at word by word: a word with the shape of a key (one word of 20 or more characters with letters and digits, or a known
+  prefix) becomes `[hidden]`, a value with such a word is not read, an address with one in its path has no href, and a key written in groups is found by its letters and
+  digits. This is a guess at what a key looks like: a key of under 20 characters with no known prefix, and a key in the page's own address or title, can still stand in
+  the answer. An element that shows a key and has no role of its own counts toward a limit of 20 of its own, apart from the 200 things to act on, so a table of ids never
+  pushes the buttons off the map. `browser_extract_token` and the startup instructions point to the map, and say that the keychain step exists on macOS only (elsewhere the
+  person copies the key to where it is needed).
+- **Only text that is shown:** a CSS selector (no text selector) for text, or a read-only or disabled field, in the top document. An
+  editable field, an editable area, a password, one-time code or card field, a button, a frame and a document that your agent's own
+  JavaScript has run in are refused before anything is shown.
+  A tab that opened such a tab, or was opened by it, is refused as well until it is closed.
+- **The keychain item:** the service name starts with `browser-mcp.`, `service` and `account` are 1 to 64 letters, digits, dots, hyphens
+  or underscores (anything else is refused before it goes anywhere), and it is written without `-A` or `-T`; any program running as you can still read it. The
+  value goes to `security -i` as hex on its standard input, never as an argument. An item that Browser MCP did not create is never replaced
+  (`exists-not-ours`), and a write is only called saved when the item is found afterwards. macOS only (`unsupported-platform`).
+- **Same card rules as `browser_fill_secret`:** one card at a time, 2 minutes, 30 seconds after a refusal, the tab locked for reading
+  (`tab-locked-for-secret`), no card while a recording runs. `browser_batch` cannot contain it. No new Chrome permission.
+- **A key pasted into a feedback report is masked** (`[key]`) before it is written to the log or put in the issue link.
+- **Server advice:** the startup instructions and `browser_extract_token` now point to it for a key a page shows, and to `browser_snapshot` for finding the element
+  (never `browser_get_page_content` or a screenshot of a page that shows a key). With an extension older than 1.37, `extension-too-old-for-keychain` and
+  `extension-too-old-for-fill-secret` say what to do meanwhile: for a password, `browser_ask_user` with a password field and `browser_fill`, and the value then goes through the conversation.
+- **Needs extension 1.37 or newer;** with an older one the answer is `extension-too-old-for-keychain`. The npm package ships the new
+  module `noeglering.js`.
+
+**A tab that grows out of hand is closed, and the agent is told.** Once a minute, while a session has tabs, Browser MCP reads how much memory the Chrome process of each of the session's own tabs uses (macOS: `footprint`, not `ps -o rss`, which showed 71-190 MB for processes that used 659-1177 MB when measured) and closes a tab that uses more than 4 GB; the next answer says which tab, how much and why, one line for each tab (the notes collect while the agent is quiet, so several lines can come at once). Chrome 159 runs its renderers as "Google Chrome Helper (Aperitif Renderer)", and the older "(Renderer)" is still recognised. On a Mac, nothing is closed when the tab's process is not known, when two processes could be the tab's, or when its memory cannot be read: the JavaScript heap is the gauge only where macOS's `footprint` does not exist (Linux, Windows), at 2 GB, and it does not count pictures or video. Only a tab that Chrome shows in the session's own tab group, or in a window the session opened itself with `eget_vindue`, is read, and that is checked again right before the tab is closed; a tab moved out of both the session's tab group and its own windows, and a tab where you cancelled Chrome's debugger bar, are left alone. A `footprint` reading gets 30 seconds, and each Browser MCP server runs them one at a time; if it does not answer in time, nothing is closed and a line in the log says so. If a process is still over the limit after a close, no more tabs are closed in it (the memory may belong to another tab), the note shows the address without any key-like part of the path and only the scheme of a `data:` or `blob:` address, and the extension's question is not written in the action log. The extension asks for no new permission ([test](test/fane-loft.test.mjs)). Needs extension 1.37 or newer: the guard asks the extension for each tab's CPU time (`tab_metrics`), and with an older extension it switches itself off for the session with one line on stderr. The npm package ships the new module `fane-loft.js`.
+
+**`browser_snapshot`: a map of the page, with a selector for every element that works in `browser_click`.** The agent used to read the whole
+page text and guess a selector. The tool lists what the page offers to act on (buttons, links, fields, checkboxes, tabs, menu items, file
+fields): per element a `role`, a `name` and a `selector`. It does not change the page
+([test](test/browser-snapshot.test.mjs)).
+
+- **The selector is checked in the page:** it is looked up the way `browser_click` looks it up (the document first, then open shadow roots) and
+  must reach that element. Two identical buttons get a path (`ul > li:nth-of-type(2) > button`); an element that no CSS selector can single out has
+  `selector: null` and is counted in `no_selector`.
+- **Only what is shown is listed.** An element with no box, `display: none` or `visibility: hidden` is not. A control with something over it says
+  `covered: true`. A hidden checkbox with a visible label is listed through the label; a file field that is not shown has `hidden: true`.
+- **`selector` maps one part of the page** (a CSS selector; a text selector, or one that matches nothing, is an error and never the whole page).
+  It lists up to 200 controls and up to 20 standalone elements that show keys. If any are omitted, `truncated: true` and `total` give the full count.
+- **Values:** the value of an ordinary field is shown, up to 100 characters. A password, one-time-code or card field has `sensitive: true` and its
+  value is never read; the same goes for a field whose name, label or test id says it is a code, a PIN, a card, a key (not a keyword) or a password
+  (also in a few other languages). A code typed one digit per box is hidden in every box, and so are three or more two-character number boxes
+  in a row that have no names of their own, and a number box next to a box that says `one-time-code`; boxes that each stand in a container of
+  their own, or one field that says nothing, are not recognised. Day, month, hour, minute, guests and quantity are shown. A value, a name, a link
+  address or a selector that has the shape of a key is not handed out, whatever the field is called: the shapes are the ones the extension's network
+  reader hides (a known key such as `sk_live_…` or `ghp_…`, a JWT, a `Bearer` or `Basic` header with its token, a password in an address, a long token after
+  `/reset/`, `/verify/` or `/magic/`). What the extension's network reader hides is not handed out: every value, name, link address and selector the map keeps is
+  given to that reader, so a `SECRET_KEY=…` line, a `password: …` line, a `?token=` in an address and the like are hidden as well. A name never carries the text that stands inside the field it names. A link's `href` and its selector have
+  no query or fragment, and no key. A tab that `browser_fill_secret` or `browser_secret_to_keychain` has locked answers `tab-locked-for-secret`, and nothing is
+  run in its page. The map does not count as the agent's own JavaScript, so a card for a secret can still be asked for afterwards.
+- **An element that shows a key** (its own text is one word of 20 to 512 characters from `A-Z a-z 0-9 _ - . / + = :` with both letters and digits, or one that starts
+  with a known key prefix such as `sk_live_`, `ghp_`, `xapp-`, `shpat_`, `AKIA`, `eyJ`, `pat-` or `glpat-`) is listed with `role: "secret"`, `sensitive: true` and a selector,
+  its name taken from an associated label or an attribute on the element. A field whose value has that shape is
+  `sensitive: true` with no value, also when it is read-only. A button or a link that shows a key keeps its role and is sensitive. A sentence, a word of letters only and a
+  number are not keys. False hits are possible (a long id with digits): they cost a value, a name or a selector that is not shown.
+- Snapshot names mask sensitive assignments in link and button text, and labels for key elements come from their own markup.
+- When the snapshot or keychain tool cannot locate or use a key, the server directs the agent to ask the person to copy it.
+- A key that the page splits over neighbouring elements is read whole from the element around them, or refused (`field-split`).
+- **Needs extension 1.37 or newer.** The tool is 50th, and a few other descriptions were shortened to fit the size ceiling.
+
+**The popup links to the store's reviews page.** The star hint in the popup has one more link, "Rate it", next to the GitHub star: it opens the extension's reviews page in the Chrome Web Store, in a new tab with `noopener`, and shows and hides with the star hint. No new permission ([test](test/rate-it-link.test.mjs)).
+
+**`browser_download`: a file the page offers is saved into the working directory, in pieces, and never lies half-written at your path.** The agent
+gives exactly one of a `selector` to click or a `url` to save (the way «Save link as» does) in the session's tab, a `path` inside the working directory and, to replace a file,
+`overwrite: true` ([test](test/download-maaling.test.mjs)). The answer holds `path`, `filename`, `bytes`, `sha256`, `content_type` and `source`
+(`response`, `data` or `blob`), never the file.
+
+- **How the file travels:** the extension pauses the response with Chrome's own debugger, reads it in pieces of 1 MB and sends the pieces to the server,
+  which hashes them and writes them to a hidden `.part` file next to `path`. When the extension says the whole file has arrived and the byte count
+  matches, the server moves the file to `path`. The bytes are also compared with `Content-Length` (`download-incomplete` when they differ). A chunked
+  or compressed response cannot be compared: the answer says `length_checked: false`, and such a file never replaces an existing one (`length-unknown`). On failure the server removes the half file if it can still find it at the original location. If the server is slower than the file comes in, the
+  extension waits at 4 MB queued, so memory does not grow with the size of the file. A file is at most 100 MB.
+- **What is saved:** with `url`, the final answer of the address (after redirects), whatever its type: a PDF, an image, JSON, text or a page. With
+  `selector`, a file the click opens in the tab (a 2xx answer to the tab's own navigation that is not a page: a PDF, an image, JSON, text, XML) is saved
+  as a person would save it from Chrome's viewer, and so is an attachment, a type Chrome does not show, or the answer to a click on an `<a download>`.
+  A click that ends in a page is a navigation, and the answer is `no-download`. 204, 205 and error statuses are never saved, and a 206 only
+  when it holds the whole file (otherwise `download-incomplete`). An error in another frame of the page, an ad for example, does not end the download. `data:` and
+  `blob:` links are read too (a blob in slices of 1 MB, never whole); Chrome also saves its own copy of those in its download folder.
+- **What it cannot take, and says so:** a download that the page opens in a new tab (`download-new-tab`) and one that Chrome starts without pausing
+  it (`download-not-captured`) stay with Chrome. A file over 100 MB (`download-too-large`) with a known length is left to Chrome, which saves it or
+  shows it in the tab; with no length given, the download is stopped at 100 MB and this tool keeps nothing. A blob that the page revoked is `blob-revoked`.
+- **Safe paths, as for `browser_pdf` and `browser_recording`:** the path stays inside the working directory (also through links), an existing file is
+  only replaced with `overwrite: true`, and the name the server or the link suggests is made safe (no folders, no control characters) and only
+  reported, never used as a path. The server keeps 512 MB of the disk free.
+- **A locked tab is not read:** a tab that `browser_fill_secret` or `browser_secret_to_keychain` has locked answers `tab-locked-for-secret`, as the
+  other reading tools do, and nothing is clicked or loaded in it. One download at a time.
+- **No new Chrome permission.** Chrome's `Fetch` domain is used by this tool only, so nothing else in the extension can switch it off under a download;
+  if the extension is restarted while one is armed, it is switched off at start.
+- Downloads refuse paths for keys, credentials and startup files, including through directory links, and for git, git hook, coding agent and editor
+  settings that run code. The path rules for a recording are checked before any folder is made.
+- Link downloads match the clicked anchor's response or the main frame. The anchor lookup finishes before Fetch interception starts.
+- Failed downloads clean up empty folders created for that download.
+- A successful download in `browser_batch` shows the saved path, byte count and SHA-256.
+- Download refusal notes describe what this tool saved. The large `data:` note also identifies Chrome's copy.
+- **Not measured:** a response with `Content-Encoding` or an unknown length, several downloads in one tab at once, and a service worker that Chrome
+  stops while a file comes in.
+- **Needs extension 1.37 or newer;** with an older one the answer is `extension-too-old-for-download`. The tool is 51st, and a few other descriptions
+  were shortened to fit the size ceiling. Limits, caps and safety rules are unchanged; some explanations were dropped: batch's lines on
+  `isError` and on where the stopping step's full answer is, select_option's note that a page change does not prove the selection, partition's note that numbering starts at p1 again
+  after a restart, and what about's `intent` values mean.
+
+**Browser MCP can start Chrome for you when it is closed: a setting, off by default (macOS).** An agent that calls while Chrome is not running used to get "Chrome extension not connected after 5 retries". With `BROWSER_MCP_START_CHROME=1` the server starts Chrome once at that point (`open -g -a "Google Chrome"`, plus `--args --profile-directory=<folder>` when `BROWSER_MCP_CHROME_PROFILE_DIR` names the profile folder, for example `Profile 1`) and waits for the extension with the retries the call already has. It never starts anything while Chrome's own process is running (a headless Chrome that another program started, a Chrome Helper and Chrome for Testing do not count), so `profile-not-connected` is unchanged; it makes at most one attempt a minute for each server process, never uses a shell, and starts nothing on Windows or Linux. An invalid profile folder name is refused with a line on stderr and nothing starts. It does not start Chrome while `BROWSER_MCP_PROFILE` is set. Whether Chrome stays behind the windows you are working in when it starts is not measured, which is why it is a setting. While the setting is off, the "not connected" answer carries one line that says it exists ([test](test/chrome-start.test.mjs)).
+
+**A plugin folder for Cursor and Agent Plugins clients.** `plugins/agent360-browser-mcp/` starts the same server with
+`npx -y @agent360/browser-mcp@<version>`, pinned to a published release instead of `@latest`, next to the manifests each format
+reads, and `.cursor-plugin/marketplace.json` lists it. Claude Code keeps the plugin from 1.35 (`/plugin marketplace add
+agent360dev/browser-mcp`, then `/plugin install browser-mcp`), which starts `@latest`. The release script raises the plugin's versions and the pin only
+after npm has the release (`--plugin-pin`, merged in a pull request of its own), and `--prepare` and `--ship` stop while the
+folder's pin is not on npm. A test fails when the five files disagree or run ahead of `mcp-server/package.json`.
+
+**`npx @agent360/browser-mcp install` registers with Claude Desktop too (#124).** It merges `browser-mcp` into Claude Desktop's
+`claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`
+or the same folder under `$XDG_CONFIG_HOME`) the way it already does with Cursor's file: the app's own settings and every other
+server stay, an entry that is already there is left alone (bar the one `APPDATA` key below), a file it cannot read is never overwritten, and when Claude Desktop is
+not installed nothing is created. Restart Claude Desktop afterwards; it reads the file when it starts.
+
+**On Windows, `install` puts `APPDATA` into the Claude Desktop entry (#124).** Claude Desktop on Windows can fail to start a server
+with an `ENOENT` error and `${APPDATA}` in a path, and the fix the MCP documentation gives is the expanded `%APPDATA%` in the server's
+`env`. So `npx @agent360/browser-mcp install` writes `env.APPDATA` into the `browser-mcp` entry for Claude Desktop, on Windows only and
+only when `APPDATA` is set; an entry that is already there with the same command and arguments and no `APPDATA` gets just that one key
+(its other keys stay), and an entry with an `APPDATA` of its own, or with another command, is not changed
+([test](test/cli-desktop-appdata.test.mjs)).
+
+**`npx @agent360/browser-mcp install` registers with the ChatGPT desktop app without the Codex CLI.** The app reads the same
+`~/.codex/config.toml` as Codex (or `$CODEX_HOME/config.toml`). When `codex` is not on the PATH, the installer adds the
+`[mcp_servers.browser-mcp]` table `codex mcp add` would write: only when the Codex folder already exists (it creates no folder), only
+by appending (every byte already in the file stays, and a missing last newline is added first), atomically and with the file's own
+permissions, and the data is on disk (fsync) before the new file takes the old one's place. A file that already has a `browser-mcp`
+entry in any form is left as it is. A file it cannot read safely, a read-only file and a file with other hard links are never
+touched - the installer prints the lines to add instead, with the app's own route (Settings → MCP servers → Add server, STDIO,
+Command to launch `npx`, Arguments `@agent360/browser-mcp@latest`). When `codex mcp add` works, nothing changes.
+
+**`BROWSER_MCP_KEEP_TABS=<name>` keeps a session's tabs under a name, and works through `npx` on Windows (#95).** Besides `1`, the
+setting takes a name (a letter first, then letters, digits, dot, dash or underscore, up to 64 characters; capital letters do not
+matter): the tabs are tied to the name instead of to the client's process id, so the next server started with the same name picks
+them up, on every system. With `1` on Windows through `npx` the client cannot be found and the switch stays off, and the line on
+stderr tells you to use a name. Servers with the same name share the kept tabs ([test](test/keep-tabs-navn.test.mjs)).
+
+**The Chrome Web Store hand-over covers the steps where an upload got stuck.** Measured on 7 December 2026 while uploading a
+package in the developer console. The answer now also says that on macOS the file dialog runs in its own process
+(`com.apple.appkit.xpc.openAndSavePanelService`), so its keys go to that process and not to Chrome; that `browser_switch_tab`
+with `bring_to_front` (with the person's consent) brings exactly that tab's window forward for the dialog; that the desktop tool
+should search narrowly, by the window's title, because a search across every Chrome window can run out of time; and that an upload
+the store is still processing two minutes later is not retried in a loop: the agent tells the person instead.
+
+**Tab groups are named after the program that drives them.** The server reads the program's name from the MCP handshake
+(`clientInfo.name`) and sends one word with every command, so a Codex session's group is called "Codex 2" and a Claude Code
+session's "Claude 1". The server recognises the name by a part of it (claude, codex, kimi, cursor, gemini); any other program is
+"Agent N". Only those six words travel from the handshake, so a program cannot put its own text on the group through its name, and a
+name the agent set with `browser_set_group_label` is kept. With a server or an extension older than 1.37 the groups are called
+"Claude N" as before. Every default name is reserved: a label like another session's
+"Codex 2" is refused ([test](test/gruppenavn.test.mjs), [through the bridge](test/klient-gennem-broen.test.mjs)).
+
+**The server tells the agent it is not browsermcp.io.** An agent recommended browsermcp.io to someone who already had this
+Browser MCP installed: the two projects have nearly the same name, and the agent knew the larger one. The agent only sees what
+the server sends, so the server now says who it is in three places: in its instructions at start-up (Browser MCP by Agent360,
+browsermcp.dev, npm `@agent360/browser-mcp`, the Chrome extension "Agent360 Browser MCP"; not browsermcp.io, a different,
+unaffiliated project), in `browser_about` (`homepage` and `not_to_be_confused_with`), and in the error when the extension does
+not answer, which names the right extension. For installing, updating or troubleshooting, the agent is told to point to
+browsermcp.dev ([test](test/ikke-browsermcp-io.test.mjs)).
+
+**`browser_handle_dialog` no longer accepts a `confirm()` when `action` is left out (#90).** Thanks to
+[@arasmileska](https://github.com/arasmileska), whose report showed that a `confirm()` such as "Delete this item?" was accepted
+when the agent left out `action`, and who suggested requiring an explicit `action`. 1.33 did this for "Leave site?"; now the
+same holds for `confirm()` and `prompt()`. Without `action`, an `alert()` is still accepted (it has only OK). A `confirm()` or
+`prompt()` that is open is not answered: the reply is `action-required` with `dialog_type` and `message`, nothing is sent, and
+the dialog stays open until the call comes again with `action: "accept"` or `"dismiss"` - the note says to ask the user first
+when the choice matters. An arming without `action` answers only the next `alert()`, and its reply says so
+(`action_required_for: ["confirm", "prompt"]`): a `confirm()` or `prompt()` that opens is left open, whoever waits on the arming
+(`wait: true`, or the click) is told `action-required` at once, and the arming is dropped: an alert that opens after it stays
+open, and the next call reports it with its text. With
+`leave_page: true` and no `action`, a "Leave site?" is accepted as before. An extension older than 1.37.0 accepts a `confirm()`
+without `action`, so until Chrome has updated it, the server sends it no `browser_handle_dialog` without `action` - not for an
+alert either (`action-required`, `sent: false`, with `extension_version`). The new extension reports this in its handshake
+(`dialog_action_required`).
+
+**See what the agent touches (#106).** Thanks to [@LuisSantiagoBerrioRuiz](https://github.com/LuisSantiagoBerrioRuiz), who asked
+for a visible cursor and action overlay. The popup has a new switch, **Show what the agent touches**, off until you turn it on.
+When it is on, Chrome highlights the element itself (a light fill in the session's tab-group colour) just before
+`browser_click`, `browser_double_click`, `browser_right_click`, `browser_hover`, `browser_fill`, `browser_select_option`,
+`browser_set_combobox`, `browser_set_date`, `browser_upload_file` and `browser_drop_file` act on it; `browser_click_xy` highlights
+the element under the point. The highlight sits on the element on Retina screens and in the phone view too, and it follows the
+element if the page scrolls. Chrome draws it in its own inspection layer, through the debugger connection the tools already use, so
+nothing is added to the page: the page's scripts cannot read or style it. It is removed when the step ends: normally before
+the answer, and if the step opened a dialog, when the dialog is answered. Next to the switch you choose how long it shows before the
+action: no pause (the default), 0.3 s or 1 s; the choice is greyed out while the switch is off. The pause adds up to 1 s for each
+element it highlights, and the pause is skipped on a background tab, in a minimised window, and for a field below the visible
+part of the page (it is highlighted, and the tool scrolls it into view). Nothing is highlighted while **Stop all agents** is set,
+while that tab is being recorded, on a tab the debugger cannot be connected to, or when Chrome cannot point at the element (a hidden
+file field, for example); the action then goes ahead as before. If Chrome takes longer than 250 ms to draw it, the action does not
+wait for it and the pause is skipped. What is highlighted is the element
+the tool acts on: `browser_set_combobox` highlights the field, not the option it picks, `browser_set_date` does not highlight the
+calendar clicks, and `browser_drop_file` without a selector highlights the whole page. `browser_set_combobox` measures the field
+again after the highlight and does not click if the page has moved it meanwhile. With the switch on, each line in the popup's
+log also names what was highlighted: its visible label, for example a button's text or a field's label, at most six words. Never
+what was typed, and nothing for a password field. No new permission.
+
+**A welcome page, and up to three cards in the popup.** On a new installation, and never on an update, the extension opens
+https://browsermcp.dev/welcome/ once, with nothing added to the address ([test](test/velkomst-aabning.test.mjs)). The popup can show one card at a time, and only when you
+open it: a "Star on GitHub" card once the action log has 25 lines; after the star, a card that links to the project's follow page; and on macOS,
+after "No thanks" on that card and once all 50 lines in the log are newer than that answer, a card about Computer MCP. "Not now"
+hides a card for 30 days, and "Don't ask again" hides all three ([cards](test/stoetter-kort.test.mjs), [star hint](test/popup-star-hint.test.mjs)). The only thing kept is your answer, in `chrome.storage.local`;
+nothing is sent. The popup's footer links to "Make a wish" (a GitHub issue template) and "See what's new" (the releases page on GitHub).
+
+**The release goes store first again, with no exception.** The route that let 1.35.0 alone reach npm before the Chrome Web Store
+had its extension is gone from the release script and the release workflow.
+
+**`browser_screenshot` under `browser_emulate` reports the real viewport (#159).** Thanks to the tester behind #159. With the
+`phone` preset (390x844, `device_scale_factor` 3) the reply said "Viewport: 1170x2532 CSS pixels, devicePixelRatio 1", so the
+`browser_click_xy` conversion built on it was off by a factor of 3. While an emulation is on, the reply now uses its own
+`device_scale_factor` as the ratio: "390x844 CSS pixels, devicePixelRatio 3, image 1170x2532 pixels".
+
+**Calls on a tab with an open dialog answer at once (#159).** A call on a tab with an open `confirm()` or "Leave site?" waited
+for the full 30 s: `browser_execute_script` ended with "The code was sent to the page, but no answer came back ... It MAY already
+have run", and `browser_switch_tab` with "Command timed out after 30000ms". The tools that talk to the page (reading, screenshot,
+clicking, typing, waiting, scrolling, local storage, console logs, `browser_ask_user`, the secret tools and `browser_execute_script`
+among them) now use what `browser_navigate` already knows: they answer `dialog-open` with `sent: false`, the dialog's type and its
+message, and send nothing. `browser_handle_dialog` and `browser_list_tabs` are not held back, and `browser_close_tab` only by "Leave site?".
+`browser_switch_tab` still switches, skips the question to the page, and answers with `dialog_open` and `visibility: null`. The
+advice for "Leave site?" now says to dismiss first and ask afterwards: `browser_ask_user` draws its card in the page, so it cannot
+be shown while the dialog is open.
+A dialog the extension never saw open is still met by a page that does not answer: `browser_switch_tab` then
+gives up after 8 s with `visibility: null` and a note, instead of waiting for the server's limit.
+
+**An extension that connected and was refused is no longer reported as "not connected" (#159).** After the unpacked folder was
+switched, the popup showed the new version while the service worker still ran the old code; the server answered only "Chrome
+extension not connected after 5 retries" while connections opened and closed in a loop on its port. The server already closes a
+refused connection with a reason and a close code (a handshake that fails, or `BROWSER_MCP_EXTENSION_ID` naming another extension).
+It now keeps the last one for a minute, and a call that finds no open connection answers `extension-refused` with `reason`,
+`close_code` and `refused_seconds_ago`, and says to reload the extension at `chrome://extensions` (for a pinned id: to fix the pin).
+Without any refusal the answers are the same as before.
+
+**Pairing without a code skips folders that a sandboxed app can write to.** An app in a macOS sandbox cannot read your files, but it can write
+in its own container, so a browser profile there no longer pairs by itself: the one-time code is asked for instead. On Linux the same goes for
+another app's Flatpak or Snap folder; the browsers' own folders there still work ([test](test/lokal-hemmelighed.test.mjs)). Not measured with a
+real sandboxed app, and not on Linux.
+
+**Three descriptions say what the code does (#159).** `browser_recording` now says that a tab that is not the active tab in its
+window records at about 0.4 frames a second (measured on Windows with Chrome 158), and that a second `stop` on a recording that has
+already ended answers the same final result again, not an error: `not-recording` means this server has not started any recording
+(the code already did this; the description listed `not-recording` without saying when). `browser_network` no longer says "a value
+that repeats a secret-named field", which read as "the same value anywhere else in the body": it says "a value given for a
+secret-named field (`{"field":"password","value":...}`)", in the tool description and in the note that comes with `read`.
+
+A call without an address (a read or an action) while the session's active tab is a chrome:// page and the session has tabs with content no longer opens a new tab, which at the 20-tab limit could close the session's oldest tab. It answers with the session's tabs instead, or uses the session's own blank tab.
+
+**Actions that hit the wrong thing, and answers that said more than was measured.** Found on 24 and 25 December by going through all 51 tools in a
+real Chrome; several were there in 1.35.0 too. What changes for an agent:
+
+- **`browser_fill` replaces, and only in the field you asked for.** With a text selector (`text=Email`) it used to add to what the field held; now it
+  empties the field first, as with a CSS selector. If the page moves focus on, to another field or to a dialog or a frame that the field is not in, nothing is
+  emptied or typed there: the answer is `focus-moved` (a page that moves on by itself while the text is typed, as the boxes for a code do, gives
+  `focus_moved: true`). That also holds in a window or tab without focus, where the page used to hear of the focus only with the first key. A dialog that
+  the page opens when the field gets focus, or when it is emptied, is reported within seconds (`dialog-open`; it took up to 30 s). A button, a checkbox or plain text answers `not-a-text-field`, letters for a number field
+  `not-a-number`, and an empty `value` clears the field and is `ok`.
+- **`browser_close_tab` no longer closes a tab that is asking "Leave site?".** The first call answered `tab-not-closed`, but a second one closed the tab
+  without an answer, and what was typed there was gone. Now the second call sends nothing and answers `dialog-open` with the next step.
+- **`browser_double_click` keeps the second click back** when the first one started loading a page (`second-click-not-sent`); it used to land on the next page.
+- **`browser_set_combobox` picks with a mouse click and reads the choice back.** A choice that neither the field nor a chip shows is `unverified: true`,
+  and a field that still holds only the search text is `not-selected`.
+- **`browser_select_option` works with a text selector** and never picks a `<select>` that nobody can see. `browser_press_key` refuses a missing or
+  unknown key by name (`"Control+A"` is `ctrl: true` and `a`) and sends F1-F24 and Insert with their key code (it was 0). `browser_set_date` refuses a
+  date that does not exist (`invalid-date`) or that the field does not allow (`date-out-of-range`) before it writes.
+- **`browser_drop_file` works on a drop zone without a file field**, by simulating the drop (`synthetic-drop`, `unverified: true`).
+- **`browser_dismiss_overlays` leaves a dialog with typed text open**, unless `scope` is `aggressive`.
+- **`browser_navigate` answers `page-not-loaded` when the tab shows Chrome's error page**, and a click that opened another page is no longer called a
+  click that did nothing.
+- **A dialog that your own script opens is answered at once** (`dialog-open`), and `browser_reattach_debugger` refuses while a dialog can still be answered.
+- **`browser_extract_list` reads from the top of the list** and puts the reader back at the same row, also in a chat that loads older messages at the
+  top; if the top cannot be reached, `reached_end` is false.
+- **`browser_get_page_content` says when a page was cut** with `truncated: true` and `total_chars`, the names its description promises.
+- **`browser_console_logs` shows what the page wrote before the first call**, with uncaught errors, rejected promises and the content of objects.
+- **`browser_wait_for_network` reports the method that was sent** and never guesses `GET`; `browser_download` with a `url` that answers 404 or 500 leaves the
+  tab where it is; `browser_emulate` reads the page's size back after a reset and says when Chrome refused it; and a step of `browser_batch` that found
+  nothing is not counted as run.
+- **The lock after `browser_fill_secret` covers more:** storage, cookies, the frame list, and page titles, addresses and dialog texts in other answers.
+
 ## 1.35.1 (2026-12-24)
 
 **The extension and the server pair by themselves.** On the same computer there is no code to type: the extension writes a one-time
@@ -250,7 +585,7 @@ The answer now says what still works from here (`browser_navigate`, `browser_lis
 desktop-level tool such as Computer MCP is not an extension and can take the page over, how it finds the right window, and that
 uploading a file there (a new package, a store image) also goes through that tool and the operating system's file dialog.
 
-**For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.36).** The 1.35
+**For 1.35.0 only, the server reaches npm before the Chrome Web Store has the new extension (removed in 1.37).** The 1.35
 server works with the 1.33 extension the store serves when 1.35 ships, while a 1.35 extension can do nothing with an older server, so
 this once the order is turned around. The release script allows it only for version 1.35.0, only while the store measurably
 serves that extension byte for byte, and only after the full browser test passed with the new server against that store extension on

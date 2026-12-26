@@ -110,6 +110,20 @@ test('pakketjek: et gyldigt svar efterfulgt af crash afvises', () => {
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
+test('pakketjek: en pakke der doer paa notifications/initialized afvises', () => {
+  const d = pakke(`let n = 0, b = '';
+process.stdin.on('data', (c) => { b += c; let i; while ((i = b.indexOf('\\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1);
+  if (++n === 1) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: ${JSON.stringify(GYLDIGT)} }) + '\\n');
+  else if (l.includes('notifications/initialized')) process.exit(42); } });
+setInterval(() => {}, 1000);`);
+  try {
+    const r = spawnSync(process.execPath, [roegtest, d], { encoding: 'utf8', timeout: 40000,
+      env: { ...process.env, PAKKE_ROEGTEST_FRIST_MS: '15000', PAKKE_ROEGTEST_EFTERTID_MS: '10000' } });
+    assert.equal(r.status, 1, 'en pakke der doede paa notifications/initialized blev godkendt');
+    assert.match(r.stderr, /stoppede lige efter sit svar/);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test('pakketjek: et gyldigt svar uden vaerktoejs-capability afvises', () => {
   const d = svarendePakke({ ...GYLDIGT, capabilities: {} });
   try {
@@ -991,7 +1005,7 @@ test('--prepare committer selv sit output - og en genkoersel committer intet nyt
     const r1 = koerPrepareBlok(d);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
     assert.doesNotMatch(r1.stdout, /EFTER-BLOKKEN/, 'prepare fortsatte efter sin afslutning');
-    assert.equal(git('log', '-1', '--format=%s').trim(), 'release: forbered v1.30.1', 'prepare committede ikke sit output');
+    assert.equal(git('log', '-1', '--format=%s').trim(), 'release: prepare v1.30.1', 'prepare committede ikke sit output');
     assert.equal(git('status', '--porcelain').trim(), '', 'prepare efterlod et beskidt traee');
     assert.match(git('show', '--name-only', '--format=', 'HEAD'), /docs\/sitemap\.xml/, 'sitemappet kom ikke med i samme commit');
     const foer = git('rev-parse', 'HEAD').trim();
@@ -1202,6 +1216,7 @@ test('sitets faste sider faar dagens dato naar filen er beskidt - ellers er prep
     const kald = () => execFileSync('python3', ['-c', `import os, subprocess
 REPO = ${JSON.stringify(d + '/')}
 TODAY = 'I-DAG'
+GIT_FRIST = 120
 __file__ = ${JSON.stringify(join(d, 'x.py'))}
 ${fn}
 print(_fast_dato('index.html'))`], { encoding: 'utf8' }).trim();
@@ -1225,12 +1240,13 @@ test('sitemap-datoen er den samme foer og efter prepares commit (Astra R3: commi
     const kald = () => execFileSync('python3', ['-c', `import os, subprocess, datetime
 REPO = ${JSON.stringify(d + '/')}
 TODAY = datetime.date.today().isoformat()
+GIT_FRIST = 120
 __file__ = ${JSON.stringify(join(d, 'x.py'))}
 ${fn}
 print(_fast_dato('index.html'))`], { encoding: 'utf8' }).trim();
     writeFileSync(join(d, 'index.html'), 'v1.30.1');
     const foerCommit = kald();
-    execFileSync('git', ['commit', '-q', '-am', 'release: forbered v1.30.1'], { cwd: d, env });
+    execFileSync('git', ['commit', '-q', '-am', 'release: prepare v1.30.1'], { cwd: d, env });
     const efterCommit = kald();
     assert.notEqual(foerCommit, '2020-01-01', 'den beskidte fil fik sin gamle dato');
     assert.equal(efterCommit, foerCommit, `sitemap-datoen skiftede over commit'en (${foerCommit} -> ${efterCommit}) - docs-gaten ville regenerere noget andet`);

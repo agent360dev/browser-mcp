@@ -14,6 +14,9 @@ Exit code 0 = all green; 1 = failures (printed).
 """
 import os, re, sys, glob, subprocess
 
+# Windows reads and writes cp1252 by default: every open() below names utf-8, and a failure line ("✗ ...") must be printable there too.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DOCS = os.path.join(ROOT, 'docs')
 fails = []
@@ -21,7 +24,7 @@ fails = []
 def fail(msg): fails.append(msg)
 
 # Generated pages = the PAGES registry in generate-docs.py (parse it, single source of truth)
-gen_src = open(os.path.join(ROOT, 'scripts', 'generate-docs.py')).read()
+gen_src = open(os.path.join(ROOT, 'scripts', 'generate-docs.py'), encoding='utf-8').read()
 # MAALT 19/9: her stod en liste over kendte praefikser - docs, compare, use-cases, learn.
 # En ny side paa /migrate/ slap derfor HELT uden om gaten: ingen head-tjek, intet
 # sitemap-krav, ingen noindex-regel. En vagt der kun ser de mapper den blev foedt med,
@@ -76,7 +79,7 @@ if _dubletter:
     fail('%d sider aabner med samme saetning to gange: %s' % (len(_dubletter), '; '.join(_dubletter)))
 
 # ---- 1. tool count ----------------------------------------------------------
-TOOLCOUNT = len(re.findall(r"""name: ['\"]browser_""", open(os.path.join(ROOT, 'mcp-server', 'tools.js')).read()))
+TOOLCOUNT = len(re.findall(r"""name: ['\"]browser_""", open(os.path.join(ROOT, 'mcp-server', 'tools.js'), encoding='utf-8').read()))
 claim_files = glob.glob(DOCS + '/**/*.html', recursive=True) + \
               glob.glob(os.path.join(ROOT, 'content', '*.md')) + [os.path.join(ROOT, 'README.md')] + \
               [os.path.join(DOCS, 'llms.txt'), os.path.join(ROOT, 'llms-install.md')]   # R25: det AI'erne laeser
@@ -123,7 +126,8 @@ KONKURRENT_TAL = {
     72,   # microsoft/playwright-mcp, genoptalt 2026-09-19 EFTER at vagten fyrede: de fjernede
           # browser_webmcp_call + browser_webmcp_list og tilfoejede browser_emulate_media samme dag
     73,   # samme, foer den aendring - beholdt saa gamle henvisninger ikke bliver falsk roede
-    63,   # ChromeDevTools/chrome-devtools-mcp, genoptalt 2026-11-22 i tagget chrome-devtools-mcp-v1.13.0
+    68,   # ChromeDevTools/chrome-devtools-mcp 1.17.0 (udgivet 2026-12-17), genoptalt 2026-12-22 paa to maader
+          # i den udgivne pakkes tool-reference: 68 overskrifter = summen af kategoritallene. Foer: 63 pr. 2026-11-22 i tagget chrome-devtools-mcp-v1.13.0
           # (npm latest, udgivet 2026-11-11): 63 ###-overskrifter i docs/tool-reference.md = summen af
           # dokumentets egne kategorital; 16 kraever et flag. Nye siden 1.12.0 (59): configure_webauthn,
           # mock_network, remove_network_mock, set_logpoints. 59 er fjernet, saa det gamle tal ikke er fredet.
@@ -169,7 +173,7 @@ for f in claim_files:
 # ---- 1b. tools reference page lists exactly the tools.js tool set ----------
 tools_page = os.path.join(DOCS, 'docs', 'tools', 'index.html')
 if os.path.isfile(tools_page):
-    defined = set(re.findall(r"""name: ['\"](browser_[a-z_]+)['\"]""", open(os.path.join(ROOT, 'mcp-server', 'tools.js')).read()))
+    defined = set(re.findall(r"""name: ['\"](browser_[a-z_]+)['\"]""", open(os.path.join(ROOT, 'mcp-server', 'tools.js'), encoding='utf-8').read()))
     documented = set(re.findall(r'\b(browser_[a-z_]+)\b', open(tools_page, encoding='utf-8').read()))
     for miss in sorted(defined - documented):
         fail('tools page does not document %s (defined in tools.js)' % miss)
@@ -177,6 +181,31 @@ if os.path.isfile(tools_page):
         fail('tools page documents %s which tools.js does not define' % ghost)
 else:
     fail('tools reference page missing: docs/docs/tools/index.html')
+
+# ---- 1c. the total line of the tools page adds up ---------------------------
+# 1.37 (fuld-review C2): «Total: 50 tools (6 + 15 + 7 + ...)» added up to 49 - the first term was the navigation section's old count - while the page said
+# «verified line-by-line», and this gate read only «N tools». The terms must add up to the total, the total must be the tools.js count, the terms must be
+# the section headings in order, and every section must hold as many rows as its heading says.
+if os.path.isfile(tools_page):
+    side = open(tools_page, encoding='utf-8').read()
+    m = re.search(r'Total: (\d+) tools</b>\s*\(([\d\s+]+)\)', side)
+    if not m:
+        fail('tools page: the "Total: N tools (a + b + ...)" line is missing')
+    else:
+        led = [int(x) for x in m.group(2).split('+')]
+        if int(m.group(1)) != TOOLCOUNT:
+            fail('tools page: the total line says %s tools, tools.js defines %d' % (m.group(1), TOOLCOUNT))
+        if sum(led) != int(m.group(1)):
+            fail('tools page: the total line says %s, but its terms (%s) add up to %d' % (m.group(1), m.group(2).strip(), sum(led)))
+        afsnit = [int(x) for x in re.findall(r'<h2[^>]*>[^<]*? - (\d+) tools?</h2>', side)]
+        if afsnit != led:
+            fail('tools page: the terms of the total line (%s) are not the section headings in order (%s)' % (led, afsnit))
+        for del_ in re.split(r'(?=<h2)', side):
+            h = re.match(r'<h2[^>]*>([^<]*?) - (\d+) tools?</h2>', del_)
+            if h:
+                raekker = len(re.findall(r'<tr><td><code[^>]*>browser_', del_))
+                if raekker != int(h.group(2)):
+                    fail('tools page: the section "%s" says %s tools but holds %d rows' % (h.group(1), h.group(2), raekker))
 
 # ---- 2. leak markers in rendered HTML --------------------------------------
 LEAKS = ['VERIFICÉR', 'KILDE:', 'Suggested URL', 'Suggested title', 'Suggested meta',
@@ -367,6 +396,70 @@ for doc in ['WISHLIST.md', 'README.md', 'CHANGELOG.md', 'llms-install.md',
                     break
             else:
                 continue
+            break
+
+# ---- 8. Follow pages and the dormant M09 form ------------------------------
+# Landing pages use the shared docs.js copy button. Response pages stay noindex
+# and script-free. Keep the existing form contract checks for M09 activation.
+FOLLOW_SIDER = ['follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html']
+FOLLOW_KILDER = {'browsermcp.dev', 'browser-mcp-popup'}
+FOLLOW_FORM_ENABLED = bool(re.search(r'^FOLLOW_FORM_ENABLED\s*=\s*True\b', gen_src, re.M))
+LANDING_PAGES = {'follow/index.html', 'welcome/index.html'}
+for rel in FOLLOW_SIDER:
+    f = os.path.join(DOCS, rel)
+    if not os.path.isfile(f):
+        fail('tilmeldingens side mangler: docs/%s' % rel); continue
+    txt = open(f, encoding='utf-8').read()
+    script_check = txt
+    if rel in LANDING_PAGES:
+        script_check = re.sub(r'<script src="/assets/docs\.js\?v=[0-9a-f]{8}"></script>', '', txt, count=1)
+    if re.search(r'<script\b', script_check, re.I):
+        fail('docs/%s has an unexpected script' % rel)
+    if re.search(r'document\.cookie|set-cookie', txt, re.I):
+        fail('docs/%s sets a cookie' % rel)
+    if '<link rel="canonical" href="https://browsermcp.dev/%s"' % rel.replace('index.html', '') not in txt:
+        fail('docs/%s har ikke den rigtige canonical' % rel)
+    if rel not in LANDING_PAGES and 'name="robots" content="noindex' not in txt:
+        fail('docs/%s is not noindex' % rel)
+    if 'https://browsermcp.dev/%s' % rel.replace('index.html', '') in locs:
+        fail('docs/%s står i sitemap.xml, men er noindex' % rel)
+_actions = set()
+for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
+    txt = open(f, encoding='utf-8').read()
+    if not FOLLOW_FORM_ENABLED and re.search(r'<form\b', txt, re.I):
+        fail('%s: follow forms are disabled until M09' % os.path.relpath(f, ROOT))
+    if re.search(r'<!--\s*/?follow-form\b', txt, re.I):
+        fail('%s: follow form marker in published HTML' % os.path.relpath(f, ROOT))
+    for form in re.findall(r'<form class="follow"[^>]*>.*?</form>', txt, re.S):
+        navn = os.path.relpath(f, ROOT)
+        _actions.add(re.search(r'action="([^"]*)"', form).group(1))
+        felter = re.findall(r'<input\b[^>]*\bname="([^"]+)"[^>]*>', form)
+        if felter != ['email', 'releases', 'freelance', 'source']:
+            fail('%s: formularens felter er %s, ikke email, releases, freelance, source' % (navn, felter))
+        rel_ = re.search(r'<input\b[^>]*name="releases"[^>]*>', form)
+        if not rel_ or ' required' not in rel_.group(0) or 'checked' in rel_.group(0):
+            fail('%s: J1-krydset (releases) skal være påkrævet og må ikke være sat på forhånd' % navn)
+        fri = re.search(r'<input\b[^>]*name="freelance"[^>]*>', form)
+        if not fri or ' required' in fri.group(0) or 'checked' in fri.group(0):
+            fail('%s: freelance-krydset skal være valgfrit og ikke sat på forhånd' % navn)
+        kilde = re.search(r'name="source" value="([^"]*)"', form)
+        if not kilde or kilde.group(1) not in FOLLOW_KILDER:
+            fail('%s: source er %r, ikke en af %s' % (navn, kilde.group(1) if kilde else None, sorted(FOLLOW_KILDER)))
+        efter_knap = re.sub(r'\s+', ' ', form.split('</button>')[-1].replace('</form>', '')).strip()
+        if efter_knap != '<a class="priv" href="/privacy.html#sign-up">Privacy</a>':
+            fail('%s: under knappen står %r - der må kun stå linket «Privacy» til /privacy.html#sign-up' % (navn, efter_knap[:80]))
+if len(_actions) > 1:
+    fail('formularens modtager er ikke den samme alle steder: %s' % sorted(_actions))
+# Review 7/12 (Opus): en pladsholder som action er relativ og sender emailen til browsermcp.dev/<side>/[MODTAGER] - en brudt
+# formular på alle sider. Siden må ikke gå live, før modtageren (Eget OS) og jura-ordlyden (J1) er på plads.
+for a in sorted(_actions):
+    if not a.startswith('https://') or '[' in a:
+        fail('formularens modtager er %r - den skal være en https-adresse uden pladsholder, før siden går live' % a)
+for f in sorted(glob.glob(DOCS + '/**/*.html', recursive=True)):
+    txt = open(f, encoding='utf-8').read()
+    for ph in ('[J1]', '[J1-freelance]', '[MODTAGER]'):
+        if ph in txt:
+            fail('%s indeholder pladsholderen %s - den skal erstattes, før siden går live' % (os.path.relpath(f, ROOT), ph))
             break
 
 # -----------------------------------------------------------------------------

@@ -1,0 +1,71 @@
+name: ren-installation
+
+# The way a new user goes, on GitHub's three machines: the package -> the extension -> pairing -> the first call.
+#
+# What it tests is THIS commit, not npm's latest: `npm pack` in mcp-server/, and the server is started from that tarball with
+# `npx --yes <tarball>`. The extension is the checkout's extension/, loaded into the Google Chrome the runner already has.
+# No browser is downloaded (no Chrome for Testing, no Chromium). scripts/ren-installation.mjs prints one line per step and
+# exits non-zero at the first one that fails; scripts/ren-installation-lib.mjs says where Chrome is expected on each system.
+#
+# The repository is public, so the runs cost nothing (macOS and Windows minutes included).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mcp-server/**'
+      - 'extension/**'
+      - 'scripts/ren-installation.mjs'
+      - 'scripts/ren-installation-lib.mjs'
+      - 'test/flow/parring-chrome.mjs'
+      - '.github/workflows/ren-installation.yml'
+  schedule:
+    - cron: '23 4 * * 1'   # Mondays 04:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  ren-installation:
+    name: ren-installation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      # Only for the driver script (it talks to Chrome over the `ws` package). The server under test does not come from here.
+      # working-directory, not --prefix: `npm install --prefix mcp-server` died on Windows (see tests.yml).
+      - name: install the driver's dependencies
+        working-directory: mcp-server
+        run: npm install --no-audit --no-fund
+
+      - name: pack this commit's server
+        id: pack
+        shell: bash
+        working-directory: mcp-server
+        run: |
+          dest="$RUNNER_TEMP/clean-install-pack"
+          mkdir -p "$dest"
+          npm pack --pack-destination "$dest"
+          version=$(node -p "require('./package.json').version")
+          tarball="$dest/agent360-browser-mcp-$version.tgz"
+          if [ ! -f "$tarball" ]; then
+            echo "::error::npm pack did not produce $tarball"
+            ls -la "$dest"
+            exit 1
+          fi
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+
+      - name: clean installation (tarball -> extension -> pairing -> first call)
+        shell: bash
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: node scripts/ren-installation.mjs --tarball "$TARBALL"

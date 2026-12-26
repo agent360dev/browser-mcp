@@ -1,9 +1,9 @@
-// KILDE: mcp-server/bin/cli.js (install registrerer med `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`) - kontrolleret mod cli.js og en falsk claude-shim 26/9 (fuld review D). Claude Codes egen dokumentation er ikke hentet paa ny.
+// KILDE: mcp-server/bin/cli.js (install registrerer med `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`) - kontrolleret mod cli.js og en falsk claude-shim 26/9 (fuld review D). Claude Codes egen dokumentation er ikke hentet paa ny. Plugin-afsnittet (5/12): plugins/agent360-browser-mcp/.mcp.json + .claude-plugin/marketplace.json, kommandoerne fra `claude plugin --help` (2.1.263) og code.claude.com/docs plugin-marketplaces (gemt 4/12).
 # Add Browser MCP to Claude Code
 *Suggested meta description: "Four steps. Claude drives the Chrome you are already signed in to, so it can read and act on pages behind your logins."*
 
 
-**Give Claude Code control of your real, already-logged-in Chrome - four steps.** 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
+**Give Claude Code control of your real, already-logged-in Chrome - four steps.** 51 browser tools, your actual cookies and sessions, so it can work on 2FA-gated and login-gated sites where headless tools get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version) and the `claude` command (Claude Code itself).
 
@@ -23,7 +23,7 @@ claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
 
 > Open example.com and take a screenshot.
 
-From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.**
 
@@ -73,11 +73,11 @@ If you want the extension files on disk too (for the [unpacked install](#unpacke
 npx @agent360/browser-mcp install
 ```
 
-It copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it for the unpacked install. Do not rely on it to configure Claude Code; use the `claude mcp add` command above for that.
+It copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it, you'll need it for the unpacked install. It also registers the server with Claude Code (it runs the same `claude mcp add` for you), Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop, so Step 2 may already be done; run it again and it says "Already registered" instead of adding a second entry.
 
 ### Step 3 - Restart Claude Code
 
-Restart Claude Code so it picks up the new MCP server. The extension stays quiet until your agent first uses the browser; then a green badge with the number of connected agents appears on its icon (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 47 browser tools are now available in any Claude Code conversation.
+Restart Claude Code so it picks up the new MCP server. The extension stays quiet until your agent first uses the browser; then a green badge with the number of connected agents appears on its icon (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 51 browser tools are now available in any Claude Code conversation.
 
 ### Verify it's working
 
@@ -161,6 +161,17 @@ This copies the extension to `~/.browser-mcp/extension/` and prints the path - c
    - **Windows:** paste `%USERPROFILE%\.browser-mcp\extension\` into the address bar
    - **Linux:** type `~/.browser-mcp/extension/` into the path field
 
+### As a Claude Code plugin
+
+**This replaces Step 2, not Step 1** - the plugin starts the server, and the extension still comes from Step 1 or the [unpacked install](#unpacked-install-developer-mode).
+
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
+```
+
+Run both lines inside Claude Code, then restart it. The plugin starts the same server with `npx @agent360/browser-mcp@latest`.
+
 ---
 
 ## What your agent can do
@@ -169,18 +180,18 @@ This copies the extension to `~/.browser-mcp/extension/` and prints the path - c
 
 This is the reason people install Browser MCP: Claude Code hits a login wall, needs a verification code, and - because it's driving your actual logged-in Chrome rather than a fresh headless session - it can open your Gmail, read the code, and finish the sign-in itself. There is no email API to set up and no "read my 2FA code" endpoint to call. It works because Browser MCP isn't simulating a browser, it's operating yours: your cookies, your sessions, your already-passed 2FA challenges.
 
-The same real-session advantage is why it works on 2FA- and CAPTCHA-gated sites that block Playwright and Puppeteer - it is not a fresh anonymous session, it is yours. (We do not build detection-evasion; see when-not-to-use.)
+The same real-session advantage is why it can work on 2FA-gated and login-gated sites where headless tools get blocked - it is not a fresh anonymous session, it is yours. A CAPTCHA can still stop it: `browser_solve_captcha` detects it and can try a reCAPTCHA checkbox, and `browser_ask_user` asks you to solve what is left. (We do not build detection-evasion; see when-not-to-use.)
 
-### 47 tools
+### 51 tools
 
 | Category | Tools |
 |---|---|
-| **Navigation & content** | `browser_navigate`, `browser_get_page_content`, `browser_screenshot`, `browser_execute_script`, `browser_extract_list` |
+| **Navigation & content** | `browser_navigate`, `browser_get_page_content`, `browser_snapshot` (from 1.37: the page's elements with a selector for each), `browser_screenshot`, `browser_execute_script`, `browser_extract_list` |
 | **Interaction** | `browser_click`, `browser_double_click`, `browser_right_click`, `browser_click_xy`, `browser_fill`, `browser_press_key`, `browser_scroll`, `browser_wait`, `browser_hover`, `browser_select_option`, `browser_set_combobox`, `browser_set_date`, `browser_dismiss_overlays`, `browser_handle_dialog`, `browser_batch` |
 | **Tabs & frames** | `browser_list_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_get_new_tab`, `browser_set_group_label`, `browser_list_frames`, `browser_select_frame` |
-| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch`, `browser_wait_for_network`, `browser_network`, `browser_pdf`, `browser_recording`, `browser_emulate`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
+| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch`, `browser_wait_for_network`, `browser_network`, `browser_pdf`, `browser_recording`, `browser_download` (from 1.37: saves a file the page offers into the working directory), `browser_emulate`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
 | **CAPTCHA assistance** | `browser_solve_captcha` - detects reCAPTCHA v2/v3, hCaptcha, Turnstile and FunCaptcha; the agent can try the reCAPTCHA checkbox, click reCAPTCHA grid cells it chooses, or ask you to solve it with `browser_ask_user`, one step per call. No third-party solving service |
-| **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for a 2FA code, right inside the page |
+| **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for other answers, right inside the page · `browser_fill_secret` - from 1.37, for a password or a 2FA code: you type it in the extension's popup and the extension fills the field, so the agent never sees it · `browser_secret_to_keychain` - from 1.37, macOS: a key that a page shows goes into your keychain after you press Save in the extension's popup, and the agent is told that it was saved, never the value |
 | **Meta & recovery** | `browser_about` - version and links to report a bug or wish · `browser_provide_feedback` - checks the install and drafts an issue · `browser_reattach_debugger` - recovery when actions start timing out |
 | **Parallel agents** | `browser_partition` - from 1.33, gives a parallel agent its own tab group and active tab; every tool then takes `partition` |
 
@@ -190,12 +201,12 @@ Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev
 
 | | Browser MCP | Playwright MCP |
 |---|---|---|
-| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension |
-| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension |
-| 2FA / CAPTCHA-gated sites | Works, and `browser_ask_user` can ask you for the code mid-run | Reachable in extension mode, but nothing can ask you for a code |
-| Human-in-the-loop | `browser_ask_user` pauses, asks you for a code, and continues in the same tab | 72 tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) |
+| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension or `--cdp-endpoint`. |
+| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension or `--cdp-endpoint` |
+| 2FA code or CAPTCHA | `browser_fill_secret` has you type the code in the extension's popup mid-run; a CAPTCHA the agent cannot clear, `browser_ask_user` asks you to solve | Reachable in extension mode or over `--cdp-endpoint`, but nothing can ask you for a code |
+| Human-in-the-loop | `browser_ask_user` pauses, asks you, and continues in the same tab; `browser_fill_secret` takes a code or password you type in the extension's popup | 72 tools (counted 22 December 2026), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026) |
 | Several agents at once | 20 concurrent, color-coded tab groups | Also supported via their extension: one tab group per connected client |
-| Provider integrations | 9 built-in (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn) | None |
+| Provider shortcuts | 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn); any other through browser_navigate and reading the page | None |
 | Install | `npx @agent360/browser-mcp install` | `npx @playwright/mcp` |
 
 
@@ -218,13 +229,13 @@ Each conversation gets its own MCP server, which takes its own port (9876-9895) 
 Run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`. That is Claude Code's built-in command for registering an MCP server, so no manual JSON is required. Restart Claude Code afterward so it picks up the new server.
 
 **What is Browser MCP?**
-An MCP (Model Context Protocol) server that gives Claude Code - or any MCP client that can run local stdio servers, including Cursor and VS Code agent mode - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 47 tools, MIT-licensed, runs on your own machine.
+An MCP (Model Context Protocol) server that gives Claude Code - or any MCP client that can run local stdio servers, including Cursor and VS Code agent mode - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 51 tools, MIT-licensed, runs on your own machine.
 
 **Is it free?**
 Yes. MIT license, no account, no paid tier.
 
 **Does it only work with Claude Code, or also Cursor / VS Code?**
-Any MCP client that can run local stdio servers. `npx @agent360/browser-mcp install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them. For another client, add the server in its own MCP settings. Clients that read the common `mcpServers` format take this block; others use their own format (VS Code, for one, uses the root key `servers`; see the [VS Code guide](/docs/install-vscode/)), so follow the client's own MCP guide:
+Any MCP client that can run local stdio servers. `npx @agent360/browser-mcp install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop. For another client, add the server in its own MCP settings. Clients that read the common `mcpServers` format take this block; others use their own format (VS Code, for one, uses the root key `servers`; see the [VS Code guide](/docs/install-vscode/)), so follow the client's own MCP guide:
 ```json
 {"mcpServers": {"browser-mcp": {"command": "npx", "args": ["@agent360/browser-mcp@latest"]}}}
 ```
@@ -236,7 +247,7 @@ Chrome blocks extensions from self-installing from npm or any script - that's a 
 Not to us. The MCP server runs locally over stdio, talks to the extension over a local WebSocket, and the extension talks to Chrome through Chrome's own APIs. What your agent reads goes to your AI client and on to its model provider, like anything else you show it - there is no Agent360 server.
 
 **How do I update it?**
-The MCP server updates itself - every Claude Code session runs `npx @agent360/browser-mcp@latest` (note the `@latest` in your config), so there's nothing to do. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
+The MCP server updates itself - every Claude Code session runs `npx @agent360/browser-mcp@latest` (note the `@latest` in your config), so there's nothing to do. Installed it [as a Claude Code plugin](#as-a-claude-code-plugin)? The plugin runs `@latest` too. For a Chrome Web Store install, Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. For an unpacked install in `~/.browser-mcp/extension/`, starting a newer npm package copies newer extension files and requests a reload on a usable connection. For a manual zip or another folder, put the new files in the folder Chrome actually loads, then click **↻ reload** on `chrome://extensions`. [Update conditions and manual steps](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated).
 
 **Chrome extension says "not connected" - what do I check?**
 First: did you register the MCP server, not just install the extension? If you got the extension from the Chrome Web Store and never added the server to your MCP config, that is the whole problem - the extension has nothing to connect to. Run `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` and restart Claude Code. If the server *is* configured, confirm the extension is loaded under `chrome://extensions`, click the extension icon → "Reconnect," and give it 2-3 seconds - it scans ports 9876-9895 for the running server. Still stuck: [troubleshooting](/docs/troubleshooting).

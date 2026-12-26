@@ -241,13 +241,14 @@ const TILSTANDE_UPARRET_KLAR = new Set(['tilbudt', 'pub', 'bevis-sendt']);
  * udvidelse eller en, der ikke har hilst endnu - erGammel skelner dem). Tilstande:
  *   ny -> auth-sendt (serveren kender K) -> bevist
  *   ny / auth-sendt (no_key) -> tilbudt -> pub (udvidelsens nogle er kommet) -> bevis-sendt (koden er brugt til et bevis) -> bevist
+ *   ny / auth-sendt (no_key) -> uden-tilbud (7.3: `nyParring: false`, en Remote-session: hverken kode eller lokal vej)
  *
  * Den lokale vej (1.35.1) er de samme tilstande med udvidelsens hemmelighed paa kodens plads. `erTilladt(extensionId)` afgoer, om den
  * tilbydes (S1: kun vores egne udvidelser), og `lokalLaeser` finder hemmeligheden (lokal-hemmelighed.js). Uden en laeser er den slaaet fra.
  */
 export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Date.now, kodeLevetid = KODE_LEVETID_MS,
   lokalLaeser = null, erTilladt = async () => false, lokalIgen = LOKAL_IGEN_MS,
-  authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS, maksTilbud = MAKS_PARRINGSTILBUD } = {}) {
+  authFrist = AUTH_FRIST_MS, parringFrist = PARRING_FRIST_MS, maksTilbud = MAKS_PARRINGSTILBUD, nyParring = true } = {}) {
   const udsteder = lavKodeudsteder({ nu, levetid: kodeLevetid });
   const ventende = new Set();   // forbindelser, der er i gang med et haandtryk eller venter paa en kode (alle baner i denne proces)
   let tilbudTaeller = 0;        // raekkefoelgen, tilbuddene blev givet i: det aeldste lukkes foerst, naar loftet er naaet (R1)
@@ -272,6 +273,9 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   function send(conn, o) { try { conn.ws.send(JSON.stringify(o)); } catch {} }
   function luk(conn, grund, kode = 1008) {
     log(`Pairing connection closed: ${grund}`);
+    // #159 (fund 4): grunden og lukkekoden bliver paa forbindelsen. Naar en afvist udvidelse forbinder igen og igen, er den ikke aaben, naar
+    // et kald leder efter den; index.js laeser dem, naar soklen er lukket, og kan sige, at en udvidelse VAR der og blev afvist.
+    conn.afvist = { grund, kode };
     ryd(conn);
     try { conn.ws.close(kode, grund.slice(0, 100)); } catch {}
   }
@@ -323,11 +327,18 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
   // Tilbyder en parring: friske nonce og nogle, serverens offentlige noegle med. Bruges af en ukendt instans og efter no_key.
   async function tilbyd(conn) {
     const p = conn.parring;
+    // 7.3: en server, der ikke maa lave nye parringer (Remote), tilbyder ingen: ingen noeglepar, ingen kode, intet pair_offer. Intet af
+    // det, der allerede er gemt, roeres. Forbindelsen venter uden tilbud, indtil et menneske har parret fra en lokal server.
+    if (!nyParring) {
+      p.tilstand = 'uden-tilbud';
+      saetFrist(conn, parringFrist, 'this server cannot pair: pair this Chrome profile from a local Browser MCP session');
+      return;
+    }
     if (!skafPlads(conn)) return luk(conn, 'too many connections are waiting to pair', 1013);
     p.tilbyder = true; p.tilbudSeq = ++tilbudTaeller;
     p.nonceS = P.lavNonce();
     try { p.noeglepar = await P.lavNoeglepar(); } finally { p.tilbyder = false; }
-    p.kHs = null; p.pubE = null; p.forslag = null;
+    p.kHs = null; p.kKey = null; p.pubE = null; p.forslag = null;
     p.tilstand = 'tilbudt';
     saetKodeFrist(conn);
     p.lokalStart ??= nu();
@@ -347,12 +358,15 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     sidsteLagerFejl = null;
     Object.assign(p, { serverId: sid.id, port, instans, nonceE });
     ventende.add(conn);
-    p.lokal = msg.local === 1 && Boolean(lokalLaeser) && await erTilladt(conn.extensionId).catch(() => false);
+    // 7.3: en server, der ikke maa parre (Remote), gaar heller ikke den lokale vej: `erTilladt` og `lokalLaeser` kaldes aldrig.
+    p.lokal = nyParring && msg.local === 1 && Boolean(lokalLaeser) && await erTilladt(conn.extensionId).catch(() => false);
     const n = lager.noegle(instans);
+    p.kendtNoegle = n.K ? P.tilB64u(n.K) : null;   // the key at hello: a different one later is news (genaabnParrede)
     if (n.K) {
       p.via = n.via;
       p.nonceS = P.lavNonce();
-      p.kHs = await P.afledHaandtryksnoegle(await P.importerK(n.K));
+      p.kKey = await P.importerK(n.K);   // 1.37 (row 9.5): kept until the extension has proven the key; the session key is derived from it then
+      p.kHs = await P.afledHaandtryksnoegle(p.kKey);
       const macS = await P.serverBevis(p.kHs, haandtrykFelter(p));
       p.tilstand = 'auth-sendt';
       saetFrist(conn, authFrist, 'no answer to the challenge');
@@ -368,6 +382,10 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     const macE = P.fraB64u(msg.mac_e, 32);
     if (!macE) return luk(conn, 'the proof is not valid');
     if (!(await P.tjekUdvidelsesBevis(p.kHs, macE, haandtrykFelter(p)))) return luk(conn, 'the extension did not prove the key');
+    // 1.37 (row 9.5): the session key of this connection, derived ONCE (its record of opened values lives as long as the key object does).
+    // Only a connection that has proven the key has one: sessionsnoegle() answers null for every other.
+    p.sess = await P.afledSessionsnoegle(p.kKey);
+    p.kKey = null;
     p.tilstand = 'bevist';
     ryd(conn);
     genforsoeg.delete(p.instans);
@@ -484,6 +502,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
       return false;
     }
     const macOk = await P.parMac(f.hs, P.ROLLE_PAR_KVITTERING, f.udskrift, f.macS, macE);
+    p.sess = await P.afledSessionsnoegle(await P.importerK(f.K));   // 1.37 (row 9.5): as in tjekAuth
     p.tilstand = 'bevist';
     p.via = via;
     p.forslag = null;
@@ -551,6 +570,9 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
     kodeudsteder: udsteder,
     erBevist, erGammel, erUparretKlar, harMeldtSig, erKodeparret, lokaltIGang,
 
+    /** 1.37 (row 9.5): the session key of a connection that has proven the key, else null. A value is only ever opened with this key. */
+    sessionsnoegle(conn) { return conn && conn.parring && conn.parring.tilstand === 'bevist' ? conn.parring.sess || null : null; },
+
     /** Den gamle besked-vej (videre) eller haandtrykket: alt paa en forbindelse koeres efter hinanden. */
     modtag(conn, msg, port, videre) {
       if (!conn.parring) {
@@ -592,6 +614,24 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
 
     uparredeKlare(aabne) { return aabne.filter(erUparretKlar); },
 
+    /** 7.3: uparrede forbindelser, som denne server ikke maa parre (nyParring: false). */
+    udenTilbud(aabne) { return aabne.filter((c) => tilstand(c) === 'uden-tilbud'); },
+
+    /**
+     * 7.3: en forbindelse uden tilbud, hvis installation en lokal server har parret imens, lukkes med 1013: udvidelsen forbinder igen og
+     * beviser noeglen. Kun en ANDEN noegle end ved hilsenen taeller (efter no_key ville kaldene ellers lukke og forbinde i ring). Ikke
+     * `luk`: forbindelsen er ikke afvist. Intet parres, ingen kode, og kun vores eget noeglelager laeses.
+     */
+    genaabnParrede(aabne) {
+      for (const c of aabne) {
+        if (tilstand(c) !== 'uden-tilbud') continue;
+        const { K } = lager.noegle(c.parring.instans);
+        if (!K || P.tilB64u(K) === c.parring.kendtNoegle) continue;
+        ryd(c);
+        try { c.ws.close(1013, 'this installation has been paired: connect again'); } catch {}
+      }
+    },
+
     /** S7: om saa mange sekunder forbinder udvidelsen igen og proever selv. 0, naar ingen kort frist loeber (fx efter «Remove»). */
     proeverSelvOm(aabne) {
       const rest = aabne.filter(erUparretKlar).map((c) => (c.parring.lokalFristTil || 0) - nu()).filter((ms) => ms > 0);
@@ -600,6 +640,7 @@ export function lavParring({ log = () => {}, lager = lavLager({ log }), nu = Dat
 
     /** Koden til agentens svar (10 minutter, samme kode, indtil den er brugt). */
     kodeTilKald() {
+      if (!nyParring) return null;
       const { kode, udloebMs } = udsteder.udsted();
       return { kode, tekst: P.formaterKode(kode), sekunder: Math.max(1, Math.ceil((udloebMs - nu()) / 1000)) };
     },

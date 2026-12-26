@@ -97,7 +97,8 @@ class Chrome {
   constructor(profil, udvidelse) { this.profil = profil; this.udvidelse = udvidelse; this.hemmeligheder = []; }
 
   async start() {
-    mkdirSync(this.profil, { recursive: true });
+    // 0700 som Chrome selv laver den: med umask 0002 bliver mappen ellers gruppeskrivbar, og serveren afviser den med vilje («unsafe»).
+    mkdirSync(this.profil, { recursive: true, mode: 0o700 });
     this.barn = spawn(findChrome(), [`--user-data-dir=${this.profil}`, '--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });

@@ -1,7 +1,7 @@
 {
   "name": "@agent360/browser-mcp",
-  "version": "1.35.1",
-  "description": "Browser MCP - the browser tool that can stop and ask you. A 2FA code, a CAPTCHA, a choice only you can make: it asks on your own screen, then carries on in the Chrome you're signed into. 47 tools, MCP clients that run local servers, MIT.",
+  "version": "1.37.0",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
   "mcpName": "io.github.agent360dev/browser-mcp",
   "type": "module",
   "main": "index.js",
@@ -13,9 +13,13 @@
     "tools.js",
     "batch.js",
     "vagt.js",
+    "chrome-start.js",
     "parring.js",
     "lokal-hemmelighed.js",
     "optagelse.js",
+    "download.js",
+    "noeglering.js",
+    "fane-loft.js",
     "bin/",
     "extension/",
     "README.md"
@@ -44,7 +48,6 @@
     "claude-code",
     "ai-agent",
     "captcha",
-    "captcha-solver",
     "human-in-the-loop",
     "web-automation",
     "playwright-alternative",
@@ -75,7 +78,7 @@
     "fast-uri": "^3.1.9",
     "hono": "^4.13.7",
     "ip-address": "^10.3.1",
-    "@hono/node-server": "^1.19.15",
+    "@hono/node-server": "^2.1.3",
     "body-parser": "^2.2.3",
     "qs": "^6.16.0"
   }

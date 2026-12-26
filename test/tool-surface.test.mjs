@@ -100,7 +100,11 @@ test('ingen forladt dispatch-case i background.js', () => {
   const cases = new Set([...bgSrc.matchAll(/case '([a-z_]+)'/g)].map(m => m[1]));
   const metoder = new Set([...indexSrc.matchAll(/^\s{6}browser_[a-z_]+: '([a-z_]+)',$/gm)].map(m => m[1]));
   // reload_extension styres af serveren direkte (auto-opdatering), ikke af et vaerktoej.
-  const undtaget = new Set(['reload_extension']);
+  // tab_metrics kaldes af serverens fanevagt (mcp-server/fane-loft.js), ikke af et vaerktoej (8.1).
+  const undtaget = new Set(['reload_extension', 'tab_metrics']);
+  // En undtagelse skal stadig kaldes af serveren, ellers er den selv doed kode.
+  assert.match(laes('mcp-server/index.js'), /sendToExtension\('reload_extension'/, 'reload_extension sendes ikke laengere af serveren');
+  assert.match(laes('mcp-server/fane-loft.js'), /send\(lane, 'tab_metrics'/, 'tab_metrics sendes ikke laengere af fanevagten');
   for (const c of cases) {
     if (metoder.has(c) || undtaget.has(c)) continue;
     assert.fail(`case '${c}' i background.js svarer ikke til noget vaerktoej - doed kode eller glemt definition`);

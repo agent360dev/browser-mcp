@@ -38,21 +38,24 @@ function udtraek(navn) {
 // 1.35 (#188, del 2a): gaten i liveConnections er parringens. Den udtrukne kilde faar den AEGTE parring, men med en midlertidig
 // noeglemappe (en proeve maa ikke laese Gustavs egen), og den konstant, medForbindelsesNote bruger til de gamle udvidelser.
 import { parringTilProeve } from './hjaelp/parring-sele.mjs';
+// 1.36.1 (8.3): advarslen er en funktion af TOOLS (de vaerktoejer, en aeldre udvidelse ikke kender); den udtrukne kilde faar den AEGTE liste.
+import { TOOLS } from '../mcp-server/tools.js';
 const GAMMEL_ADVARSEL = /const GAMMEL_UDVIDELSE_ADVARSEL = ('[^\n]*');/.exec(kilde)?.[1];
 if (!GAMMEL_ADVARSEL) throw new Error('GAMMEL_UDVIDELSE_ADVARSEL findes ikke i index.js');
 
 function byg() {
   const parring = parringTilProeve();
-  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'valgbare', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'medForbindelsesNote', 'profilKandidater']
+  const src = ['lavBane', 'cmpVersion', 'aabneForbindelser', 'liveConnections', 'valgbare', 'activeConnection', 'distinctExtensions', 'forbindelsesAdvarsel', 'kraeverNyUdvidelse', 'svarLykkedes', 'gammelUdvidelseAdvarsel', 'medForbindelsesNote', 'profilKandidater']
     .map(udtraek).join('\n\n');
   // 1.31 (S1a): laasen og forbindelserne bor paa BANEN. Standardbanen bygges her med kildens
   // EGEN lavBane, saa den udtrukne kildekode muterer PRAECIS de felter produktionen har - ikke en kopi.
-  const fabrik = new Function('parring', `
+  const fabrik = new Function('parring', 'TOOLS', `
     // PARRINGSNOEGLE er ogsaa en modul-konstant i index.js, og liveConnections laeser den.
     // Den skal erklaeres her, ellers koerer den udtrukne kilde i en scope der ikke findes
     // i produktionen. null = ingen noegle, som er standarden.
     const PARRINGSNOEGLE = null;
     const GAMMEL_UDVIDELSE_ADVARSEL = ${GAMMEL_ADVARSEL};
+    let kraeverNyUdvidelseListe = null;   // modul-variablen, kraeverNyUdvidelse() husker listen i
     ${src}
     const standardBane = lavBane('default');
     return {
@@ -66,7 +69,7 @@ function byg() {
       },
       nyForbindelse: () => { if (!standardBane.laas) standardBane.laastForbindelse = null; },
     };`);
-  return fabrik(parring);
+  return fabrik(parring, TOOLS);
 }
 
 const AABEN = 1, LUKKET = 3;
@@ -319,7 +322,8 @@ test('laasen findes i kilden og er ikke bare en kommentar', () => {
     'laasen tjekkes ikke foerst i activeConnection');
   assert.match(blok, /bane\.laastForbindelse = best;/, 'valget gemmes ikke');
   // 1.31 (S3, R115): mellem bindingen af kaldet og afsendelsen saettes laasen til installationen (flaget er vaek).
-  assert.match(kilde, /pending\.set\(id, \{ id, bane, conn, timer, resolve, reject \}\);[\s\S]{0,700}?if \(!bane\.laas\) \{[\s\S]{0,900}?conn\.ws\.send/,
+  // 1.37 (9.5): kaldets post faar flere felter (forsegl), saa de faste felter holdes, og resten maa komme efter dem.
+  assert.match(kilde, /pending\.set\(id, \{ id, bane, conn, timer, resolve, reject(?:, [^{}]*)? \}\);[\s\S]{0,700}?if \(!bane\.laas\) \{[\s\S]{0,900}?conn\.ws\.send/,
     'laasen saettes ikke naar en kommando faktisk sendes');
 });
 
@@ -619,6 +623,16 @@ test('butiks-spaerren forklares som en overdragelse, ikke som et afslag', () => 
   // fordi raadet kun naevnte laesning og tryk. Filvaelgeren paa butikkens sider hoerer ogsaa til skrivebords-vaerktoejet.
   assert.match(svar, /browser_upload_file and browser_drop_file cannot attach a file here either/, 'upload paa butikkens sider er ikke naevnt');
   assert.match(svar, /exact path of the file/, 'siger ikke at personen skal have den praecise sti, naar vaerktoejet afviser');
+  // 7/12 kl. 10.4x (Gustav: «gør så browsermcp / computermcp har evnerne … så ikke den går i stå igen»): fire uploads gik i staa
+  // paa ting, raadet ikke naevnte. Filvinduet er sin egen proces paa macOS; Chromes eget kald laegger vinduet forrest; en bred
+  // soegning paa tvaers af Chrome-vinduer loeb ud; og en upload, der bliver i «Behandler …», hjaelper det ikke at gentage.
+  assert.match(svar, /com\.apple\.appkit\.xpc\.openAndSavePanelService: send its keys to that process/,
+    'siger ikke, at filvinduets taster skal til panel-processen (taster til Chrome ramte Chrome selv, 7/12)');
+  assert.match(svar, /browser_switch_tab with bring_to_front true \(with the person's consent, as always\)/,
+    'naevner ikke den vej, der lagde netop fanens vindue forrest (menuvejen spurgte personen to gange, 7/12)');
+  assert.match(svar, /Search narrowly in the desktop tool/, 'advarer ikke mod en bred soegning, der loeber ud foer vinduet');
+  assert.match(svar, /two minutes after it was chosen, stop\. Uploading the same file again did not help/,
+    'siger ikke, at en upload, der bliver haengende, ikke skal gentages i en loekke');
   assert.match(svar, /Do not build a second Chrome profile/,
     'advarer ikke mod netop den omvej vi selv byggede i uger');
 });

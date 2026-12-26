@@ -109,14 +109,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$gren"
           git add docs/index.html docs/sitemap.xml
-          git commit -m "tal: stjerner, npm og Chrome Web Store $(date -u +%Y-%m-%d)"
+          git commit -m "stats: stars, npm and Chrome Web Store $(date -u +%Y-%m-%d)"
           python3 scripts/generate-docs.py > /dev/null
           if [ -n "$(git status --porcelain -- docs/)" ]; then echo "regen-diff efter commit:"; git status --porcelain -- docs/; exit 1; fi
           sha=$(git rev-parse HEAD)
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$gren"
           gh pr create --repo "$REPO" --base main --head "$gren" \
-            --title "tal: stjerner, npm og Chrome Web Store $(date -u +%Y-%m-%d)" \
-            --body "Automatisk fra tal.yml (run ${{ github.run_id }}). Kun docs/index.html og docs/sitemap.xml. Flettes af jobbet, naar de 6 paakraevede tjek er groenne."
+            --title "stats: stars, npm and Chrome Web Store $(date -u +%Y-%m-%d)" \
+            --body "Automated by tal.yml (run ${{ github.run_id }}). Only docs/index.html and docs/sitemap.xml. The job merges it when the 6 required checks are green."
           for wf in tests.yml docs-gate.yml spaerre.yml; do gh workflow run "$wf" --repo "$REPO" --ref "$gren"; done
           # GitHub opretter 3 pull_request-koersler paa PR'ens commit, og de staar paa action_required. Jobbet godkender
           # KUN sine egne: samme commit ($sha), event pull_request, action_required, jobbets egen gren ($gren) og
@@ -199,7 +199,7 @@ jobs:
 
   besked:
     needs: tal
-    if: ${{ failure() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -401,12 +401,14 @@ async function sendFoersteHilsen(ws, st) {
 // 1.35 (browser_batch, §6.3): batch_safe betyder, at denne udvidelse har pausen («Stop all agents») og dialogvagten, som en batch hviler
 // paa. Serveren afviser browser_batch uden flaget - evnen afgoer, ikke versionsnummeret (som dialog_leave_page).
 // #133: recording betyder, at denne udvidelse kan optage (browser_recording, koderen nedenfor). Uden flaget afviser serveren start.
+// #90 (1.36): dialog_action_required betyder, at denne udvidelse ikke svarer en confirm eller prompt uden action. Uden flaget sender
+// serveren intet handle_dialog uden action (en aeldre udvidelse ville acceptere confirm'en).
 function byggFuldHilsen() {
   const kode = kodeAftrykCache;
   let id = null;
   try { id = chrome.runtime.id; } catch (e) { console.warn('[Offscreen] could not build the handshake:', e?.message || e); }
   return { type: 'hello', extensionId: id, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-    dialog_leave_page: true, batch_safe: true, recording: true };
+    dialog_leave_page: true, batch_safe: true, recording: true, dialog_action_required: true };
 }
 function sendFuldHilsen(ws) {
   const hilsen = byggFuldHilsen();
@@ -471,18 +473,22 @@ async function haandterAuth(P, ws, st, msg) {
     sendJson(ws, { type: 'no_key' });
     return;
   }
-  let hs = await P.afledHaandtryksnoegle(rec.k);
+  let k = rec.k;
+  let hs = await P.afledHaandtryksnoegle(k);
   const felter = felterForHaandtryk(st, serverId, nonceS);
   // Beviset tjekkes med den port, DENNE forbindelse blev aabnet til (st.port). En mellemmand, der videresender et haandtryk fra en anden
   // port, har et bevis, der staar paa den anden port.
   if (!(await P.tjekServerBevis(hs, macS, felter))) {
     // 1.35.1: en lokal erstatning, hvis kvittering aldrig naaede frem (gemNyNoegle). Holder beviset under den nye noegle, er det den, der gaelder.
     if (!rec.ny) return afvisServer(ws, st);
-    hs = await P.afledHaandtryksnoegle(rec.ny);
+    k = rec.ny;
+    hs = await P.afledHaandtryksnoegle(k);
     if (!(await P.tjekServerBevis(hs, macS, felter))) return afvisServer(ws, st);
     try { await gemNoegle(serverId, rec.ny, { lokal: true, via: viaFor(rec) }); } catch (e) { return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`); }
   }
   st.nonceS = nonceS;
+  // 1.37 (row 9.5): the session key of this connection, derived ONCE, from the same K as the proof (a value is sealed with it, see udfoerKommando).
+  st.sess = await P.afledSessionsnoegle(k);
   st.tilstand = 'auth-sendt';
   sendJson(ws, { type: 'auth_e', mac_e: P.tilB64u(await P.udvidelsesBevis(hs, felter)) });
 }
@@ -676,6 +682,7 @@ async function haandterBevis(P, ws, st, msg) {
     return;
   }
   const macE = await P.parMac(hs, P.ROLLE_PAR_UDVIDELSE, udskrift, macS);
+  const sess = await P.afledSessionsnoegle(kNoegle);   // 1.37 (row 9.5): the session key, as in haandterAuth; before the checks below, so nothing is awaited after them
   if (lokal) {
     if (st.harNoegle) {
       // Foerst nu, efter serverens bevis, maa noget om erstatningen gemmes - og kun, hvis ingen anden forbindelse er bevist imens.
@@ -684,7 +691,7 @@ async function haandterBevis(P, ws, st, msg) {
     }
     if (st.lokal !== lokal || st.tilstand !== 'lokal-sendt' || ws.readyState !== WebSocket.OPEN) return;
   }
-  st.forslag = { kNoegle, hs, udskrift, macS, macE, lokal: Boolean(lokal), via: lokal ? st.via : 'code' };
+  st.forslag = { kNoegle, hs, udskrift, macS, macE, sess, lokal: Boolean(lokal), via: lokal ? st.via : 'code' };
   st.tilstand = lokal ? 'lokal-bekraeftet' : 'bekraeftet';
   // S6: erstatter den lokale noegle en, brugeren har indsat en kode til, faar serveren det at vide; den har selv mistet sin noegle og ved det ikke.
   sendJson(ws, { type: 'pair_confirm', mac_e: P.tilB64u(macE), ...(lokal && st.harNoegle && st.via === 'code' ? { via: 'code' } : {}) });
@@ -716,6 +723,7 @@ async function gemParringen(P, ws, st, msg) {
     return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`);
   }
   sidsteParring = { port: st.port, tid: Date.now() };
+  st.sess = f.sess;
   // Lukkede forbindelsen, mens noeglen blev gemt, er den ikke bevist; scanneren aabner en ny, som noeglen beviser.
   if (ws.readyState === WebSocket.OPEN) bevisFaerdig(ws, st);
   // 4.4: en ny noegle er gemt, saa alle ANDRE forbindelser med samme server-id lukkes og aabnes igen; de har ventet paa en kode, som nu er
@@ -787,7 +795,7 @@ async function behandl(ws, st, msg) {
 }
 
 async function udfoerKommando(ws, st, cmd) {
-  const { id, method, params, pid, keepTabs } = cmd;
+  const { id, method, params, pid, keepTabs, klient } = cmd;
   try {
     // Include port so background.js knows which session owns this command
     // 30/11 (1.34): gennem sendTilBaggrund - et nyt forsoeg, naar Chromes baggrundsdel ikke lytter, og ellers en forklaring til agenten.
@@ -796,19 +804,40 @@ async function udfoerKommando(ws, st, cmd) {
       port: st.port,
       pid,
       keepTabs,   // #95: serverens BROWSER_MCP_KEEP_TABS - sand/falsk; en aeldre server sender ingenting, og det er falsk
+      klient,     // 1.36: programmets ord (Claude/Codex/...) fra serverens MCP-haandtryk; en server foer 1.36 sender intet, og saa hedder gruppen «Claude N» som foer
       gen: st.gen,
       method,
       params: params || {},
     });
 
     if (result && result.__error) {
-      sendJson(ws, { id, error: result.__error });
+      // 1.37 (row 2.4): a wall that came as an error also names the tab it was on, so the server can say where the desktop tool takes over.
+      sendJson(ws, result.tab_id !== undefined ? { id, error: result.__error, tab_id: result.tab_id, url: result.url } : { id, error: result.__error });
     } else {
-      sendJson(ws, { id, result });
+      sendJson(ws, { id, result: await forsegl(st, id, method, result) });
     }
   } catch (err) {
     sendJson(ws, { id, error: err.message || String(err) });
   }
+}
+
+// 1.37 (row 9.5, «Gem i nøglering»): the one answer that carries a value, browser_secret_to_keychain after the person's tap. The background hands the value
+// to this page in `__forsegl`; it leaves only sealed (AES-GCM, the session key of THIS connection, the role of the extension, bound to the command's id),
+// and only on a connection that has proven the key. No key, no value: the answer is secret-needs-pairing and nothing goes. A value never travels
+// in the clear on the socket, and `__forsegl` itself is never sent on.
+async function forsegl(st, id, method, result) {
+  if (!result || typeof result !== 'object' || !('__forsegl' in result)) return result;
+  const { __forsegl, ...rest } = result;
+  const vaerdi = __forsegl && typeof __forsegl.vaerdi === 'string' ? __forsegl.vaerdi : null;
+  result.__forsegl = null;
+  const nej = (error) => ({ ok: false, error, sent: false, note: error === 'secret-needs-pairing'
+    ? 'The connection is not paired with this server by a proven key, so the value is not sent. Nothing was saved.' : 'The value could not be sealed. Nothing was saved.' });
+  if (method !== 'secret_to_keychain' || !vaerdi) return nej('secret-failed');
+  if (st.tilstand !== 'bevist' || !st.sess) return nej('secret-needs-pairing');
+  try {
+    const P = await protokol();
+    return { ...rest, sealed: await P.krypterVaerdi(st.sess, P.ROLLE_VAERDI_UDVIDELSE, 'keychain:' + id, vaerdi) };
+  } catch { return nej('secret-failed'); }
 }
 
 function tryConnect(port) {
@@ -888,7 +917,7 @@ function tryConnect(port) {
       const varBevist = erBevist(ws);
       connections.delete(port);
       st.tilstand = st.tilstand === 'afvist' ? 'afvist' : 'lukket';
-      st.noeglepar = null; st.forslag = null;
+      st.noeglepar = null; st.forslag = null; st.sess = null;
       console.log(`[Offscreen] Disconnected from port ${port} (${connections.size} remaining)`);
       updateStatus();
       // Notify background to release tabs for this session - kun hvis forbindelsen var bevist: en uproeved forbindelse har aldrig
@@ -1030,6 +1059,7 @@ async function parringsFjern(prefix) {
   if (m.length !== 1) return { ok: false, fejl: m.length ? 'ambiguous' : 'not-found' };
   const serverId = m[0].serverId;
   await fjernNoegle(serverId);
+  sidsteParring = null;   // «Paired. … is connected.» maa ikke blive staaende, efter at serveren er fjernet
   // «Remove» betyder, at denne installation ikke laengere stoler paa serveren: alle forbindelser med dens id lukkes (ogsaa de beviste), og
   // naeste haandtryk moedes af serveren med et no_key og en ny parring.
   for (const w of [...connections.values()]) {
@@ -1465,6 +1495,39 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   return true;
 });
 // ── #133 optagelse: koderen (slut) ────────────────────────────────────────────────────────────────────────────────────────────────
+
+// ── 2.5c download: stykkerne (start) ──────────────────────────────────────────────────────────────────────────────────────────
+// browser_download: the service worker hands over one piece of the file at a time (bmcp_dl_chunk), and this document pushes it to the server on the
+// connection the command came from (`download_data`, the same road as the recording). The answer to the service worker comes when the socket has room
+// again: while more than DL_KOE_MAKS bytes wait in the socket's own queue, the answer is held back, so the service worker never runs ahead of the server.
+const DL_KOE_MAKS = 4 * 1024 * 1024;
+const DL_VENT_MS = 15000;
+const DL_TIK_MS = 10;
+async function dlStykke(m) {
+  const ws = connections.get(m.port);
+  if (!ws || genAf.get(ws) !== m.gen || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) {
+    return { ok: false, error: 'connection-closed' };
+  }
+  if (typeof m.id !== 'string' || !m.id || !Number.isInteger(m.seq) || m.seq < 1) return { ok: false, error: 'invalid-argument' };
+  const o = { type: 'download_data', id: m.id, seq: m.seq };
+  if (typeof m.data === 'string' && m.data) o.data = m.data;
+  if (m.end === 'eof') o.end = 'eof';
+  if (!sendJson(ws, o)) return { ok: false, error: 'connection-closed' };
+  const slut = Date.now() + DL_VENT_MS;
+  while (ws.bufferedAmount > DL_KOE_MAKS) {
+    if (ws.readyState !== WebSocket.OPEN) return { ok: false, error: 'connection-closed' };
+    if (Date.now() >= slut) return { ok: false, error: 'server-not-keeping-up' };
+    await new Promise((ok) => setTimeout(ok, DL_TIK_MS));
+  }
+  return { ok: true };
+}
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (m?.type !== 'bmcp_dl_chunk') return;
+  if (!fraBaggrunden(sender)) return;
+  dlStykke(m).then(sendResponse, () => sendResponse({ ok: false, error: 'connection-closed' }));
+  return true;
+});
+// ── 2.5c download: stykkerne (slut) ───────────────────────────────────────────────────────────────────────────────────────────
 
 // Afgjort, naar baggrunden er tjekket, dog senest efter BAGGRUND_TJEK_MS. Er en genindlaesning bestilt, ventes tiden ud: dokumentet lukkes forinden.
 const baggrundTjekket = new Promise((ok) => {

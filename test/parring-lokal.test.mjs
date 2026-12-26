@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as P from '../extension/parring-protokol.js';
+import * as SP from '../mcp-server/extension/parring-protokol.js';
 import { lavLager, lavParring } from '../mcp-server/parring.js';
 import { LOKAL_LAGERNOEGLE, idForMappe, lavLokalLaeser } from '../mcp-server/lokal-hemmelighed.js';
 import { startServer, nytHjem } from './hjaelp/aegte-server.mjs';
@@ -263,6 +264,64 @@ describe('parring uden et menneske: haandtrykket', () => {
     assert.equal(n.sendt.find((x) => x.type === 'pair_pub').local, undefined);
     n.indsaetKode(s.parring.kodeTilKald().tekst);
     await erParret(n);
+  });
+
+  // 7.3 (1.37): Remote bruger lavParring med nyParring: false. MUTANT: `nyParring &&` fjernet i start() (parring.js), saa spoerges der om id'et.
+  test('7.3: en server, der ikke maa parre (Remote), gaar heller ikke den lokale vej: intet tilbud, lageret laeses ikke, ingen noegle gemmes', async () => {
+    let spurgt = 0;
+    const m = new Hukommelse(), r = rig({ laeser: m.laeser, nyParring: false, erTilladt: async () => { spurgt++; return true; } });
+    const u = ny({ lager: m }), conn = r.kobl(u);
+    u.hilsen();
+    await venteTil(() => conn.parring?.tilstand === 'uden-tilbud');
+    assert.equal(conn.parring.tilstand, 'uden-tilbud');
+    // Udvidelsen sender alligevel hele den lokale vej og kodens, og der ligger en post i lageret.
+    m.gem({ nonce: 'x', hemmelighed: P.tilB64u(P.tilfaeldige(32)) });
+    u.send({ type: 'pair_pub', pub_e: P.tilB64u((await P.lavNoeglepar()).offentlig), local: 1 });
+    u.klar(1);
+    u.send({ type: 'pair_ready' });
+    u.send({ type: 'pair_confirm', mac_e: P.tilB64u(P.tilfaeldige(32)), via: 'code' });
+    await ro([u, conn]);
+    assert.deepEqual(u.mod, [], 'serveren svarede paa et forsoeg paa at parre');
+    assert.equal(r.laest.length, 0, 'udvidelsens lager blev laest');
+    assert.equal(spurgt, 0, 'der blev slaaet op, om id-et maa bruge den lokale vej');
+    assert.equal(conn.parring.tilstand, 'uden-tilbud');
+    assert.equal(r.parring.erBevist(conn), false);
+    assert.equal(r.parring.lokaltIGang(conn), false, 'et kald ville vente paa en parring, der ikke kommer');
+    assert.equal(r.parring.kodeTilKald(), null, 'der blev lavet en kode');
+    assert.deepEqual(r.parring.udenTilbud([conn]), [conn], 'kaldet kan ikke sige, hvorfor der ikke parres');
+    assert.equal(r.lager.noegle(INSTANS_A).ingen, true, 'der blev gemt en noegle');
+
+    // no_key: serveren har en noegle, udvidelsen har den ikke laengere. Heller ikke det maa ende i en ny parring, og noeglen roeres ikke.
+    const K = P.tilfaeldige(32);
+    r.lager.gemParring(INSTANS_B, K, 'code');
+    const v = ny({ instans: INSTANS_B, lager: m }), conn2 = r.kobl(v);
+    v.hilsen();
+    await venteTil(() => conn2.parring?.tilstand === 'uden-tilbud');
+    await ro([v, conn2]);
+    assert.deepEqual(v.mod.map((x) => x.type), ['auth']);
+    assert.equal(conn2.parring.tilstand, 'uden-tilbud');
+    assert.equal(r.laest.length + spurgt, 0);
+    assert.deepEqual([...r.lager.noegle(INSTANS_B).K], [...K]);
+
+    // Kontrol: den samme slags udvidelse parres uden et menneske, naar serveren maa parre.
+    const lokal = rig({ laeser: m.laeser }), w = ny({ instans: INSTANS_C, lager: m });
+    lokal.kobl(w);
+    w.hilsen();
+    await erParret(w);
+    assert.equal(lokal.laest.length, 1);
+  });
+
+  // 1.37 (raekke 9.5) oven paa 1.35.1. MUTANT: `p.sess = ...` fjernet i fuldfoer() (parring.js).
+  test('9.5: efter en parring uden et menneske har serveren den sessionsnoegle, udvidelsen forsegler «Godkend login» med', async () => {
+    const m = new Hukommelse(), r = rig({ laeser: m.laeser });
+    const u = ny({ lager: m }), conn = r.kobl(u);
+    await (u.hilsen(), erParret(u));
+    const sess = r.parring.sessionsnoegle(conn);
+    assert.ok(sess, 'forbindelsen er bevist, men har ingen sessionsnoegle');
+    const kuvert = await P.krypterVaerdi(await P.afledSessionsnoegle(await P.importerK(u.forslag.K)), P.ROLLE_VAERDI_UDVIDELSE, 'keychain:x', 'proeve');
+    // Serverens noegle er afledt i serverens eget eksemplar af modulet og kan kun aabne dér.
+    const klar = await SP.dekrypterVaerdi(sess, SP.ROLLE_VAERDI_UDVIDELSE, 'keychain:x', kuvert);
+    assert.equal(new TextDecoder().decode(klar), 'proeve');
   });
 
   const FORKERTE = {

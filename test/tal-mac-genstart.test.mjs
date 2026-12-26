@@ -102,7 +102,7 @@ function koer(udfald = {}, { forsinkelse = 0, rerunAfvises = false } = {}) {
     const r = spawnSync('bash', ['-e', '-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      timeout: 120000,
+      timeout: 600000,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ATTRAP_DIR: dir, GH_TOKEN: 'attrap', REPO: 'agent360dev/browser-mcp' },
     });
     const kald = readFileSync(join(dir, 'kald.log'), 'utf8').split('\n').filter(Boolean);

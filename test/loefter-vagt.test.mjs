@@ -205,17 +205,36 @@ test('hver citeret fejlbesked paa siderne findes ogsaa i koden', () => {
 });
 
 // 6/10 (3c): vagten ovenfor skaerer parentesen fra, saa «(green)» slap igennem, selv om koden
-// skriver sessionens NAVN der: `does not belong to this session (${session.label})`, og navnet er
-// altid «Claude N» (background.js), uanset klient og farve.
-test('en citeret sessions-fejl naevner sessionen ved dens rigtige navn, Claude N', () => {
+// skriver sessionens NAVN der: `does not belong to this session (${session.label})`. Fra 1.36 hedder navnet «<ord> N» efter
+// programmet, der styrer sessionen (background.js: klientNavn/standardNavn): «Claude N» for en Claude-klient eller en server foer 1.36,
+// «Codex N», «Agent N» osv. for andre.
+// MAALT 8/12 (delta136b): vagten kraevede «Claude N» overalt og var roed paa Copilot-eksemplet
+// (browsermcp-usecase-vscode-samtidige.md), som med rette siger «Agent 2»: VS Code er ikke Claude, Codex, Kimi, Cursor
+// eller Gemini. Nu sendes navnet paa den, der taler i eksemplet («Copilot:», «Claude:»), gennem serverens egen klientEtiket
+// (mcp-server/index.js), saa ordet er det, serveren ville give netop det program. En farve som «(green)» er stadig roed.
+const ETIKET_KILDE = readFileSync(join(rod, 'mcp-server/index.js'), 'utf8').match(/function klientEtiket\(navn\) \{[\s\S]*?\n\}/);
+test('en citeret sessions-fejl naevner sessionen ved det ord, serveren giver programmet der taler («Agent N» for Copilot, «Claude N» for Claude)', () => {
+  assert.ok(ETIKET_KILDE, 'klientEtiket findes ikke laengere i mcp-server/index.js, saa vagten ved ikke, hvilket ord et program faar');
+  const klientEtiket = new Function(`${ETIKET_KILDE[0]}\nreturn klientEtiket;`)();
   const fund = [];
+  let citater = 0;
   for (const fil of readdirSync(join(rod, 'content')).filter((f) => f.endsWith('.md'))) {
+    let taler = null, iBlok = false;
     readFileSync(join(rod, 'content', fil), 'utf8').split('\n').forEach((linje, i) => {
+      // Review N3 (8/12): en taler («Copilot:») gaelder kun i den kodeblok, den staar i - ikke en «Tip:»-linje i broedteksten.
+      if (/^\s*```/.test(linje)) { iBlok = !iBlok; taler = null; return; }
+      const t = iBlok && linje.match(/^([A-Z][A-Za-z ]{1,24}):\s/);
+      if (t) taler = t[1];
       const m = linje.match(/does not belong to this session \(([^)]*)\)/);
-      if (m && !/^Claude \d+$/.test(m[1])) fund.push(`content/${fil}:${i + 1}  (${m[1]})`);
+      if (!m) return;
+      citater++;
+      const forventet = taler && taler !== 'You' ? klientEtiket(taler) : null;
+      const ok = new RegExp(`^${forventet ?? 'Claude'} \\d+$`).test(m[1]);   // uden taler: Claude, som foer 1.36 (review N3)
+      if (!ok) fund.push(`content/${fil}:${i + 1}  (${m[1]}): ${forventet ? `${taler} faar ordet «${forventet}»` : 'ingen taler i kodeblokken, saa «Claude»'}`);
     });
   }
-  assert.deepEqual(fund, [], `sessionen hedder Claude N i koden:\n  ${fund.join('\n  ')}`);
+  assert.ok(citater > 0, 'ingen citeret sessions-fejl i content/: vagten maaler intet (er eksemplet flyttet?)');
+  assert.deepEqual(fund, [], `en citeret session hedder «<ord> N», hvor ordet er det, klientEtiket giver programmet der taler:\n  ${fund.join('\n  ')}`);
 });
 
 // 6/10 (3c): forsiden maa ikke love «about a minute» (forside.test), fordi installationstiden aldrig er

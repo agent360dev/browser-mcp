@@ -6,11 +6,11 @@
 
 ---
 
-**Short answer:** Browser MCP does one thing - it gives an AI agent your real, already-logged-in Chrome. If your job does not need *your* browser, you are probably better served elsewhere: **CI/CD and headless scale → Playwright MCP**, **performance tracing → Chrome DevTools MCP**, **Python agent stacks → Browser Use**. And if the goal is evading bot detection on sites that prohibit automation, no - that is explicitly out of scope for this project.
+**Short answer:** Browser MCP does one thing - it gives an AI agent your real, already-logged-in Chrome. If your job does not need *your* browser, you are probably better served elsewhere: **CI/CD and headless scale → Playwright MCP**, **performance tracing → Chrome DevTools MCP**, **a Python agent library with its maker's cloud browser by default → Browser Use**. And if the goal is evading bot detection on sites that prohibit automation, no - that is explicitly out of scope for this project.
 
 ## Don't use it for CI/CD or scheduled server jobs
 
-There is no headless mode and no server mode, by design: the extension drives a real Chrome on a real desktop. A pipeline has no "your browser". Use [Playwright MCP](https://github.com/microsoft/playwright-mcp) - managed profiles, headless, 6.3M npm downloads/week and weekly releases (checked 2026-07-21). This is not a grudging concession; it is the correct tool for that job.
+There is no headless mode and no server mode, by design: the extension drives a real Chrome on a real desktop. A pipeline has no "your browser". Use [Playwright MCP](https://github.com/microsoft/playwright-mcp) - managed profiles, headless, 13.6M npm downloads in the week of 15-21 December 2026 (checked 22 December 2026). This is not a grudging concession; it is the correct tool for that job.
 
 Here is the shape of the mismatch, in one exchange:
 
@@ -26,7 +26,7 @@ sections below are the rest of that list.
 
 ## Don't use it for parallel scraping fleets
 
-One user, one Chrome. Browser MCP supports multiple tabs and sessions inside that Chrome, but it will never fan out to 50 isolated instances. High-volume scraping wants isolated managed browsers (Playwright MCP, or Browser Use's cloud offering if you are in Python).
+One user, one Chrome. Browser MCP supports multiple tabs and sessions inside that Chrome, but it will never fan out to 50 isolated instances. High-volume scraping wants isolated managed browsers (Playwright MCP, or Browser Use's cloud browsers).
 
 ## Don't use it when a clean profile is the point
 
@@ -34,7 +34,7 @@ Reproducible tests, signed-out UX checks, "what does a first-time visitor see" -
 
 ## Don't use it for performance auditing
 
-Chrome DevTools MCP (58,766 stars, v1.13.0 2026-11-11, measured 2026-11-22) exposes DevTools-grade tracing, network and memory tooling - 63 tools of it, counting the categories that stay off until you pass a flag. Browser MCP's 47 tools are interaction-focused (click, fill, navigate, extract, upload); it has no performance-trace surface. One factual note for the privacy-minded: Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default - both are documented and can be disabled with flags (its README, checked 2026-07-21).
+Chrome DevTools MCP (64,078 stars, v1.17.0 2026-12-17, measured 22 December 2026) exposes DevTools-grade tracing, network and memory tooling - 68 tools of it, counting the categories that stay off until you pass a flag. Browser MCP's 51 tools are interaction-focused (click, fill, navigate, extract, upload); it has no performance-trace surface. One factual note for the privacy-minded: Chrome DevTools MCP sends performance-trace URLs to Google's CrUX API and collects usage statistics by default - both are documented and can be disabled with flags (its README, checked 22 December 2026).
 
 ## Don't use it to evade bot detection
 
@@ -56,4 +56,4 @@ Not meaningfully. It needs a desktop Chrome with the extension installed and a l
 No. CAPTCHA assistance exists for accessibility on sites you are authorized to use; defeating bot detection on sites that prohibit automation is out of scope, permanently.
 
 **What should a Python team use?**
-Browser Use (105,795 stars, checked 2026-07-21) - an agent framework rather than a plain MCP toolset, with an optional cloud browser.
+Browser Use (124,125 stars, checked 22 December 2026) - a Python agent library that uses its maker's cloud browser by default and can also drive a local one; it also has a CLI and an MCP server (their README, read 26 December 2026).

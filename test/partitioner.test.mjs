@@ -15,6 +15,7 @@ import { test as nodeTest } from 'node:test';
 const test = (navn, fn) => nodeTest(navn, { timeout: 60000 }, fn);
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,10 +33,10 @@ const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const ID = 'a'.repeat(32);
 const I1 = '1111111111111111', I2 = '2222222222222222';
 
-async function bro(env = {}, { bredde = 6, genforsoegMs = 300 } = {}) {
+async function bro(env = {}, { bredde = 6, genforsoegMs = 300, klient = null } = {}) {
   const base = await ledigtSpaend(bredde);
   return broModel({ BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + bredde - 1), ...env },
-    { genforsoegMs, foersteValgMs: 0 });
+    { genforsoegMs, foersteValgMs: 0, klient });
 }
 
 /**
@@ -932,13 +933,17 @@ test('browser_about-listen: aabne og lukkede partitioner med id, label, tilstand
 
 // ── vaerktoejslaget mod den aegte server ───────────────────────────────────────
 
+// Proevens eget udvidelses-id, og serveren bundet til det (BROWSER_MCP_EXTENSION_ID). 22/12: fremmede forbindelser med det faelles id
+// 'aaaa...' naaede partitionens port, saa serveren talte 9 forbindelser i stedet for 2.
+const EGET_ID = Array.from(randomBytes(32), (b) => 'abcdefghijklmnop'[b % 16]).join('');
+
 async function aegteServer(env = {}) {
   const base = await ledigtSpaend(6);
   const hjem = mkdtempSync(join(tmpdir(), 'bmcp-s5-'));
   // R121 (Astra): registreret straks ved oprettelsen (1.31's sporProces), saa filens after() draeber serveren, ogsaa naar en
   // proeve afbrydes af sin frist, foer dens egen finally naar at koere.
   const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
+    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: EGET_ID, BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
       ...env, BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 5) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));
@@ -969,7 +974,7 @@ async function aegteServer(env = {}) {
       const p = Number(mm[1]);
       if (forbundet.has(p)) continue;
       forbundet.add(p);
-      falskUdvidelse(p, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
+      falskUdvidelse(p, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
         e.ws.on('close', () => forbundet.delete(p));
         e.ws.on('message', (d) => {
           const msg = JSON.parse(String(d));
@@ -1045,7 +1050,7 @@ test('aegte server: et kald paa en partition faar partitionens egen forbindelses
     const ny1 = json(await s.tekst(s.send('browser_partition', { action: 'new' })));
     assert.equal(ny1.partition, 'p1', JSON.stringify(ny1));
     // En gammel kopi af udvidelsen (uden installation) forbinder ogsaa til partitionens port.
-    const gammel = await falskUdvidelse(ny1.port, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.30.2', name: null } });
+    const gammel = await falskUdvidelse(ny1.port, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.30.2', name: null } });
     try {
       await vent(300);
       const r = await s.tekst(s.send('browser_list_tabs', { partition: 'p1' }));
@@ -1054,4 +1059,24 @@ test('aegte server: et kald paa en partition faar partitionens egen forbindelses
       assert.equal(gammel.kom.length, 0, 'kaldet gik til den gamle kopi i stedet for partitionens installation');
     } finally { gammel.luk(); }
   } finally { s.luk(); }
+});
+
+// 1.36 (fanenavne efter programmet, e7dfa780): broen tager programmets navn fra MCP-haandtrykket (mcpServer.getClientVersion)
+// og sender det som ét ord med HVER kommando, paa standardbanen og paa en partition. Foer haandtrykket kendes, sendes intet ord.
+// Proeven koerer den AEGTE bro; f0e (8/12) viste, at modellen uden mcpServer gjorde 94 proever roede.
+test('1.36: programmets ord fra haandtrykket foelger hver kommando, paa standardbanen og paa en partition - og intet ord foer haandtrykket', async () => {
+  for (const [klient, ord] of [[{ name: 'codex-mcp-client', version: '0.1' }, 'Codex'], [{ name: 'claude-code', version: '2.1' }, 'Claude'],
+    [{ name: 'noget-nyt', version: '1' }, 'Agent'], [null, undefined]]) {
+    const m = await bro({}, { klient });
+    const a = installation(m, 'A');
+    try {
+      assert.equal((await paa(m, undefined)).ok?.fra, 'A');
+      const p = await ny(m);
+      assert.ok(p.ok, JSON.stringify(p));
+      assert.equal((await paa(m, p.ok.partition)).ok?.fra, 'A');
+      const k = a.kommandoer('get_page_content');
+      assert.equal(k.length, 2, JSON.stringify(k));
+      for (const x of k) assert.equal(x.klient, ord, `${klient?.name ?? 'intet haandtryk'}: kommandoen bar ${JSON.stringify(x.klient)}`);
+    } finally { a.luk(); m.luk(); }
+  }
 });

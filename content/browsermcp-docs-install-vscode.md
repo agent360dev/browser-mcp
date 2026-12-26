@@ -4,7 +4,7 @@
 *Suggested meta description: "Copilot gets your real, already-logged-in Chrome rather than a fresh profile, so it can work on pages that need a session."*
 
 
-**Give VS Code's Copilot agent mode control of your real, already-logged-in Chrome in four steps.** 47 browser tools, your actual cookies and sessions, works on 2FA and CAPTCHA-gated sites where headless tools (Playwright, Puppeteer) get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
+**Give VS Code's Copilot agent mode control of your real, already-logged-in Chrome in four steps.** 51 browser tools, your actual cookies and sessions, so it can work on 2FA-gated and login-gated sites where headless tools get blocked. MIT-licensed, free, and runs on your machine - no account, no telemetry, nothing sent to us.
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
@@ -36,7 +36,7 @@ code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent
 
 > Open example.com and take a screenshot.
 
-From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.** → [What else to say](#now-what-things-to-actually-say)
 
@@ -96,7 +96,7 @@ For user-level instead, run **MCP: Open User Configuration** from the Command Pa
 
 - After you save the config (Step 2), start the server: run **MCP: List Servers** from the Command Palette and choose **Start**/**Enable** (VS Code may also show an inline Start action directly above the server entry when you open the config file - check for it, but `MCP: List Servers` always works). A trust prompt appears the first time; approve it.
 - Open Copilot Chat and switch the mode dropdown to **Agent**.
-- The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 47 browser tools are now available in Agent mode.
+- The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 51 browser tools are now available in Agent mode.
 
 ### Verify it's working
 
@@ -153,7 +153,7 @@ Instead of the store in Step 1. Chrome doesn't let extensions install themselves
 npx @agent360/browser-mcp install
 ```
 
-This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, so Step 2 may already be done.) Then load it in Chrome:
+This copies the extension to `~/.browser-mcp/extension/` and prints the path - copy it. (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop, so Step 2 may already be done.) Then load it in Chrome:
 
 1. Open Chrome and go to `chrome://extensions`
 2. Toggle **Developer mode** ON (top right)
@@ -171,22 +171,22 @@ This copies the extension to `~/.browser-mcp/extension/` and prints the path - c
 
 This is the reason people install Browser MCP: Copilot Chat (Agent mode) hits a login wall, needs a verification code, and - because it's driving your actual logged-in Chrome rather than a fresh headless session - it can open your Gmail, read the code, and finish the sign-in itself. There is no email API to set up and no "read my 2FA code" endpoint to call. It works because Browser MCP isn't simulating a browser, it's operating yours: your cookies, your sessions, your already-passed 2FA challenges.
 
-The same real-session advantage is why it works on 2FA- and CAPTCHA-gated sites that block Playwright and Puppeteer - it is not a fresh anonymous session, it is yours. (We do not build detection-evasion; see when-not-to-use.)
+The same real-session advantage is why it can work on 2FA-gated and login-gated sites where headless tools get blocked - it is not a fresh anonymous session, it is yours. A CAPTCHA can still stop it: `browser_solve_captcha` detects it and can try a reCAPTCHA checkbox, and `browser_ask_user` asks you to solve what is left. (We do not build detection-evasion; see when-not-to-use.)
 
-### 47 tools
+### 51 tools
 
 | Category | Tools |
 |---|---|
-| **Navigation & content** | `browser_navigate`, `browser_get_page_content`, `browser_screenshot`, `browser_execute_script`, `browser_extract_list` |
+| **Navigation & content** | `browser_navigate`, `browser_get_page_content`, `browser_snapshot` (from 1.37: the page's elements with a selector for each), `browser_screenshot`, `browser_execute_script`, `browser_extract_list` |
 | **Interaction** | `browser_click`, `browser_double_click`, `browser_right_click`, `browser_click_xy`, `browser_fill`, `browser_press_key`, `browser_scroll`, `browser_wait`, `browser_hover`, `browser_select_option`, `browser_set_combobox`, `browser_set_date`, `browser_dismiss_overlays`, `browser_handle_dialog`, `browser_batch` |
 | **Tabs & frames** | `browser_list_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_get_new_tab`, `browser_set_group_label`, `browser_list_frames`, `browser_select_frame` |
-| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch`, `browser_wait_for_network`, `browser_network`, `browser_pdf`, `browser_recording`, `browser_emulate`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
+| **Data & network** | `browser_get_cookies`, `browser_set_cookies`, `browser_get_local_storage`, `browser_set_local_storage`, `browser_fetch`, `browser_wait_for_network`, `browser_network`, `browser_pdf`, `browser_recording`, `browser_download` (from 1.37: saves a file the page offers into the working directory), `browser_emulate`, `browser_extract_token`, `browser_console_logs`, `browser_upload_file`, `browser_drop_file` |
 | **CAPTCHA assistance** | `browser_solve_captcha` - detects reCAPTCHA v2/v3, hCaptcha, Turnstile and FunCaptcha; the agent can try the reCAPTCHA checkbox, click reCAPTCHA grid cells it chooses, or ask you to solve it with `browser_ask_user`, one step per call. No third-party solving service |
-| **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for a 2FA code, right inside the page |
+| **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for other answers, right inside the page · `browser_fill_secret` - from 1.37, for a password or a 2FA code: you type it in the extension's popup and the extension fills the field, so the agent never sees it · `browser_secret_to_keychain` - from 1.37, macOS: a key that a page shows goes into your keychain after you press Save in the extension's popup, and the agent is told that it was saved, never the value |
 | **Meta & recovery** | `browser_about` - version and links to report a bug or wish · `browser_provide_feedback` - checks the install and drafts an issue · `browser_reattach_debugger` - recovery when actions start timing out |
 | **Parallel agents** | `browser_partition` - from 1.33, gives a parallel agent its own tab group and active tab; every tool then takes `partition` |
 
-`browser_extract_token` opens the API page of 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn) and returns instructions for finding or creating the credentials there; it reads nothing itself. Any other provider answers `Unknown provider`, and the agent can use `browser_navigate` + `browser_get_page_content` on that provider's own dashboard instead.
+`browser_extract_token` opens the API page of 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn) and returns instructions for finding or creating the credentials there; it reads nothing itself: the agent finds the element that shows the key with `browser_snapshot` and keeps it with `browser_secret_to_keychain` (macOS only; elsewhere the person copies the key to where it is needed). Any other provider answers `Unknown provider`; open its page with `browser_navigate` and do the same.
 
 Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 
@@ -194,10 +194,10 @@ Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev
 
 | | Browser MCP | Playwright MCP |
 |---|---|---|
-| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension |
-| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension |
-| 2FA / CAPTCHA-gated sites | Works, and `browser_ask_user` can ask you for the code mid-run | Reachable in extension mode, but nothing can ask you for a code |
-| Human-in-the-loop | `browser_ask_user` pauses, asks you for a code, and continues in the same tab | 72 tools (counted 2026-11-22), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22) |
+| Browser | Your real Chrome, always | Its own browser by default. Your real Chrome too, via their Chrome extension or `--cdp-endpoint`. |
+| Logins/cookies | Your existing session | A persistent profile keeps logins between runs, or your own session via their extension or `--cdp-endpoint` |
+| 2FA code or CAPTCHA | `browser_fill_secret` has you type the code in the extension's popup mid-run; a CAPTCHA the agent cannot clear, `browser_ask_user` asks you to solve | Reachable in extension mode or over `--cdp-endpoint`, but nothing can ask you for a code |
+| Human-in-the-loop | `browser_ask_user` pauses, asks you, and continues in the same tab; `browser_fill_secret` takes a code or password you type in the extension's popup | 72 tools (counted 22 December 2026), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026) |
 | Several agents at once | 20 concurrent, color-coded tab groups | Also supported via their extension: one tab group per connected client |
 | Provider shortcuts | 9 known providers (Stripe, HubSpot, Slack, Shopify, Pipedrive, Calendly, Mailchimp, Google, LinkedIn); any other through browser_navigate and reading the page | None |
 | Install | Chrome extension + `code --add-mcp` | `npx @playwright/mcp` |
@@ -237,7 +237,7 @@ Workspace (`.vscode/mcp.json`) if you want the server scoped to one project and 
 That's VS Code's own convention - Claude Code and Cursor use `mcpServers` as the root key, VS Code uses `servers`. Same server, same package (`@agent360/browser-mcp`), different config wrapper. Don't copy a Claude Code config block into `.vscode/mcp.json` verbatim - swap the root key.
 
 **What is Browser MCP?**
-An MCP (Model Context Protocol) server that gives VS Code's Copilot agent mode - or any MCP client that can run local stdio servers, including Claude Code and Cursor - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 47 tools, MIT-licensed, runs on your own machine.
+An MCP (Model Context Protocol) server that gives VS Code's Copilot agent mode - or any MCP client that can run local stdio servers, including Claude Code and Cursor - control of your actual, already-logged-in Chrome: your cookies, your sessions, your 2FA. 51 tools, MIT-licensed, runs on your own machine.
 
 **Is it free?**
 Yes. MIT license, no account, no paid tier. (GitHub Copilot's free tier is enough to use Agent mode.)

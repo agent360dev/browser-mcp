@@ -499,6 +499,7 @@ test('nr. 20 «Remove» sletter noeglen, lukker alle forbindelser med serverens 
   const id8 = proces.serverId().slice(0, 8);
   assert.deepEqual((await b.status()).servere.map((x) => [x.server, x.port]), [[id8, A]]);
   assert.deepEqual(await b.op('fjern', { server: id8 }), { ok: true });
+  assert.equal((await b.op('status')).parret, null, 'popuppen siger stadig «Paired.» om den server, der lige er fjernet');
   assert.equal(b.idb.alle('bmcp-parring', 'noegler').length, 0, 'noeglen blev ikke slettet');
   assert.ok(s.readyState === 3 && s2.readyState === 3, 'en bevist forbindelse med serverens id blev ikke lukket');
   assert.deepEqual(b.sendt('session_disconnect').map((m) => m.port).sort(), [A, B]);

@@ -77,3 +77,33 @@ test('et sent svar med en hurtig body faar stadig 1.29.0\'s body-frist - body sk
   const svar = await kald;
   assert.equal(svar.body, '{"ok":true}', `body blev skaaret over hvor 1.29.0 leverede den: ${JSON.stringify(svar)}`);
 });
+
+test('metoden er den, kaldet blev sendt med - og kendes den ikke, gaettes der ikke', { timeout: 30000 }, async () => {
+  const u = sele({ svarEfterMs: 200, bodyEfterMs: 10 });
+  const kald = u.hent('dispatch')(9876, 'wait_for_network', { url_pattern: '/api/', timeout: BODY_MAX });
+  setTimeout(() => u.fyr('debugger.onEvent', { tabId: 1 }, 'Network.requestWillBeSent', {
+    requestId: 'r1', request: { url: 'https://x.example/api/data', method: 'POST' },
+  }), 100);
+  u.startSvar();
+  const svar = await kald;
+  assert.equal(svar.method, 'POST', JSON.stringify(svar));
+  assert.equal(svar.method_note, undefined);
+
+  const u2 = sele({ svarEfterMs: 100, bodyEfterMs: 10 });
+  const kald2 = u2.hent('dispatch')(9876, 'wait_for_network', { url_pattern: '/api/', timeout: BODY_MAX });
+  u2.startSvar();
+  const svar2 = await kald2;
+  assert.equal(svar2.method, null, 'et kald, hvis start ikke blev set, fik en gaettet metode');
+  assert.match(svar2.method_note, /browser_network/);
+});
+
+test('browserens eget forhaandskald (CORS preflight) er ikke det svar, der ventes paa', { timeout: 30000 }, async () => {
+  const u = sele({ svarEfterMs: 300, bodyEfterMs: 10 });
+  const kald = u.hent('dispatch')(9876, 'wait_for_network', { url_pattern: '/api/', timeout: BODY_MAX });
+  setTimeout(() => u.fyr('debugger.onEvent', { tabId: 1 }, 'Network.responseReceived',
+    { requestId: 'p1', type: 'Preflight', response: { url: 'https://x.example/api/data', status: 204 } }), 50);
+  u.startSvar();
+  const svar = await kald;
+  assert.equal(svar.status, 200, JSON.stringify(svar));
+  assert.equal(svar.body, '{"ok":true}', JSON.stringify(svar));
+});

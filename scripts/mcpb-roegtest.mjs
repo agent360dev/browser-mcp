@@ -21,14 +21,25 @@ const forventet = (readFileSync(new URL('../mcp-server/tools.js', import.meta.ur
 
 const p = spawn('node', [join(byg, 'server', 'index.js')], { stdio: ['pipe', 'pipe', 'ignore'] });
 let ud = '';
-p.stdout.on('data', (d) => { ud += d; });
+// Doem naar svaret paa tools/list staar der (eller serveren er doed). En fast ventetid paa 2,6 s gjorde
+// et rigtigt bundt roedt paa en travl maskine (svarede efter 40 s, maalt 23/12).
+let doemt = false;
+p.stdout.on('data', (d) => {
+  ud += d;
+  if (ud.split('\n').slice(0, -1).some((l) => { try { return JSON.parse(l).id === 2; } catch { return false; } })) doem();
+});
+p.on('close', () => doem());
+const loft = setTimeout(() => doem(), 120000);
 const send = (o) => p.stdin.write(JSON.stringify(o) + '\n');
 
 send({ jsonrpc: '2.0', id: 1, method: 'initialize',
        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'roegtest', version: '1' } } });
 setTimeout(() => send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }), 900);
 
-setTimeout(() => {
+function doem() {
+  if (doemt) return;
+  doemt = true;
+  clearTimeout(loft);
   p.kill();
   let info = null, tools = null;
   for (const l of ud.trim().split('\n')) {
@@ -46,4 +57,4 @@ setTimeout(() => {
   }));
   console.log(`✓ ${info.name} v${info.version} svarer · ${tools.length} vaerktoejer · payload.json skrevet`);
   process.exit(0);
-}, 2600);
+}

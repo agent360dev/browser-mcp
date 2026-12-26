@@ -29,17 +29,33 @@ HOP_V = _noegle('hop.js')   # 30/11-2026: hop paa siden lander med indholdet i m
 _KANON = re.compile(r'(?<![\w-])((?:href|src)=")/assets/docs\.(css|js)(?:\?v=[0-9A-Za-z]*)?"')
 def _saet_noegle(t):
     return _KANON.sub(lambda m: '%s/assets/docs.%s?v=%s"' % (m.group(1), m.group(2), CSS_V if m.group(2) == 'css' else JS_V), t)
+# Keep the shared template dormant until the M09 recipient is ready.
+FOLLOW_FORM_ENABLED = False
+DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
+_FORM = pathlib.Path(DRAFTS, 'follow-form.html').read_text(encoding='utf-8').strip()
+FOLLOW_KILDER = ('browsermcp.dev', 'browser-mcp-popup')   # kontrakten (M09) tillader fire kilder; de to andre hoerer til computermcp.dev
+def follow_form(kilde='browsermcp.dev'):
+    if not FOLLOW_FORM_ENABLED:
+        return ''
+    if kilde not in FOLLOW_KILDER:
+        raise ValueError('ukendt kilde til tilmeldingen: %r' % kilde)
+    return _FORM.replace('{{SOURCE}}', kilde)
+_FOLLOW_MAERKE = re.compile(r'(<!--follow-form source="([^"]+)"-->)(.*?)(<!--/follow-form-->)', re.S)
+def _fyld_formularer(t):
+    if not FOLLOW_FORM_ENABLED:
+        return _FOLLOW_MAERKE.sub('', t)
+    return _FOLLOW_MAERKE.sub(lambda m: m.group(1) + '\n' + follow_form(m.group(2)) + '\n' + m.group(4), t)
 _KANON_HOP = re.compile(r'(?<![\w-])(src=")/assets/hop\.js(?:\?v=[0-9A-Za-z]*)?"')
 # 30/11-2026: hop.js faar sin egen noegle i samme kanoniske form (src="/assets/hop.js?v=<noegle>").
 def _saet_hop_noegle(t):
     return _KANON_HOP.sub(lambda m: '%s/assets/hop.js?v=%s"' % (m.group(1), HOP_V), t)
-for _haand in ('privacy.html', '404.html', 'index.html', 'follow/index.html', 'welcome/index.html'):
+FOLLOW_SIDER = ('follow/index.html', 'follow/sent/index.html', 'follow/error/index.html', 'welcome/index.html')
+for _haand in ('privacy.html', '404.html', 'index.html') + FOLLOW_SIDER:
     _sti = REPO + _haand
     _t = open(_sti, encoding='utf-8').read()
-    _ny = _saet_hop_noegle(_saet_noegle(_t))
+    _ny = _fyld_formularer(_saet_hop_noegle(_saet_noegle(_t)))
     if _ny != _t:
         open(_sti, 'w', encoding='utf-8').write(_ny)
-DRAFTS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','content')+os.sep  # markdown sources
 # 1.34: de offentlige Markdown-filer og forsidens opdateringsafsnit har ogsaa kilder i content/.
 # Kun installationsafsnittet erstattes paa forsiden; versionstal og maalte tal vedligeholdes separat.
 for _navn in ('the-long-version.md', 'llms-install.md'):
@@ -52,10 +68,12 @@ _ny, _antal = re.subn(r'(<h3>Add the Chrome extension</h3>)<p>.*?</p>',
                      lambda m: m.group(1) + _install, _forside.read_text(encoding='utf-8'))
 if _antal != 1:
     raise ValueError('Forsidens installationsafsnit blev ikke fundet entydigt')
-_forside.write_text(_ny, encoding='utf-8')
+_forside.write_text(_fyld_formularer(_ny), encoding='utf-8')
 OG='https://browsermcp.dev/og-image.jpg'
 PAGES=[
  ('browsermcp-docs-install-claude-code.md','Docs','Claude Code','/docs/install-claude-code'),
+ ('browsermcp-docs-install-claude-desktop.md','Docs','Claude Desktop','/docs/install-claude-desktop'),
+ ('browsermcp-docs-install-chatgpt.md','Docs','ChatGPT desktop app','/docs/install-chatgpt'),
  ('browsermcp-docs-install-codex.md','Docs','Codex','/docs/install-codex'),
  ('browsermcp-docs-install-cursor.md','Docs','Cursor','/docs/install-cursor'),
  ('browsermcp-docs-install-vscode.md','Docs','VS Code','/docs/install-vscode'),
@@ -115,7 +133,7 @@ CTX={'/docs/what-is-browser-mcp':'The concept, architecture, and how it works',
  '/docs/install-zcode':'Add Browser MCP to z.ai ZCode',
  '/docs/capability-matrix':'Every wall, and whether we clear it',
  '/docs/uninstall':'Full removal + every permission explained','/docs/when-not-to-use':'When another tool is the right choice','/docs/troubleshooting':'Real bugs, causes and fixes',
- '/compare/playwright-mcp':'Real logged-in Chrome vs managed profiles','/compare/browser-automation-mcp-servers':'The full field, compared and dated','/compare/mcp-chrome':'The closest equivalent - and its activity gap',
+ '/compare/playwright-mcp':'Real logged-in Chrome vs managed profiles','/compare/browser-automation-mcp-servers':'The full field, compared and dated','/compare/mcp-chrome':'Works the same way - dated activity compared',
  '/use-cases/read-2fa-from-gmail':'The move headless browsers can\'t make','/use-cases/concurrent-sessions':'Several agents in one Chrome, isolated',
  '/learn/model-context-protocol':'The standard, explained plainly','/learn/what-is-an-mcp-server':'What a server is and how to pick one',
  '/learn/check-if-ai-mentions-your-brand':'Measure your visibility in AI answers','/learn/browser-automation-react-forms':'Why value-setting fails, and the fix',
@@ -141,7 +159,7 @@ def _citatfelt(v):
 TODAY=datetime.date.today().isoformat()
 SOURCES={}; LIVE=[]; FM={}
 for _fn,_grp,_label,_url in PAGES:
-    _fm,_body=front_matter(open(DRAFTS+_fn).read())
+    _fm,_body=front_matter(open(DRAFTS+_fn, encoding='utf-8').read())
     if _fm.get('publish_date','')>TODAY:
         print('  %-32s scheduled %s - held back' % (_url,_fm['publish_date']))
         continue
@@ -189,7 +207,7 @@ TITLE_TAG={'/compare/browsermcp-io':'Looking for BrowserMCP.io? Two projects, on
  '/docs/install-vscode':'Add Browser MCP to VS Code (Agent Mode) · Browser MCP',
  '/docs/install-copilot':'Install Browser MCP for GitHub Copilot agent mode · Browser MCP',
  '/docs/capability-matrix':'What Browser MCP can and cannot get past · Browser MCP',
- '/compare/browser-mcp-alternatives':'Browser MCP alternatives: the five that exist, measured · Browser MCP'}
+ '/compare/browser-mcp-alternatives':'Browser MCP alternatives: eight options, measured · Browser MCP'}
 def related(url):
     if url=='/docs/what-is-browser-mcp': links=INSTALL+['/docs/tools','/compare/browsermcp-io']
     elif url in INSTALL: links=['/docs/what-is-browser-mcp','/docs/tools','/compare/browsermcp-io']+[u for u in INSTALL if u!=url][:2]
@@ -302,7 +320,11 @@ def md_to_html(lines):
             hd=split_tabelrække(line.strip().strip('|'));i+=2;rows=[]
             while i<n and '|' in lines[i] and lines[i].strip(): rows.append(split_tabelrække(lines[i].strip().strip('|')));i+=1
             t='<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways on small screens"><table><tr>'+''.join('<th scope="col">%s</th>'%(inline(h) or '<span class="vh">Feature</span>') for h in hd)+'</tr>'
-            for r in rows: t+='<tr>'+''.join('<td>%s</td>'%inline(c) for c in r)+'</tr>'
+            # 5.4 (Q8): from the second column on, a cell carries its column name. docs.css shows it above the cell when a row
+            # becomes a card on a phone (max-width:600px), so a comparison row stays readable without the header row.
+            navne=[html.escape(strip_md(h),quote=True) for h in hd]
+            def _celle(i,c): return ('<td data-label="%s">%s</td>'%(navne[i],inline(c))) if i and i<len(navne) and navne[i] else '<td>%s</td>'%inline(c)
+            for r in rows: t+='<tr>'+''.join(_celle(i,c) for i,c in enumerate(r))+'</tr>'
             out.append(t+'</table></div>');continue
         m=re.match(r'^(#{1,4})\s+(.*)$',line)
         if m:
@@ -436,6 +458,10 @@ def head(title, desc, url, seo_title=''):
 # generatoren INGEN dato, og haandindsatte datoer forsvandt ved hver koersel - det skete
 # 8/9-2026, hvor 20 sider mistede deres datePublished og sitemappets lastmod ved en
 # regenerering. Nu er de udledt, saa de overlever og altid passer til indholdet.
+#
+# MAALT 23/12: med 10 s loft og et slugt tidsudloeb fik en travl maskine forkerte datoer med groent udfald (3 af 3 koersler:
+# cursor-captcha blev 2026-10-10 i stedet for 2026-09-19). Et tidsudloeb stopper nu koerslen i stedet for at blive til en dato.
+GIT_FRIST = float(os.environ.get('DOCS_GIT_TIMEOUT') or 120)
 _DATO_CACHE = {}
 def git_datoer(fn):
     """(foerste commit, seneste commit) for en kildefil, som YYYY-MM-DD."""
@@ -444,10 +470,12 @@ def git_datoer(fn):
     def _kald(args):
         try:
             r = subprocess.run(['git','log',*args,'--format=%ad','--date=short','--',sti],
-                               capture_output=True, text=True, timeout=10,
+                               capture_output=True, text=True, timeout=GIT_FRIST,
                                cwd=os.path.dirname(os.path.abspath(__file__)))
             ud = [l for l in r.stdout.strip().split('\n') if l]
             return ud[0] if ud else ''
+        except subprocess.TimeoutExpired:
+            raise
         except Exception:
             return ''
     seneste = _kald(['-1'])
@@ -465,10 +493,12 @@ def git_datoer(fn):
     # koersler sammen: lokalt er filen beskidt -> i dag; paa CI er den commit'et i dag -> i dag.
     try:
         _snavs = subprocess.run(['git', 'status', '--porcelain', '--', sti],
-                                capture_output=True, text=True, timeout=10,
+                                capture_output=True, text=True, timeout=GIT_FRIST,
                                 cwd=os.path.dirname(os.path.abspath(__file__)))
         if _snavs.stdout.strip():
             seneste = TODAY
+    except subprocess.TimeoutExpired:
+        raise
     except Exception:
         pass
     par = (foerste or TODAY, seneste or TODAY)
@@ -553,7 +583,7 @@ def _gruppeliste(tekst):
     """«● blue    Claude 1  - Claude Code, reading …» -> [(farve, navn, rest)]"""
     r=[]
     for linje in tekst.split('\n'):
-        m=re.match(r'^\s*●\s+(\w+)\s+(Claude \d+)\s+-\s+(.*)$', linje)
+        m=re.match(r'^\s*●\s+(\w+)\s+((?:Claude|Codex|Kimi|Cursor|Gemini|Agent) \d+)\s+-\s+(.*)$', linje)
         if m and m.group(1) in GRUPPEFARVER: r.append(m.groups())
     return r if len(r)>=2 else None
 
@@ -593,7 +623,7 @@ def _figur(url, grp, body):
         b=_boks(p)
         if b:
             kode=re.search(r'^You:\s*(\d{6})\s*$', p, re.M)
-            h='<div class="askcard"><div class="ti">Agent360 - Action Required</div><div class="bd">Claude 1</div><div class="ms">%s</div>'%html.escape(b)
+            h='<div class="askcard"><div class="ti">Agent360 - Action Required</div><div class="bd">%s</div><div class="ms">%s</div>'%(('Codex 1' if 'codex' in url else 'Claude 1'), html.escape(b))
             h+='<div class="in">%s</div><div class="bt"><b class="go">Submit</b><b class="sk">✗ Skip</b></div></div>'%(kode.group(1) if kode else '&nbsp;')
             return 'The box that appears in the tab', h
     if url=='/docs/troubleshooting':
@@ -646,6 +676,18 @@ def subhero(url, grp, body):
     return ('<header class="subhero">%s<figure class="viz"><div class="bar"><i></i><i></i><i></i><span>%s</span></div><div class="vin">%s</div></figure></header>'
             %(tekst, html.escape(titel), indhold))+rest
 
+def follow_efter_trin(body):
+    if not FOLLOW_FORM_ENABLED:
+        return body
+    # Guides without this optional section must still build when M09 is enabled.
+    m = re.search(r'<h2[^>]*>[^<]*four steps[^<]*</h2>', body, re.I)
+    if not m:
+        return body
+    n = re.compile(r'(?:<hr>\s*)*<h2[ >]').search(body, m.end())
+    ind = n.start() if n else len(body)
+    kasse = '<div class="follow-inline"><h2>Follow what we build</h2>' + follow_form() + '</div>'
+    return body[:ind] + kasse + body[ind:]
+
 nfaq=0
 for fn,grp,label,url in LIVE:
     lines=clean_lines(SOURCES[url])
@@ -655,14 +697,18 @@ for fn,grp,label,url in LIVE:
     nfaq+=1 if faq else 0
     body=md_to_html(lines)
     body=subhero(url,grp,body)
+    if url.startswith('/docs/install-'):
+        body=follow_efter_trin(body)
     page='<!doctype html><html lang="en"><head>\n'+head(title,desc,url,_citatfelt(fm.get('seo_title','')))+'\n'+jsonld(title,desc,url,grp,faq,git_datoer(fn))+'\n</head><body>'
     # 2/10-2026: samme header som den nye forside (rigtigt logo, skip-link, <main id>, navigation med aria-label).
     page+='<a class="skip" href="#main">Skip to content</a><header class="top"><div class="top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="24" height="24"><span translate="no">Browser MCP</span></a><nav class="tn" aria-label="Main"><a href="/docs/install-claude-code/">Install</a><a class="opt" href="/compare/browser-automation-mcp-servers/">Compare</a><a class="opt" href="/learn/what-is-an-mcp-server/">Guides</a><a class="star opt" href="https://github.com/agent360dev/browser-mcp">GitHub</a><a class="navcta" href="'+CWS_URL+'" target="_blank" rel="noopener">Add to Chrome</a></nav></div></header>'
     page+='<div class="shell"><main class="content" id="main">'+body+(installer() if url.startswith('/use-cases/') else '')+related(url)+'</main><nav class="side" aria-label="Documentation">'+sidebar(url)+'</nav></div>'
+    if FOLLOW_FORM_ENABLED:
+        page+='<footer class="sitefoot"><div class="sitefoot-in"><h2>Follow what we build</h2>'+follow_form()+'</div></footer>'
     page+='<script src="/assets/docs.js?v=%s"></script><script src="/assets/hop.js?v=%s"></script></body></html>' % (JS_V, HOP_V)
     disk=REPO+url.strip('/')+'/index.html'
     os.makedirs(os.path.dirname(disk),exist_ok=True)
-    open(disk,'w').write(page)
+    open(disk, 'w', encoding='utf-8').write(page)
     print('  %-32s desc=%dch faq=%d' % (url, len(desc), len(faq)))
 # MAALT 11/9 (SEO-teamet, curl 404): llms-install.md - installationsvejledningen som AI-assistenter laeser - laa i
 # repo-roden og blev aldrig lagt paa sitet. Fra 1.34 kopieres begge offentlige udgaver fra content/ ovenfor.
@@ -687,12 +733,14 @@ def _fast_dato(relsti):
     cwd = os.path.dirname(os.path.abspath(__file__))
     try:
         snavs = subprocess.run(['git', 'status', '--porcelain', '--', sti],
-                               capture_output=True, text=True, timeout=10, cwd=cwd)
+                               capture_output=True, text=True, timeout=GIT_FRIST, cwd=cwd)
         if snavs.stdout.strip():
             return TODAY
         r = subprocess.run(['git','log','-1','--format=%ad','--date=short','--',sti],
-                           capture_output=True, text=True, timeout=10, cwd=cwd)
+                           capture_output=True, text=True, timeout=GIT_FRIST, cwd=cwd)
         return (r.stdout.strip() or TODAY)
+    except subprocess.TimeoutExpired:
+        raise
     except Exception:
         return TODAY
 
@@ -709,7 +757,7 @@ for _fn, _grp, _label, _url in LIVE:
     _sm.append('  <url><loc>https://browsermcp.dev%s/</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>'
                % (_url, git_datoer(_fn)[1]))
 _sm.append('</urlset>')
-open(REPO + 'sitemap.xml', 'w').write('\n'.join(_sm) + '\n')
+open(REPO + 'sitemap.xml', 'w', encoding='utf-8').write('\n'.join(_sm) + '\n')
 print('  sitemap.xml: %d adresser, lastmod fra sidste commit (%d noindex holdt ude)'
       % (len(FASTE_URLS) + len(LIVE) - len(NOINDEX), len(NOINDEX)))
 

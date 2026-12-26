@@ -498,3 +498,59 @@ test('#132 delta M1-M9: de overlevende mutanter - det, der ellers ville slippe i
   const i = bg9.indexOf("case 'reattach_debugger'");
   assert.match(bg9.slice(i, bg9.indexOf("\n    case '", i + 10)), /emuFrakoblet\(tab\.id\)/, 'reattach_debugger siger ikke, at emuleringen er faldet af');
 });
+
+test('c-M2: reset reads the page size back, and does not claim its own size when the page still reports the old one', async () => {
+  for (const [efter, ny] of [[[390, 844], false], [[1200, 700], true]]) {
+    let ryddet = false;
+    const s = sele({ langsom: (metode) => {
+      if (metode === 'Emulation.clearDeviceMetricsOverride') ryddet = true;
+      return metode === 'Runtime.evaluate' ? { result: { value: ryddet ? efter : [390, 844] } } : {};
+    } });
+    await s.emuler({ preset: 'phone' });
+    ryddet = false;
+    const r = ren(await s.emuler({ reset: true }));
+    assert.deepEqual(r.viewport, { width: efter[0], height: efter[1] }, JSON.stringify(r));
+    if (ny) assert.match(r.note, /now reports 1200x700/);
+    else { assert.doesNotMatch(r.note, /own size again/); assert.match(r.note, /still reports 390x844/); assert.match(r.note, /browser_navigate/); }
+  }
+});
+
+test('c-M2: reset says which override Chrome did not accept to clear', async () => {
+  const s = sele({ cdpFejl: (m, p) => m === 'Emulation.setUserAgentOverride' && p.userAgent === '' && s.nu });
+  await s.emuler({ preset: 'phone', user_agent: 'Proeve/1' });
+  s.nu = true;
+  const r = ren(await s.emuler({ reset: true }));
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.equal(r.error, 'emulation-failed');
+  assert.match(r.note, /user agent/);
+});
+
+test('c-M2: a second reset that Chrome refuses as well does not say that nothing was emulated', async () => {
+  const s = sele({ cdpFejl: (m, p) => m === 'Emulation.setUserAgentOverride' && p.userAgent === '' && s.nej });
+  await s.emuler({ preset: 'phone', user_agent: 'Proeve/1' });
+  s.nej = true;
+  for (let i = 0; i < 3; i++) {
+    const r = ren(await s.emuler({ reset: true }));
+    assert.deepEqual([r.ok, r.error], [false, 'emulation-failed'], `reset no. ${i + 1}: ${JSON.stringify(r)}`);
+  }
+  s.nej = false;
+  assert.equal(ren(await s.emuler({ reset: true })).ok, true);
+  assert.match(ren(await s.emuler({ reset: true })).note, /Nothing was being emulated/);
+});
+
+test('c-M2: a reset without an active tab says when Chrome refused it, and the status does not call the page clean', async () => {
+  const s = sele({ cdpFejl: (m, p) => m === 'Emulation.setUserAgentOverride' && p.userAgent === '' && s.nej });
+  await s.emuler({ preset: 'phone', user_agent: 'Proeve/1' });
+  const ses = s.u.hent('sessions').get(9876), fane = ses.activeTabId;
+  s.nej = true; ses.activeTabId = null;
+  for (let i = 0; i < 2; i++) {
+    const r = ren(await s.emuler({ reset: true }));
+    assert.deepEqual([r.ok, r.error, r.not_cleared_tabs], [false, 'emulation-failed', [fane]], `reset no. ${i + 1}: ${JSON.stringify(r)}`);
+    assert.equal(r.cleared_tabs, undefined);
+  }
+  ses.activeTabId = fane;
+  assert.match(ren(await s.emuler({})).note, /refused the last reset/);
+  s.nej = false; ses.activeTabId = null;
+  const ok = ren(await s.emuler({ reset: true }));
+  assert.deepEqual([ok.ok, ok.cleared_tabs], [true, [fane]], JSON.stringify(ok));
+});

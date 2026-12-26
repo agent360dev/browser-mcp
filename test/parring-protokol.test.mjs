@@ -85,7 +85,7 @@ test('haandtrykkets beviser: hvert felt tæller, og et bevis for den ene rolle g
   assert.equal(await P.tjekServerBevis(hs, 'x', f), false);
 });
 
-test('sessionsmaerket er reserveret: der findes ingen udledning med det', async () => {
+test('sessionsmaerket afvises af afledNoegle (HMAC-vejen): sessionsnoeglen afledes kun af afledSessionsnoegle', async () => {
   const k = await P.importerK(P.tilfaeldige(32));
   assert.equal(P.MAERKE_SESSION, 'browser-mcp session v1');
   assert.throws(() => P.afledNoegle(k, P.MAERKE_SESSION), /reserved/);

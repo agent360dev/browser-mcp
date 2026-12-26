@@ -331,6 +331,11 @@ test('P8: naar kvitteringen aldrig frem, staar begge sider ikke laast med hver s
   assert.equal('ny' in rec, false);
   assert.equal('via' in rec, false, 'et menneskes kode blev glemt undervejs');
   assert.deepEqual((await b.status()).alarmer, []);
+  // 1.37 (raekke 9.5): «Godkend login» forsegles med den noegle, beviset holdt under. MUTANT: afledSessionsnoegle(rec.k) i haandterAuth.
+  const { sealed } = await b.ctx.forsegl(b.forb(s2), 'c1', 'secret_to_keychain', { ok: true, __forsegl: { vaerdi: 'proeve' } });
+  assert.ok(sealed, 'vaerdien blev ikke forseglet');
+  const klar = await P.dekrypterVaerdi(await P.afledSessionsnoegle(await P.importerK(p.K)), P.ROLLE_VAERDI_UDVIDELSE, 'keychain:c1', rent(sealed));
+  assert.equal(new TextDecoder().decode(klar), 'proeve', 'serveren kan ikke aabne det, udvidelsen forsegler');
 });
 
 // ── P9: flere servere paa én gang ─────────────────────────────────────────────────────────────────────────────────────────────────

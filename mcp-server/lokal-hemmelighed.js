@@ -23,6 +23,8 @@
  * WHAT IS TRUSTED (security rules S1 and S2):
  *  - Only our own extension ids. The Origin header is not proof: any local program can write one, and any extension could write a
  *    record in its own storage. An unknown id is refused before anything on disk is touched.
+ *  - Never a folder that an app in a sandbox can write to (macOS containers; on Linux another app's Flatpak or Snap folder): such an
+ *    app cannot read the user's files, but it could plant a secret in its own folder and start a process with --user-data-dir there.
  *  - Only folders and files owned by the server's own user, with no write access for the group or others, and no links, from the
  *    user data dir down to the open file. Otherwise another user on the machine could start a browser with --user-data-dir=/tmp/x,
  *    plant a secret there and be paired. Links ABOVE the user data dir are followed (/tmp on macOS, /home on some Linux systems).
@@ -35,7 +37,7 @@ import fsp from 'node:fs/promises';
 import { constants as FS } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import path from 'node:path';
 import * as P from './extension/parring-protokol.js';
 import { lavLager } from './parring.js';
@@ -177,6 +179,31 @@ function lastWord(records) {
 
 const CHANNELS = (name, ...more) => ['', ...more].map((m) => name + m);
 
+const FLATPAK = {
+  'com.google.Chrome': 'google-chrome', 'com.google.ChromeDev': 'google-chrome-unstable', 'org.chromium.Chromium': 'chromium',
+  'com.microsoft.Edge': 'microsoft-edge', 'com.brave.Browser': 'BraveSoftware/Brave-Browser', 'com.vivaldi.Vivaldi': 'vivaldi',
+  'com.opera.Opera': 'opera',
+};
+
+/**
+ * Where apps in a sandbox keep their own, writable folders under one home. `browsers` names the folders in there that belong to a
+ * browser we know: those stay in.
+ */
+function sandboxAreas(home, platform) {
+  if (platform === 'darwin') return ['Containers', 'Group Containers'].map((name) => ({ at: path.join(home, 'Library', name), browsers: [] }));
+  if (platform !== 'linux') return [];
+  return [
+    { at: path.join(home, '.var', 'app'), browsers: Object.keys(FLATPAK) },
+    { at: path.join(home, 'snap'), browsers: ['chromium', 'brave', 'vivaldi'] },
+  ];
+}
+
+/** HOME may have been changed for the server's process, so the home in the user database counts as well. */
+function homesOf(hjem) {
+  if (hjem !== undefined) return [hjem];
+  try { return [...new Set([homedir(), userInfo().homedir])]; } catch { return [homedir()]; }
+}
+
 /** The user data dirs of the Chromium browsers. With `hjem` given, the environment's own overrides are left out. */
 function knownRoots({ hjem, platform }) {
   const home = hjem ?? homedir();
@@ -205,14 +232,9 @@ function knownRoots({ hjem, platform }) {
     ...CHANNELS('BraveSoftware/Brave-Browser', '-Beta', '-Dev', '-Nightly'), ...CHANNELS('vivaldi', '-snapshot'),
     ...CHANNELS('opera', '-beta', '-developer'),
   ];
-  const flatpak = {
-    'com.google.Chrome': 'google-chrome', 'com.google.ChromeDev': 'google-chrome-unstable', 'org.chromium.Chromium': 'chromium',
-    'com.microsoft.Edge': 'microsoft-edge', 'com.brave.Browser': 'BraveSoftware/Brave-Browser', 'com.vivaldi.Vivaldi': 'vivaldi',
-    'com.opera.Opera': 'opera',
-  };
   return [
     ...names.map((r) => path.join(env('XDG_CONFIG_HOME', ['.config']), r)),
-    ...Object.entries(flatpak).map(([app, r]) => path.join(home, '.var', 'app', app, 'config', r)),
+    ...Object.entries(FLATPAK).map(([app, r]) => path.join(home, '.var', 'app', app, 'config', r)),
     path.join(home, 'snap', 'chromium', 'common', 'chromium'),
     path.join(home, 'snap', 'brave', 'current', '.config', 'BraveSoftware', 'Brave-Browser'),
     path.join(home, 'snap', 'vivaldi', 'current', '.config', 'vivaldi'),
@@ -326,6 +348,23 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
       return null;
     }
 
+    // By device and inode, not by name: the disk has many names for one folder (other letter case, /System/Volumes/Data, links).
+    const areas = Promise.all(homesOf(hjem).flatMap((home) => sandboxAreas(home, platform)).map(async ({ at, browsers }) => {
+      const st = await fsp.stat(at).catch(() => null);
+      return st && { dev: st.dev, ino: st.ino, browsers };
+    }));
+
+    /** Is this folder, given without links, inside an app's sandbox folder that is not a known browser's? */
+    async function sandboxed(folder) {
+      const barred = (await areas).filter(Boolean);
+      for (let at = folder, child = ''; barred.length > 0; child = path.basename(at), at = path.dirname(at)) {
+        const st = await fsp.stat(at);
+        if (barred.some((a) => a.dev === st.dev && a.ino === st.ino && !a.browsers.includes(child))) return true;
+        if (path.dirname(at) === at) break;
+      }
+      return false;
+    }
+
     /** The last 4 MB of a log, from a block boundary. The checks are made on the open file, so it cannot be swapped in between. */
     async function readTail(file) {
       if (windows && !(await fsp.lstat(file)).isFile()) return { unsafe: true }; // no O_NOFOLLOW there
@@ -390,11 +429,14 @@ export function lavLokalLaeser({ frist = LOKAL_FRIST_MS, pauser = [150, 400], ru
 
     /** Every profile under one user data dir. Opera keeps its profile in the root itself, so the root is tried as well. */
     async function searchRoot(given) {
-      const root = path.resolve(given);
-      if (absent.has(root)) return no('not-found');
-      const wrong = await wrongFolder(root);
-      if (wrong === 'missing') absent.add(root);
+      const named = path.resolve(given);
+      if (absent.has(named)) return no('not-found');
+      const wrong = await wrongFolder(named);
+      if (wrong === 'missing') absent.add(named);
       if (wrong) return no(wrong === 'missing' ? 'not-found' : 'unsafe');
+      // Everything below is read through the path that was judged: a link above the folder can be turned to another place at any time.
+      const root = windows ? named : await fsp.realpath(named);
+      if (await sandboxed(root)) return no('unsafe');
       const entries = (await fsp.readdir(root, { withFileTypes: true })).filter((d) => d.isDirectory() || d.isSymbolicLink()).slice(0, MAX_ENTRIES);
       // Most of them are not profiles, and a running Chrome has links of its own here (SingletonLock and others): they have no storage.
       const places = [[], ...entries.map((d) => [d.name])];

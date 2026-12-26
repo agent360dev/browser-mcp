@@ -15,6 +15,7 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './hjaelp/aegte-server.mjs';
+import { medLaas } from './hjaelp/ledigt-spaend.mjs';
 
 // Et doedt barn meldes paa under et sekund (+ op til 1 s til resten af stderr); 15 s er rigeligt ved load 100-250 og langt under 60-120 s.
 const STRAKS = 15000;
@@ -86,5 +87,39 @@ describe('hjaelperen til den aegte server venter ikke paa en server, der er vaek
     const r2 = await afgjortInden(levende.stop(), STRAKS, 'stop() paa en levende server');
     assert.equal(r2.ok, true);
     assert.equal(levende.proces.signalCode, 'SIGKILL', 'stop() draebte den levende server');
+  });
+});
+
+describe('portlaasen (hjaelp/ledigt-spaend.mjs), som alle proeveservere deler', { concurrency: 1 }, () => {
+  /** En mkdir, der svarer `kode` de foerste `gange` og derefter lykkes. Med `slip` roeres den rigtige laas ikke: andre proever kan holde den. */
+  const mkdir = (kode, gange) => {
+    const o = () => { o.kald++; if (o.kald <= gange) throw Object.assign(new Error(`${kode}: mkdir`), { code: kode }); };
+    o.kald = 0;
+    return o;
+  };
+
+  const slip = () => {};
+
+  test('Windows svarer EPERM, mens en anden proces sletter laasen: der proeves igen, og arbejdet koeres én gang', async () => {
+    for (const kode of ['EEXIST', 'EPERM', 'EACCES', 'EBUSY']) {
+      const opret = mkdir(kode, 3);
+      let koert = 0;
+      assert.equal(await medLaas(async () => { koert++; return 'faerdig'; }, { opret, slip, platform: 'win32' }), 'faerdig', kode);
+      assert.deepEqual([koert, opret.kald], [1, 4], kode);
+    }
+  });
+
+  test('paa macOS og Linux er EPERM en rigtig fejl og kastes straks', async () => {
+    for (const platform of ['darwin', 'linux']) {
+      const opret = mkdir('EPERM', 3);
+      await assert.rejects(medLaas(async () => assert.fail('uden laas'), { opret, slip, platform }), { code: 'EPERM' });
+      assert.equal(opret.kald, 1, platform);
+    }
+  });
+
+  test('en laas, der aldrig bliver fri, giver en fejl med aarsagen i stedet for at haenge', async () => {
+    const opret = mkdir('EPERM', Infinity);
+    await assert.rejects(medLaas(async () => assert.fail('uden laas'), { opret, slip, platform: 'win32', graense: 60 }),
+      (e) => /portlaasen blev ikke fri/.test(e.message) && e.cause?.code === 'EPERM');
   });
 });

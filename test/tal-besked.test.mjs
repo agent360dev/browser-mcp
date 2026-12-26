@@ -18,14 +18,14 @@ function parseWorkflow(path) {
   return JSON.parse(parsed.stdout);
 }
 
-test('a failed stats job notifies through the shared guard script', posix, () => {
+test('the stats job reports red and green through the shared guard script', posix, () => {
   const workflow = parseWorkflow(workflowPath);
   const reference = parseWorkflow(referencePath).jobs.besked;
   const notification = workflow.jobs.besked;
   assert.ok(notification, 'tal.yml must have a separate besked job');
   assert.ok(workflow.jobs.tal, 'The notification must depend on the stats job');
   assert.deepEqual([notification.needs].flat(), ['tal']);
-  assert.equal(notification.if.replace(/^\$\{\{\s*|\s*\}\}$/g, '').trim(), 'failure()');
+  assert.equal(notification.if, reference.if, 'Skal ogsaa koere ved groen, saa vagtens issue lukkes igen');
   assert.equal(notification['runs-on'], reference['runs-on']);
   assert.deepEqual(notification.permissions, reference.permissions);
   assert.equal(notification.permissions.issues, 'write');

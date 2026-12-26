@@ -20,8 +20,8 @@ const tekst = (s) => s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/
 const bg = readFileSync(join(rod, 'extension/background.js'), 'utf8');
 
 test('alle genererede undersider aabner med en topsektion og en figur', () => {
-  // 8/10-2026: 42 (to nye use case-sider). Tallet skal foelge PAGES i generate-docs.py.
-  assert.equal(sider.length, 42);
+  // 8/10-2026: 42 (to nye use case-sider); 14/12-2026: 44 (Claude Desktop og ChatGPT, del 1.3). Tallet skal foelge PAGES i generate-docs.py.
+  assert.equal(sider.length, 44);
   const uden = sider.filter(([, h]) => !/<header class="subhero">[\s\S]*?<figure class="viz">/.test(h)).map(([s]) => s);
   assert.deepEqual(uden, []);
 });
@@ -42,22 +42,33 @@ test('vaerktoejsfigurens tal = antallet af vaerktoejer i tools.js', () => {
   assert.equal(sum, n, 'grupperne summer ikke til vaerktoejstallet');
 });
 
+// 1.36: standardnavnene er «<program> N» med programmerne fra udvidelsens egen ordliste.
+const NAVNE = JSON.parse(bg.match(/const KLIENT_NAVNE = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
+const STANDARDNAVN = new RegExp(`^(?:${NAVNE.join('|')}) \\d+$`);
+
 test('spoergeboksen bruger udvidelsens egen titel og et sessionsnavn som i koden', () => {
   const titel = bg.match(/textContent = title \|\| '([^']+)'/)[1];
+  // 1.37 (2.5b runde 3, R4): den eneste side med en tegnet boks (codex-2fa) sender nu koden gennem browser_fill_secret, saa ingen underside
+  // tegner boksen i dag. Proeven bestaar ikke tomt (R25): generatorens egen boks holdes til udvidelsens titel, og hver side, hvis kodeblok
+  // tegner en boks, skal vise figuren - og kun de sider.
+  const gen = readFileSync(join(rod, 'scripts/generate-docs.py'), 'utf8');
+  assert.equal(gen.match(/<div class="askcard"><div class="ti">([^<]+)</)[1], titel, 'generatorens boks har en anden titel end udvidelsen');
+  const boksIKode = sider.filter(([, h]) => [...h.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].some((m) => m[1].includes('┌') && m[1].includes('│'))).map(([s]) => s);
   const med = sider.filter(([, h]) => h.includes('class="askcard"'));
-  assert.ok(med.length >= 1, 'ingen side har spoergeboksen - proeven ville bestaa tomt (R25)');
+  assert.deepEqual(med.map(([s]) => s).sort(), boksIKode.sort(), 'en side tegner en boks i sin kode uden figuren, eller viser figuren uden boksen');
   for (const [s, h] of med) {
     assert.equal(h.match(/<div class="askcard"><div class="ti">([^<]+)</)[1], titel, s);
-    assert.match(h.match(/<div class="bd">([^<]+)</)[1], /^Claude \d+$/, s);
+    assert.match(h.match(/<div class="bd">([^<]+)</)[1], STANDARDNAVN, s);
   }
 });
 
 test('fanegruppernes farver foelger sessionsnummeret som i udvidelsen', () => {
   const farver = JSON.parse(bg.match(/const SESSION_COLORS = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
-  assert.ok(sider.some(([, h]) => /--c:var\(--g-\w+\)[^>]*>Claude \d+</.test(h)), 'ingen side har gruppechips - proeven ville bestaa tomt (R25)');
+  const chip = new RegExp(`--c:var\\(--g-(\\w+)\\)[^>]*>(?:${NAVNE.join('|')}) (\\d+)<`, 'g');
+  assert.ok(sider.some(([, h]) => new RegExp(chip.source).test(h)), 'ingen side har gruppechips - proeven ville bestaa tomt (R25)');
   for (const [s, h] of sider) {
-    for (const m of h.matchAll(/--c:var\(--g-(\w+)\)[^>]*>Claude (\d+)</g)) {
-      assert.equal(m[1], farver[(Number(m[2]) - 1) % farver.length], `${s}: Claude ${m[2]} er ${m[1]}`);
+    for (const m of h.matchAll(chip)) {
+      assert.equal(m[1], farver[(Number(m[2]) - 1) % farver.length], `${s}: gruppe ${m[2]} er ${m[1]}`);
     }
   }
 });

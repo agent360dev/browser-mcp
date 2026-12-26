@@ -837,6 +837,32 @@ test('fill med tekstvaelger: kan vagten ikke armeres, sendes intet (R71)', async
   assert.ok(!b.side.some((h) => /^(pointerdown|mousedown|click):/.test(h)), String(b.side));
 });
 
+// 25/12: fill cleared window.__bmcpMaal after the lookup had put the click's target there, so the guard was never armed and no text selector could be
+// filled at all. The other models answer «armed» by themselves; this one runs the page's own expressions.
+test('fill with a text selector: the click is armed and sent, and the text replaces what the field held', async () => {
+  const d = lavKlikDom();
+  const felt = d.el('input', { id: 'mail', attrs: { type: 'text' }, rect: [20, 60, 300, 30] });
+  felt.value = 'old text';
+  d.label(felt, { id: 'lm', tekst: 'E-mail', rect: [20, 20, 300, 30] });
+  d.document.activeElement = d.body;
+  const b = browser(d, { efterHaendelse: (type) => { if (type === 'mousedown') d.document.activeElement = felt; } });
+  const send = b.u.ctx.chrome.debugger.sendCommand;
+  let alt = false;
+  const skriv = (t) => { const f = d.document.activeElement; f.value = alt ? t : f.value + t; alt = false; };
+  b.u.ctx.chrome.debugger.sendCommand = (m, metode, q) => {
+    if (metode === 'Input.insertText') { skriv(q.text); return Promise.resolve({}); }
+    if (metode === 'Input.dispatchKeyEvent') {
+      if (q.type !== 'keyUp') { if (q.commands?.includes('selectAll')) alt = true; else if (q.key === 'Backspace') skriv(''); else if (q.text) skriv(q.text); }
+      return Promise.resolve({});
+    }
+    return send(m, metode, q);
+  };
+  const svar = await b.koer('fill', { selector: 'text=E-mail', value: 'a@b.dk' });
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.equal(felt.value, 'a@b.dk', JSON.stringify(svar));
+  assert.ok(b.side.some((h) => /^click:/.test(h)), String(b.side));
+});
+
 test('select_option: kan valgets vagt ikke armeres efter udloeserklikket, siger noten at udloeseren ER klikket (R71)', async () => {
   const d = lavKlikDom();
   d.el('div', { id: 'trig', attrs: { role: 'button' }, tekst: 'Land', rect: [20, 20, 200, 40] });

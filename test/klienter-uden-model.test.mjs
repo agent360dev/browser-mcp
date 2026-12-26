@@ -86,7 +86,7 @@ function fixture(t) {
   const base = join(root, '.sv-client-tests');
   mkdirSync(base, { recursive: true });
   const directory = mkdtempSync(join(base, 'case-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const executable = join(directory, 'client.mjs');
   writeFileSync(executable, `
 import { spawn } from 'node:child_process';

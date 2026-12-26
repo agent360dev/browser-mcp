@@ -92,7 +92,7 @@ Cursor, Windsurf or most other clients - add this to that client's MCP config (V
 
 Then **restart your agent** so it launches the server, and click the extension icon again. Per-client walkthroughs: [Claude Code](/docs/install-claude-code) · [Cursor](/docs/install-cursor) · [VS Code](/docs/install-vscode) · [Codex](/docs/install-codex).
 
-**Note on `npx @agent360/browser-mcp install`:** that command copies the extension files to `~/.browser-mcp/extension/`, which is useful for an unpacked install, and registers the server with Claude Code, Codex, VS Code and Cursor if it finds them. Any other client: add the block above to its config.
+**Note on `npx @agent360/browser-mcp install`:** that command copies the extension files to `~/.browser-mcp/extension/`, which is useful for an unpacked install, and registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop. Any other client: add the block above to its config.
 
 **How to tell this apart from a real fault:** if you have never run an `npx @agent360/browser-mcp …` command on this machine, this is your problem - not the sections below. A quick check that a server is running at all:
 
@@ -101,6 +101,20 @@ lsof -iTCP:9876-9895 -sTCP:LISTEN    # macOS/Linux - expect one line per session
 ```
 
 Nothing listed means no server, which means nothing for the extension to find. (The server is not a daemon: it starts when your agent starts and exits when it disconnects, so an empty list while no agent is running is also normal.)
+
+## Windows: "spawn npx ENOENT" - the client cannot find Node.js
+
+**Symptom:** your AI client lists `browser-mcp` as failed, and its log says `spawn npx ENOENT`. The extension sits on "Not connected", because no server ever started. (`ENOENT` is the system's "no such file": the client tried to run `npx` and found no program of that name.)
+
+**Cause: Node.js is not installed, or its folder is not on your `PATH`.** `npx` comes with Node.js, and the server needs Node.js 20 or newer. A client that was already running when you installed Node.js still has the old `PATH`.
+
+**Fix:**
+
+1. Open a new terminal and run `node -v` and `npx -v`. Both must print a version, and `node -v` must say v20 or higher.
+2. If either says it is not recognised, install Node.js 20 or newer from [nodejs.org](https://nodejs.org/); the installer puts it on your `PATH`.
+3. Quit your AI client completely and start it again, so it picks up the new `PATH`. Then ask your agent to use the browser once more.
+
+Still `spawn npx ENOENT` although `node -v` works in a terminal? Then the client was started with an older `PATH` than your terminal has. Sign out of Windows and back in (or restart the computer), then start the client again.
 
 ## Upload fails with "Not allowed"
 
@@ -114,12 +128,17 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 **Symptom:** every tool call fails with this error even though Chrome is open and the extension is installed.
 
+From 1.37, an extension that did connect and was refused answers `extension-refused` instead of this error (see [pairing](#pairing-needed-extension-too-old-to-pair-or-server-too-old-135) below), so this section is for a server that saw no extension at all.
+
 **Cause:** a stale MCP server process (or its socket) from a previous session - common after a reboot or when several agent sessions have started servers. The extension keeps trying to reach a bridge that is no longer the live one, and after long outages its reconnect loop can give up entirely.
 
 **Fix:**
 1. `pkill -f browser-mcp` (kills stale servers; your MCP client restarts a fresh one on the next call)
 2. If calls still fail: open `chrome://extensions` and hit the reload icon on Browser MCP - this restarts the extension's service worker and its reconnect loop
-3. Retry the tool call
+3. Chrome Web Store says installed, but chrome://extensions does not list it: on the store page choose Remove from Chrome, then Add to Chrome, and wait 20 seconds.
+4. Retry the tool call
+
+**If Chrome itself is closed (1.37, a setting that is off by default).** On macOS, set `BROWSER_MCP_START_CHROME=1` in the Browser MCP entry of your client's MCP config, and `BROWSER_MCP_CHROME_PROFILE_DIR` to Chrome's folder name for the profile that has the extension (`Default`, `Profile 1`; it is the last part of "Profile Path" on `chrome://version`, not the name in the extension popup). When a call then finds no extension and Chrome is not running, the server starts Chrome with `open -g -a "Google Chrome"`, once, and waits a few seconds for the extension; if it has not connected by then, call again. It never starts anything while Chrome's own process is running, also when only another profile's windows are open: that case stays `profile-not-connected` or the error above. A headless Chrome that another program started does not count as running. It does not start Chrome while `BROWSER_MCP_PROFILE` is set. At most one start a minute for each server process. It is not measured whether Chrome stays behind the windows you are working in when it starts. On Windows and Linux nothing starts.
 
 ## `profile-not-connected`, `profile-ambiguous` or `profile-disconnected` (1.31)
 
@@ -138,12 +157,13 @@ Nothing listed means no server, which means nothing for the extension to find. (
 
 ## `pairing-needed`, `extension-too-old-to-pair` or `server-too-old` (1.35)
 
-**Symptom:** a browser call answers one of these, and nothing is run in Chrome.
+**Symptom:** a browser call answers one of these (or, from 1.37, `extension-refused`), and nothing is run in Chrome.
 
-- `pairing-needed`: from 1.35.1 the extension and the server pair by themselves on the same computer. You see this when they cannot: WSL, a container, a browser in a folder the server does not know, an extension other than the store one or the copy in `~/.browser-mcp/extension`, one half still at 1.35.0, or a server you removed with **Remove** in the popup (only a code pairs it again). If the answer has `retries_by_itself_in_seconds`, the extension is about to try again by itself: wait that long and call again first. If the answer is the same then, or it names no wait, use the one-time `code` in it: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
+- `pairing-needed`: from 1.35.1 the extension and the server pair by themselves on the same computer. You see this when they cannot: WSL, a container, a browser in a folder the server does not know, an extension other than the store one or the copy in `~/.browser-mcp/extension`, one half still at 1.35.0, or a server you removed with **Remove** in the popup (only a code pairs it again). If the answer has `retries_by_itself_in_seconds`, the extension is about to try again by itself: wait that long and call again first. If the answer is the same then, or it names no wait, use the one-time `code` in it: open the Browser MCP extension (its icon in the Chrome toolbar), paste it, press **Pair**, then call again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). The code works once and for 10 minutes, and asking again before then gives the same code. If the popup says the code has expired or is used up, ask your agent for a new one.
 - `extension-too-old-to-pair`: the extension is older than the server and cannot pair, and either this computer has already completed a pairing or a newer extension (likely in another Chrome profile) is waiting to pair on the same port, so the server sends it no commands. [Update the extension](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated): for a store install, store approval, Chrome download and activation are separate steps; for an unpacked copy, update its files and reload it at `chrome://extensions`.
 - `server-too-old`: the extension is 1.35 or newer and the server is older. Restart your AI client to start the newest server. If the message stays, either the new server is not on npm yet, or your client starts a locked copy: see the list below.
 - `pairing-store-unusable`: the server cannot keep or read its keys in `~/.browser-mcp/pairing`. It must be a plain folder owned by you; fix it, then call again.
+- `extension-refused` (1.37): an extension connected to the server and the server closed its connection, and it was not connected when the call came (the answer is given for a minute after the refusal; `reason` and `close_code` are what the server closed it with, for example that the extension could not prove its key). Before 1.37 this looked like "Chrome extension not connected after 5 retries". Reload the extension at `chrome://extensions` in that Chrome profile: an unpacked copy can show the new version in its popup while its service worker still runs the old code until it is reloaded. With `reason` "not the pinned extension", `BROWSER_MCP_EXTENSION_ID` ties the server to another extension: fix or remove it and restart the client.
 
 If `server-too-old` stays after a restart, update the copy your client starts, where you installed it:
 
@@ -200,13 +220,17 @@ extension cannot tell that apart from "the chat is gone": an unexpectedly droppe
 where its tabs must be closed, or every abandoned chat would leave tabs behind in a coloured group with no owner.
 So every reply ended a session, and the session's tabs went with it.
 
-**Status: a switch in 1.35.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
+**Status: a switch in 1.35, and from 1.37 it takes a name.** Set `BROWSER_MCP_KEEP_TABS=1` in the Browser MCP entry of your client's MCP config.
 The tabs then stay open when the connection ends and the session is kept, so the next reply picks the same tabs
-back up instead of opening new ones, also when the client starts the server through `npx` (on macOS and Linux; on
-Windows through `npx` the client cannot be found, so the switch is off for that server and it says so). If another program starts in between and gets the same
-port, it gets tabs of its own; yours wait for your client. Chats inside the same client share the kept tabs. It is off by default, because a
-chat that is really over should not leave tabs behind. One thing to know: if you close or restart the client, the tabs stay open and are not picked up again -
-closing them yourself ends the session.
+back up instead of opening new ones, also when the client starts the server through `npx` (on macOS and Linux; with `1` on
+Windows through `npx` the client cannot be found, so the switch is off for that server and it says so). To use it through `npx` on Windows, or to give a client's tabs a name of their own,
+from 1.37 you can set `BROWSER_MCP_KEEP_TABS` to a name of your choice instead of `1`, for example `lmstudio` (a letter first, then letters, digits, dot, dash or underscore, up to 64 characters; capital letters do not matter).
+The tabs are then tied to the name instead of to the client, so the next server started with the same name picks them up, on every system and also through `npx` on Windows.
+A client with another name does not take them, and two clients with the same name share them.
+If another program starts in between and gets the same
+port, it gets tabs of its own; yours wait for your client or your name. Chats inside the same client share the kept tabs. It is off by default, because a
+chat that is really over should not leave tabs behind. One thing to know: with `1`, if you close or restart the client, the tabs stay open and are not picked up again -
+closing them yourself ends the session. With a name, the next server started with that name picks them up.
 
 ## Why publish our own bug list?
 

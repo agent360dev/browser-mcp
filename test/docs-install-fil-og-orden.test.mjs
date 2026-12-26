@@ -96,6 +96,8 @@ test('the-long-version: hver «Step N»-henvisning peger paa det trin, den handl
   const HENVISNINGER = [
     [/Instead of the store in Step (\d)/dg, 'udvidelse'],
     [/restart Claude Code, as in Step (\d)/dg, 'server'],
+    [/This replaces Step (\d) only/dg, 'server'],
+    [/still need the extension from Step (\d)/dg, 'udvidelse'],
   ];
   const daekket = new Map();
   for (const [mon, art] of HENVISNINGER) for (const m of tekst.matchAll(mon)) daekket.set(m.indices[1][0], { art, nr: Number(m[1]), tekst: m[0] });
@@ -114,10 +116,10 @@ test('the-long-version: den offentlige kopi i docs/ er den genererede kopi af ki
 
 // ---- S17 ------------------------------------------------------------------------------------------------------------------
 
-// Kortsvaret er afsnittet lige efter konfigurationsblokken; det slutter med «- done.» og fortsaetter med «47 browser tools».
+// Kortsvaret er afsnittet lige efter konfigurationsblokken; det slutter med «- done.» og fortsaetter med «51 browser tools».
 function kortsvar(tekst, hvor) {
-  const til = tekst.indexOf('47 browser tools, your actual cookies');
-  assert.ok(til >= 0, `${hvor}: kortsvaret («47 browser tools, your actual cookies …») mangler`);
+  const til = tekst.indexOf('51 browser tools, your actual cookies');
+  assert.ok(til >= 0, `${hvor}: kortsvaret («51 browser tools, your actual cookies …») mangler`);
   const fra = Math.max(tekst.lastIndexOf('```', til), tekst.lastIndexOf('</pre>', til), tekst.lastIndexOf('</div>', til));
   return tekst.slice(fra, til).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 }

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BrowserMCP (Browser MCP) - your AI agent in your real Chrome</title>
+<title>Browser MCP by Agent360 - Chrome automation that can ask you</title>
 <link rel="canonical" href="https://browsermcp.dev/">
 <meta name="description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F6F7F9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Give Claude Code Your Real, Logged-In Chrome">
-<meta property="og:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
+<meta property="og:description" content="Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Browser MCP">
 <meta property="og:locale" content="en_US">
@@ -21,15 +21,15 @@
 <meta property="og:image:alt" content="Browser MCP: an AI agent asks you for a 2FA code in your own Chrome, then carries on">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Give Claude Code Your Real, Logged-In Chrome">
-<meta name="twitter:description" content="Your agent works in your signed-in Chrome. It can read an emailed 2FA code, tick a reCAPTCHA checkbox, and ask you when it can’t. Free, MIT, for MCP clients that run local servers.">
+<meta name="twitter:description" content="Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.">
 <meta name="twitter:image" content="https://browsermcp.dev/og-image.jpg">
 <meta name="twitter:image:alt" content="Browser MCP: an AI agent asks you for a 2FA code in your own Chrome, then carries on">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Browser MCP", "alternateName": ["Browser MCP by Agent360", "@agent360/browser-mcp"], "description": "An MCP server that gives your AI agent control of your real, already-logged-in Chrome - so it can work on 2FA-gated and login-gated sites where headless tools get blocked. 47 tools, MIT-licensed, runs on your own machine.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any system that runs desktop Chrome and Node.js 20 or newer", "softwareRequirements": "Google Chrome (desktop), Node.js 20 or newer", "softwareVersion": "1.35.1", "url": "https://browsermcp.dev/", "downloadUrl": "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "publisher": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "sameAs": ["https://github.com/agent360dev/browser-mcp", "https://www.npmjs.com/package/@agent360/browser-mcp", "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl"], "creator": {"@type": "Person", "name": "Gustav Louv", "url": "https://gustavlouv.com/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Browser MCP", "alternateName": ["Browser MCP by Agent360", "@agent360/browser-mcp"], "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code. 51 tools, MIT-licensed, runs on your own machine.", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any system that runs desktop Chrome and Node.js 20 or newer", "softwareRequirements": "Google Chrome (desktop), Node.js 20 or newer", "softwareVersion": "1.37.0", "url": "https://browsermcp.dev/", "downloadUrl": "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "publisher": {"@type": "Organization", "name": "Agent360", "url": "https://agent360.dk"}, "sameAs": ["https://github.com/agent360dev/browser-mcp", "https://www.npmjs.com/package/@agent360/browser-mcp", "https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl"], "creator": {"@type": "Person", "name": "Gustav Louv", "url": "https://gustavlouv.com/"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "Agent360", "url": "https://agent360.dk", "sameAs": ["https://github.com/agent360dev"]}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "I installed the extension from the Chrome Web Store and it says “not connected”. What now?", "acceptedAnswer": {"@type": "Answer", "text": "That is normal: the store gives you only half of it. Paste claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest in a terminal and restart Claude Code. The badge turns green the first time your agent uses the browser."}}, {"@type": "Question", "name": "What is Browser MCP?", "acceptedAnswer": {"@type": "Answer", "text": "A free, open-source Chrome extension plus a small local MCP server. It lets Claude Code, Cursor, Codex or VS Code work in the Chrome you are already signed into, so your logins, cookies and 2FA work as they do for you."}}, {"@type": "Question", "name": "How is this different from Playwright MCP?", "acceptedAnswer": {"@type": "Answer", "text": "Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; browser_annotate (opt-in, --caps=devtools) waits for you to mark up the page, but asks nothing (checked 2026-11-22). Browser MCP has browser_ask_user: a prompt in the tab for a code or a choice."}}, {"@type": "Question", "name": "Is my data safe? What does the extension see?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the privacy page; the source is on GitHub."}}, {"@type": "Question", "name": "Why does it need so many permissions?", "acceptedAnswer": {"@type": "Answer", "text": "It drives Chrome for you: tabs and scripting to open pages and click, the debugger for real input on strict sites, cookies for the cookie tools, and all URLs so it can open what you ask for. Every permission, explained."}}, {"@type": "Question", "name": "Does it work with anything other than Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is a standard local MCP server, so Cursor, VS Code, Codex, Windsurf, Cline, Continue and others can use it. The install guides have the exact config for each client."}}, {"@type": "Question", "name": "How does CAPTCHA assistance actually work?", "acceptedAnswer": {"@type": "Answer", "text": "It detects the CAPTCHA and can tick a reCAPTCHA checkbox, then check again. If a challenge is left, your agent can read the images itself or ask you to solve it. What it can and cannot get past."}}, {"@type": "Question", "name": "Is it really free? What's the catch?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. MIT-licensed, no account, no paid tier. Agent360 builds and maintains it, and bug reports and pull requests are welcome."}}, {"@type": "Question", "name": "How do I uninstall it?", "acceptedAnswer": {"@type": "Answer", "text": "Remove the extension in chrome://extensions, run claude mcp remove --scope user browser-mcp (or delete the block in your client’s config), and delete ~/.browser-mcp/. Full details and permissions."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "I installed the extension from the Chrome Web Store and it says “not connected”. What now?", "acceptedAnswer": {"@type": "Answer", "text": "That is normal: the store gives you only half of it. Paste claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest in a terminal and restart Claude Code. The badge turns green the first time your agent uses the browser."}}, {"@type": "Question", "name": "What is Browser MCP?", "acceptedAnswer": {"@type": "Answer", "text": "A free, open-source Chrome extension plus a small local MCP server. It lets Claude Code, Cursor, Codex or VS Code work in the Chrome you are already signed into, so your logins, cookies and 2FA work as they do for you."}}, {"@type": "Question", "name": "How is this different from Playwright MCP?", "acceptedAnswer": {"@type": "Answer", "text": "Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; browser_annotate (opt-in, --caps=devtools) waits for you to mark up the page, but asks nothing (checked 22 December 2026). Browser MCP has browser_ask_user: a prompt in the tab for a choice or a CAPTCHA, and browser_fill_secret, where you type a password or a code in the extension’s popup and the agent never sees it."}}, {"@type": "Question", "name": "Is my data safe? What does the extension see?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing is sent to Agent360; there is no server of ours. The extension talks to a local server on 127.0.0.1. What your agent reads goes to your AI client and its model provider. Details on the privacy page; the source is on GitHub."}}, {"@type": "Question", "name": "Why does it need so many permissions?", "acceptedAnswer": {"@type": "Answer", "text": "It drives Chrome for you: tabs and scripting to open pages and click, the debugger for real input on strict sites, cookies for the cookie tools, and all URLs so it can open what you ask for. Every permission, explained."}}, {"@type": "Question", "name": "Does it work with anything other than Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is a standard local MCP server, so Cursor, VS Code, Codex, Windsurf, Cline, Continue and others can use it. The install guides have the exact config for each client."}}, {"@type": "Question", "name": "How does CAPTCHA assistance actually work?", "acceptedAnswer": {"@type": "Answer", "text": "It detects the CAPTCHA and can tick a reCAPTCHA checkbox, then check again. If a challenge is left, your agent can read the images itself or ask you to solve it. What it can and cannot get past."}}, {"@type": "Question", "name": "Is it really free? What's the catch?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. MIT-licensed, no account, no paid tier. Agent360 builds and maintains it, and bug reports and pull requests are welcome."}}, {"@type": "Question", "name": "How do I uninstall it?", "acceptedAnswer": {"@type": "Answer", "text": "Remove the extension in chrome://extensions, run claude mcp remove --scope user browser-mcp (or delete the block in your client’s config), and delete ~/.browser-mcp/. If you saved keys with browser_secret_to_keychain (macOS), they stay in your keychain under service names that start with browser-mcp.. Delete them in Keychain Access if you do not want them. Full details and permissions."}}]}</script>
 <style>
 :root{
   color-scheme:light dark;
@@ -139,6 +139,9 @@ p{margin:0}
 .steps p{color:var(--muted);margin-bottom:.8rem}
 .steps .cmd{margin-top:.2rem}
 .guides{margin-top:2rem;max-width:46rem;color:var(--muted);font-size:.97rem}
+.paste{margin-top:2.2rem;max-width:46rem}
+.paste h3{font-size:1.15rem;margin-bottom:.35rem}
+.paste p{color:var(--muted);margin-bottom:.8rem}
 /* try */
 .try{list-style:none;margin:0;padding:0;display:grid;gap:1rem;max-width:46rem}
 .try li{padding:1rem 1.2rem;background:var(--surface);border:1px solid var(--line);border-radius:14px}
@@ -221,6 +224,15 @@ footer .fb{margin-top:2.25rem;padding-top:1.25rem;border-top:1px solid var(--lin
 .mini-ask b{color:#60a5fa;font-size:.78rem}
 .mini-ask i{font-style:normal;color:#94a3b8;font-size:.62rem}
 .mini-ask em{font-style:normal;font:500 .85rem var(--mono);letter-spacing:.14em;background:#0f172a;border:1px solid #3b82f6;border-radius:5px;padding:.25rem .45rem;margin-top:.2rem}
+.mini-key{background:#1e293b;color:#e2e8f0;border-radius:10px;border-left:3px solid #7c3aed;padding:.6rem .8rem;width:min(100%,15.5rem);display:grid;gap:.25rem;font-size:.72rem;box-shadow:0 0 0 1px #334155,0 10px 24px -10px #000}
+.mini-key .mk-head{display:flex;align-items:center;gap:.4rem}
+.mini-key .mk-head b{font-size:.72rem;color:#e2e8f0}
+.mini-key .mk-icon{background:#7c3aed;color:#fff;font:700 .55rem/1 var(--sans);padding:.2rem .3rem;border-radius:.25rem;letter-spacing:.04em}
+.mini-key i{font-style:normal;color:#94a3b8;font-size:.66rem}
+.mini-key em{font-style:normal;font:500 .85rem var(--mono);letter-spacing:.14em;background:#0f172a;border:1px solid #334155;border-radius:5px;padding:.2rem .45rem}
+.mini-key .bt{display:flex;gap:.3rem;margin-top:.15rem}
+.mini-key .bt b{flex:1;text-align:center;padding:.22rem;border-radius:4px;background:#2563eb;color:#fff;font-size:.66rem}
+.mini-key .bt b+b{background:#334155;color:#cbd5e1}
 .mini-mail{width:min(100%,16rem);background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:.76rem}
 .mini-mail div{display:flex;gap:.5rem;padding:.45rem .65rem;border-bottom:1px solid var(--line)}
 .mini-mail div:last-child{border-bottom:0}
@@ -395,6 +407,28 @@ html:not(.js) #pauselbl{display:none}
 @media (max-width:48rem){.inst{grid-template-columns:1fr}}
 @media (hover:none) and (pointer:coarse){.kun-pc{display:none!important}.kun-tlf{display:block}.top .nav a.navcta{display:none}}
 @media (max-width:30rem){.herocta{flex-wrap:wrap}.herocta .btn{flex:1}.watch{width:100%;text-align:center}}
+/* 14/12-2026 (5.4, Q8/KB-1): on a phone the comparison table lost its right-hand columns (BrowserMCP.io fully, Playwright almost). Up to
+   37.5rem (600px) each row is a card: the feature is the title and every column sits under its own name, nothing hidden. */
+@media (max-width:37.5rem){
+.tw{overflow:visible;border:0;background:transparent}
+.tw table{display:block;min-width:0}
+.tw caption{display:block;padding:0 .1rem .9rem}
+.tw thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tw tbody,.tw tr{display:block}
+.tw tbody tr{margin:0 0 .75rem;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tw tbody th,.tw td{display:block;padding:.55rem 1.1rem;border-bottom:0}
+.tw tbody th{background:var(--tint);border-bottom:1px solid var(--line)}
+.tw td::before{display:block;margin-bottom:.1rem;color:var(--muted);font-size:.78rem;font-weight:600}
+.tw td:nth-of-type(1)::before{content:"Browser MCP (this)"}
+.tw td:nth-of-type(2)::before{content:"Playwright MCP"}
+.tw td:nth-of-type(3)::before{content:"BrowserMCP.io"}
+}
+/* 14/12-2026 (5.4, V6): «Add to Cursor» and «Add to VS Code» hand a deeplink to the editor, which runs its own install flow for the npx entry on the pages. */
+.oneclick{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .6rem;margin:.9rem 0 0;font-size:.9rem;color:var(--muted)}
+.oneclick .btn{min-height:2.4rem;padding:.4rem .9rem;font-size:.92rem}
+.ctabs .oneclick{grid-column:1/-1;grid-row:3;display:none}
+#kl2:checked~.oneclick{display:flex}
+.hero .oneclick{color:#A9B1BD}
 </style>
 
 </head>
@@ -421,8 +455,8 @@ html:not(.js) #pauselbl{display:none}
 <section class="hero">
   <div class="wrap">
     <div class="hero-t">
-      <a class="oss" href="https://github.com/agent360dev/browser-mcp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span><b>Free and open source</b> · MIT</span></a>
-      <h1>Let your AI agent use your real Chrome.</h1>
+      <a class="oss" href="https://github.com/agent360dev/browser-mcp"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span><b>Free and open source</b> · MIT · by Agent360, not browsermcp.io</span></a>
+      <h1>When your agent hits a 2FA code, it can ask you and carry on.</h1>
       <p class="lede">A free, open-source Chrome extension and MCP server for Claude Code, Cursor, Codex and VS Code. Your agent opens its own tabs in the Chrome you’re already signed into, reads emailed 2FA codes, and asks you when it’s stuck.</p>
     </div>
 
@@ -434,6 +468,7 @@ html:not(.js) #pauselbl{display:none}
             <input type="radio" name="klient" id="kl2"><label for="kl2">Cursor · VS Code · Codex</label>
             <div class="cmd k1"><code id="c1" translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code><button type="button" class="copy" data-for="c1" hidden>Copy</button></div>
             <div class="cmd k2"><code id="c1b" translate="no">npx @agent360/browser-mcp@latest install --skip-extension</code><button type="button" class="copy" data-for="c1b" hidden>Copy</button></div>
+            <div class="oneclick k2"><span>Or in one click:</span><a class="btn sec2" href="cursor://anysphere.cursor-deeplink/mcp/install?name=browser-mcp&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyJAYWdlbnQzNjAvYnJvd3Nlci1tY3BAbGF0ZXN0Il19">Add to Cursor</a><a class="btn sec2" href="vscode:mcp/install?%7B%22name%22%3A%22browser-mcp%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22%40agent360%2Fbrowser-mcp%40latest%22%5D%7D">Add to VS Code</a></div>
           </div>
           <p class="cmdnote">Windsurf and the rest: <a href="/docs/install-windsurf/">see the guides</a>.</p>
       </div></div>
@@ -476,9 +511,9 @@ html:not(.js) #pauselbl{display:none}
         <a class="more" href="/use-cases/read-2fa-from-gmail/">See the Gmail walkthrough</a>
       </article>
       <article class="case">
-        <div class="cv" role="img" aria-label="Illustration: the dialog the extension shows in the tab, asking for the code from an authenticator app"><div class="mini-ask"><b>Agent360 - Action Required</b><i>Claude 1</i><span>Enter the code from your authenticator app</span><em>&nbsp;</em><span class="bt"><b>Submit</b><b>✗ Skip</b></span></div></div>
+        <div class="cv" role="img" aria-label="Illustration: the extension's popup, with KEY on its icon, shows a card where you type the code and press Fill; the agent never sees it"><div class="mini-key"><div class="mk-head"><span class="mk-icon">KEY</span><b>An agent asks you to type a secret</b></div><i>Claude 1: “Log in to Acme”</i><em>••••••</em><span class="bt"><b>Fill</b><b>Refuse</b></span></div></div>
         <h3>Asks you for a code only you have</h3>
-        <p>A dialog opens in its tab. You type the code, and it goes on.</p>
+        <p>You type the code in the extension's popup; the agent never sees it.</p>
         <p class="say"><b>Say</b>“Log into the admin dashboard and export last month’s invoices. If it needs a code from my phone, ask me.”</p>
         <a class="more" href="/use-cases/codex-2fa/">See it ask for a 2FA code</a>
       </article>
@@ -507,7 +542,7 @@ html:not(.js) #pauselbl{display:none}
         <div class="cv cv20" role="img" aria-label="Illustration: tab groups Claude 1 to Claude 20; after the eighth, the colours repeat"><div class="groups mini-groups g20"><span class="" style="--c:var(--blue);--on:var(--on-blue);--i:0">Claude 1</span><span class="" style="--c:var(--green);--on:var(--on-green);--i:0">Claude 2</span><span class="" style="--c:var(--yellow);--on:var(--on-yellow);--i:0">Claude 3</span><span class="" style="--c:var(--red);--on:var(--on-red);--i:0">Claude 4</span><span class="ny" style="--c:var(--pink);--on:var(--on-pink);--i:1">Claude 5</span><span class="ny" style="--c:var(--purple);--on:var(--on-purple);--i:2">Claude 6</span><span class="ny" style="--c:var(--cyan);--on:var(--on-cyan);--i:3">Claude 7</span><span class="ny" style="--c:var(--orange);--on:var(--on-orange);--i:4">Claude 8</span><span class="ny" style="--c:var(--blue);--on:var(--on-blue);--i:5">Claude 9</span><span class="ny" style="--c:var(--green);--on:var(--on-green);--i:6">Claude 10</span><span class="ny" style="--c:var(--yellow);--on:var(--on-yellow);--i:7">Claude 11</span><span class="ny" style="--c:var(--red);--on:var(--on-red);--i:8">Claude 12</span><span class="ny" style="--c:var(--pink);--on:var(--on-pink);--i:9">Claude 13</span><span class="ny" style="--c:var(--purple);--on:var(--on-purple);--i:10">Claude 14</span><span class="ny" style="--c:var(--cyan);--on:var(--on-cyan);--i:11">Claude 15</span><span class="ny" style="--c:var(--orange);--on:var(--on-orange);--i:12">Claude 16</span><span class="ny" style="--c:var(--blue);--on:var(--on-blue);--i:13">Claude 17</span><span class="ny" style="--c:var(--green);--on:var(--on-green);--i:14">Claude 18</span><span class="ny" style="--c:var(--yellow);--on:var(--on-yellow);--i:15">Claude 19</span><span class="ny" style="--c:var(--red);--on:var(--on-red);--i:16">Claude 20</span></div></div>
         <h3>Runs up to 20 agents at once</h3>
         <p>Each agent gets its own named, coloured tab group in one Chrome.</p>
-        <p class="say"><b>Try</b>Start a second agent session. Its tabs land in its own group, Claude 2, in green.</p>
+        <p class="say"><b>Try</b>Start a second agent session. Its tabs land in its own group, named after the program that runs it (Claude 2, for example), in green.</p>
         <a class="more" href="/use-cases/concurrent-sessions/">See sessions side by side</a>
       </article>
     </div>
@@ -543,9 +578,15 @@ html:not(.js) #pauselbl{display:none}
     <ol class="steps kun-pc">
       <li><div><h3>Add the Chrome extension</h3><p>One click. The store opens in a new tab; <a href="https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated">updates follow store approval, Chrome download and idle activation</a>.</p><a class="btn pri" href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Add to Chrome</a></div></li>
       <li><div><h3>Add the MCP server, then restart Claude Code</h3><p>Paste this in a terminal. Restarting is what starts the server.</p><div class="cmd"><code id="c2" translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code><button type="button" class="copy" data-for="c2" hidden>Copy</button></div></div></li>
-      <li><div><h3>Say this to check it worked</h3><p>A screenshot back means you’re running. The extension shows no badge until that first call. From 1.35.1 the two pair by themselves on the same computer. If you get a one-time code instead, click the extension’s icon, paste the code, press <b>Pair</b>, then say it again. With an extension older than 1.35 the calls may still work, with a warning, until Chrome has updated it.</p><div class="cmd"><code id="c3">Open example.com and take a screenshot.</code><button type="button" class="copy" data-for="c3" hidden>Copy</button></div></div></li>
+      <li><div><h3>Say this to check it worked</h3><p>A screenshot back means you’re running. The extension shows no badge until that first call. From 1.35.1 the two pair by themselves on the same computer. If you get a one-time code instead, click the extension’s icon, paste the code, press <b>Pair</b>, then say it again. Can’t see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon. With an extension older than 1.35 the calls may still work, with a warning, until Chrome has updated it.</p><div class="cmd"><code id="c3">Open example.com and take a screenshot.</code><button type="button" class="copy" data-for="c3" hidden>Copy</button></div></div></li>
     </ol>
+    <div class="paste kun-pc" id="paste-ai">
+      <h3>Paste this to your AI assistant</h3>
+      <p>Prefer to hand it over? Paste this into Claude Code, Cursor, Codex or any assistant that can open links and run commands. It follows <a href="/llms-install.md">our install guide</a>, which tells it to stop at the step only you can do, adding the Chrome extension, and to ask you for help with pairing only if the two cannot pair by themselves.</p>
+      <div class="cmd"><code id="c5">Set up Browser MCP for me. Read https://browsermcp.dev/llms-install.md and follow it step by step. Stop and ask me whenever a step needs me, such as adding the Chrome extension.</code><button type="button" class="copy" data-for="c5" hidden>Copy</button></div>
+    </div>
     <p class="guides">Using another client? Same server, that client’s own config: <a href="/docs/install-cursor/">Cursor</a>, <a href="/docs/install-vscode/">VS Code</a>, <a href="/docs/install-codex/">Codex</a>, <a href="/docs/install-windsurf/">Windsurf</a> and more in the guides. No Chrome Web Store? The guides cover the unpacked install too.</p>
+    <div class="oneclick kun-pc"><span>One click for the server, if you use Cursor or VS Code:</span><a class="btn sec2" href="cursor://anysphere.cursor-deeplink/mcp/install?name=browser-mcp&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyJAYWdlbnQzNjAvYnJvd3Nlci1tY3BAbGF0ZXN0Il19">Add to Cursor</a><a class="btn sec2" href="vscode:mcp/install?%7B%22name%22%3A%22browser-mcp%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22%40agent360%2Fbrowser-mcp%40latest%22%5D%7D">Add to VS Code</a></div>
   </div>
 </section>
 
@@ -555,16 +596,16 @@ html:not(.js) #pauselbl{display:none}
     <h2>How it compares</h2>
     <div class="tw" tabindex="0" role="region" aria-label="Comparison table, scrolls sideways on small screens">
       <table>
-        <caption>At a glance; every figure is dated and sourced on our <a href="/compare/browser-automation-mcp-servers/">comparison pages</a>. The BrowserMCP.io column was read from their published <code translate="no">@browsermcp/mcp</code> <code translate="no">2.5.0</code> package and README on 13 November 2026. “Not documented” means it is absent from that README, not that the feature is absent: we have not run their <code translate="no">2.5.0</code>.</caption>
+        <caption>At a glance; every figure is dated and sourced on our <a href="/compare/browser-automation-mcp-servers/">comparison pages</a>. The BrowserMCP.io column was read from their published <code translate="no">@browsermcp/mcp</code> <code translate="no">2.5.0</code> package and README on 22 December 2026. “Not documented” means it is absent from that README, not that the feature is absent: we have not run their <code translate="no">2.5.0</code>.</caption>
         <thead><tr><th scope="col"><span class="vh">Feature</span></th><th scope="col"><span translate="no">Browser MCP</span> (this)</th><th scope="col"><a href="https://github.com/microsoft/playwright-mcp" translate="no">Playwright MCP</a></th><th scope="col"><a href="https://browsermcp.io" translate="no">BrowserMCP.io</a></th></tr></thead>
         <tbody>
-          <tr><th scope="row">Browser</th><td class="us">Your real Chrome</td><td>Own profile by default; your real Chrome via their extension</td><td>Your real Chrome</td></tr>
-          <tr><th scope="row">Already logged in</th><td class="us"><span class="check">Yes</span></td><td><span class="check">Yes, in extension mode</span></td><td><span class="check">Yes</span></td></tr>
+          <tr><th scope="row">Browser</th><td class="us">Your real Chrome</td><td>Own profile by default; your real Chrome via their extension or <code translate="no">--cdp-endpoint</code></td><td>Your real Chrome</td></tr>
+          <tr><th scope="row">Already logged in</th><td class="us"><span class="check">Yes</span></td><td><span class="check">Yes, in extension mode or over <code translate="no">--cdp-endpoint</code></span></td><td><span class="check">Yes</span></td></tr>
           <tr><th scope="row">CAPTCHA assistance</th><td class="us"><span class="check">Checkbox click, screenshot, then you</span></td><td><span class="cross">None</span></td><td>Not documented</td></tr>
           <tr><th scope="row">Multi-session</th><td class="us"><span class="check">Up to 20</span></td><td><span class="check">One tab group per client</span></td><td><span class="check">Tabs of its own per AI app; no limit documented</span></td></tr>
-          <tr><th scope="row">Human-in-the-loop</th><td class="us"><span class="check">browser_ask_user, any time mid-task</span></td><td><span class="cross">No tool that asks you a question mid-task and takes your answer</span>; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 2026-11-22)</td><td>A pairing click at setup; no mid-task prompt documented</td></tr>
+          <tr><th scope="row">Human-in-the-loop</th><td class="us"><span class="check">browser_ask_user, any time mid-task</span></td><td><span class="cross">No tool that asks you a question mid-task and takes your answer</span>; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 22 December 2026)</td><td>A pairing click at setup; no mid-task prompt documented</td></tr>
           <tr><th scope="row">Token-finding guides</th><td class="us"><span class="check">9 providers</span></td><td><span class="cross">None</span></td><td>Not documented</td></tr>
-          <tr><th scope="row">Tool count</th><td class="us"><span class="check">47 tools</span></td><td>72 (counted 2026-11-22)</td><td>One tool (<code translate="no">browser</code>) with 30 commands in <code translate="no">2.5.0</code> (counted 2026-11-22)</td></tr>
+          <tr><th scope="row">Tool count</th><td class="us"><span class="check">51 tools</span></td><td>72 (counted 22 December 2026)</td><td>One tool (<code translate="no">browser</code>) with 30 commands in <code translate="no">2.5.0</code> (counted 22 December 2026)</td></tr>
           <tr><th scope="row">Install</th><td class="us"><code translate="no">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code></td><td><code translate="no">npx @playwright/mcp</code></td><td>npm + extension</td></tr>
         </tbody>
       </table>
@@ -585,7 +626,7 @@ html:not(.js) #pauselbl{display:none}
   </details>
     <details>
     <summary>How is this different from Playwright MCP?</summary>
-    <div class="answer">Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 2026-11-22). Browser MCP has <code translate="no">browser_ask_user</code>: a prompt in the tab for a code or a choice.</div>
+    <div class="answer">Playwright MCP is a fine tool, and its extension can also use your real Chrome. It has no tool that asks you a question mid-task and takes your answer; <code translate="no">browser_annotate</code> (opt-in, <code translate="no">--caps=devtools</code>) waits for you to mark up the page, but asks nothing (checked 22 December 2026). Browser MCP has <code translate="no">browser_ask_user</code>: a prompt in the tab for a choice or a CAPTCHA, and <code translate="no">browser_fill_secret</code>, where you type a password or a code in the extension’s popup and the agent never sees it.</div>
   </details>
     <details>
     <summary>Is my data safe? What does the extension see?</summary>
@@ -609,7 +650,7 @@ html:not(.js) #pauselbl{display:none}
   </details>
     <details>
     <summary>How do I uninstall it?</summary>
-    <div class="answer">Remove the extension in chrome://extensions, run <code translate="no">claude mcp remove --scope user browser-mcp</code> (or delete the block in your client’s config), and delete <code translate="no">~/.browser-mcp/</code>. <a href="/docs/uninstall/">Full details and permissions</a>.</div>
+    <div class="answer">Remove the extension in chrome://extensions, run <code translate="no">claude mcp remove --scope user browser-mcp</code> (or delete the block in your client’s config), and delete <code translate="no">~/.browser-mcp/</code>. If you saved keys with <code translate="no">browser_secret_to_keychain</code> (macOS), they stay in your keychain under service names that start with <code translate="no">browser-mcp.</code>. Delete them in Keychain Access if you do not want them. <a href="/docs/uninstall/">Full details and permissions</a>.</div>
   </details>
   </div>
 </section>
@@ -635,7 +676,7 @@ html:not(.js) #pauselbl{display:none}
     <div class="cols">
       <div><h2>Use it</h2><ul><li><a href="/docs/install-claude-code/">Install</a></li><li><a href="/docs/tools/">Tools</a></li><li><a href="/faq/">FAQ</a></li><li><a href="/use-cases/read-2fa-from-gmail/">Read a 2FA code</a></li><li><a href="/privacy.html">Privacy</a></li></ul></div>
       <div><h2>Learn</h2><ul><li><a href="/learn/what-is-an-mcp-server/">What is an MCP server</a></li><li><a href="/learn/model-context-protocol/">Model Context Protocol</a></li><li><a href="/compare/browser-automation-mcp-servers/">Compare servers</a></li><li><a href="/learn/browser-automation-react-forms/">Automating React forms</a></li><li><a href="/learn/check-if-ai-mentions-your-brand/">Check AI mentions</a></li></ul></div>
-      <div><h2>Project</h2><ul><li><a href="https://github.com/agent360dev/browser-mcp">GitHub</a></li><li><a href="https://www.npmjs.com/package/@agent360/browser-mcp">npm</a></li><li><a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Chrome Web Store</a></li><li><a href="https://x.com/browsermcp">@browsermcp</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/agent360dev/browser-mcp">GitHub</a></li><li><a href="https://www.npmjs.com/package/@agent360/browser-mcp">npm</a></li><li><a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl" target="_blank" rel="noopener">Chrome Web Store</a></li></ul></div>
     </div>
     <div class="fb"><span>MIT License. Built by <a href="https://agent360.dk" rel="nofollow">Agent360</a>, who also build <a href="https://computermcp.dev" rel="nofollow">Computer MCP</a> for the rest of the Mac and <a href="https://jesperai.com" rel="nofollow">JesperAI</a>. Made by <a href="https://gustavlouv.com/" rel="author">Gustav Louv</a>.</span></div>
   </div>

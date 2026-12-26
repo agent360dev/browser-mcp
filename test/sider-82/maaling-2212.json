@@ -1,0 +1,976 @@
+{
+ "about": "Rows of the measurement of 22 December 2026 (and the npm reading of 26 December) that the comparison pages rest on, verbatim.",
+ "K": {
+  "K001": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "`ms-playwright-mcp/mcp-{channel}-{workspace-hash}`",
+   "source": "@playwright/mcp@0.0.88 package README",
+   "measured": "2026-12-22 21.00-21.15"
+  },
+  "K002": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "72 tools documented in the Playwright README (counted 22 December 2026)",
+   "source": "published @playwright/mcp@0.0.88 (25 core + 47 --caps) and chrome-devtools-mcp@1.17.0 tool-reference (68), counted two ways",
+   "measured": "2026-12-22 19.42-19.58"
+  },
+  "K003": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "| GitHub stars (GitHub API, measured 22 December 2026) | 41,338 | 73 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K004": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "(41,338 GitHub stars against our 73, GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K005": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "All figures here were measured 22 December 2026:",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K006": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "19,565 GitHub stars, measured 22 December 2026",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K007": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "56,695 GitHub stars and 2,908,712 npm downloads for 15-21 December 2026, measured 22 December 2026",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K008": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "Latest release `0.45.1`, 15 December 2026.",
+   "source": "npm latest + git tag / published package README; PyPI",
+   "measured": "2026-12-22 19.10-19.45"
+  },
+  "K009": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "**Claude in Chrome** (Anthropic, measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K011": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "(72 tools, counted 22 December 2026)",
+   "source": "published @playwright/mcp@0.0.88 (25 core + 47 --caps) and chrome-devtools-mcp@1.17.0 tool-reference (68), counted two ways",
+   "measured": "2026-12-22 19.42-19.58"
+  },
+  "K013": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "72 `browser_*` tools counted in the published 0.0.88 package on 22 December 2026",
+   "source": "published @playwright/mcp@0.0.88 (25 core + 47 --caps) and chrome-devtools-mcp@1.17.0 tool-reference (68), counted two ways",
+   "measured": "2026-12-22 19.42-19.58"
+  },
+  "K014": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "Published package check, measured 22 December 2026: the `@playwright/mcp` 0.0.88 README on npm (published 17 December 2026, `latest`)",
+   "source": "@playwright/mcp@0.0.88 package README",
+   "measured": "2026-12-22 21.00-21.15"
+  },
+  "K015": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "shows version 0.7.0:",
+   "source": "Chrome Web Store listing page + update check",
+   "measured": "2026-12-22 20.15-20.26"
+  },
+  "K018": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "(12,601 to our 73, both measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K019": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "mcp-chrome's last commit was **6 January 2026**; this project's last commit was **21 December 2026** (both measured 22 December 2026).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K020": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "If you want something with more recent commits, that is the gap we fill.",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K021": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "All figures pulled from the GitHub and npm APIs on **22 December 2026** (npm downloads are for 15-21 December 2026).",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K022": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "| GitHub stars | **12,601** | 73 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K023": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "| Last commit | **6 January 2026** (measured 22 December 2026) | 21 December 2026 (measured 22 December 2026) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K024": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "| Open issues (pull requests not counted) | 210 | 7 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K025": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "| npm downloads/week | 802 (`mcp-chrome-bridge`) | **1,220** (`@agent360/browser-mcp`) |",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K027": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "and a release day inflates them. Measured 22 December 2026, our last commit was 21 December 2026 and theirs was 6 January 2026.",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K029": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "The public record measured on **22 December 2026** shows **last commit 6 January 2026** and 210 open issues. The repository is not archived (GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K030": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "was published 30 December 2025 (measured 22 December 2026).",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K031": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "One practical note that has nothing to do with quality: 46 of 100 sampled open issue titles in mcp-chrome contain Chinese characters (GitHub search API, measured 22 December 2026). That is worth knowing for English-speaking teams, and it is not a criticism of the project.",
+   "source": "GitHub search API repo:hangwin/mcp-chrome is:issue is:open, first 100 titles",
+   "measured": "2026-12-22 21.01"
+  },
+  "K032": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "12,601 GitHub stars (measured 22 December 2026) against our 73",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K035": {
+   "products": [
+    "Chrome DevTools"
+   ],
+   "new": "(64,078 stars, last commit 22 December 2026, GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K037": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "19,565 GitHub stars",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K038": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "56,695 GitHub stars, 2,908,712 npm downloads for 15-21 December 2026",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K039": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "latest release `0.45.1`, 15 December 2026",
+   "source": "npm latest + git tag / published package README; PyPI",
+   "measured": "2026-12-22 19.10-19.45"
+  },
+  "K040": {
+   "products": [
+    "mcp-chrome"
+   ],
+   "new": "The repository is not archived (GitHub API, measured 22 December 2026). Its last commit is 6 January 2026 (measured 22 December 2026) and 210 issues are open",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K041": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "7,530 GitHub stars (GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K042": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "| GitHub stars (GitHub API, measured 22 December 2026) | 7,530 | 73 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K043": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "and the newest commit on their default branch is from 16 December 2026 (both measured 22 December 2026).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K044": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "(7,530 against 73, GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K046": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "All figures here were measured 22 December 2026:",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K047": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "19,565 GitHub stars, measured 22 December 2026",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K048": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "56,695 GitHub stars and 2,908,712 npm downloads for 15-21 December 2026, measured 22 December 2026",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K049": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "Latest release `0.45.1`, 15 December 2026.",
+   "source": "npm latest + git tag / published package README; PyPI",
+   "measured": "2026-12-22 19.10-19.45"
+  },
+  "K050": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "**Claude in Chrome** (Anthropic, measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K052": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "still `latest` on 22 December 2026",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K053": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "Newest commit on the default branch (16 December 2026, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K055": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "(measured 22 December 2026); its public GitHub repo had no commits from 2025-04-24 to 2026-10-27",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K056": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "(all three measured 22 December 2026, details below)",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K058": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "| 41,338 | 2026-12-21 (measured 22 December 2026) | 13,624,236 | 0.0.88 (2026-12-17) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K059": {
+   "products": [
+    "Chrome DevTools"
+   ],
+   "new": "| 64,078 | 2026-12-22 (measured 22 December 2026) | 3,723,445 | 1.17.0 (2026-12-17) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K060": {
+   "products": [
+    "browser-use"
+   ],
+   "new": "| 124,125 | 2026-12-16 (measured 22 December 2026) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K061": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "| 7,530 | 2026-12-16 (measured 22 December 2026) | 21,542 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K063": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "| 19,565 | 2026-12-09 (measured 22 December 2026) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K064": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "| 56,695 | 2026-12-22 (measured 22 December 2026) | 2,908,712 | 0.45.1 (2026-12-15) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K065": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "1.0.121 (extension version in its Chrome Web Store listing, measured 22 December 2026)",
+   "source": "Chrome Web Store listing page + update check",
+   "measured": "2026-12-22 20.15-20.26"
+  },
+  "K066": {
+   "products": [
+    "Playwright",
+    "Chrome DevTools",
+    "browser-use",
+    "browsermcp.io",
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "*(All rows were fetched on 22 December 2026, from",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K067": {
+   "products": [
+    "Playwright",
+    "Chrome DevTools",
+    "browsermcp.io",
+    "agent-browser"
+   ],
+   "new": "Downloads are for the week of 15-21 December 2026 in every row.",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K068": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "(its README: \"Chrome for Testing is the default browser\", measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K069": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "attaches to your running Chrome over the DevTools Protocol (measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K070": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "but its default is its own browser (measured 22 December 2026).",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K071": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "still with no GitHub release (checked 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K072": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "(npm `latest` and the changelog, measured 22 December 2026)",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K073": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "(100,000 Chrome Web Store users to our 3,000, measured 22 December 2026)",
+   "source": "Chrome Web Store listing page + update check",
+   "measured": "2026-12-22 20.15-20.26"
+  },
+  "K074": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "All figures in this section were measured 22 December 2026,",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K075": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "19,565 GitHub stars and a last commit on 2026-12-09 (measured 22 December 2026).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K076": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "its README (`0.45.1`, published 15 December 2026)",
+   "source": "npm latest + git tag / published package README; PyPI",
+   "measured": "2026-12-22 19.10-19.45"
+  },
+  "K077": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "56,695 GitHub stars, a last commit on 2026-12-22, and 2,908,712 npm downloads in the week of 15-21 December 2026 (measured 22 December 2026;",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K078": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "Its Chrome Web Store listing shows version 1.0.121 (measured 22 December 2026).",
+   "source": "Chrome Web Store listing page + update check",
+   "measured": "2026-12-22 20.15-20.26"
+  },
+  "K079": {
+   "products": [
+    "Chrome DevTools",
+    "agent-browser",
+    "Playwright",
+    "Agent360",
+    "browser-use",
+    "browsermcp.io",
+    "Browser Harness"
+   ],
+   "new": "By last commit, from the table above (measured 22 December 2026): Chrome DevTools MCP and agent-browser (2026-12-22), Playwright MCP and Browser MCP by Agent360 (2026-12-21), Browser Use and browsermcp.io (2026-12-16), Browser Harness (2026-12-09).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K080": {
+   "products": [
+    "Puppeteer"
+   ],
+   "new": "about 26k npm downloads/week (25,675 for 15-21 December 2026)",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K081": {
+   "products": [
+    "Puppeteer"
+   ],
+   "new": "last saw a commit 2025-05-15 (measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K082": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "on paid plans (measured 22 December 2026): Cursor",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K083": {
+   "products": [
+    "Chrome DevTools"
+   ],
+   "new": "documented in its README, checked 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K084": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "72 documented tools (counted 22 December 2026), and the scale evidence of 13.6M npm downloads in the week of 15-21 December 2026.",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K085": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "browsermcp.io's last commit was 2026-12-16 and ours 2026-12-21 (checked 22 December 2026).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K086": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "(all three measured 22 December 2026).",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K087": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "(measured 22 December 2026). Browser MCP needs no Anthropic plan",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K088": {
+   "products": [
+    "Puppeteer"
+   ],
+   "new": "last commit 2025-05-15) and its npm package was last published 2025-05-12 (checked 22 December 2026)",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K089": {
+   "products": [
+    "Playwright",
+    "Chrome DevTools",
+    "browser-use",
+    "browsermcp.io",
+    "Browser Harness",
+    "agent-browser",
+    "Agent360"
+   ],
+   "new": "(Apache-2.0, MIT or BSD-3-Clause, per each repository license, checked 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K090": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "Anthropic lists it as available on paid plans (measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K092": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "(npm `latest` and the changelog, measured 22 December 2026)",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K095": {
+   "products": [
+    "Playwright"
+   ],
+   "new": "| 13,624,236 | `0.0.88`, 17 December 2026 |",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K096": {
+   "products": [
+    "Chrome DevTools"
+   ],
+   "new": "| 3,723,445 | `1.17.0`, 17 December 2026 |",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K097": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "new": "| 21,542 | `2.5.0`",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K099": {
+   "products": [
+    "Vibe"
+   ],
+   "new": "| 195 | `0.3.6`",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K101": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "Downloads are for the week of 15-21 December 2026, fetched on 22 December 2026; releases are the ones each project has published (measured 22 December 2026).",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K102": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "| 2,908,712 | `0.45.1`, 15 December 2026 |",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K103": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "extension `1.0.121` in the store listing",
+   "source": "Chrome Web Store listing page + update check",
+   "measured": "2026-12-22 20.15-20.26"
+  },
+  "K104": {
+   "products": [
+    "Browser Harness",
+    "agent-browser"
+   ],
+   "new": "Browser Harness has 19,565 GitHub stars and agent-browser 56,695 (GitHub API, measured 22 December 2026).",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K105": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "(measured 22 December 2026), so if you are choosing",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K106": {
+   "products": [
+    "Browser Harness",
+    "agent-browser"
+   ],
+   "new": "remote-debugging prompt (measured 22 December 2026).",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K107": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "Claude Cowork and Claude Code (measured 22 December 2026).",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K109": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "(GitHub organization `vercel-labs`, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K112": {
+   "products": [
+    "browser-use"
+   ],
+   "new": "| GitHub stars | **124,125** | 73 |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K113": {
+   "products": [
+    "browser-use"
+   ],
+   "new": "| Last commit | 16 December 2026 (measured 22 December 2026) | 21 December 2026 (measured 22 December 2026) |",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K114": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "\"is now the engine inside Browser Use\" (measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K115": {
+   "products": [
+    "Browser Harness",
+    "agent-browser",
+    "Claude in Chrome"
+   ],
+   "new": "All figures here were measured 22 December 2026:",
+   "source": "GitHub API + npm (see measured values)",
+   "measured": "2026-12-22 19.10-21.01"
+  },
+  "K116": {
+   "products": [
+    "Browser Harness"
+   ],
+   "new": "19,565 GitHub stars, measured 22 December 2026",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K117": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "56,695 GitHub stars and 2,908,712 npm downloads for 15-21 December 2026, measured 22 December 2026",
+   "source": "npm registry latest + api.npmjs.org last-week (15-21 Dec); PyPI JSON",
+   "measured": "2026-12-22 19.10-19.16"
+  },
+  "K118": {
+   "products": [
+    "agent-browser"
+   ],
+   "new": "Latest release `0.45.1`, 15 December 2026.",
+   "source": "npm latest + git tag / published package README; PyPI",
+   "measured": "2026-12-22 19.10-19.45"
+  },
+  "K119": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "new": "**Claude in Chrome** (Anthropic, measured 22 December 2026)",
+   "source": "page or README read today (GET)",
+   "measured": "2026-12-22 20.02-20.30"
+  },
+  "K120": {
+   "products": [
+    "browser-use"
+   ],
+   "new": "124,125 stars (GitHub API, measured 22 December 2026)",
+   "source": "GitHub REST API: repo (stars, license), /commits?per_page=1, search/issues is:issue",
+   "measured": "2026-12-22 19.10-19.16"
+  }
+ },
+ "sv": {
+  "sv-fund-8.2.md:34": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "text": "3. Kodeforvekslingen: **forskellige nok, så der står INTET på flyttesiden.** Ordlyd/tal:"
+  },
+  "sv-fund-8.2.md:46": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Browser Harness: MIT | samme API (`license.spdx_id`) + README | 14/12 00.35 | `MIT`; README: «Open source, MIT licensed.» |"
+  },
+  "sv-fund-8.2.md:47": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Browser Harness: seneste udgivelse v0.1.16, 7/12-2026 (også PyPI 0.1.16) | https://api.github.com/repos/browser-use/browser-harness/releases?per_page=5 · https://pypi.org/pypi/browser-harness/json | 14/12 00.28 og 00.35 | `v0.1.16 2026-12-07T04:48:23Z`; PyPI upload `2026-12-07T04:48:48Z`, `requires_python >=3.11` |"
+  },
+  "sv-fund-8.2.md:49": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Browser Harness: ingen npm-tal (Python/PyPI) | https://registry.npmjs.org/browser-harness | 14/12 00.27 | npm-pakken `browser-harness` er en ANDEN pakke (scriby), derfor skrives kun «n/a (Python/PyPI)» |"
+  },
+  "sv-fund-8.2.md:50": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| «lets Claude Code, Codex or Cursor use your real Chrome browser» + CDP | https://raw.githubusercontent.com/browser-use/browser-harness/v0.1.16/README.md | 14/12 00.28 | «Browser Harness lets Claude Code, Codex or Cursor use your real Chrome browser: open pages, click, type, read and download, logged in as you.» · «It talks to Chrome over the DevTools Protocol (CDP)» |"
+  },
+  "sv-fund-8.2.md:51": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Browser Harness: «Whole browser: on Chrome 144+, tick remote debugging in chrome://inspect, then click Allow» | samme README (tabellen «Compared with other browser tools») | 14/12 00.28 | ordret som i anførselstegnene |"
+  },
+  "sv-fund-8.2.md:52": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Browser Harness er motoren i Browser Use; `browser-harness`-kommandoen virker stadig | samme README (øverste NOTE) | 14/12 00.28 | «Browser Harness is now the engine inside Browser Use. Use the `browser-use` CLI» · «The `browser-harness` command keeps working.» |"
+  },
+  "sv-fund-8.2.md:53": {
+   "products": [
+    "Browser Harness"
+   ],
+   "text": "| Samme firma som browser-use | samme README | 14/12 00.28 | «Browser Use, the company behind this repo» |"
+  },
+  "sv-fund-8.2.md:54": {
+   "products": [
+    "agent-browser"
+   ],
+   "text": "| agent-browser: 56.227 stjerner, Apache-2.0 | https://api.github.com/repos/vercel-labs/agent-browser | 14/12 00.28 og 00.37 | `\"stargazers_count\":56227`, `Apache-2.0` |"
+  },
+  "sv-fund-8.2.md:58": {
+   "products": [
+    "agent-browser"
+   ],
+   "text": "| agent-browser: Chrome for Testing er standard; `--cdp`/`--auto-connect` til kørende Chrome; `agent-browser mcp` | README i npm-tarballen 0.45.0 (identisk med tag v0.45.0, `diff` tom): https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.0.tgz | 14/12 00.29 | «Chrome for Testing is the default browser. You can also attach to a running Chrome with `--cdp` or `--auto-connect`» · «`agent-browser mcp` starts an MCP server over stdio.» |"
+  },
+  "sv-fund-8.2.md:59": {
+   "products": [
+    "agent-browser"
+   ],
+   "text": "| agent-browser: Chrome 144+ viser en tilladelsesdialog ved første forbindelse | https://agent-browser.dev/cdp-mode | 14/12 00.29 | «Chrome 144+ shows a remote-debugging permission prompt on the first connection.» |"
+  },
+  "sv-fund-8.2.md:60": {
+   "products": [
+    "agent-browser"
+   ],
+   "text": "| agent-browser er et Vercel Labs-projekt | GitHub-organisation `vercel-labs`; README-badge «Vercel Labs Product» | 14/12 00.28 | `vercel-labs/agent-browser` |"
+  },
+  "sv-fund-8.2.md:61": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "text": "| Claude in Chrome: kræver betalt plan; kører i sidepanelet, Claude Cowork og Claude Code | https://support.claude.com/en/articles/12012173-getting-started-with-claude-in-chrome (omdirigerer til …/12012173-get-started-with-claude-in-chrome) | 14/12 00.29 | «Claude in Chrome is available on paid plans (Pro, Max, Ultra, Team, and Enterprise), in the Chrome side panel, Claude Cowork, and Claude Code.» |"
+  },
+  "sv-fund-8.2.md:63": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "text": "| Claude in Chrome: deler browserens login, og stopper ved login/CAPTCHA og spørger | https://code.claude.com/docs/en/chrome | 14/12 00.29 | «Claude opens new tabs for browser tasks and shares your browser’s login state» · «When Claude encounters a login page or CAPTCHA, it pauses and asks you to handle it manually.» |"
+  },
+  "sv-fund-8.2.md:64": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "text": "| Claude in Chrome: API-nøgle / setup-token slår Chrome-integrationen fra i Claude Code | samme side, «Prerequisites» | 14/12 00.29 | «If you authenticate with an API key or a long-lived token from `claude setup-token`, Claude Code keeps Chrome integration off, even when you pass `--chrome`.» · «A direct Anthropic plan (Pro, Max, Ultra, Team, or Enterprise)» |"
+  },
+  "sv-fund-8.2.md:65": {
+   "products": [
+    "Claude in Chrome"
+   ],
+   "text": "| Claude in Chrome: butiksversion 1.0.112, 28.000.000 brugere | https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn | 14/12 00.31 | Læst ud af sidens indlejrede listedata (`AF_initDataCallback ds:0`): felt 14 = `28000000`, manifestets `\"version\": \"1.0.112\"`. Kalibreret mod to andre lister samme måde: browsermcp.io-listen (bjfgambnhccakkhmkepdoekmckoijdlc) giver `100000` brugere og manifest `2.2.3` (= udvidelsesversionen på deres changelog og «100.000» fra 13/11) og vores giver `3000` og `1.33.0`. ⚠️ Se tvivl 1. |"
+  },
+  "sv-fund-8.2.md:66": {
+   "products": [
+    "Playwright"
+   ],
+   "text": "| Playwright MCP: fanegrupper (`--session-name`, `--session-color`, `--no-tab-group`), `--background`, `--profile-dir-name` står i den UDGIVNE pakke | https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.87.tgz (npm latest 0.0.87, `2026-12-10T23:05:19Z`) | 14/12 00.31 | README-tabellen: «--background … do not activate controlled tabs or focus the browser window when using --extension.» · «--session-name <name> … With --extension, it is the title of the tab group for controlled tabs.» · «--session-color <color> … With --extension, it is the color of the tab group for controlled tabs.» |"
+  },
+  "sv-fund-8.2.md:68": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "text": "| browsermcp.io 2.0.0 udgivet 26/10-2026; latest stadig 2.5.0 (12/11-2026) | https://registry.npmjs.org/@browsermcp%2Fmcp | 14/12 00.26 | `2.0.0 2026-10-26T23:33:45Z`, `latest 2.5.0 2026-11-12T12:00:52Z` |"
+  },
+  "sv-fund-8.2.md:69": {
+   "products": [
+    "browsermcp.io"
+   ],
+   "text": "| browsermcp.io: seneste commit 12/11-2026 | https://api.github.com/repos/BrowserMCP/mcp/commits?per_page=1 | 14/12 00.32 | `a51ddc4 2026-11-12T16:35:13Z` |"
+  }
+ },
+ "npm": {
+  "maalt": "2026-12-26 07.32 CET",
+  "kilde": [
+   "https://registry.npmjs.org/@browsermcp/mcp",
+   "https://registry.npmjs.org/@browsermcp/mcp/-/mcp-0.1.3.tgz"
+  ],
+  "integrity_passer": true,
+  "foerste_udgivelse": {
+   "version": "0.1.0",
+   "tid": "2025-04-05T04:11:57.827Z"
+  },
+  "0.1.3_udgivet": "2025-04-11T15:28:46.460Z",
+  "latest": "2.5.0 (2026-11-12T12:00:52.246Z)",
+  "vaerktoejer_0.1.3": 13,
+  "vores_e3fe798c": 51,
+  "ens": [
+   "browser_click",
+   "browser_hover",
+   "browser_navigate",
+   "browser_press_key",
+   "browser_screenshot",
+   "browser_select_option",
+   "browser_snapshot",
+   "browser_wait"
+  ],
+  "kun_hos_dem": [
+   "browser_drag",
+   "browser_get_console_logs",
+   "browser_go_back",
+   "browser_go_forward",
+   "browser_type"
+  ],
+  "maade": "navne laest i pakkens .js-filer; intet i pakken er koert"
+ }
+}

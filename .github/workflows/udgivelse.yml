@@ -22,6 +22,10 @@ on:
         description: 'Udgiv for alvor. Uden flueben er det en proevekoersel der intet sender ud.'
         type: boolean
         default: false
+      kun_kandidat:
+        description: 'Kør den nøglefri kandidatprøve på denne gren, og stop før udgiv-jobbet.'
+        type: boolean
+        default: false
       genoptag:
         description: 'Genoptag: naar butikken udleverer versionen efter indsendelsen (trin 3b standsede koerslen), eller efter en fejl EFTER butikstrinnet. Springer Chrome Web Store over (butikken afviser samme version to gange).'
         type: boolean
@@ -30,15 +34,6 @@ on:
         description: 'Butikken foerst fra grenen: pakken er indsendt i konsollen, og butikken udleverer allerede versionen. Springer indsendelsen over; trin 3b maaler, at butikken udleverer netop maerkets bytes, foer GitHub og npm.'
         type: boolean
         default: false
-      # 3/12-2026, raekke 44: 1.35-undtagelsen. ⛔ FJERNES I 1.36 sammen med jobbene «npm-foerst» og «spaerre-butik».
-      npm_foerst_version:
-        description: 'KUN 1.35.0, fjernes i 1.36: serveren paa npm FOER butikken. Kraever ship og butikkens_version. Indsender aldrig til butikken (det goer et menneske i konsollen). Tom = butikken foerst som altid.'
-        required: false
-        default: ''
-      butikkens_version:
-        description: 'Kun med npm_foerst_version: den 1.33.x eller 1.34.x, butikken udleverer i dag. En ekstra flow-spaerre koerer den nye server mod netop den.'
-        required: false
-        default: ''
 
 # 26/9: kun én udgivelse ad gangen. To samtidige ville aendre de samme kanaler.
 concurrency:
@@ -49,42 +44,28 @@ permissions:
   contents: read
 
 jobs:
-  # <<NPM-FOERST-135 · 3/12-2026, raekke 44 (DESIGN-PARRING-188 §6): 1.35-serveren gaar paa npm FOER butikken, denne ene gang.
-  # ⛔ FJERNES I 1.36. Tomme felter = butikken foerst som altid. Ellers kun 1.35.0, kun en rigtig udgivelse, og kun mod butikkens 1.33.x eller 1.34.x (1.34 blev sprunget over i butikken 8/12).
-  # Jobbet koerer foerst, saa et ugyldigt felt standser alt, foer spaerrerne bruger en time paa det.
-  npm-foerst:
+  # Felter, der ikke må kombineres, standser alt her, før spærren bruger tid på dem.
+  felter:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: npm foerst kun for 1.35.0 mod butikkens 1.33.x eller 1.34.x
+      - name: kun_kandidat kan ikke kombineres med ship eller genoptag
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
           SHIP: ${{ inputs.ship }}
-          NPM_FOERST: ${{ inputs.npm_foerst_version }}
-          BUTIKKENS: ${{ inputs.butikkens_version }}
+          KUN_KANDIDAT: ${{ inputs.kun_kandidat }}
+          GENOPTAG: ${{ inputs.genoptag }}
         run: |
-          if [[ -z "$NPM_FOERST" && -z "$BUTIKKENS" ]]; then echo "butikken foerst, som altid"; exit 0; fi
-          if [[ "$NPM_FOERST" != "1.35.0" || "$VERSION" != "1.35.0" ]]; then echo "::error::npm foerst er en undtagelse for 1.35.0 alene: fik npm_foerst_version=«${NPM_FOERST}» til version ${VERSION}"; exit 1; fi
-          if ! [[ "$BUTIKKENS" =~ ^1\.3[34]\.[0-9]+$ ]]; then echo "::error::butikkens_version skal vaere den 1.33.x eller 1.34.x, butikken udleverer i dag: fik «${BUTIKKENS}»"; exit 1; fi
-          if [[ "$SHIP" != "true" ]]; then echo "::error::npm foerst er kun til en rigtig udgivelse (ship): scriptet afviser flagene i en proevekoersel"; exit 1; fi
-          echo "::notice::NPM FOERST (1.35-undtagelsen): flow-spaerren koeres ogsaa med den nye server mod butikkens ${BUTIKKENS}"
-
-  # Den ANDEN flow-spaerre: den nye server mod den udvidelse, butikken udleverer i dag (spaerre.yml henter den med
-  # scripts/hent-udgivet.py, byte for byte mod maerket, og loggen skal sige MAALT-UDVIDELSE). Samme ref som «spaerre».
-  # Kun dens resultat, commit og maalte version lader trin 3b gaa uden om butikken (SPAERRE_BUTIK_* i «udgiv»).
-  spaerre-butik:
-    needs: npm-foerst
-    if: ${{ inputs.npm_foerst_version != '' }}
-    uses: ./.github/workflows/spaerre.yml
-    with:
-      ref: ${{ inputs.genoptag && format('v{0}', inputs.version) || '' }}
-      udvidelse_fra_butik: ${{ inputs.butikkens_version }}
-  # NPM-FOERST-135>>
+          if [[ "$KUN_KANDIDAT" == "true" && "$SHIP" == "true" ]]; then
+            echo "::error::kun_kandidat kan ikke kombineres med ship"; exit 1
+          fi
+          if [[ "$KUN_KANDIDAT" == "true" && "$GENOPTAG" == "true" ]]; then
+            echo "::error::kun_kandidat prøver dispatch-grenen og kan ikke kombineres med genoptag"; exit 1
+          fi
 
   spaerre:
-    needs: npm-foerst
+    needs: felter
     uses: ./.github/workflows/spaerre.yml
     # 27/9 (Astra R3): ved genoptagelse er kandidaten den TAGGEDE commit, ikke main's spids - og
     # spaerren skal teste den samme commit som udgives.
@@ -105,6 +86,8 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
+      attempt: ${{ steps.sha.outputs.attempt }}
+      mcpb_sha256: ${{ steps.mcpb.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,7 +118,7 @@ jobs:
 
       - name: den testede commit
         id: sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: printf 'sha=%s\nattempt=%s\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: hele testsuiten (exitkoden er jobbets resultat)
         run: npm --prefix mcp-server test
@@ -146,22 +129,225 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: pakketjek og foerudgivelses-tjek (intet sendes ud)
-        if: ${{ !inputs.genoptag }}
+        if: ${{ !inputs.genoptag && !inputs.kun_kandidat }}
         env:
           VERSION: ${{ inputs.version }}
         run: ./.internal/runbrowsermcpupdate.sh "$VERSION" --skip-local --skip-flow --skip-cws --skip-tests --registry-eget-job
 
+      - name: Pakketjek på kandidatgrenen
+        if: ${{ inputs.kun_kandidat }}
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          for manifest in extension/manifest.json mcp-server/extension/manifest.json mcp-server/package.json; do
+            [ "$(node -p "require('./$manifest').version")" = "$VERSION" ]
+          done
+          smoke="$(mktemp -d)"
+          trap 'rm -rf "$smoke"' EXIT
+          (cd mcp-server && npm pack --ignore-scripts --pack-destination "$smoke")
+          tar -xzf "$smoke"/agent360-browser-mcp-*.tgz -C "$smoke"
+          cp mcp-server/package-lock.json "$smoke/package/"
+          npm ci --prefix "$smoke/package" --ignore-scripts --no-audit --no-fund
+          node scripts/pakke-roegtest.mjs "$smoke/package"
+
+      # The builder installs dependencies and runs npx, so keep it outside the privileged job.
+      - name: Build MCPB and log provenance
+        id: mcpb
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [ "$(node -p "require('./mcp-server/package.json').version")" = "$VERSION" ]
+          echo "MCPB source SHA: $SOURCE_SHA"
+          bash scripts/byg-mcpb.sh
+          mkdir -p "$RUNNER_TEMP/mcpb"
+          BUNDLE="$RUNNER_TEMP/mcpb/browser-mcp-${VERSION}.mcpb"
+          cp "${TMPDIR:-/tmp}/mcpb-bygge-${VERSION}/browser-mcp-${VERSION}.mcpb" "$BUNDLE"
+          shasum -a 256 "$BUNDLE"
+          echo "sha256=$(shasum -a 256 "$BUNDLE" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Save MCPB candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcpb-${{ steps.sha.outputs.sha }}
+          path: ${{ runner.temp }}/mcpb/*.mcpb
+          if-no-files-found: error
+          retention-days: 14
+
+  # 5.2: ét arkiv til kandidatprøven og Gustavs manuelle indsendelse.
+  zip-kontrol:
+    needs: kandidat
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.zip.outputs.sha256 }}
+      artifact_id: ${{ steps.indsendelse.outputs.artifact-id }}
+      attempt: ${{ steps.zip.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: kontrol
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.kandidat.outputs.sha }}
+          path: kilde
+          persist-credentials: false
+      - name: Byg og verificer indsendelseszip (kun filparitet)
+        id: zip
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+          CANDIDATE_ATTEMPT: ${{ needs.kandidat.outputs.attempt }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(git -C kilde rev-parse HEAD)" = "$SOURCE_SHA" ]
+          mkdir "$RUNNER_TEMP/indsendelse"
+          ZIP="$RUNNER_TEMP/indsendelse/agent360-browser-mcp-${VERSION}.zip"
+          args=(--repo kilde --source-sha "$SOURCE_SHA" --version "$VERSION" --zip "$ZIP")
+          python3 kontrol/scripts/kandidat-zip.py build "${args[@]}"
+          SHA256="$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)"
+          name="indsendelse-$SOURCE_SHA-$GITHUB_RUN_ATTEMPT"
+          python3 kontrol/scripts/kandidat-zip.py verify "${args[@]}" --sha256 "$SHA256" \
+            --artifact "$name" | tee "$RUNNER_TEMP/indsendelse/zip-bevis.json"
+          printf '%s\n' "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "$CANDIDATE_ATTEMPT" "$CONTROL_SHA" > "$RUNNER_TEMP/indsendelse/producent.txt"
+          printf 'sha256=%s\nattempt=%s\n' "$SHA256" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Gem den verificerede zip til kandidatprøven
+        id: indsendelse
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: indsendelse-${{ needs.kandidat.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/indsendelse/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Registrer artefakt-id og live-status
+        env:
+          ARTIFACT_ID: ${{ steps.indsendelse.outputs.artifact-id }}
+        run: |
+          echo "Indsendelsesartefakt: $ARTIFACT_ID"
+          echo "::notice::ZIP-filparitet: VERIFICERET"
+          echo "::notice::Browser-liveprøve: UMÅLT"
+
+  kandidat-live:
+    needs: [kandidat, zip-kontrol]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.live.outputs.sha }}
+      sha256: ${{ steps.live.outputs.sha256 }}
+      zip_id: ${{ steps.live.outputs.zip_id }}
+      zip_attempt: ${{ steps.live.outputs.zip_attempt }}
+      attempt: ${{ steps.live.outputs.attempt }}
+      artifact_id: ${{ steps.bevis.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: kontrol
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.kandidat.outputs.sha }}
+          path: kilde
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: indsendelse-${{ needs.kandidat.outputs.sha }}-${{ needs.zip-kontrol.outputs.attempt }}
+          path: ${{ runner.temp }}/indsendelse
+      - name: Klargør de låste serverafhængigheder
+        env:
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(git -C kilde rev-parse HEAD)" = "$SOURCE_SHA" ]
+          mkdir "$RUNNER_TEMP/kandidat-basis" "$RUNNER_TEMP/kandidat-install-home"
+          git -C kilde archive "$(cat kontrol/scripts/kandidat-live/base-sha)" mcp-server/package.json mcp-server/package-lock.json |
+            tar -xf - -C "$RUNNER_TEMP/kandidat-basis"
+          for server in "$PWD/kilde/mcp-server" "$RUNNER_TEMP/kandidat-basis/mcp-server"; do
+            env -i HOME="$RUNNER_TEMP/kandidat-install-home" PATH="$PATH" \
+              npm ci --prefix "$server" --no-audit --no-fund --ignore-scripts
+          done
+      - name: Mål kandidatens velkomst, parring, Reload og CLI i installeret Chrome
+        id: live
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+          ZIP_SHA256: ${{ needs.zip-kontrol.outputs.sha256 }}
+          ZIP_ARTIFACT_ID: ${{ needs.zip-kontrol.outputs.artifact_id }}
+          ZIP_ATTEMPT: ${{ needs.zip-kontrol.outputs.attempt }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          VERSION: ${{ inputs.version }}
+        run: bash kontrol/scripts/kandidat-live/ci.sh
+      - name: Gem kandidatens browserobservationer
+        id: bevis
+        if: ${{ !cancelled() && steps.live.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kandidat-live-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kandidat-live/
+          if-no-files-found: error
+          retention-days: 14
+
+  livebevis-kontrol:
+    needs: [kandidat, zip-kontrol, kandidat-live]
+    if: ${{ !inputs.kun_kandidat }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: kontrol
+          persist-credentials: false
+      - name: Verificér de faktiske producentforsøg og begge artefakter
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+          ZIP_SHA256: ${{ needs.zip-kontrol.outputs.sha256 }}
+          ZIP_ID: ${{ needs.zip-kontrol.outputs.artifact_id }}
+          ZIP_ATTEMPT: ${{ needs.zip-kontrol.outputs.attempt }}
+          LIVE_ID: ${{ needs.kandidat-live.outputs.artifact_id }}
+          LIVE_ATTEMPT: ${{ needs.kandidat-live.outputs.attempt }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          bash kontrol/scripts/kandidat-live/prove-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" \
+            "$GITHUB_RUN_ATTEMPT" "$CONTROL_SHA" "$SOURCE_SHA" "$ZIP_SHA256" "$ZIP_ATTEMPT" "$ZIP_ID" \
+            "$LIVE_ATTEMPT" "$LIVE_ID" "$VERSION"
+
+  # Udgivelse kræver livebevis for netop den kandidat og den zip.
   udgiv:
-    needs: [spaerre, kandidat, spaerre-butik]
-    # 3/12 (1.35-undtagelsen, fjernes i 1.36): «spaerre-butik» springes over uden npm foerst, og et oversprunget job i needs ville
-    # ellers springe udgiv over. Derfor skrives kravene ud: begge spaerrer og kandidaten groenne, og i npm foerst ogsaa «spaerre-butik».
-    if: ${{ !cancelled() && needs.spaerre.result == 'success' && needs.kandidat.result == 'success' && (inputs.npm_foerst_version == '' || needs.spaerre-butik.result == 'success') }}
+    needs: [spaerre, kandidat, zip-kontrol, kandidat-live, livebevis-kontrol]
+    # 8/12 (1.36): uden !cancelled(). Et udtryk uden statusfunktion faar GitHubs success() foran: en aflyst koersel eller en roed
+    # eller oversprunget forgaenger stopper udgiv - ogsaa et job, der senere kommer i needs.
+    if: ${{ !inputs.kun_kandidat && needs.kandidat-live.result == 'success' && needs.kandidat-live.outputs.sha == needs.kandidat.outputs.sha && needs.kandidat-live.outputs.sha256 == needs.zip-kontrol.outputs.sha256 && needs.kandidat-live.outputs.zip_id == needs.zip-kontrol.outputs.artifact_id && needs.kandidat-live.outputs.zip_attempt == needs.zip-kontrol.outputs.attempt && needs.livebevis-kontrol.result == 'success' && needs.spaerre.result == 'success' && needs.kandidat.result == 'success' && needs.zip-kontrol.result == 'success' }}
     runs-on: macos-latest
     timeout-minutes: 45
     # Kun en rigtig udgivelse faar miljoeet - og dermed Gustavs godkendelse og butikkens noegler.
     # En proevekoersel koerer uden, og springer derfor butikstrinnet over (siges hoejt nedenfor).
     environment: ${{ inputs.ship && 'udgivelse' || '' }}
     permissions:
+      actions: read     # læs producentbevis igen, også ved genkørsel af kun udgiv
       contents: write   # tag og release paa GitHub - aldrig et push til main (26/9)
       id-token: write   # npm trusted publishing
     # 29/11: butikken foerst. Scriptets trin 3b standser efter indsendelsen, til butikken offentligt udleverer versionen.
@@ -169,11 +355,46 @@ jobs:
     outputs:
       venter_paa_butik: ${{ steps.skript.outputs.venter_paa_butik }}
     steps:
-      # Ved genoptagelse tjekkes PRAECIS den commit kandidat testede ud (ikke tagget igen: et flyttet tag kunne ellers give en anden commit).
+      # Normal checkout bevarer dispatch-grenen til scriptets main-krav. Genoptagelse bruger den testede SHA.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ inputs.genoptag && needs.kandidat.outputs.sha || '' }}
+
+      - name: Kontrollér udgivelsens kandidat-SHA
+        env:
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+        shell: bash
+        run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [[ "$HEAD_SHA" != "$SOURCE_SHA" ]]; then
+            echo "::error::Udgivelsens HEAD ($HEAD_SHA) matcher ikke den testede kandidat ($SOURCE_SHA)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: kontrol
+          persist-credentials: false
+
+      - name: Verificér de faktiske producentforsøg og begge artefakter
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+          ZIP_SHA256: ${{ needs.zip-kontrol.outputs.sha256 }}
+          ZIP_ID: ${{ needs.zip-kontrol.outputs.artifact_id }}
+          ZIP_ATTEMPT: ${{ needs.zip-kontrol.outputs.attempt }}
+          LIVE_ID: ${{ needs.kandidat-live.outputs.artifact_id }}
+          LIVE_ATTEMPT: ${{ needs.kandidat-live.outputs.attempt }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          bash kontrol/scripts/kandidat-live/prove-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" \
+            "$GITHUB_RUN_ATTEMPT" "$CONTROL_SHA" "$SOURCE_SHA" "$ZIP_SHA256" "$ZIP_ATTEMPT" "$ZIP_ID" \
+            "$LIVE_ATTEMPT" "$LIVE_ID" "$VERSION" "$RUNNER_TEMP/indsendelse"
+          rm -rf kontrol
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -198,6 +419,7 @@ jobs:
 
       - name: udgivelses-scriptet
         id: skript
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
@@ -205,21 +427,16 @@ jobs:
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_SIGNING_KEY: ${{ secrets.CWS_SIGNING_KEY }}
           VERSION: ${{ inputs.version }}
           SHIP: ${{ inputs.ship }}
+          CWS_ZIP_SHA256: ${{ needs.zip-kontrol.outputs.sha256 }}
           GENOPTAG: ${{ inputs.genoptag }}
           BUTIK_KLAR: ${{ inputs.butik_klar }}
           # Spaerrens RESULTAT, ikke et flag: kun det maa fjerne advarslen «udgiver i blinde».
           SPAERRE_RESULTAT: ${{ needs.spaerre.result }}
           # Fortaeller scriptet at tests, pakketjek, kold pakkekoersel og registret koerer i de isolerede job - uden dette afviser en rigtig udgivelse flagene.
           UDGIVELSE_ISOLERET: '1'
-          # 1.35-undtagelsen (raekke 44, fjernes i 1.36): felterne og den ANDEN spaerres resultat, commit og maalte butiksversion.
-          # Trin 3b gaar kun uden om butikken, naar alle tre passer (resultat success, samme commit som HEAD, version = --butik-har).
-          NPM_FOERST: ${{ inputs.npm_foerst_version }}
-          BUTIKKENS_VERSION: ${{ inputs.butikkens_version }}
-          SPAERRE_BUTIK_RESULTAT: ${{ needs.spaerre-butik.result }}
-          SPAERRE_BUTIK_SHA: ${{ needs.spaerre-butik.outputs.sha }}
-          SPAERRE_BUTIK_UDVIDELSE: ${{ needs.spaerre-butik.outputs.maalt_butiksudvidelse }}
         run: |
           flag=(--skip-local --skip-flow --skip-tests --skip-pack --skip-cold --registry-eget-job)
           # --skip-flow: spaerren HAR koert - i jobbet ovenfor, og dette job kan ikke starte uden.
@@ -243,13 +460,35 @@ jobs:
             echo "::notice::Proevekoersel: intet sendes ud. Butikkens noegler findes kun i miljoeet «udgivelse», saa butikstrinnet springes over."
             flag+=(--skip-cws)
           fi
-          if [[ -n "${NPM_FOERST:-}" ]]; then
-            # 1.35-undtagelsen (raekke 44, fjernes i 1.36). Altid --skip-cws: indsendelsen er et menneskes tryk i konsollen.
-            # Flagene sendes ogsaa uden ship, saa scriptet selv afviser dem (jobbet «npm-foerst» har allerede standset det).
-            echo "::warning::NPM FOERST: ${VERSION} gaar paa npm foer butikken, kun hvis butikken udleverer ${BUTIKKENS_VERSION:-} og spaerren mod den er groen."
-            flag+=(--skip-cws "--npm-foerst=${NPM_FOERST}" "--butik-har=${BUTIKKENS_VERSION:-}")
+          if [[ "$SHIP" == "true" && "$GENOPTAG" != "true" && "$BUTIK_KLAR" != "true" ]]; then
+            export CWS_ZIP="$RUNNER_TEMP/indsendelse/agent360-browser-mcp-${VERSION}.zip"
+            : "${CWS_ZIP_SHA256:?manglende SHA-256 fra zip-kontrol}"
+            printf '%s  %s\n' "$CWS_ZIP_SHA256" "$CWS_ZIP" | shasum -a 256 -c -
           fi
           ./.internal/runbrowsermcpupdate.sh "$VERSION" "${flag[@]}"
+
+      - name: Download MCPB candidate
+        if: ${{ inputs.ship && steps.skript.outputs.venter_paa_butik != 'ja' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mcpb-${{ needs.kandidat.outputs.sha }}
+          path: ${{ runner.temp }}/mcpb
+
+      # Only verify bytes and upload here; never run the MCPB builder with an OIDC token available.
+      - name: Upload MCPB release asset
+        if: ${{ inputs.ship && steps.skript.outputs.venter_paa_butik != 'ja' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.kandidat.outputs.sha }}
+          MCPB_SHA256: ${{ needs.kandidat.outputs.mcpb_sha256 }}
+        run: |
+          set -euo pipefail
+          BUNDLE="$RUNNER_TEMP/mcpb/browser-mcp-${VERSION}.mcpb"
+          echo "MCPB source SHA: $SOURCE_SHA"
+          echo "MCPB SHA256: $MCPB_SHA256"
+          printf '%s  %s\n' "$MCPB_SHA256" "$BUNDLE" | shasum -a 256 -c -
+          gh release upload "v${VERSION}" "$BUNDLE" --clobber --repo "$GITHUB_REPOSITORY"
 
   # ⛔ 1/10: det kolde tjek af den UDGIVNE pakke koerer HER, uden udgivelsesrettigheder. npx opsloeser afhaengighederne efter interval
   # paa udgivelsesdagen; den kode maa ikke koere i `udgiv`. Falder det kolde tjek, er pakken allerede udgivet - jobbet bliver roedt,
@@ -258,10 +497,8 @@ jobs:
   efter:
     needs: [kandidat, udgiv]
     # Venter pakken paa Google, er der ingen udgivet npm-pakke at tjekke endnu (29/11, butikken foerst).
-    # 3/12: «!cancelled() && udgiv lykkedes» i stedet for den underforstaaede success(), som ogsaa kan regne et oversprunget job
-    # laengere tilbage i kaeden med: «spaerre-butik» er sprunget over i hver almindelig udgivelse (1.35-undtagelsen, fjernes i 1.36),
-    # og saa ville det kolde tjek og registret udeblive. Kravet er det samme som foer: udgiv lykkedes, rigtig udgivelse, ingen ventetid.
-    if: ${{ !cancelled() && needs.udgiv.result == 'success' && inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
+    # Uden statusfunktion faar udtrykket GitHubs success() foran: kandidat og udgiv (og spaerren foran dem) skal vaere groenne.
+    if: ${{ inputs.ship && needs.udgiv.outputs.venter_paa_butik != 'ja' }}
     # 11/12-2026 (plan 0.8): Linux, ikke Mac. Det kolde tjek er npx + node (scripts/koldt-tjek.sh, koldt-forsoeg.mjs) uden
     # noget Mac-specifikt, og GitHubs Mac-maskiner kan mangle: spaerre-daglig ventede 15 min og blev opgivet 10/12 (run 48650860826).
     runs-on: ubuntu-latest

@@ -321,7 +321,7 @@ competitors = [
 # /commits?per_page=1 paa default-grenen): groen i dag, roed paa naeste AENDRING. Fyrer den: genmaal
 # siderne i SIDST_SET_HVAD, ret dem, og flyt datoen her i SAMME commit.
 SIDST_SET = {
-    "BrowserMCP/mcp":     "2026-11-12",
+    "BrowserMCP/mcp":     "2026-12-16",
     "hangwin/mcp-chrome": "2026-01-06",
 }
 SIDST_SET_HVAD = {

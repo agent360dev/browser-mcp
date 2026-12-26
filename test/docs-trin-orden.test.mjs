@@ -81,6 +81,9 @@ const HENVISNINGER = [
   [/Only Step (\d) - how you register/dg, 'server'],
   [/no badge until step (\d) - the server only takes a port/dg, 'test'],
   [/config shown in step (\d), URL-encoded/dg, 'server'],
+  [/This replaces Step (\d), not Step \d/dg, 'server'],
+  [/, not Step (\d) - the plugin/dg, 'udvidelse'],
+  [/extension still comes from Step (\d)/dg, 'udvidelse'],
 ];
 
 for (const p of SIDER) {

@@ -13,7 +13,8 @@
  * install silently did nothing while printing success.
  */
 
-import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync, statSync, lstatSync, realpathSync } from 'fs';
+import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync, statSync, lstatSync, realpathSync, renameSync, unlinkSync, chmodSync,
+  openSync, writeSync, fsyncSync, closeSync, linkSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { dirname, join, resolve, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
@@ -27,6 +28,9 @@ const skipExtension = process.argv.includes('--skip-extension');
 const SERVER_NAVN = 'browser-mcp';
 const SERVER_KOMMANDO = 'npx';
 const SERVER_ARGS = ['@agent360/browser-mcp@latest'];
+// Den tabel, `codex mcp add` skriver i Codex' config.toml - ChatGPT-desktopappen laeser samme fil.
+const CODEX_TABEL = `[mcp_servers.${SERVER_NAVN}]\ncommand = ${JSON.stringify(SERVER_KOMMANDO)}\n`
+  + `args = [${SERVER_ARGS.map((a) => JSON.stringify(a)).join(', ')}]\n`;
 
 if (command === '--version' || command === '-v') {
   // MAALT 13/9: `--version` faldt igennem til hjaelpeteksten. Det er det foerste en bruger
@@ -198,13 +202,12 @@ function registerWithVSCode() {
   }
 }
 
-// Cursor har ingen kommando. Dens globale fil er ~/.cursor/mcp.json; den flettes, og alt andet i den bevares.
-function registerWithCursor() {
-  const mappe = join(homedir(), '.cursor');
-  if (!existsSync(mappe)) return null;   // Cursor er ikke installeret
-  const fil = join(mappe, 'mcp.json');
+// En klient uden egen kommando: dens JSON-fil med `mcpServers` flettes, og alt andet i den bevares. Findes klientens mappe
+// ikke, er klienten ikke installeret, og intet roeres (null). En fil, der ikke kan laeses som et objekt, overskrives aldrig.
+function fletMcpFil(klient, mappe, fil) {
+  if (!existsSync(mappe)) return null;
   const roerIkke = () => {
-    console.log(`⚠️  Cursor found, but ${fil} could not be read, so it was left untouched. Add browser-mcp there yourself.`);
+    console.log(`⚠️  ${klient} found, but ${fil} could not be read, so it was left untouched. Add browser-mcp there yourself.`);
     return false;
   };
   let cfg = {};
@@ -214,13 +217,325 @@ function registerWithCursor() {
     if (cfg.mcpServers !== undefined && (!cfg.mcpServers || typeof cfg.mcpServers !== 'object' || Array.isArray(cfg.mcpServers))) return roerIkke();
   }
   cfg.mcpServers = cfg.mcpServers || {};
-  if (cfg.mcpServers[SERVER_NAVN]) {
-    console.log('✅ Already registered with Cursor - nothing to do');
+  const entry = serverEntry(klient);
+  const existing = cfg.mcpServers[SERVER_NAVN];
+  if (existing) {
+    if (!needsAppdata(existing, entry)) {
+      console.log(`✅ Already registered with ${klient} - nothing to do`);
+      return true;
+    }
+    // Our own entry from an earlier install, still without the APPDATA it needs on Windows: add that one key, keep the rest.
+    cfg.mcpServers[SERVER_NAVN] = { ...existing, env: { ...existing.env, ...entry.env } };
+    writeFileSync(fil, JSON.stringify(cfg, null, 2) + '\n');
+    console.log(`✅ Added APPDATA to the browser-mcp entry for ${klient} (${fil})`);
     return true;
   }
-  cfg.mcpServers[SERVER_NAVN] = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
+  cfg.mcpServers[SERVER_NAVN] = entry;
   writeFileSync(fil, JSON.stringify(cfg, null, 2) + '\n');
-  console.log(`✅ Registered with Cursor (${fil})`);
+  console.log(`✅ Registered with ${klient} (${fil})`);
+  return true;
+}
+
+// The entry written into a client's `mcpServers`. Claude Desktop on Windows can fail with "ENOENT" and `${APPDATA}` in a path:
+// the MCP docs (modelcontextprotocol.io, connect-local-servers) tell the user to add the expanded %APPDATA% to the server's `env`.
+// So that entry carries env.APPDATA, only on win32 and only when APPDATA is set. Other clients and platforms get no env.
+function serverEntry(klient) {
+  const entry = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
+  if (klient === 'Claude Desktop' && process.platform === 'win32' && process.env.APPDATA) entry.env = { APPDATA: process.env.APPDATA };
+  return entry;
+}
+
+// True when an entry that is already in the file is exactly ours (same command and args) and lacks the env.APPDATA `entry` has.
+// A server entry of the user's own (another command or args), and an entry with its own APPDATA, are never changed.
+function needsAppdata(existing, entry) {
+  if (!entry.env || !existing || typeof existing !== 'object') return false;
+  if (existing.command !== entry.command || JSON.stringify(existing.args) !== JSON.stringify(entry.args)) return false;
+  if (existing.env === undefined) return true;
+  if (!existing.env || typeof existing.env !== 'object' || Array.isArray(existing.env)) return false;
+  return !Object.keys(existing.env).some((k) => k.toUpperCase() === 'APPDATA');
+}
+
+// Cursor har ingen kommando. Dens globale fil er ~/.cursor/mcp.json.
+function registerWithCursor() {
+  const mappe = join(homedir(), '.cursor');
+  return fletMcpFil('Cursor', mappe, join(mappe, 'mcp.json'));
+}
+
+// #124: Claude Desktop har heller ingen kommando. Filen ligger i Electrons appData-mappe under «Claude»: macOS
+// ~/Library/Application Support, Windows %APPDATA%, Linux $XDG_CONFIG_HOME eller ~/.config (Electrons egen regel).
+// Filen indeholder ogsaa appens egne indstillinger; de bevares. Appen laeser den kun ved start, saa den skal genstartes.
+function claudeDesktopMappe() {
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Claude');
+  if (process.platform === 'win32') return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Claude');
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Claude');
+}
+
+function registerWithClaudeDesktop() {
+  const mappe = claudeDesktopMappe();
+  return fletMcpFil('Claude Desktop', mappe, join(mappe, 'claude_desktop_config.json'));
+}
+
+// ChatGPT-desktopappen, Codex CLI og Codex' IDE-udvidelse deler én fil: config.toml i Codex-mappen, ~/.codex eller $CODEX_HOME
+// (OpenAI, learn.chatgpt.com/docs/extend/mcp og /docs/config-file/environment-variables, laest 4/12). Uden `codex` paa PATH
+// skrives den tabel, `codex mcp add` ville have skrevet (command + args, codex-rs document_helpers.rs), direkte i filen:
+//   · kun naar Codex-mappen findes - den oprettes aldrig (Codex kraever selv, at en sat CODEX_HOME findes)
+//   · kun ved at tilfoeje til sidst: hver byte, der stod i filen, staar der bagefter, og et manglende sidste linjeskift
+//     tilfoejes, foer tabellen kommer
+//   · atomisk (midlertidig fil, fsync, rename) med filens egen mode; en ny fil faar 0600 og laegges med link, saa en fil, appen
+//     naar at oprette i samme oejeblik, ikke overskrives
+//   · staar browser-mcp der allerede, i enhver form, roeres filen ikke
+//   · en skrivebeskyttet fil eller en fil med flere haarde links roeres ikke (rename ville bryde linket eller beskyttelsen)
+// Der er ingen TOML-afhaengighed. codexTomlStatus() laeser kun strukturen og svarer null ved tvivl; saa roeres filen ikke,
+// og linjerne skrives ud til brugeren.
+// (CODEX_TABEL staar oeverst sammen med serverdefinitionen.)
+
+// 'findes' (browser-mcp staar der i en eller anden form), 'tilfoej' (en ny tabel til sidst er gyldig og aendrer intet andet)
+// eller null (filen kan ikke laeses sikkert). Laeser tabeloverskrifter og noegler, og springer vaerdier over - strenge, ogsaa
+// flerlinjede, arrays og inline-tabeller - saa en overskrift i en streng eller en kommentar ikke tages for en rigtig.
+function codexTomlStatus(t) {
+  // Kontroltegn (undtagen tab og linjeskift) er ugyldige overalt i TOML, ogsaa i strenge og kommentarer.
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(t)) return null;
+  let i = t.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let tabel = [];
+  let findes = false;
+  const set = new Map();   // [tabel]-overskrifter, der er set: to ens goer filen ugyldig
+  // true/false, inf/nan, heltal (ogsaa 0x/0o/0b), kommatal, datoer og klokkeslaet (en dato kan have ét mellemrum foer klokkeslaettet)
+  const SKALAR = new RegExp('^(?:true|false|[+-]?(?:inf|nan)|[+-]?(?:0|[1-9](?:_?\\d)*)(?:\\.\\d(?:_?\\d)*)?(?:[eE][+-]?\\d(?:_?\\d)*)?'
+    + '|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*'
+    + '|\\d{4}-\\d{2}-\\d{2}(?:[Tt ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:[Zz]|[+-]\\d{2}:\\d{2})?)?|\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?)$');
+  const ws = () => { while (t[i] === ' ' || t[i] === '\t') i++; };
+  const linjeslut = () => {   // mellemrum, evt. en kommentar, og saa et linjeskift eller filens slutning
+    ws();
+    if (t[i] === '#') while (i < t.length && t[i] !== '\n') i++;
+    if (i >= t.length) return true;
+    if (t[i] === '\n') { i++; return true; }
+    if (t[i] === '\r' && t[i + 1] === '\n') { i += 2; return true; }
+    return false;
+  };
+  const BAR = /[A-Za-z0-9_-]+/y;
+  const ESC = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+  // a.b."c".'d' -> ['a', 'b', 'c', 'd']. En '…'-noegle har ingen escapes (Codex' projektnoegler paa Windows:
+  // [projects.'C:\Users\u\proj']); i en "…"-noegle afkodes de, saa "browser\u002dmcp" er browser-mcp. Et escape, TOML 1.0
+  // ikke kender, eller et linjeskift i noeglen giver null.
+  const noegle = () => {
+    const dele = [];
+    for (;;) {
+      ws();
+      if (t[i] === "'") {
+        const slut = t.indexOf("'", i + 1);
+        if (slut < 0) return null;
+        const del = t.slice(i + 1, slut);
+        if (/[\r\n]/.test(del)) return null;
+        dele.push(del);
+        i = slut + 1;
+      } else if (t[i] === '"') {
+        let del = '';
+        let j = i + 1;
+        for (;;) {
+          const c = t[j];
+          if (c === undefined || c === '\n' || c === '\r') return null;
+          if (c === '"') break;
+          if (c === '\\') {
+            const e = t[j + 1];
+            if (ESC[e] !== undefined) { del += ESC[e]; j += 2; continue; }
+            const laengde = e === 'u' ? 4 : e === 'U' ? 8 : 0;
+            const hex = t.slice(j + 2, j + 2 + laengde);
+            if (!laengde || !/^[0-9A-Fa-f]+$/.test(hex) || hex.length !== laengde) return null;
+            const kode = parseInt(hex, 16);
+            if (kode > 0x10ffff || (kode >= 0xd800 && kode <= 0xdfff)) return null;
+            del += String.fromCodePoint(kode);
+            j += 2 + laengde;
+            continue;
+          }
+          del += c;
+          j++;
+        }
+        dele.push(del);
+        i = j + 1;
+      } else {
+        BAR.lastIndex = i;
+        const m = BAR.exec(t);
+        if (!m) return null;
+        dele.push(m[0]);
+        i += m[0].length;
+      }
+      ws();
+      if (t[i] !== '.') return dele;
+      i++;
+    }
+  };
+  const streng = () => {   // i staar paa " eller '; flytter i forbi strengen, false hvis den ikke slutter
+    const q = t[i];
+    const tre = q + q + q;
+    let j;
+    if (t.startsWith(tre, i)) {
+      for (j = i + 3; j < t.length;) {
+        if (q === '"' && t[j] === '\\') { j += 2; continue; }
+        if (t.startsWith(tre, j)) {
+          j += 3;
+          for (let n = 0; n < 2 && t[j] === q; n++) j++;   // op til to anfoerselstegn lige foer slutningen hoerer til indholdet
+          i = j;
+          return true;
+        }
+        j++;
+      }
+      return false;
+    }
+    for (j = i + 1; j < t.length && t[j] !== '\n' && t[j] !== '\r';) {
+      if (q === '"' && t[j] === '\\') { j += 2; continue; }
+      if (t[j] === q) { i = j + 1; return true; }
+      j++;
+    }
+    return false;
+  };
+  const vaerdi = () => {
+    if (t[i] === '"' || t[i] === "'") return streng();
+    if (t[i] === '[' || t[i] === '{') {
+      const stak = [];
+      while (i < t.length) {
+        const c = t[i];
+        if (c === '"' || c === "'") { if (!streng()) return false; continue; }
+        if (c === '[' || c === '{') { stak.push(c === '[' ? ']' : '}'); i++; continue; }
+        if (c === ']' || c === '}') { if (stak.pop() !== c) return false; i++; if (!stak.length) return true; continue; }
+        if (c === '#') { while (i < t.length && t[i] !== '\n') i++; continue; }
+        i++;
+      }
+      return false;
+    }
+    // ellers kun true/false, tal og datoer/klokkeslaet - et noegent ord som `model = o3` er ugyldig TOML
+    const start = i;
+    while (i < t.length && t[i] !== '\n' && t[i] !== '\r' && t[i] !== '#') i++;
+    return SKALAR.test(t.slice(start, i).trimEnd());
+  };
+  while (i < t.length) {
+    if (linjeslut()) continue;   // tom linje eller kun en kommentar
+    if (t[i] === '[') {
+      const liste = t[i + 1] === '[';
+      i += liste ? 2 : 1;
+      const sti = noegle();
+      if (!sti) return null;
+      ws();
+      if (t[i] !== ']' || (liste && t[i + 1] !== ']')) return null;
+      i += liste ? 2 : 1;
+      if (!linjeslut()) return null;
+      if (sti[0] === 'mcp_servers' && liste) return null;   // [[mcp_servers]] er ikke Codex' form
+      if (sti[0] === 'mcp_servers' && sti[1] === SERVER_NAVN) findes = true;
+      const navn = JSON.stringify(sti);
+      if (liste) {
+        // et nyt element i [[liste]]: dens under-tabeller maa staa igen
+        for (const [k, s] of set) if (s.length > sti.length && sti.every((d, n) => s[n] === d)) set.delete(k);
+      } else {
+        if (set.has(navn)) return null;
+        set.set(navn, sti);
+      }
+      tabel = sti;
+      continue;
+    }
+    const n = noegle();
+    if (!n) return null;
+    ws();
+    if (t[i] !== '=') return null;
+    i++;
+    ws();
+    if (!vaerdi() || !linjeslut()) return null;
+    const fuld = [...tabel, ...n];
+    // mcp_servers = { ... } er lukket: en ny [mcp_servers.browser-mcp] efter den ville goere filen ugyldig
+    if (fuld[0] === 'mcp_servers' && fuld.length === 1) return null;
+    if (fuld[0] === 'mcp_servers' && fuld[1] === SERVER_NAVN) findes = true;
+  }
+  return findes ? 'findes' : 'tilfoej';
+}
+
+// Kun macOS har et fast sted for appen. Paa Windows er den en Microsoft Store-pakke (MSIX) uden en dokumenteret mappe; dér
+// findes den gennem Codex-mappen, som OpenAI's Windows-side siger appen bruger (%USERPROFILE%\.codex).
+function chatgptAppFindes() {
+  return process.platform === 'darwin'
+    && [join('/Applications', 'ChatGPT.app'), join(homedir(), 'Applications', 'ChatGPT.app')].some((a) => existsSync(a));
+}
+
+function registerWithChatGPTDesktop() {
+  const fraVariabel = Boolean(process.env.CODEX_HOME);
+  const mappe = process.env.CODEX_HOME || join(homedir(), '.codex');
+  const fil = join(mappe, 'config.toml');
+  const selv = (hvorfor) => {
+    // Appens formular har to felter, «Command to launch» og «Arguments» (maalt 5/12 i Codex.app's mcp-settings); Codex deler
+    // ikke kommandoen op, saa hele linjen i det foerste felt ville ikke starte noget.
+    console.log(`⚠️  ${hvorfor}`);
+    console.log('   Add it in the ChatGPT desktop app: Settings → MCP servers → Add server, STDIO,');
+    console.log('   Command to launch: npx · Arguments: @agent360/browser-mcp@latest');
+    console.log(`   Or put these lines in ${fil}:`);
+    for (const linje of CODEX_TABEL.trimEnd().split('\n')) console.log(`     ${linje}`);
+    return false;
+  };
+  let erMappe = false;
+  try { erMappe = statSync(mappe).isDirectory(); } catch {}
+  if (!erMappe) {
+    if (fraVariabel) return selv(`CODEX_HOME points to ${mappe}, which is not a folder, so nothing was written.`);
+    if (chatgptAppFindes()) return selv(`ChatGPT desktop app found, but ${mappe} does not exist, so nothing was written.`);
+    return null;   // hverken appen eller Codex findes
+  }
+  let foer = null;
+  let mode = 0o600;
+  try {
+    const st = lstatSync(fil);
+    if (!st.isFile()) return selv(`${fil} is not a plain file (a link or a folder), so it was left untouched.`);
+    if (st.nlink > 1) return selv(`${fil} has other hard links, so it was left untouched.`);
+    if (!(st.mode & 0o200)) return selv(`${fil} is read-only, so it was left untouched.`);
+    mode = st.mode & 0o777;
+    foer = readFileSync(fil);
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') return selv(`${fil} could not be read, so it was left untouched.`);
+  }
+  let tekst = '';
+  try { if (foer) tekst = new TextDecoder('utf-8', { fatal: true }).decode(foer); } catch {
+    return selv(`${fil} is not UTF-8 text, so it was left untouched.`);
+  }
+  const status = codexTomlStatus(tekst);
+  if (status === null) return selv(`${fil} could not be read safely, so it was left untouched.`);
+  const hvem = fraVariabel ? 'Codex' : 'the ChatGPT desktop app and Codex';
+  if (status === 'findes') {
+    // Kun stien er set, ikke om posten virker (fx enabled = false), saa der staar ikke «registered»
+    console.log(`✅ browser-mcp is already in ${fil} - left as it is`);
+    return true;
+  }
+  const nl = tekst.includes('\r\n') ? '\r\n' : '\n';
+  const tillaeg = (tekst && !tekst.endsWith('\n') ? nl : '') + (tekst.trim() ? nl : '') + CODEX_TABEL.replace(/\n/g, nl);
+  const ny = Buffer.concat([foer || Buffer.alloc(0), Buffer.from(tillaeg, 'utf8')]);
+  const tmp = join(mappe, `.config.toml.browser-mcp-${process.pid}.tmp`);
+  // aaben, saa snart den midlertidige fil er oprettet: ogsaa en skrivning, der fejler halvvejs (fuld disk), ryddes op
+  let aaben = false;
+  const vaek = () => { if (aaben) try { unlinkSync(tmp); } catch {} };
+  try {
+    const fd = openSync(tmp, 'wx', mode);
+    aaben = true;
+    try {
+      for (let n = 0; n < ny.length;) n += writeSync(fd, ny, n, ny.length - n);
+      fsyncSync(fd);   // dataene ligger paa disken, foer navnet peger paa dem; ellers kan et nedbrud efterlade en tom config.toml
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, mode);   // openSync's mode er filtreret af umask
+    // Laest igen lige foer udskiftningen: har appen eller brugeren aendret filen imens, er det deres udgave, der staar.
+    const nu = existsSync(fil) ? readFileSync(fil) : null;
+    if (nu === null ? foer !== null : (foer === null || !nu.equals(foer))) {
+      vaek();
+      return selv(`${fil} changed while it was being read, so it was left untouched.`);
+    }
+    if (foer === null) {
+      linkSync(tmp, fil);   // fejler (EEXIST), hvis appen har oprettet filen siden genlaesningen; rename ville overskrive den
+      vaek();
+    } else {
+      renameSync(tmp, fil);
+    }
+    // ogsaa mappens nye indgang paa disken; Windows kan ikke aabne en mappe, og dér springes det over
+    try { const d = openSync(mappe, 'r'); try { fsyncSync(d); } finally { closeSync(d); } } catch {}
+  } catch (err) {
+    const kapl = aaben && err && err.code === 'EEXIST';
+    vaek();
+    return selv(kapl ? `${fil} changed while it was being read, so it was left untouched.`
+      : `${fil} could not be written, so it was left untouched.`);
+  }
+  console.log(`✅ Registered with ${hvem} (${fil})`);
   return true;
 }
 
@@ -248,9 +563,12 @@ function install({ skipExtension = false } = {}) {
 
   // 2. Register the server with every client that is installed
   registerWithClaudeCode();
-  registerWithCodex();
+  // `codex mcp add` skriver i den fil, ChatGPT-desktopappen ogsaa laeser. Kun uden `codex` paa PATH skriver vi den selv; en codex,
+  // der findes men fejler, er Codex' egen sag og faar sin egen besked.
+  if (registerWithCodex() === null) registerWithChatGPTDesktop();
   registerWithVSCode();
   registerWithCursor();
+  registerWithClaudeDesktop();
 
   // 3. Print next steps - only the ones that still apply
   if (skipExtension) {
@@ -262,22 +580,35 @@ function install({ skipExtension = false } = {}) {
      time it is actually used, not on restart. Grey before that is normal. The two pair by
      themselves; if your agent gives you a code, paste it and press Pair.`);
   } else {
+    // The store is the way: one click, and Chrome updates it by itself. The copy on disk is the second way, for when the store
+    // lags behind this package. This command cannot see the store's version (a lookup would be a network call at install time),
+    // so it names the extension version this package carries and lets the user compare it with the store page.
+    let packageExtension = '';
+    try { packageExtension = JSON.parse(readFileSync(join(sourceExtension, 'manifest.json'), 'utf8')).version || ''; } catch {}
     console.log(`
-📋 Load the extension in Chrome (one time only):
-  1. Open Chrome
-  2. Go to chrome://extensions (type it in the address bar)
-  3. Enable "Developer mode" (toggle in top right corner)
-  4. Click "Load unpacked" button (top left)
-  5. Navigate to and select this folder:
-     ${extensionDir}
-  6. The extension "Agent360 Browser MCP" appears with a puzzle icon
-  7. Restart your AI client - the browser tools are now available
-  8. The extension and the server pair by themselves. If your agent gives you a one-time code,
-     click the extension's icon, paste it within 10 minutes, press Pair, then ask again
+📋 Add the extension to Chrome (one time only). Pick ONE of the two:
 
-  Prefer a one-click, auto-updating extension instead of loading unpacked?
-  https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
-  (then re-run this command with --skip-extension)`);
+  A. Chrome Web Store - one click, and Chrome updates it by itself:
+     https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
+     Click "Add to Chrome".
+
+  B. If the store version is older than this package${packageExtension ? ` (extension ${packageExtension}; the store page
+     shows its version)` : ''}, load the copy that was just put on disk:
+     1. Go to chrome://extensions (type it in the address bar)
+     2. Enable "Developer mode" (toggle in top right corner)
+     3. Click "Load unpacked" button (top left)
+     4. Navigate to and select this folder:
+        ${extensionDir}
+
+  Do not add both: two copies of the extension make tabs and sessions behave randomly.
+  Already have the store version? Next time, add --skip-extension to leave the copy on disk out.
+
+  Then, with either one:
+  1. To keep the extension's icon in the toolbar, open Chrome's Extensions menu (the puzzle-piece
+     button next to the address bar) and pin "Agent360 Browser MCP"
+  2. Restart your AI client - the browser tools are now available
+  3. The extension and the server pair by themselves. If your agent gives you a one-time code,
+     click the extension's icon, paste it within 10 minutes, press Pair, then ask again`);
   }
 
   console.log(`
@@ -315,6 +646,7 @@ function cmpSemver(a, b) {
 }
 
 function autoUpdateExtension() {
+  if (process.env.BROWSER_MCP_REMOTE_SESSION) return;   // 7.3: en Remote-session aendrer aldrig filerne paa disken
   const home = homedir();
   const extensionDir = join(home, '.browser-mcp', 'extension');
   const sourceExtension = join(pkgRoot, 'extension');

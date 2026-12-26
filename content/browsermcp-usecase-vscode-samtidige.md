@@ -1,4 +1,4 @@
-// KILDE: sessions-modellen laest i extension/background.js (tabGroups, 20 porte 9876-9895) + mcp-server/index.js:45-46, 19/9-2026. ⚠️ Microsofts udvidelse giver OGSAA hver klient sin egen fanegruppe (deres README l.41-43, maalt 19/9) - siden maa ikke paastaa at det er vores alene.
+// KILDE: sessions-modellen laest i extension/background.js (tabGroups, 20 porte 9876-9895) + mcp-server/index.js:45-46, 19/9-2026. ⚠️ Microsofts udvidelse giver OGSAA hver klient sin egen fanegruppe (deres README l.41-43, maalt 19/9) - siden maa ikke paastaa at det er vores alene. 1.36 (7/12): navnet foelger programmet (klientEtiket i mcp-server/index.js, KLIENT_NAVNE i extension/background.js); Codex = «codex-mcp-client» LAEST i Codex' program, Copilot = «Agent» MAALT 8/12: VS Code sender clientInfo.name = productService.nameLong («Visual Studio Code»), https://github.com/microsoft/vscode/blob/23b94fbe23629aac2378d692c7e7d6f698ac19fb/src/vs/workbench/contrib/mcp/common/mcpServerRequestHandler.ts#L135-L138.
 
 # Several VS Code agents, one browser
 
@@ -16,11 +16,11 @@ Three agents, each with its own MCP server, running against one Chrome:
 
 ```
   ● blue    Claude 1  - Claude Code, reading the analytics dashboard
-  ● green   Claude 2  - Copilot agent, filling a form in the admin panel
-  ● yellow  Claude 3  - Codex, watching a deploy log
+  ● green   Agent 2   - Copilot agent, filling a form in the admin panel
+  ● yellow  Codex 3   - Codex, watching a deploy log
 ```
 
-Three groups in your tab strip, three colours, three numbered names. The names count sessions, not clients: a Codex session is still called Claude 3. `browser_list_tabs` in the blue session returns blue's tabs. It cannot close green's.
+Three groups in your tab strip, three colours, three numbered names. Each name says which program drives that session: Claude for Claude Code, Codex for Codex, and Agent for a program whose name Browser MCP does not recognise (Kimi, Cursor and Gemini are recognised too). The number counts sessions. `browser_list_tabs` in the blue session returns blue's tabs. It cannot close green's.
 
 And this is the exchange when one session reaches for another's tab:
 
@@ -28,14 +28,14 @@ And this is the exchange when one session reaches for another's tab:
 You:     Close the tab with the deploy log.
 
 Copilot: [browser_list_tabs]
-         I can see two tabs, both in my group, Claude 2 - the admin form and
+         I can see two tabs, both in my group, Agent 2 - the admin form and
          a blank tab. The deploy log is not among them; it belongs to another
          session.
 
 You:     Close it anyway.
 
 Copilot: [browser_close_tab  tab_id: 481]
-         Error: Tab 481 does not belong to this session (Claude 2)
+         Error: Tab 481 does not belong to this session (Agent 2)
          I cannot. That is the isolation doing its job, not a bug.
 ```
 
@@ -76,7 +76,7 @@ Two consequences worth knowing:
 
 This is not something only we do. Microsoft's Playwright extension gives each connected client its own coloured tab group too - their own README says so, and we measured it on 19 September. If tab-group isolation is your whole requirement, both tools have it.
 
-What differs is what happens when a run needs a human: among Playwright MCP's 72 tools (counted 2026-11-22) there is no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 2026-11-22). [The full comparison, with the parts that go against us](/compare/playwright-mcp/).
+What differs is what happens when a run needs a human: among Playwright MCP's 72 tools (counted 22 December 2026) there is no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026). [The full comparison, with the parts that go against us](/compare/playwright-mcp/).
 
 ## Two things to know before you rely on it
 

@@ -20,7 +20,7 @@ That is Claude Code's own MCP command, so the entry lands in the config Claude C
 
 Skip this step and the extension icon will sit on **"Not connected"** forever - that is the symptom of a missing MCP server, not a broken extension.
 
-Then **restart Claude Code** so it picks up the new MCP server. That's it. The Browser MCP icon will appear in your toolbar, and 47 browser tools are now available in Claude Code. The extension and the server pair by themselves on the same computer. If your agent gives you a one-time code instead, click the icon, paste the code within 10 minutes, press **Pair**, then ask again.
+Then **restart Claude Code** so it picks up the new MCP server. That's it. The Browser MCP icon will appear in your toolbar, and 51 browser tools are now available in Claude Code. The extension and the server pair by themselves on the same computer. If your agent gives you a one-time code instead, click the icon, paste the code within 10 minutes, press **Pair**, then ask again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP).
 
 ### Alternative: Unpacked install (Developer mode)
 
@@ -32,14 +32,14 @@ First get the extension files onto disk:
 npx @agent360/browser-mcp install
 ```
 
-It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them.) Then load it in Chrome:
+It copies the extension to `~/.browser-mcp/extension/` and **prints that path in the terminal - copy it.** (It also registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (without `codex` on the PATH, only when the folder `$CODEX_HOME` or `~/.codex` exists) and Claude Desktop.) Then load it in Chrome:
 
 1. **Open Chrome** and type `chrome://extensions` in the address bar
 2. **Toggle "Developer mode"** ON (top right corner)
 3. **Click "Load unpacked"** (top left, next to "Pack extension")
 4. **Navigate to `~/.browser-mcp/extension/`** and click "Select"
    - On Mac: Press `Cmd+Shift+G` in the file picker, paste `~/.browser-mcp/extension/`, press Enter
-   - On Windows: Paste `%USERPROFILE%\.browser-mcp\extension\` in the address bar (Windows is not yet verified: our automated tests do not pass there)
+   - On Windows: Paste `%USERPROFILE%\.browser-mcp\extension\` in the address bar (Windows is not yet verified: our automated tests run there, but some are skipped)
    - On Linux: Type `~/.browser-mcp/extension/` in the path field
 
 Then restart Claude Code, as in Step 2.
@@ -62,3 +62,14 @@ If you don't want to use npm, download the extension directly:
      }
    }
    ```
+
+### Alternative: Claude Code plugin
+
+**This replaces Step 2 only - you still need the extension from Step 1 or the [unpacked install](#alternative-unpacked-install-developer-mode).**
+
+```text
+/plugin marketplace add agent360dev/browser-mcp
+/plugin install browser-mcp
+```
+
+Run both lines inside Claude Code, then restart it. The plugin starts the same server with `npx @agent360/browser-mcp@latest`.

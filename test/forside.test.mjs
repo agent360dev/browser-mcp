@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const rod = dirname(dirname(fileURLToPath(import.meta.url)));
+const rod = process.env.SITE_ROOT || dirname(dirname(fileURLToPath(import.meta.url)));
 const docs = (f) => readFileSync(join(rod, 'docs', f), 'utf8');
 const html = docs('index.html');
 const VAERKTOEJER = (readFileSync(join(rod, 'mcp-server/tools.js'), 'utf8').match(/name: ['"]browser_/g) || []).length;
@@ -36,7 +36,7 @@ test('forsiden naevner kun det rigtige vaerktoejstal, og sammenligningsraekken m
   assert.deepEqual(forkerte.map((m) => m[0]), [], `forsiden siger andre tal end ${VAERKTOEJER}`);
   // Vores celle staar som "N tools", saa udgivelsens tool-sweep (runbrowsermcpupdate.sh 1d) opdaterer den.
   // Playwrights celle er et BART tal med dato, saa samme sweep ikke omskriver en konkurrents tal til vores.
-  const raekke = html.match(/<th scope="row">Tool count<\/th><td class="us"><span class="check">(\d+) tools<\/span><\/td><td>(\d+) \(counted (\d{4}-\d{2}-\d{2})\)<\/td>/);
+  const raekke = html.match(/<th scope="row">Tool count<\/th><td class="us"><span class="check">(\d+) tools<\/span><\/td><td>(\d+) \(counted (\d{1,2} [A-Z][a-z]+ \d{4})\)<\/td>/);
   assert.ok(raekke, 'sammenligningstabellens "Tool count"-raekke har ikke den forventede form');
   assert.equal(Number(raekke[1]), VAERKTOEJER, 'vores tal i tabellen');
   assert.equal(Number(raekke[2]), PLAYWRIGHT, `Playwright-tallet i tabellen skal vaere det pinnede (${PLAYWRIGHT}, data/konkurrent-pin.json)`);
@@ -156,7 +156,7 @@ test('privacy-teksten er last (hash af den synlige tekst: beviser stabilitet, ik
   const body = docs('privacy.html').match(/<body>([\s\S]*)<\/body>/)[1].replace(/<a class="skip"[\s\S]*?<\/header>/, '');
   const tekst = body.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
   // Aendres politikken med vilje, opdateres hashen i samme commit og begrundelsen staar i commit-beskeden.
-  assert.equal(createHash('sha256').update(tekst).digest('hex'), 'da3937a0df1bb047b6ac9a182492b8bab76cd02d52188a71d8e1166dce2a3198');
+  assert.equal(createHash('sha256').update(tekst).digest('hex'), '6182abe150e770d6568847f1b3d868710e9dc434d4ebea2724648f088721593b');
   assert.match(docs('404.html'), /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(readFileSync(join(rod, 'docs/sitemap.xml'), 'utf8'), /404\.html/);
 });
@@ -173,7 +173,7 @@ test('udgivelsens tool-sweep omskriver vores tal men lader konkurrentens stå (O
   assert.ok((readme.match(new RegExp(`${PLAYWRIGHT} documented tools`, 'g')) || []).length >= 2, 'README: Playwright-tallet skal overleve sweepet paa begge steder');
   assert.match(readme, new RegExp(`lists ${PLAYWRIGHT} documented tools \\(counted`), 'README: rettelsesafsnittets Playwright-tal');
   const side = sweep(html, 41);
-  assert.match(side, new RegExp(`<td>${PLAYWRIGHT} \\(counted \\d{4}-\\d{2}-\\d{2}\\)</td>`), 'forsiden: Playwright-cellen overlever ikke sweepet');
+  assert.match(side, new RegExp(`<td>${PLAYWRIGHT} \\(counted \\d{1,2} [A-Z][a-z]+ \\d{4}\\)</td>`), 'forsiden: Playwright-cellen overlever ikke sweepet');
   assert.match(side, /<span class="check">41 tools<\/span>/, 'forsiden: vores celle opdateres ikke af sweepet');
 });
 
@@ -260,7 +260,7 @@ test('toppen: begge trin i heroen paa en computer; paa en beroeringsskaerm i ste
     assert.ok(pc > -1, 'butiksknappen skal ligge inde i et kun-pc-element: ' + a.slice(0, 40));
     assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/agent360dev\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
   }
-  assert.match(html, /<h1>Let your AI agent use your real Chrome\.<\/h1>/);
+  assert.match(html, /<h1>When your agent hits a 2FA code, it can ask you and carry on\.<\/h1>/);
 });
 
 // 1.30.2 skive 19 (Opus R38): manifestets beskrivelse sagde «carries on in the tab you were already signed into» - kan
@@ -270,7 +270,7 @@ test('manifestets korte beskrivelse siger «the Chrome you\'re signed into», ik
   for (const f of ['extension/manifest.json', 'mcp-server/extension/manifest.json']) {
     const d = JSON.parse(readFileSync(join(rod, f), 'utf8')).description;
     assert.ok(d.length <= 132, `${f}: ${d.length} tegn - Chrome Web Store tillader 132`);
-    assert.match(d, /the Chrome you're signed into/, `${f}: siger ikke at det er brugerens Chrome`);
+    assert.match(d, /(?:the Chrome you're signed into|your signed-in Chrome)/, `${f}: siger ikke at det er brugerens Chrome`);
     assert.doesNotMatch(d, /the tab you were already signed into|carries on in the tab/, `${f}: kan laeses som brugerens egen fane`);
   }
   // R62 (Opus): npm-beskrivelsen og to sider havde stadig samme formulering.
@@ -318,7 +318,8 @@ test('css og js hentes kun i den kanoniske form med en noegle, der passer til fi
       assert.equal(n, v[endelse], `${s}: docs.${endelse} hentes med en foraeldet noegle (${n}) - koer scripts/generate-docs.py`);
     }
   }
-  assert.equal(set, 92, `${set} kanoniske henvisninger - 47 sider henter css og 45 js (404 og privacy er kun css); et andet tal betyder at noget er faldet ud`);
+  // The four follow pages load docs.css; the two landing pages (/follow/, /welcome/) also load docs.js for the copy button; /faq/ (main #167) and the Claude Desktop and ChatGPT guides load both: 51 CSS + 47 JS.
+  assert.equal(set, 98, `${set} canonical references; expected 51 CSS and 47 JS`);
 });
 
 // Vagten maa ikke kunne snydes af de former, der slap igennem R58-R60. Hver skal give en omtale.
@@ -449,7 +450,7 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
         `${s}: henvisningerne efter generering er ikke de samme som foer med de nye noegler`);
       set += h.kanon.length;
     }
-    assert.equal(set, 92);
+    assert.equal(set, 98);
     const idag = execFileSync('python3', ['-c', 'import datetime; print(datetime.date.today().isoformat())'], { encoding: 'utf8' }).trim();
     assert.match(readFileSync(join(tmp, 'docs/sitemap.xml'), 'utf8'),
       new RegExp(`privacy\\.html</loc><lastmod>${idag}</lastmod>`), 'sitemappet saa ikke privacy-sidens nye dato i samme koersel');
