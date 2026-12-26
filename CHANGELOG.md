@@ -3,7 +3,7 @@
 Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" in the Chrome Web Store).
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
-## 1.38.0 (not released yet)
+## 1.38.0 (2026-12-27)
 
 **Known bugs fixed, and the tool texts are nearly a third shorter.**
 
