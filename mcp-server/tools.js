@@ -428,7 +428,7 @@ export const TOOLS = [
         path: { type: 'string', description: 'Where to save.' },
         overwrite: { type: 'boolean', description: 'Replace an existing file.' },
         max_fps: { type: 'number', description: 'Video frames a second, default and max 2.' },
-        max_width: { type: 'number', description: 'Video max width and height, 160 to 1280 px (default 1280).' },
+        max_width: { type: 'number', description: 'Video max width and height, 160 to 1920 px (default 1280).' },
         max_duration_s: { type: 'number', description: 'Max seconds (default 600, max 3600).' },
       },
       required: ['action'],

@@ -2167,7 +2167,7 @@ async function optagelseStart(port, params) {
   // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
   const r = { id, port, session, gen: session.gen ?? null, tabId: null, billedfiler: params.mode === 'frames',
     kvalitet: Math.round(tal(params.quality, 90, 1, 100)), tabt: 0, usynlig: false, fps: tal(params.max_fps, 2, 0.1, 2),
-    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1280)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
+    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1920)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
     bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
     sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,
     koerer: false, grund: null, tik: null, varighedsUr: null, slutLoefte: null };

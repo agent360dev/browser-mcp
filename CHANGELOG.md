@@ -18,6 +18,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
 - **Keychain:** Replace answers `keychain-write-unverified`, because the new value cannot be confirmed without reading it.
 - **Recording as single pictures:** `browser_recording` with `mode: "frames"` saves numbered JPEG files and `frames.jsonl` with Chrome's own timestamps in an empty or new folder. Chrome sends the next pictures only when a file is written. A tab that is not the active tab in its window gives none, and the answer says so. It needs extension 1.38.
+- **Larger recordings:** `max_width` in `browser_recording` goes up to 1920 (default still 1280). The answer to `start` gives the size that is recorded, and a size Chrome cannot encode is refused with the reason.
 - **Pairing** holds when several servers start at once.
 - **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,939 characters, and answers are 18 percent shorter on our own test pages.
 

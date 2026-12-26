@@ -1298,8 +1298,12 @@ function mp4Fragment({ seq, baseTime, samples }) {
 //  - Tiden er performance.now(), altid stigende (S12): et ur, der stilles, flytter intet.
 //  - Et fragment taelles foerst (sekvens, tfdt), naar det er sendt. Et fragment, der ikke kunne sendes, efterlader intet hul i filen.
 // Niveauet (S5): 4.0 Baseline (maalt M2: afspilles i alle afspillere), ellers 5.0 Main (stoettetabellen M2; Baseline 5.0 stod ikke i den).
-// Kassen er hoejst 1280 x 1280 = 6400 makroblokke, saa 4.0 (8192) daekker den efter standarden; 5.0 er reserven, ellers afvises start.
+// 10.18 (#159): kassen er hoejst 1920 x 1920 = 14.400 makroblokke. Niveau 4.0 tillader 8192 i et billede (1280 x 1280 er 6400, 1920 x 1080 er
+// 8160), 5.0 tillader 22.080. Et niveau, billedet er for stort til, proeves aldrig: isConfigSupported er ikke spurgt om standarden, og en
+// fil med et for lavt niveau kan en afspiller afvise. Kan Chrome ikke det niveau, der er brug for, afvises start med grunden.
 const OPT_KODE = { bitrate: 1_000_000, codecs: ['avc1.42E028', 'avc1.4D4032'] };
+const OPT_NIVEAU = { 'avc1.42E028': { navn: '4.0', blokke: 8192 }, 'avc1.4D4032': { navn: '5.0', blokke: 22080 } };
+const OPT_KASSE_LOFT = 1920;
 const OPT_GRAENSER = {
   noegleMs: 2000,          // S1: noeglebillede tidligst efter 2 s ...
   noegleBilleder: 4,       // ... og naar fragmentet har 4 billeder
@@ -1429,20 +1433,23 @@ async function optStart(m) {
   }
   if (m.mode === 'frames') return optStartBilleder(m, ws);
   const W = Number(m.width), H = Number(m.height);
-  if (typeof m.id !== 'string' || !m.id || !(Number.isInteger(W) && Number.isInteger(H) && W >= 16 && H >= 16 && W <= 1280 && H <= 1280)) {
+  if (typeof m.id !== 'string' || !m.id || !(Number.isInteger(W) && Number.isInteger(H) && W >= 16 && H >= 16 && W <= OPT_KASSE_LOFT && H <= OPT_KASSE_LOFT)) {
     return { ok: false, error: 'invalid-argument', note: 'The recording id or the video size is not valid. Nothing was recorded.' };
   }
   if (typeof VideoEncoder !== 'function') {
     return { ok: false, error: 'encoder-unsupported', note: 'This Chrome has no video encoder (WebCodecs). Nothing was recorded.' };
   }
   let config = null;
-  for (const codec of OPT_KODE.codecs) {
+  const blokke = Math.ceil(W / 16) * Math.ceil(H / 16);
+  const mulige = OPT_KODE.codecs.filter((c) => blokke <= OPT_NIVEAU[c].blokke);
+  for (const codec of mulige) {
     const c = { codec, width: W, height: H, bitrate: OPT_KODE.bitrate, framerate: Math.max(1, Number(m.fps) || 2), bitrateMode: 'constant',
       latencyMode: 'quality', avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(c))?.supported === true) { config = c; break; } } catch { /* naeste niveau */ }
   }
   if (!config) {
-    return { ok: false, error: 'encoder-unsupported', note: `This Chrome cannot encode H.264 video at ${W}x${H} (levels 4.0 and 5.0). Nothing was recorded.` };
+    return { ok: false, error: 'encoder-unsupported', note: `This Chrome cannot encode H.264 video at ${W}x${H} (${mulige.length > 1 ? 'levels' : 'level'} ${mulige.map((c) => OPT_NIVEAU[c].navn).join(' and ')}). ` +
+      `${mulige.length > 1 ? '' : 'A smaller max_width needs a lower level. '}Nothing was recorded.` };
   }
   // To start paa samme tid: kun den foerste faar optagelsen (der blev ventet ovenfor).
   if (opt && !opt.slut) return { ok: false, error: 'recording-running', note: 'A recording is already running in this browser. Nothing was recorded.' };

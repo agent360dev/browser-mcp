@@ -3785,7 +3785,8 @@ async function handlePartition(args) {
 // fil fjernes. stop: udvidelsen skubber resten og sin slutgrund, foer den svarer; serveren lukker filen, naar alt er skrevet. status:
 // serverens egne tal (opdateret med hvert skub), ogsaa mens «Stop all agents» staar, hvor udvidelsen ikke svarer paa kommandoer.
 const OPTAGELSE_FPS_LOFT = 2;
-const OPTAGELSE_BREDDE_LOFT = 1280;
+const OPTAGELSE_BREDDE_LOFT = 1920;       // 10.18 (#159): kun naar der bedes om det; standarden er stadig 1280
+const OPTAGELSE_BREDDE_STANDARD = 1280;
 const OPTAGELSE_VARIGHED_LOFT = 3600;
 // Review F10: blev stop afvist, ventes saa laenge paa udvidelsens sidste stykker og dens grund (offscreen toemmer koderen i hoejst 3 s).
 const OPTAGELSE_HALE_MS = 3500;
@@ -3801,7 +3802,7 @@ function optagelsesTal(args) {
     return { v: Math.min(v, max), kappet: v > max };
   };
   const fps = tal('max_fps', 2, 0.1, OPTAGELSE_FPS_LOFT);
-  const bredde = tal('max_width', OPTAGELSE_BREDDE_LOFT, 160, OPTAGELSE_BREDDE_LOFT);
+  const bredde = tal('max_width', OPTAGELSE_BREDDE_STANDARD, 160, OPTAGELSE_BREDDE_LOFT);
   const varighed = tal('max_duration_s', 600, 1, OPTAGELSE_VARIGHED_LOFT);
   const kappet = [fps.kappet && `max_fps is capped at ${OPTAGELSE_FPS_LOFT}`, bredde.kappet && `max_width is capped at ${OPTAGELSE_BREDDE_LOFT}`,
     varighed.kappet && `max_duration_s is capped at ${OPTAGELSE_VARIGHED_LOFT}`].filter(Boolean);
@@ -3889,7 +3890,8 @@ async function handleRecording(args, bane) {
     width: Number.isFinite(res.width) ? res.width : null, height: Number.isFinite(res.height) ? res.height : null,
     max_fps: tal.max_fps, max_width: tal.max_width, max_duration_s: tal.max_duration_s,
     note: 'Recording this session\'s tab (only that tab, also after browser_switch_tab). Call browser_recording with action "stop" ' +
-      'to finish the file; "status" shows how far it has come.' + (tal.kappet.length ? ` ${tal.kappet.join('; ')}.` : '') };
+      'to finish the file; "status" shows how far it has come.' +
+      (Number.isFinite(res.width) && Number.isFinite(res.height) ? ` The video is ${res.width}x${res.height} px: the tab, never enlarged, within max_width.` : '') + (tal.kappet.length ? ` ${tal.kappet.join('; ')}.` : '') };
   return jsonSvar(ud);
 }
 
