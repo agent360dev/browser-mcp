@@ -3,6 +3,23 @@
 Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" in the Chrome Web Store).
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
+## 1.38.0 (not released yet)
+
+**Known bugs fixed, and the tool texts are nearly a third shorter.**
+
+- **Dialogs:** a call on a tab with an open dialog answers within seconds and says what was sent. A confirm is never accepted without an action. Closing a tab that waits at "Leave site?" answers `dialog-open` instead of trying again, and closing a partition keeps it open (`partition-not-closed`) while a tab may still be open.
+- **Filling, lists and clicks:** text goes only into the field that was asked for, lists also work in tabs that are not in front, and a click says what it hit.
+- **Reading:** a page that never finishes loading can be read, and the console shows the content of Map, Set and DOM values.
+- **Screenshots:** when Chrome gives no picture because its window is covered, the answer is `window-covered` again. In Chrome 159 it was a Chrome error after 20 seconds.
+- **New tabs:** in Opera, an empty tab you open yourself is no longer handed to the agent.
+- **New tabs:** in Edge, a login popup now reaches the agent.
+- **Opera:** when the browser puts a tab in no tab group, the answer says so instead of asking for another tab.
+- **Downloads:** the answer says only what was measured on disk.
+- **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
+- **Keychain:** Replace answers `keychain-write-unverified`, because the new value cannot be confirmed without reading it.
+- **Pairing** holds when several servers start at once.
+- **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,934 characters, and answers are 18 percent shorter on our own test pages.
+
 
 ## 1.37.0 (2026-12-26)
 
