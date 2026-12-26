@@ -222,5 +222,5 @@ test('ingen flade paastaar at et eget vindue uden fokus er maalt til ikke at faa
     assert.doesNotMatch(kode, forbudt, f);
   }
   const tools = readFileSync(join(ROD, 'mcp-server/tools.js'), 'utf8');
-  assert.match(tools, /Whether Chrome delivers mouse and keyboard input to a window without focus is unmeasured in desktop Chrome/);
+  assert.match(tools, /Input to an unfocused window is unmeasured in desktop Chrome/);
 });

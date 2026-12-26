@@ -112,7 +112,7 @@ test('i en skjult baggrundsfane er reached_end falsk, og noten siger hvorfor', a
     const svar = await udtraek(sele(f, { aktiv: false }));
     assert.equal(svar.count, 10, hentPaa);
     assert.equal(svar.reached_end, false, `${hentPaa}: 10 af 40 blev kaldt enden`);
-    assert.match(svar.note, /The page was hidden \(a background tab or a minimized window\), and a hidden page gets no scroll events, IntersectionObserver callbacks or animation frames/);
+    assert.match(svar.note, /Hidden page \(background tab\/minimized window\): no scroll events, IntersectionObserver or animation frames/);
     assert.match(svar.note, /reached_end is false\. Call browser_switch_tab/);
     // 14/10 (R101 Opus, maalt i model): switch_tab tager ikke vinduet frem mere - et tildaekket vindue skal have en udgang.
     assert.match(svar.note, /visibility: hidden[\s\S]*browser_ask_user[\s\S]*bring_to_front: true/);
@@ -241,12 +241,13 @@ test('teksterne siger det samme som koden', async () => {
   const { ROD } = await import('./hjaelp/udvidelses-sele.mjs');
   const laes = (f) => readFileSync(join(ROD, f), 'utf8');
   const description = (await import('../mcp-server/tools.js')).TOOLS.find(t => t.name === 'browser_extract_list').description;
-  for (const text of ['An active tab gets real wheel events, including at the bottom',
-    'Hidden pages get no wheel/scroll events, IntersectionObserver callbacks or animation frames',
-    'incomplete results have reached_end:false and a note', 'wheel, then script',
-    'True means a visible list stayed at the bottom without new rows, growth or movement for stable_rounds rounds']) {
-    assert.ok(description.includes(text), text);
-  }
+  for (const text of ['reached_end: false means rows may be missing.', 'scroll_method: wheel, script or "wheel, then script"']) assert.ok(description.includes(text), text);
+  // The short tool text leaves the cause and the way out to the answer: its note, and the rule for reached_end, are in the extension.
+  const bg = laes('extension/background.js');
+  assert.match(bg, /no scroll events, IntersectionObserver or animation frames/);
+  assert.match(bg, /reached_end is false\. Call browser_switch_tab and retry\./);
+  assert.match(bg, /A feed that loads more rows on wheel may have stopped early/);
+  assert.match(bg, /reached_end: atEnd && !varSkjult && !manglerOver,/);
   for (const f of ['README.md', 'mcp-server/README.md']) assert.match(laes(f), /\| `browser_extract_list` \|[^\n]*scrolls with real wheel events in the active tab[^\n]*in a hidden page \(a background tab\) a list that loads while scrolling stops early, and `reached_end` is false/, f);
   assert.match(laes('content/browsermcp-docs-tools.md'), /\| `browser_extract_list` \|[^\n]*In the active tab it scrolls with real wheel events, also at the bottom[^\n]*a hidden page \(a background tab\) gets no scroll events, so there a list that loads or renders while scrolling stops at what is already there, and `reached_end` is false/);
 });

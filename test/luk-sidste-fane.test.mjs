@@ -179,9 +179,11 @@ test('R176 (Astra): close_tab-fristen er 4 s og regnes fra kaldets start - inden
   const c = chrome({ 1: [11] });
   assert.equal(c.u.hent('LUK_FANE').ms, 4000);
   // R176 (Opus, LAEST): fladerne sagde 5 s, koden 4000 ms. Hver flade skal naevne kodens frist.
+  // The tool text no longer names the deadline: the answer does, with the code's own number.
+  assert.match(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), /`Chrome did not close the tab within \$\{LUK_FANE\.ms\} ms: /);
   const sek = c.u.hent('LUK_FANE').ms / 1000;
   const rod = new URL('..', import.meta.url);
-  for (const f of ['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html', 'mcp-server/tools.js', 'CHANGELOG.md']) {
+  for (const f of ['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html', 'CHANGELOG.md']) {
     const tekst = readFileSync(new URL(f, rod), 'utf8').replace(/\s+/g, ' ');
     const m = tekst.replace(/has not closed it after/g, 'does not close within').match(/does not (?:close the tab|close|complete) within (\d+) (?:s|seconds)\b/g) || [];
     assert.ok(m.length >= 1, f + ' naevner ikke close_tab-fristen');

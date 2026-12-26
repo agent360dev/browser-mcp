@@ -1,0 +1,3 @@
+[
+  "'This tab is locked for reading: browser_fill_secret was called on this document or on the page that opened this tab, and the value the person gave may be on it, so page ' +\n        'text, pictures, scripts, network reads, console logs, date fields, storage, cookies and frame lists are refused until the tab loads another ' +\n        'document (browser_navigate, or the page\\'s own navigation), its title is left out and its address is cut to the origin. Clicking and typing still work, but browser_fill answers without the field\\'s text. Nothing was read.'"
+]

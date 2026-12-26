@@ -42,7 +42,7 @@ test('#132: forvalget phone saetter stoerrelse, taethed, mobil og beroering - og
   assert.equal(r.ok, true);
   assert.equal(r.tab_id, 1);
   assert.deepEqual(r.emulating, TELEFON);
-  assert.match(r.note, /until reset: true, until the tab closes, until this chat's connection ends, or until the user stops all agents/);
+  assert.match(r.note, /until reset: true, tab close, chat disconnect or Stop all agents/);
   assert.deepEqual(s.emu(), [
     ['setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true }],
     ['setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }],
@@ -201,7 +201,7 @@ test('#132: vaerktoejet staar i tools.js og i serveren, og beskrivelsen lover de
   assert.ok(t, 'browser_emulate mangler i tools.js');
   assert.deepEqual(t.inputSchema.properties.preset.enum, ['phone', 'tablet', 'desktop']);
   assert.deepEqual(t.inputSchema.properties.color_scheme.enum, ['light', 'dark']);
-  for (const ord of ['390x844', '820x1180', '1280x800', 'never the user\'s tabs', 'Replaces all emulation, resetting omitted settings', 'until the user stops all agents', 'reapplies on the next debugger tool', 'applied:false', 'reset:true stands alone', 'emulation-failed', 'not_cleared_tabs', 'Needs extension 1.35']) {
+  for (const ord of ['390x844', '820x1180', '1280x800', 'never the user\'s tabs', 'replaces the tab\'s whole emulation', 'until the user stops all agents', 'put back by the next tool that uses the debugger', 'applied: false', 'reset: true stands alone', 'emulation-failed', 'not_cleared_tabs', 'Needs extension 1.35']) {
     assert.ok(t.description.includes(ord), `beskrivelsen naevner ikke «${ord}»`);
   }
   // Beroering: siden ser en beroeringsskaerm, men klik er stadig museklik (reviewet: den gamle tekst lovede beroeringshaendelser).

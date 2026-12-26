@@ -97,7 +97,7 @@ test('#134: start taender Network, og laesningen viser kaldene renset med id, st
   assert.equal(l.last_id, 2);
   assert.equal(l.requests[0].has_request_body, true);
   assert.equal(l.requests[0].request_headers, undefined, 'headere kom med uden at vaere bedt om');
-  assert.match(l.note, /Redacted before it left the extension/);
+  assert.match(l.note, /Redacted before leaving the extension/);
   assert.ok(!JSON.stringify(l).includes('abc') && !JSON.stringify(l).includes('Bearer x'), 'en hemmelighed stod i svaret');
   const medH = ren(await u.hent('netLaes')(7, { include_headers: true }));
   assert.deepEqual(medH.requests[0].request_headers, { Authorization: 'REDACTED' });

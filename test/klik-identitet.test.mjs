@@ -813,11 +813,18 @@ test('tools.js: select_option-stoppet og click/double_clicks fragmentregel staar
   const kilde = readFileSync(join(ROD, 'mcp-server/tools.js'), 'utf8');
   const beskrivelse = (navn) => kilde.split(`name: 'browser_${navn}'`)[1].split('inputSchema')[0];
   const sel = beskrivelse('select_option');
-  assert.match(sel, /If the click on the trigger was sent, but neither its press is shown to have reached it nor its click landed, no option is clicked and the answer is ok:false with maybe_landed: true; a click that cannot be checked in the page is not sent, and the answer says so; if it opens a dialog, or the option is not found, the answer has trigger_clicked: true\./);
+  assert.match(sel, /After maybe_landed: true, read the page before selecting again\./);
+  // The rest is told by the answers, not by the short tool text.
+  const bg = readFileSync(join(ROD, 'extension/background.js'), 'utf8');
+  assert.match(bg, /Whether the click on the dropdown reached it cannot be told, so no option was clicked\./);
+  assert.match(bg, /'The click could not be checked in the page, so it was not sent: '/);
+  assert.match(bg, /'A dialog opened when the dropdown was clicked, so no option was looked for\.', trigger_clicked: true/);
+  assert.match(bg, /\{ trigger_clicked: true, note: 'The dropdown was clicked, but the option was not found; the list may still be open\.' \}/);
   assert.doesNotMatch(sel, /never clicked unless|only (?:when|if) the trigger click (?:itself )?landed/i);
   for (const navn of ['click', 'double_click']) {
     const b = beskrivelse(navn);
-    assert.match(b, /its own plain link with a real address \(a hash route with a path, such as #\/orders, counts; a fragment with no target on the page does not\) does not count, nor does a web component\\'s own button that covers it, nor a box with a checkbox, switch or radio role right next to a hidden field and the only one in the nearest label around it, a label of that field \(a box inside a closed shadow root cannot be seen and is not counted\), which counts as that field\)/, navn);
+    // The list of what counts as a different control is no longer in the tool text; the behaviour tests above hold it.
+    assert.match(b, /If something else would get the mouse, nothing is sent/, navn);
     assert.doesNotMatch(b, /every fragment|any fragment link|fragment links? (?:is|are) (?:always )?allowed|hash routes? (?:is|are) not (?:a )?real address|bare #\/ is a (?:hash )?route|#\/ alone (?:is|counts)/i, navn);
   }
 });

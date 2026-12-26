@@ -2241,11 +2241,7 @@ function netUdPost(post, medHeaders) {
   if (medHeaders) { ud.request_headers = post.reqHeaders || {}; ud.response_headers = post.resHeaders || {}; }
   return ud;
 }
-const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
-  'token-like parameters and keys, also inside Location and Referer; a value given for a secret-named field ({"field":"password","value":...}); and values shaped ' +
-  'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
-  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +
-  'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.';
+const NET_NOTE_RENSET = 'Redacted before leaving the extension (REDACTED): secret-looking headers (Authorization, Cookie, Set-Cookie), token-like parameters/keys (also in Location/Referer), a value given for a secret-named field ({"field":"password","value":...}), JWTs, Bearer tokens and known API keys. Request bodies are not captured. Name/shape rules miss secrets under other names: read bodies before sharing publicly. Redacted JSON is rewritten: formatting, duplicate keys and very large numbers can differ.';
 const NET_NOTE_DAEKNING = 'Requests made by frames from another site and by workers may not be captured.';
 
 // Sessionens optagelse til read og stop: den paa tab_id, ellers den paa den aktive fane, ellers sessionens eneste.
@@ -2295,10 +2291,7 @@ async function netStart(tabId, ejer) {
   o.aktiv = true;
   o.brugt = Date.now();
   return { ok: true, capturing: true, tab_id: tabId, max_requests: NET_LOFT.poster,
-    note: 'Capturing this tab\'s requests from now on (what was sent before is not seen). Do the action, then call action "read" - ' +
-      'with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with ' +
-      'action "stop", when the tab closes, when the debugger is detached, when this chat\'s connection ends, when the extension ' +
-      'restarts, or when it has not been read for 10 minutes. ' + NET_NOTE_DAEKNING + ' ' + NET_NOTE_RENSET };
+    note: 'Capturing new requests only. Do the action, then action "read" (since_id: after an earlier read). Capture follows page loads; ends on action "stop", tab close, debugger detach, chat disconnect, extension restart or when it has not been read for 10 minutes. ' + NET_NOTE_DAEKNING + ' ' + NET_NOTE_RENSET };
 }
 
 async function netLaes(tabId, params = {}, ejer = undefined) {
@@ -11427,7 +11420,7 @@ function aabenBoksSvar(port, method) {
   const boks = tabId != null ? staaendeBoks(tabId) : null;
   if (!boks) return null;
   return { ok: false, error: 'dialog-open', sent: false, tab_id: tabId, ...dialogFelter(boks),
-    note: 'A JavaScript dialog is open on this tab, so this call was not run (nothing was sent): a page behind a dialog cannot answer. ' +
+    note: 'JavaScript dialog open: call not run (nothing was sent); the page cannot answer. ' +
       DIALOG_AABEN_RAAD + ' Then call again.' };
 }
 
@@ -11662,8 +11655,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
               : (params.fokuser
                 ? 'You asked for focus and Chrome did not give it. Whether Chrome delivers mouse and keyboard input '
                   + 'to a window without focus is unmeasured in desktop Chrome; read landed in each input tool\'s answer.'
-                : 'The window has no focus. Whether Chrome delivers mouse and keyboard input to it is unmeasured in '
-                  + 'desktop Chrome; read landed in each input tool\'s answer. Pass fokuser:true, and place it with vindue_x.'),
+                : 'No window focus. Mouse/keyboard delivery is unmeasured in desktop Chrome; read landed in each input answer. Set fokuser:true and position with vindue_x.'),
           };
         }
         // getSessionTab() above hands a fresh session its empty about:blank placeholder.
@@ -11760,8 +11752,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // (Hertil naar kun en ny fane: navigate i den aktive fane svarer fra navigerIFanen.)
       if (updated && updated.active === false) {
         result.active = false;
-        result.active_note = 'The new tab opened in the background: it is not the active tab in its window. Call ' +
-          'browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.';
+        result.active_note = 'New tab is inactive in its window (background). Call browser_switch_tab before keys, hover, mouse wheel or coordinate clicks; read landed.';
       }
       return result;
     }
@@ -11861,11 +11852,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // R62 (Opus, maalt i Chrome): en skjult side (en baggrundsfane) faar hverken scroll-events, IntersectionObserver-kald
       // eller animation frames. Script-rulningen flytter siden, men intet hentes eller tegnes - en virtualiseret liste gav 20
       // af 300 raekker med reached_end:true. Var siden skjult i en runde, kan enden ikke vaere naaet.
-      const SKJULT = 'The page was hidden (a background tab or a minimized window), and a hidden page gets no scroll events, IntersectionObserver ' +
-        'callbacks or animation frames. Lists that load or render rows while you scroll stop at what is already there, so ' +
-        'reached_end is false. Call browser_switch_tab and run again. If its answer still says visibility: hidden, the ' +
-        'window is covered or minimized and switching tabs cannot fix it: ask the user (browser_ask_user), and only then ' +
-        'call browser_switch_tab with bring_to_front: true.';
+      const SKJULT = 'Hidden page (background tab/minimized window): no scroll events, IntersectionObserver or animation frames; scrolling lists may miss loaded/rendered rows. reached_end is false. Call browser_switch_tab and retry. Still visibility: hidden means covered/minimized; switching cannot fix it. Ask the user (browser_ask_user) before browser_switch_tab with bring_to_front: true.';
       let varSkjult = false;
       const seen = new Set();
       let stable = 0, rounds = 0, atEnd = false, bundRunder = 0, stilleHjul = 0;
@@ -12388,11 +12375,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
             // the third outcome, as in the debugger-blocked branch above (⛔ not ok:false).
             return {
               ok: true, method: 'scripting-fallback', tag: r.tag, landed: null, maybe_landed: true,
-              note: 'The tab was in the background, so mouse events did not arrive and the click was sent with a script. ' +
-                    'The page showed no change at the moment of the click - which is also what a page that reacts a moment ' +
-                    'later looks like (a form that starts a request, a framework that renders after the event), so it is ' +
-                    'unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing ' +
-                    'happened, the page may need a real click - call browser_switch_tab and click once more.',
+              note: 'Mouse input timed out, as in a background tab; a script sent the click. No immediate page change; a later reaction is possible, so it is unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing happened, the page may need a real click: call browser_switch_tab and click once more.',
             };
           }
         }
@@ -12873,9 +12856,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       const navn = tastNavn(params.key);
       if (navn === null) {
         return { ok: false, key: params.key ?? null, landed: false, error: params.key ? 'unknown-key' : 'missing-key',
-          note: 'Nothing was sent. `key` is one character (for example "a" or ",") or a key name: Enter, Tab, Escape, Space, ' +
-                'Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. ' +
-                'Modifiers are parameters of their own (ctrl, shift, alt, meta: true), not part of `key`.' };
+          note: 'Nothing sent. `key`: one character or Enter, Tab, Escape, Space, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. Set modifiers separately: ctrl, shift, alt, meta: true.' };
       }
       const key = navn === 'Space' ? ' ' : navn;
       let modifiers = (params.ctrl ? 2 : 0) | (params.alt ? 1 : 0) | (params.shift ? 8 : 0) | (params.meta ? 4 : 0);
@@ -13782,7 +13763,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
     case 'emulate': {
       // #132 (1.35): se emuleringsblokken ved EMU_FORVALG. Kun sessionens egen fane.
       await emuleringKlar;
-      const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
+      const SLUT = 'Kept until reset: true, tab close, chat disconnect or Stop all agents.';
       const session = getSession(port);
       const ingenParametre = !EMU_PARAMETRE.some((k) => params[k] != null);
       if (params.reset != null && typeof params.reset !== 'boolean') return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset is true or false.' };
@@ -13877,9 +13858,9 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       }
       if (!udfald.beholdt) return { ...RYDDET, emulating: emuUd(emulering.get(tab.id)) };
       return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
-        note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
-          (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
-          ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
+        note: 'Emulation is on; this call replaced any earlier emulation on this tab. ' + SLUT +
+          (ind.user_agent ? ' User agent applies from the next request; reload the page (browser_navigate) for its content.' : '') +
+          ' browser_screenshot shows it; browser_click_xy uses its CSS pixels.' };
     }
 
     case 'download': {
@@ -14645,15 +14626,9 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // «call browser_switch_tab and try again» agenten i ring.
       if (vinduesFokus !== true) {
         svar.note = (synlighed === 'hidden'
-          ? 'The page is hidden (its window is covered or minimized), and Chrome slows timers in hidden pages, so a page ' +
-            'that is still building can be read half-done: wait for the content you need with browser_wait. A list that ' +
-            'loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask ' +
-            'the user (browser_ask_user) and only then call again with bring_to_front: true. '
+          ? 'Hidden page (covered/minimized window): Chrome slows timers, so content may be incomplete. Use browser_wait for needed content. A list that loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask the user (browser_ask_user) before bring_to_front: true. '
           : '') +
-          'Chrome was left where it is, not brought in front of the user. Navigating, reading, screenshots, scripts and ' +
-          'clicks by selector work like this. Key presses, hover, coordinate clicks and fields found by text may not land ' +
-          'while Chrome is not in front: read landed in their answers. If one of them answers that nothing landed, ask the ' +
-          'user (browser_ask_user) and only then call again with bring_to_front: true.';
+          'Chrome was not brought forward. Navigation, reading, screenshots, scripts and selector clicks work. Key presses, hover, coordinate clicks and fields found by text may not land: read landed. If nothing landed, ask the user (browser_ask_user) before bring_to_front: true.';
       }
       if (aabenBoks) {
         svar.note = `A JavaScript dialog (${aabenBoks.type}) is open on this tab. The tab is your active tab now, but the page behind a dialog ` +
@@ -14738,8 +14713,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       persistSessions();
       // R173 (Opus): efter at agenten lukkede sin aktive fane, svarer naeste kald no-active-tab - det skal staa i svaret.
       return { ok: true, remaining: session.tabIds.size, ...(varAktiv && session.tabIds.size ? { active_tab: null,
-        active_note: 'This was the session\'s active tab, so the session has no active tab now: call browser_switch_tab ' +
-          'with the tab to continue in (browser_list_tabs lists them) before the next call.' } : {}),
+        active_note: 'Active tab closed; the session has none now. Before the next call, use browser_switch_tab to choose one from browser_list_tabs.' } : {}),
         ...(holdtAaben ? { kept_window_open: true,
         note: holdtAaben === 'ventende'
           ? 'An empty tab was left in this window: the only other tab in Chrome is still being closed (its close has not ' +

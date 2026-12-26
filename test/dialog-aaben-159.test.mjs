@@ -10,9 +10,13 @@
  * page behind an open dialog does), and check that the two tools answer from the same knowledge - and that they still work on a
  * tab without a dialog, on another tab than the one with the dialog, and after the dialog is closed.
  */
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
+
+// The ask_user control can outlive the 4-second race. Close only timers started by these harnesses.
+const timers = new Set();
+afterEach(() => { for (const timer of timers) { clearTimeout(timer); clearInterval(timer); } timers.clear(); });
 
 const DIALOG = 'Page.javascriptDialogOpening';
 const LUKKET = 'Page.javascriptDialogClosed';
@@ -35,6 +39,8 @@ function sele({ sideHaenger = true, active = true } = {}) {
     },
     'scripting.executeScript': () => (sideHaenger ? hang() : [{ result: 'visible' }]),
   } });
+  u.ctx.setTimeout = (...args) => { const timer = setTimeout(...args); timers.add(timer); return timer; };
+  u.ctx.setInterval = (...args) => { const timer = setInterval(...args); timers.add(timer); return timer; };
   u.hent('sessions').set(9876, { tabIds: new Set([1, 2]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
   u.hent('AGENTKODE_FRIST').budget = 2500;   // en side, der aldrig svarer, giver op her i stedet for efter 29,5 s
   const aabn = (tabId = 1, type = 'confirm', message = 'Delete this item?') => u.fyr('debugger.onEvent', { tabId }, DIALOG, { type, message });

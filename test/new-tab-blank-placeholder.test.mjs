@@ -133,7 +133,7 @@ test('a complete event while the tab itself is still loading does not end the wa
 test('the new_tab text names the placeholder exception', async () => {
   const { TOOLS } = await import('../mcp-server/tools.js');
   const d = TOOLS.find((t) => t.name === 'browser_navigate').inputSchema.properties.new_tab.description;
-  assert.match(d, /empty about:blank placeholder, that tab is used instead of opening another/, 'new_tab promises a new tab also when the placeholder is reused');
+  assert.match(d, /an empty about:blank placeholder is used instead/, 'new_tab promises a new tab also when the placeholder is reused');
 });
 
 // Gustav 9/10-2026, set i sin egen Chrome: «den aabner about:blank som det foerste hver gang». En ny sessions foerste

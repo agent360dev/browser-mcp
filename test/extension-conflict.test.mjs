@@ -563,7 +563,9 @@ test('alle tre svarveje i vaerktoejskaldet gaar gennem medForbindelsesNote, og s
 
 test('teksterne siger det samme som koden: antallet, ikke profilen, og id-pinningen skelner ikke profiler', async () => {
   const laes = (f) => readFileSync(join(rod, f), 'utf8');
-  assert.match(laes('mcp-server/tools.js'), /whether more than one Browser MCP extension is connected at once, also the same extension connected more than once, for instance from several Chrome profiles or browsers/);
+  assert.match(laes('mcp-server/tools.js'), /It checks the install \(old extension, more than one connected\)/);
+  // The tool text is short; the answer itself says that the same extension counts too (forbindelsesAdvarsel, in the findings).
+  assert.match(laes('mcp-server/index.js'), /the same extension is connected more than once, for instance from several Chrome profiles or browsers/);
   for (const f of ['README.md', 'mcp-server/README.md']) {
     const t = laes(f);
     assert.match(t, /detects \*\*more than one Browser MCP extension connected at once\*\*, also the same extension connected more than once \(for instance from several Chrome profiles or browsers\)/, f);
