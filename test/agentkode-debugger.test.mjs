@@ -690,16 +690,18 @@ test('frist: evalueringen melder detach ved 29,4 s, og gentilslutningen tager 1 
   assert.equal(m.evalueringer().length, 1);
 });
 
+// Scaled to a deadline of 1500 ms (1:20), like the D16 test above: with 300 ms the limit left 70 ms for a busy machine
+// (measured: 423 ms). A deadline that is 1.5 times too long answers after about 2250 ms and is still red.
 test('frist: sessionsgendannelsen bruger 31 s - svar ved fristen, sent:false, og intet sendes bagefter', async () => {
   const m = sele();
-  kortFrist(m, 300);
+  kortFrist(m, 1500);
   const get = m.u.chrome.storage.local.get;
-  m.u.chrome.storage.local.get = (...a) => forsinket(310).then(() => get(...a));
+  m.u.chrome.storage.local.get = (...a) => forsinket(1550).then(() => get(...a));
   const { svar, ms } = await viaBroen(m, 'execute_script', { code: 'window.__n = 1' });
-  assert.ok(ms < 370, `svaret kom efter ${ms} ms - fristen var 300 ms`);
+  assert.ok(ms < 1850, `svaret kom efter ${ms} ms - fristen var 1500 ms`);
   assert.equal(svar.error, 'call-timeout', JSON.stringify(svar));
   assert.equal(svar.sent, false);
-  await forsinket(250);
+  await forsinket(1250);
   assert.equal(m.evalueringer().length, 0, 'agentkoden blev sendt, efter at fristsvaret var givet');
 });
 

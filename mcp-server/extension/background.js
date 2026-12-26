@@ -697,8 +697,38 @@ function captchaEfterBevis(tabId, bevisFane) {
 // foerSend (valgfri): koerer synkront LIGE foer afsendelsen; svarer den false, sendes intet og svaret er en tom liste.
 async function indsproejt(options, foerSend = null) {
   await vagtEgenSide(options.target.tabId);
+  if (options.injectImmediately === undefined && !foerSend) {
+    const tab = await chrome.tabs.get(options.target.tabId).catch(() => null);
+    if (tab?.status === 'loading') {
+      // Give a finite document time to finish, without queuing the actual action
+      // at document_idle: a timed-out queued click could run on a later page.
+      await indsproejt({
+        target: options.target,
+        world: 'ISOLATED',
+        injectImmediately: true,
+        func: () => {
+          if (document.readyState !== 'loading') return;
+          // One bounded wait per document, shared by successive click checks.
+          // The isolated world keeps this state out of the page's JavaScript.
+          if (!globalThis.__bmcpLoadingReady) {
+            globalThis.__bmcpLoadingReady = new Promise((resolve) => {
+              const done = () => {
+                clearTimeout(timer);
+                document.removeEventListener('DOMContentLoaded', done);
+                resolve();
+              };
+              const timer = setTimeout(done, 1500);
+              document.addEventListener('DOMContentLoaded', done, { once: true });
+            });
+          }
+          return globalThis.__bmcpLoadingReady;
+        },
+      });
+      await vagtEgenSide(options.target.tabId);
+    }
+  }
   if (foerSend && foerSend() === false) return [];
-  return chrome.scripting.executeScript(options);
+  return chrome.scripting.executeScript({ injectImmediately: true, ...options });
 }
 
 // Track which tabs have debugger attached to avoid repeated attach/detach
