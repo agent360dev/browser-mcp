@@ -108,7 +108,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | | Browser MCP | Playwright MCP | BrowserMCP.io |
 |---|---|---|---|
 | **Browser** | Your real Chrome, via extension | Persistent profile by default, or your Chrome via their extension or `--cdp-endpoint` | Your real Chrome |
-| **Maintained** | Actively - latest release v1.35.1 (2026-12-24) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 (all measured 22 December 2026) |
+| **Maintained** | Actively - latest release v1.37.0 (2026-12-26) | Actively (Microsoft) | Actively - latest npm `2.5.0` (2026-11-12), after no public commits from 2025-04-24 to 2026-10-27 (all measured 22 December 2026) |
 | **Logins/cookies** | Your existing session | Persistent profile keeps logins between runs | Already authenticated |
 | **Several agents, one logged-in profile** | 20 concurrent, each with its own color-coded tab group | Also supported: their extension gives each connected client its own coloured tab group | Supported: each AI app gets tabs of its own; no limit documented |
 | **Human-in-the-loop** | `browser_ask_user` - a CAPTCHA, a decision; `browser_fill_secret` - a 2FA code or password you type in the extension's popup, so the agent never sees it | 72 documented tools (counted 22 December 2026), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026) | A pairing click at setup; no mid-task prompt documented |

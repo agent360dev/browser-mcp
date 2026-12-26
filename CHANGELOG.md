@@ -4,7 +4,7 @@ Browser MCP by Agent360 (`@agent360/browser-mcp` on npm, "Agent360 Browser MCP" 
 Dates are when the version was published on GitHub. The full notes for each release are on the [releases page](https://github.com/agent360dev/browser-mcp/releases).
 
 
-## 1.37.0 (not released yet)
+## 1.37.0 (2026-12-26)
 
 **`browser_fill_secret`: the person types a password or a one-time code, and the agent never gets it.** The agent names a CSS selector and a
 short reason. A card in the extension's popup (the toolbar button shows KEY; Browser MCP never opens the popup for you) shows the page's origin, the
