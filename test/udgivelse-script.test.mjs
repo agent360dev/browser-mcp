@@ -323,6 +323,28 @@ test('udgivelsen skriver CHANGELOG-overskriften om fra "not released yet" til da
     'udgivelsen stopper ikke paa et uforberedt traee - saa gaar "not released yet" ud igen');
 });
 
+// 1.38: README sagde "latest release v1.38.0 (2026-12-26)", mens CHANGELOG sagde "not released yet". --prepare roerte ikke datoen, fordi
+// versionen allerede passede, saa README ville gaa paa npm med en dato, hvor intet blev udgivet. Trinnet koeres her selv med en fast dato.
+test('README-datoen foelger udgivelsen, saa laenge CHANGELOG siger "not released yet", og staar fast bagefter', { skip: POSIX_SKRIPT }, () => {
+  const s = script(), trin = s.slice(s.indexOf('# 1d-1b.'), s.indexOf('# 1d-2.'));
+  const koer = (readme, changelog) => {
+    const d = mkdtempSync(join(tmpdir(), 'dato-'));
+    mkdirSync(join(d, 'mcp-server'));
+    for (const f of ['README.md', 'mcp-server/README.md']) writeFileSync(join(d, f), readme);
+    writeFileSync(join(d, 'CHANGELOG.md'), changelog);
+    const r = spawnSync('bash', ['-c', `set -euo pipefail\nsay() { :; }; run() { "$@"; }; die() { exit 9; }; date() { echo 2030-01-02; }\nNEW_VERSION=1.38.0; SHIP=0; cd "$1"\n${trin}`, '_', d], { encoding: 'utf8' });
+    const ud = ['README.md', 'mcp-server/README.md'].map((f) => readFileSync(join(d, f), 'utf8'));
+    rmSync(d, { recursive: true, force: true });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(ud[0], ud[1]);
+    return ud[0];
+  };
+  const l = (v, dato) => `latest release v${v} (${dato})`;
+  assert.equal(koer(l('1.38.0', '2026-12-26'), '## 1.38.0 (not released yet)\n'), l('1.38.0', '2030-01-02'));
+  assert.equal(koer(l('1.38.0', '2026-12-30'), '## 1.38.0 (2026-12-30)\n'), l('1.38.0', '2026-12-30'), 'et forberedt trae staar fast');
+  assert.equal(koer(l('1.35.1', '2026-12-01'), '## 1.38.0 (2026-12-30)\n'), l('1.38.0', '2030-01-02'));
+});
+
 // MAALT samme runde: fejler koerslen EFTER butiks-uploaden men FOER npm, afviser butikken den samme version ved en
 // genkoersel, og scriptet doer foer GitHub. Hintet om --skip-cws stod kun paa genoptag-stien, som ligger efter npm.
 test('butikstrinnet siger selv hvad man goer, hvis koerslen fejler efter det', () => {

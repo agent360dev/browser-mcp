@@ -825,6 +825,10 @@ for f in README.md mcp-server/README.md; do
   # 26/9: kun naar versionen ER en anden. Efter --prepare staar den der allerede, og en udgivelse en
   # anden dag maa ikke flytte datoen - saa ville et forberedt traee blive beskidt i udgivelsen.
   run perl -0pi -e "s/latest release v(?!\Q${NEW_VERSION}\E )[0-9]+\.[0-9]+\.[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\)/latest release v${NEW_VERSION} ($(TZ=Europe/Copenhagen date +%Y-%m-%d))/g" "$f"
+  # 1.38: siger CHANGELOG endnu "not released yet", er datoen ved versionen ikke en udgivelsesdato; saa saettes den, foer 1d-3 daterer CHANGELOG.
+  if grep -q "^## ${NEW_VERSION} (not released yet)" CHANGELOG.md; then
+    run perl -0pi -e "s/latest release v\Q${NEW_VERSION}\E \([0-9]{4}-[0-9]{2}-[0-9]{2}\)/latest release v${NEW_VERSION} ($(TZ=Europe/Copenhagen date +%Y-%m-%d))/g" "$f"
+  fi
 done
 if [[ "$SHIP" == 1 ]]; then
   grep -q "latest release v${NEW_VERSION}" README.md \
