@@ -293,8 +293,10 @@ async function evictOldestTabs(session, justAddedTabId) {
     if (oldId === session.activeTabId) continue;
     if (oldId === justAddedTabId) continue;
     try {
-      await chrome.tabs.remove(oldId);
-    } catch {} // tab may already be closed
+      if (!await frigivFane(oldId)) continue;
+    } catch {
+      try { await chrome.tabs.get(oldId); continue; } catch {} // already closed
+    }
     session.tabIds.delete(oldId);
   }
 }
@@ -381,8 +383,7 @@ async function releaseSession(port, gen = null) {
     if (behold) return;
     for (const tabId of [...session.tabIds]) {
       if (session.faneGen.get(tabId) !== bestiltFor) continue;
-      debuggerForceDetach(tabId);
-      try { await chrome.tabs.remove(tabId); } catch {
+      try { if (!await frigivFane(tabId)) continue; } catch {
         try { await chrome.tabs.get(tabId); continue; } catch {}   // findes den stadig, beholdes den (#13)
       }
       session.tabIds.delete(tabId);
@@ -445,9 +446,8 @@ async function releaseSession(port, gen = null) {
   sessions.delete(port);
   const stadigAabne = new Set();
   for (const tabId of [...session.tabIds]) {
-    debuggerForceDetach(tabId);
     try {
-      await chrome.tabs.remove(tabId);
+      if (!await frigivFane(tabId)) { stadigAabne.add(tabId); continue; }
       session.tabIds.delete(tabId);
     } catch {
       // Fanen kan vaere lukket i forvejen — saa er den vaek, og det er fint. Findes den
@@ -503,6 +503,13 @@ function persistSessions() {
 // Get the active tab for this session (last navigated), or create one.
 // activate=false (default): runs in background — no focus stealing.
 // activate=true: only for commands that NEED visible tab (screenshot, ask_user, navigate, execute_script).
+function sessionSkiftetFejl() {
+  const e = new Error('The session\'s active tab changed while this call was waiting for Chrome (another call switched ' +
+    'to, opened or closed a tab), so this call stopped before acting on a tab: nothing was sent, and no tab was created ' +
+    'or made active. Call again.');
+  e.sessionSkiftet = true;
+  return e;
+}
 async function getSessionTab(port, activate = false, opretMed = null) {
   const session = getSession(port);
   let target = null;
@@ -522,11 +529,7 @@ async function getSessionTab(port, activate = false, opretMed = null) {
   let forventetAktiv = session.activeTabId;
   const sessionUroert = () => {
     if (session.activeTabId !== forventetAktiv) {
-      const e = new Error('The session\'s active tab changed while this call was waiting for Chrome (another call switched ' +
-        'to, opened or closed a tab), so this call stopped before acting on a tab: nothing was sent, and no tab was created ' +
-        'or made active. Call again.');
-      e.sessionSkiftet = true;
-      throw e;
+      throw sessionSkiftetFejl();
     }
   };
 
@@ -700,6 +703,14 @@ async function indsproejt(options, foerSend = null) {
 
 // Track which tabs have debugger attached to avoid repeated attach/detach
 const debuggerAttached = new Set();
+// Tabs where Page.enable has ANSWERED on the present connection: from then on every dialog is seen when it opens. Elsewhere one may be open that
+// nobody saw, and a page behind it answers nothing.
+const sideLytter = new Set();
+const sideSpurgt = new Map();   // tabId -> settles when Page.enable of the present connection has an answer
+const TAVS_SIDE = { ms: 2500 };   // the answer must be out within 3 s, and a page that is busy for 2 s must still get its real one
+const kanHaveUkendtBoks = (tabId) => !(debuggerAttached.has(tabId) && sideLytter.has(tabId));
+// A tab we have listened to all along is only busy when it is slow, so it keeps the longer wait.
+const portFrist = (tabId) => (kanHaveUkendtBoks(tabId) ? Math.min(NAV_FRISTER.port, TAVS_SIDE.ms) : NAV_FRISTER.port);
 // 1.37 (row 8.1): tabs where the PERSON cancelled Chrome's "debugger" bar (onDetach reason canceled_by_user). The tab guard's question
 // (tab_metrics) leaves them alone until the agent itself attaches again, so the bar does not come back by itself within a minute.
 // Kept in storage.session like the emulation state (the service worker sleeps between the guard's minutes; a browser restart clears it).
@@ -2451,6 +2462,67 @@ const agentLukkedeFaner = new Set();
 // R173: close_tab-handleren koerer lukningerne én ad gangen gennem denne kaede.
 let fanelukninger = Promise.resolve();
 const fanerUnderLukning = new Set();   // R174: fjernelsen er sendt, Chrome har ikke svaret endnu
+const fanelukLoefter = new Map();
+let fanelukLager = null;
+let fanelukGem = Promise.resolve();
+function hentFanelukninger() {
+  if (!fanelukLager) fanelukLager = chrome.storage.session.get('bmcpFanerUnderLukning').then((r) => {
+    for (const id of r?.bmcpFanerUnderLukning || []) if (Number.isInteger(id)) fanerUnderLukning.add(id);
+  }).catch((e) => { fanelukLager = null; throw e; });
+  return fanelukLager;
+}
+function gemFanelukninger() {
+  const ids = [...fanerUnderLukning];
+  const gemt = fanelukGem.then(() => chrome.storage.session.set({ bmcpFanerUnderLukning: ids }));
+  fanelukGem = gemt.catch(() => {});
+  return gemt;
+}
+async function fanelukVagt(tabId, tvang = false) {
+  await hentFanelukninger();
+  const boks = staaendeBoks(tabId);
+  const venter = !tvang && (boks?.type === 'beforeunload' || (fanerUnderLukning.has(tabId) &&
+    await venteMedFrist(indsproejt({ target: { tabId }, func: () => true }).then((r) => r?.[0]?.result === true, () => false), LUK_FANE.svarMs) !== true));
+  if (!venter && (tvang || !fanelukLoefter.get(tabId)?.venter)) return null;
+  return { ok: false, error: venter ? 'dialog-open' : 'tab-closing', sent: false, tab_id: tabId,
+    ...(boks ? dialogFelter(boks) : {}),
+    note: venter ? 'The tab may hold unsaved work and is waiting for a dialog. A second close was not sent, because it can close the tab without an answer. ' +
+      (boks ? DIALOG_AABEN_RAAD : 'Ask the user (browser_ask_user) to look at the tab.')
+      : 'An earlier close is still pending. No second close was sent.' };
+}
+async function begyndFanelukning(tabId) {
+  fanerUnderLukning.add(tabId);
+  // Persist BEFORE sending: a worker restart must not permit the second close.
+  await gemFanelukninger();
+  const fjern = chrome.tabs.remove(tabId);
+  const igang = { fjern, venter: true };
+  fanelukLoefter.set(tabId, igang);
+  const ryd = () => {
+    if (fanelukLoefter.get(tabId) !== igang) return;
+    fanelukLoefter.delete(tabId);
+    fanerUnderLukning.delete(tabId);
+    gemFanelukninger().catch(() => {});
+  };
+  fjern.then(ryd, ryd);
+  return { fjern };
+}
+async function afventFanelukning(tabId, fjern, ms) {
+  try { return await venteMedFrist(fjern, ms); }
+  finally {
+    const igang = fanelukLoefter.get(tabId);
+    if (igang?.fjern === fjern) igang.venter = false;
+  }
+}
+async function frigivFane(tabId) {
+  const tur = fanelukninger.then(async () => {
+    if (await fanelukVagt(tabId)) return null;
+    debuggerForceDetach(tabId);
+    return begyndFanelukning(tabId);
+  });
+  fanelukninger = tur.catch(() => {});
+  const r = await tur;
+  return r !== null && await afventFanelukning(tabId, r.fjern, LUK_FANE.ms) !== FRIST_UDLOEB;
+}
+
 // R175 (Opus): serverens partitionslukning giver hver close_tab 5 s - udvidelsens frist skal ligge inden for, ellers giver
 // serveren op foerst og ser aldrig tab-not-closed.
 const LUK_FANE = { ms: 4000, svarMs: 800 };
@@ -2671,6 +2743,13 @@ function dialogKoordinator(source, method, p) {
     if (!boks.armering && !boks.besvaretAf) s.senesteUbesvaredeBoks = boks;
     vaekDialogVentere(s, null);
   } else if (method === 'Page.frameNavigated') {
+    const kort = hemmelighed;
+    if (kort?.art === 'basic-auth' && kort.tabId === tabId && p?.frame &&
+        (!p.frame.parentId || p.frame.id === kort.frameId) &&
+        // Chrome can commit the error page of the 401 that started the round AFTER the card has opened; that is not a new document.
+        !(kort.udloestAf && p.frame.loaderId === kort.udloestAf)) {
+      afsluttHemmelig(kort, hemmeligSvarFraKode('secret-page-changed'));
+    }
     // R173 (Astra, MAALT): efter et dokumentskift i fanen svarede armeringen den nye sides confirm (og med leave_page dens
     // «Leave site?»). Samtykket gjaldt den side, agenten saa - et nyt dokument i hovedrammen afvaebner.
     if (p && p.frame && !p.frame.parentId) {
@@ -2974,6 +3053,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
   // aldrig med ok:true uden bevist indlaesning.
   let medDebugger = true;
   let attachFejl = null;
+  const portMs = portFrist(tab.id);   // before attaching: was anybody listening?
   const tilknyttet = await venteMedFrist(debuggerAttach(tab.id).then(() => true, (e) => e), tilbage());
   if (tilknyttet === FRIST_UDLOEB) {
     // R110 (Astra 2): en boks, koordinatoren saa aabne imens, er forklaringen - som ved porten.
@@ -2986,7 +3066,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
     // Trin 4: porten. Svarer Page.enable, stod der ingen boks aaben i det oejeblik (maalt F4: den haenger bag en boks).
     let r;
     try {
-      r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), Math.min(NAV_FRISTER.port, tilbage()));
+      r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), Math.min(portMs, tilbage()));
     } catch (e) {
       if (erCdpFrist(e)) r = FRIST_UDLOEB;
       else return svar('navigation-failed', { sent: false, detail: e?.message || String(e) });
@@ -3177,6 +3257,10 @@ async function hydrerSessionerRaat() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId, info) => {
+  sideLytter.delete(tabId); sideSpurgt.delete(tabId);
+  hentFanelukninger().then(() => {
+    if (fanerUnderLukning.delete(tabId)) return gemFanelukninger();
+  }).catch(() => {});
   optFaneLukket(tabId);   // #133: den optagne fane er lukket
   emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
@@ -3574,7 +3658,10 @@ async function slaaSideDomaeneTil(tabId) {
   // ophold var en reel pris. Her afventes det ikke: haenger enable bag en boks, venter ingen paa den,
   // og naar boksen besvares, bliver domaenet slaaet til. Det er praecis det, vi vil have.
   // cdpMedFrist, ikke cdpSend: cdpSend kalder debuggerAttach, og vi staar inde i den.
-  const r = await venteMedFrist(cdpMedFrist(tabId, 'Page.enable', {}).then(() => true, () => false), 3000);
+  sideLytter.delete(tabId);
+  const spurgt = cdpMedFrist(tabId, 'Page.enable', {}).then(() => { sideLytter.add(tabId); return true; }, () => false);
+  sideSpurgt.set(tabId, spurgt);
+  const r = await venteMedFrist(spurgt, 3000);
   return r === true;
 }
 
@@ -4377,6 +4464,14 @@ async function ellerDialog(tabId, loefte) {
     await Promise.race([ro, new Promise((r) => { ur = setTimeout(r, 40); })]);
     clearTimeout(ur);
   }
+}
+async function fyldLaesMedDialog(tabId, laes) {
+  const kendt = staaendeBoks(tabId);
+  if (kendt) throw Object.assign(new Error('Dialog open'), { boks: kendt });
+  const loefte = laes();
+  const boks = await ellerDialog(tabId, loefte);
+  if (boks) throw Object.assign(new Error('Dialog open'), { boks });
+  return loefte;
 }
 // sendt = the text may have been on its way when the dialog opened.
 function fyldDialogSvar(tabId, boks, sendt) {
@@ -7054,6 +7149,7 @@ const HEMMELIG_NOTER = {
   'secret-restarted': 'The connection or the extension restarted while the card was open. Nothing was filled.',
   'paused-by-user': 'The person pressed Stop all agents while the card was open. Nothing was filled.',
   'recording-active': 'A recording is running in this tab, and it would film the field and what the person types. Stop it first (browser_recording stop) and ask again. Nothing was shown.',
+  'tab-not-responding': 'The page did not answer: it is busy, or a dialog opened that the extension did not see. Nothing was shown. Nothing was filled. Try again in a moment. If it keeps happening, ask the user in the chat to look at the tab in Chrome.',
   'field-rejected-value': 'The page emptied the field again after the value was written, so it did not accept the value. Check the page\'s own message once the tab\'s document changes.',
 };
 
@@ -7753,12 +7849,18 @@ function hemmeligAnmod(port, kald, params, art = 'udfyld') {
     if (mit.afsluttet) return;
     const urent = hemmeligAgentKodeBrugt(tab.id, dok.id);
     if (urent) return fejl(urent[0], urent[1]);
+    // 10.1: only now, after the checks above, is the page asked whether it answers at all. A page that does not can show no card.
+    const udloeb = Date.now() + TAVS_SIDE.ms;   // one clock for the question, the lookup and the reading
+    const tavs = await kortSideTavs(tab);
+    if (mit.afsluttet) return;
+    if (tavs) return fejl('tab-not-responding', { tab_id: tab.id });
     // The field is looked up in the page's own document only (frame 0): a frame, from this or another origin, is never searched.
     let fundet = null;
     try {
-      const [r] = await indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleri ? noegleriFelt : hemmeligtFelt,
-        args: noegleri ? ['find', selector, mit.id, null] : ['find', selector, mit.id, null, null] });
-      fundet = r ? r.result : null;
+      const s = await kortFrist(indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleri ? noegleriFelt : hemmeligtFelt,
+        args: noegleri ? ['find', selector, mit.id, null] : ['find', selector, mit.id, null, null] }), tab.id, udloeb);
+      if (s === FRIST_UDLOEB) return fejl('tab-not-responding', { tab_id: tab.id });
+      fundet = s[0] ? s[0].result : null;
     } catch { fundet = null; }
     if (mit.afsluttet) return;
     if (!fundet || fundet.fejl === 'not-found') return fejl('element-not-found');
@@ -7771,8 +7873,9 @@ function hemmeligAnmod(port, kald, params, art = 'udfyld') {
     let laest = null;
     if (noegleri) {
       try {
-        const [r] = await indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleriFelt, args: ['laes', null, mit.id, { ...fundet.fakta, origin: dok.origin }] });
-        laest = r ? r.result : null;
+        const s = await kortFrist(indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleriFelt, args: ['laes', null, mit.id, { ...fundet.fakta, origin: dok.origin }] }), tab.id, udloeb);
+        if (s === FRIST_UDLOEB) return fejl('tab-not-responding', { tab_id: tab.id });
+        laest = s[0] ? s[0].result : null;
       } catch { laest = null; }
       if (mit.afsluttet) return;
       if (!laest || laest.fejl) return fejl('secret-page-changed');
@@ -7942,7 +8045,7 @@ function hemmeligBasicAuth(source, params) {
     hemmeligAuthSvar(tabId, requestId, { response: 'Default' });   // Chrome's own login box, as without this part
     return;
   }
-  const mit = { id: nytHemmeligId(), art: 'basic-auth', tilstand: 'klar', afsluttet: false, port: null, gen: null, tabId, requestId,
+  const mit = { id: nytHemmeligId(), art: 'basic-auth', tilstand: 'klar', afsluttet: false, port: null, gen: null, tabId, requestId, frameId: params.frameId, udloestAf: basicFaner.get(tabId)?.loaderId,
     origin: String(ch.origin), realm: hemmeligTekst(ch.realm, HEMMELIG_MAKS.grund), oprettet: nu,
     udloeb: nu + HEMMELIG.udloebMs, spaerretIndtil: nu + HEMMELIG.spaerreMs, timer: null, vaerdi: null, besvaret: false, loes: null };
   // No agent waits on this card, so its end carries nothing anywhere: it only answers Chrome, unless Fill already did.
@@ -8018,7 +8121,7 @@ async function basicUdfordret(tabId, params) {
   let origin;
   try { origin = new URL(params.response.url).origin; } catch { return; }
   if (!origin || origin === 'null') return;
-  const t = { origin, timer: null };
+  const t = { origin, timer: null, loaderId: params.loaderId };   // the 401 document that started the round
   basicFaner.set(tabId, t);
   try {
     await fetchStyr(tabId);
@@ -8284,6 +8387,7 @@ function renderAskPrompt(spec, replay) {
   const send = (msg) => chrome.runtime.sendMessage({ ...msg, askId: spec.askId }).catch(() => {});
   // Sidens egen frist (R48, Opus: efter et workerstop stod en foraeldreloes prompt tilbage efter fristen).
   if (Number.isFinite(spec.deadline) && spec.deadline <= Date.now()) return;
+  if (Number.isFinite(spec.tegnSenest) && spec.tegnSenest <= Date.now()) return;   // 10.1: the call gave up while the page was silent
 
   // Notification sound — short pleasant chime. Not again when the prompt is redrawn after a
   // navigation: the user is already looking at it.
@@ -10893,6 +10997,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
   // #159: a tool that talks to the page cannot be answered while a known dialog holds it. After the secret lock: a locked tab never gets the message.
   const boksSvar = aabenBoksSvar(port, method);
   if (boksSvar) return hemmeligSkjulSide(port, boksSvar);
+  const tavsSvar = await tavsSideSvar(port, method, params);
+  if (tavsSvar) return hemmeligSkjulSide(port, tavsSvar);
   // The tools that act answer without the page's text on a locked tab. The lock is measured BEFORE the call as well as after it (round 3, R2): a page
   // that moves on while fill reads the field back is another document by the time of the second look. A lock that cannot be read counts as locked.
   let laastFoer = false;
@@ -10929,6 +11035,63 @@ function aabenBoksSvar(port, method) {
   return { ok: false, error: 'dialog-open', sent: false, tab_id: tabId, ...dialogFelter(boks),
     note: 'A JavaScript dialog is open on this tab, so this call was not run (nothing was sent): a page behind a dialog cannot answer. ' +
       DIALOG_AABEN_RAAD + ' Then call again.' };
+}
+
+// The same tools when a dialog may have opened unseen: ask the page first, so the call is not sent into a page that cannot answer.
+// Left out: the secret tools (they must not touch the page before their own checks) and ask_user (it waits for a person). Those three ask with
+// kortSideTavs, after their own checks and before anything is shown.
+const TAVS_METODER = new Set([...SIDE_METODER, 'emulate', 'pdf'].filter((m) => !['fill_secret', 'secret_to_keychain', 'ask_user'].includes(m)));
+// These use the debugger anyway, and are asked with the Page.enable that attaching sends (it hangs behind a dialog). The agent's own code never
+// comes near chrome.scripting. The rest work without the debugger and must not attach it just for the question.
+const TAVS_DEBUGGER = new Set(['execute_script', 'select_frame', 'click', 'double_click', 'right_click', 'click_xy', 'hover', 'press_key', 'fill', 'set_date',
+  'set_combobox', 'screenshot', 'pdf']);
+const EMU_PARAMETRE = ['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'];
+function sideSvarer() { return true; }   // runs in the page
+// Settles when Page.enable has answered on the present connection. The one sent when attaching gives up after its own deadline while the page is
+// still silent; that is no answer, so it is asked again.
+async function sidePortSvar(tabId) {
+  await debuggerAttach(tabId);
+  if (sideLytter.has(tabId) || await sideSpurgt.get(tabId)) return;
+  await cdpMedFrist(tabId, 'Page.enable', {});
+  sideLytter.add(tabId);
+}
+// The tools that show a card (ask_user, fill_secret, secret_to_keychain): is the page silent, so that no card can be prepared or drawn? This bounds
+// the question to the page only, never a card that is shown. Any answer counts, a refusal too; a tab that sleeps is left to the tool.
+async function kortSideTavs(fane) {
+  if (!kanHaveUkendtBoks(fane.id) || fane.discarded || fane.frozen) return false;
+  const spurgt = indsproejt({ target: { tabId: fane.id, frameIds: [0] }, world: 'ISOLATED', func: sideSvarer, injectImmediately: true }).then(() => true, () => true);
+  return await venteMedFrist(spurgt, TAVS_SIDE.ms) === FRIST_UDLOEB;
+}
+// The rest of the preparation (the lookup, the reading, the drawing) shares the clock that the question started: the page can open a dialog right after
+// it has answered. FRIST_UDLOEB = give up. A tab we have listened to all along is only busy, and is waited for, unless a dialog is seen to stand on it.
+async function kortFrist(loefte, tabId, udloeb) {
+  for (;;) {
+    const r = await venteMedFrist(loefte, udloeb - Date.now());
+    if (r !== FRIST_UDLOEB || kanHaveUkendtBoks(tabId) || staaendeBoks(tabId)) return r;
+    udloeb = Date.now() + TAVS_SIDE.ms;
+  }
+}
+async function tavsSideSvar(port, method, params) {
+  if (!TAVS_METODER.has(method)) return null;
+  if (method === 'emulate' && (params?.reset != null || !EMU_PARAMETRE.some((k) => params?.[k] != null))) return null;   // status and reset ask no page
+  const tabId = sessions.get(port)?.activeTabId;
+  if (tabId == null || !kanHaveUkendtBoks(tabId)) return null;
+  // Any answer counts, a refusal too (the store): only silence stops the call. A page that is not the web's, or a tab asleep, is left to the tool.
+  const spurgt = chrome.tabs.get(tabId).then((fane) => {
+    if (!/^(https?|file):/i.test(fane?.url || '') || fane.discarded || fane.frozen) return null;
+    return TAVS_DEBUGGER.has(method) ? sidePortSvar(tabId)
+      : indsproejt({ target: { tabId }, func: sideSvarer, injectImmediately: true });
+  }).then(() => true, () => true);
+  const svar = await venteMedFrist(spurgt, TAVS_SIDE.ms);
+  // The call was meant for the tab it began on: after a switch meanwhile it must not go on in another one.
+  if (sessions.get(port)?.activeTabId !== tabId) throw sessionSkiftetFejl();
+  if (svar !== FRIST_UDLOEB) return null;
+  if (staaendeBoks(tabId)) return aabenBoksSvar(port, method);   // seen while we waited; emulate and pdf answer from the box themselves
+  return { ok: false, error: 'tab-not-responding', sent: false, tab_id: tabId,
+    note: (TAVS_DEBUGGER.has(method)
+      ? 'Nothing was sent; the page has not answered since the extension attached: it is busy, or a dialog opened before that. '
+      : 'Nothing was sent; the page did not answer: it is busy, or a dialog opened that the extension did not see. ') +
+      'Try again in a moment. If it keeps happening, ask the user in the chat to look at the tab in Chrome.' };
 }
 
 // The methods themselves (one `case` per tool of the server; the sweep test of «Godkend login» reads this list).
@@ -11848,18 +12011,24 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
 
       // For text-based selectors, click the element first then type
       if (parsed.type === 'text') {
-        let el = await resolveElement(tab.id, params.selector);
+        let el, fillKlik;
+        try {
+        el = await fyldLaesMedDialog(tab.id, () => resolveElement(tab.id, params.selector));
         if (!el) return { ok: false, error: 'Element not found: ' + params.selector, sent: false };
         // R61 (Opus, maalt i Chrome): fill text= klikkede paa overlayet og svarede ok:true.
         if (el.covered) return daekketSvar(params.selector, el);
         // #106 (P1): maales igen efter fremhaevningens pause, som i click.
         if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106
-          el = await resolveElement(tab.id, params.selector);
+          el = await fyldLaesMedDialog(tab.id, () => resolveElement(tab.id, params.selector));
           if (!el) return { ok: false, error: 'Element not found: ' + params.selector, sent: false };
           if (el.covered) return daekketSvar(params.selector, el);
         }
-        await debuggerEval(tab.id, fyldFoerKlik(el)).catch(() => {});
-        const fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
+        await fyldLaesMedDialog(tab.id, () => debuggerEval(tab.id, fyldFoerKlik(el)).catch(() => {}));
+        fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
+        } catch (e) {
+          if (e?.boks) return fyldDialogSvar(tab.id, e.boks, false);
+          throw e;
+        }
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
         if (fillKlik && fillKlik.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: fillKlik.fremmedRamme, iFremmedRamme: true, trykNaaet: fillKlik.trykNaaet });
         if (fillKlik && fillKlik.vaek) return vaekSvar(params.selector, el);
@@ -11867,12 +12036,17 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         await new Promise(r => setTimeout(r, 100));
         const klikBoks = staaendeBoks(tab.id);
         if (klikBoks) return fyldDialogSvar(tab.id, klikBoks, false);
-        // R50: kun disabled foer skrivningen; readonly kan forsvinde ved fokus (se debuggerFill).
-        if (await fieldBlocked(tab.id, null) === 'disabled') return fieldBlockedAnswer('disabled', 'debugger');
-        const art = await debuggerEval(tab.id, feltArtUdtryk(null, { x: el.x, y: el.y })).catch(() => null);
-        if (art && art.flyttet === true) return fokusFlyttetSvar('start');
-        const afslag = skrivAfslag(art, params.value);
-        if (afslag) return skrivAfslagSvar(afslag, 'debugger', true);
+        try {
+          // These reads may be held by a dialog opened after the 100 ms focus check.
+          if (await fyldLaesMedDialog(tab.id, () => fieldBlocked(tab.id, null)) === 'disabled') return fieldBlockedAnswer('disabled', 'debugger');
+          const art = await fyldLaesMedDialog(tab.id, () => debuggerEval(tab.id, feltArtUdtryk(null, { x: el.x, y: el.y })).catch(() => null));
+          if (art && art.flyttet === true) return fokusFlyttetSvar('start');
+          const afslag = skrivAfslag(art, params.value);
+          if (afslag) return skrivAfslagSvar(afslag, 'debugger', true);
+        } catch (e) {
+          if (e?.boks) return fyldDialogSvar(tab.id, e.boks, false);
+          throw e;
+        }
         let levering;
         try {
           if (!await rydFokusFelt(tab.id)) return fokusFlyttetSvar('toemning');
@@ -12962,6 +13136,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
     }
 
     case 'handle_dialog': {
+      if (params.action !== undefined && params.action !== 'accept' && params.action !== 'dismiss') {
+        return { ok: false, error: 'invalid-action', sent: false, armed: false,
+          note: 'action must be "accept" or "dismiss". Nothing was answered or armed.' };
+      }
       // R175 (Astra, MAALT): bindingen gjaldt fra efter faneopslaget - en genindlaesning, mens det foerste opslag ventede, og et
       // skift vaek og tilbage, mens Page.enable ventede, slap igennem. Fanens dokumentgeneration tages nu FOER foerste ventetid,
       // og sessionens skifttaeller skal vaere uaendret, naar der armeres eller svares.
@@ -12977,7 +13155,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       const skiftEfterOpslag = tab.id === aktivFoer ? skiftFoer : (sessFoer.skiftNr || 0);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       const action = params.action === 'dismiss' ? 'dismiss' : 'accept';
-      // #90 (1.36): uden et gyldigt action besvares kun en alert (og «Leave site?» med leave_page: true) - aldrig en confirm/prompt.
+      // Without a choice, confirm and prompt must remain open.
       const valgt = params.action === 'accept' || params.action === 'dismiss';
       const promptText = params.text || '';
       const vent = params.wait === true;              // gammel, blokerende adfaerd
@@ -13006,6 +13184,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // mens en boks staar aaben (maalt F4). Dommen kommer fra Closed.
       if (s.boks) return await svarAaben(s.boks);
 
+      const portMs = portFrist(tab.id);
       await debuggerAttach(tab.id);
       // R108 (Astra 5): en boks, koordinatoren saa aabne under tilknytningen, besvares nu - porten ville haenge bag den.
       if (s.boks) return await svarAaben(s.boks);
@@ -13015,8 +13194,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       let portFejl = null;
       try {
         // 1.30.3: samme port som navigate - Page.enable inden for NAV_FRISTER.port, ellers svarer fanen ikke.
-        const r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), NAV_FRISTER.port);
-        if (r === FRIST_UDLOEB) throw cdpFristFejl(`CDP did not respond within ${NAV_FRISTER.port} ms: Page.enable`);
+        const r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), portMs);
+        if (r === FRIST_UDLOEB) throw cdpFristFejl(`CDP did not respond within ${portMs} ms: Page.enable`);
       } catch (e) {
         if (!erCdpFrist(e)) throw e;
         portFejl = e;
@@ -13191,7 +13370,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       await emuleringKlar;
       const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
       const session = getSession(port);
-      const ingenParametre = !['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'].some((k) => params[k] != null);
+      const ingenParametre = !EMU_PARAMETRE.some((k) => params[k] != null);
       if (params.reset != null && typeof params.reset !== 'boolean') return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset is true or false.' };
       if (params.reset === true || ingenParametre) {
         // Status og nulstilling slaar ikke fanen op (det kan oprette en tom fane): de gaelder sessionens aktive fane, som den er
@@ -13713,6 +13892,15 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         `not load, so the question cannot be drawn there. Navigate to a page that loads, then ask again. ${vist2}`);
       const rammer = await chrome.webNavigation.getAllFrames({ tabId: tab0.id }).catch(() => null);
       if (Array.isArray(rammer) && rammer.some((f) => f.frameId === 0 && f.errorOccurred)) throw fejlside();
+      // 10.1: before the tab is made active and before the mark, the notification and the end of an older question: a silent page can show no card.
+      const udloeb = Date.now() + TAVS_SIDE.ms;   // one clock for the question to the page and the drawing
+      const tavs = await kortSideTavs(tab0);
+      if (session.activeTabId !== tab0.id) throw sessionSkiftetFejl();   // the checks above were made on tab0
+      if (tavs) {
+        return { ok: false, error: 'tab-not-responding', sent: false, acknowledged: false, tab_id: tab0.id,
+          note: 'The page did not answer: it is busy, or a dialog opened that the extension did not see. The question cannot be drawn there. ' +
+            'Nothing was shown to the user. Ask the user in the chat to look at the tab in Chrome, then try again.' };
+      }
       const tab = await getSessionTab(port, true);
 
       // Activate tab + alert badge
@@ -13788,7 +13976,18 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       optAskSkiftede(tab.id);   // #133 (review F2): en fangst i luften nu kasseres
 
       try {
-        await drawAskPrompt(ask, false);
+        if (kanHaveUkendtBoks(tab.id)) spec.tegnSenest = udloeb;   // a drawing that is still queued in the page then does nothing
+        // The question's own end releases the call too, also when the page never drew it.
+        const tegnet = await kortFrist(Promise.race([drawAskPrompt(ask, false), answered.then(() => FRIST_UDLOEB)]), tab.id, udloeb);
+        if (tegnet === FRIST_UDLOEB) {
+          finish({ acknowledged: false, action: 'timeout', values: {} });   // cleans up; nothing happens when the question has already ended
+          const slut = await answered;
+          if (slut.action !== 'timeout') return slut;
+          return { ok: false, error: 'tab-not-responding', sent: false, acknowledged: false, tab_id: tab.id,
+            note: 'The page stopped answering before the question was drawn: it is busy, or a dialog is open on it. The user has not seen the question in the page. ' +
+              'The tab had already been made active and a notification posted; the notification is removed. Ask the user in the chat to look at the tab in Chrome, then try again.' };
+        }
+        delete spec.tegnSenest;   // shown: a later drawing in a new document has only the question's own deadline
       } catch (e) {
         finish({ acknowledged: false, action: 'error', values: {} });
         // Fejlsiden kan ogsaa opstaa mellem tjekket og tegningen.
@@ -13985,11 +14184,12 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       let synlighed = null;
       let aabenBoks = dialogFaner.get(tab.id)?.boks || null;
       let sideTav = false;
+      const portMs = portFrist(tab.id);
       if (!aabenBoks) {
         const probe = await venteMedFrist(
           indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState })
             .then(([r]) => r?.result ?? null, () => null),   // en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt
-          NAV_FRISTER.port);
+          portMs);
         if (probe === FRIST_UDLOEB) {
           aabenBoks = dialogFaner.get(tab.id)?.boks || null;   // koordinatoren kan have set den aabne, mens vi ventede
           sideTav = !aabenBoks;
@@ -14018,7 +14218,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         svar.note = `A JavaScript dialog (${aabenBoks.type}) is open on this tab. The tab is your active tab now, but the page behind a dialog ` +
           'answers nothing, so its visibility was not asked and a script would not run. ' + DIALOG_AABEN_RAAD + (svar.note ? ' ' + svar.note : '');
       } else if (sideTav) {
-        svar.note = `The page did not answer within ${Math.round(NAV_FRISTER.port / 1000)} s, so its visibility is unknown: it is busy, or a dialog ` +
+        svar.note = `The page did not answer within ${portMs / 1000} s, so its visibility is unknown: it is busy, or a dialog ` +
           'is open that the extension did not see open (one that opened before anything listened). The tab is your active tab now. ' +
           'Ask the user (browser_ask_user) to look at the tab, or answer a dialog with browser_handle_dialog.' +
           (svar.note ? ' ' + svar.note : '');
@@ -14044,6 +14244,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // én faelles koe stoppede én saadan lukning alle close_tab i alle sessioner. Koeen daekker nu kun tjekket af vinduet og den
       // tomme fane og slippes, saa snart fjernelsen er SENDT; faner under lukning taelles ikke med som tilbage i vinduet.
       const forbered = async () => {
+        const afvist = await fanelukVagt(tabId, params.require_group === true);
+        if (afvist) return { afvist };
         let holdtAaben = false;
         const fane = await chrome.tabs.get(tabId);
         // 1.37 (row 8.1): the tab guard of the server asks for the close with require_group. Looked at HERE, right before the tab is removed
@@ -14060,38 +14262,22 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           holdtAaben = (mit && (mit.tabs || []).some((t) => t.id !== tabId && fanerUnderLukning.has(t.id))) ? 'ventende' : true;
         }
         agentLukkedeFaner.add(tabId);
-        fanerUnderLukning.add(tabId);
-        const fjern = chrome.tabs.remove(tabId);
-        const ryd = () => fanerUnderLukning.delete(tabId);
-        fjern.then(ryd, ryd);
+        const { fjern } = await begyndFanelukning(tabId);
         return { holdtAaben, fjern };
       };
       // R176 (Astra, MAALT): fristen begyndte efter forberedelsen, saa et kald kunne vare laengere end serverens 5 s.
       const slut = Date.now() + LUK_FANE.ms;
-      // Measured in Chrome 25/12: a second close of a tab that is asking "Leave site?" after the first one closes it without an answer, and what was
-      // typed there is gone. The dialog may be unknown (no debugger on the tab), so a tab whose earlier close has not ended is asked if it answers.
-      // The tab guard of the server (require_group) closes a tab that has run wild, and is not held back.
-      if (params.require_group !== true) {
-        const boks = staaendeBoks(tabId);
-        const venter = boks?.type === 'beforeunload' || (fanerUnderLukning.has(tabId) &&
-          await venteMedFrist(indsproejt({ target: { tabId }, func: () => true }).catch(() => null), LUK_FANE.svarMs) === FRIST_UDLOEB);
-        const nu = staaendeBoks(tabId) || boks;
-        if (venter) {
-          return { ok: false, error: 'dialog-open', sent: false, tab_id: tabId, ...(nu ? dialogFelter(nu) : {}),
-            note: 'The tab waits for an answer to a dialog' + (nu ? '' : ' (probably "Leave site?", after the earlier close)') + ', and the page may hold unsaved work. ' +
-              'The close was not sent, because a second one closes the tab without an answer. ' + (nu ? 'If this is not your active tab, call browser_switch_tab first. ' +
-                DIALOG_AABEN_RAAD : 'The dialog cannot be answered from here: ask the user (browser_ask_user) to look at the tab.') };
-        }
-      }
+      // Check inside the queue, including after any earlier close has been sent.
       const tur = fanelukninger.then(forbered);
       fanelukninger = tur.catch(() => {});
       const udfald = await tur;
+      if (udfald.afvist) return udfald.afvist;
       if (udfald.udenforGruppen) {
         return { ok: false, error: 'tab-not-in-group', tab_id: tabId,
           note: 'The tab is not in this session\'s own tab group or in a window this session opened itself (it may have been dragged out), so it was not closed.' };
       }
       const { holdtAaben, fjern } = udfald;
-      if (await venteMedFrist(fjern, Math.max(0, slut - Date.now())) === FRIST_UDLOEB) {
+      if (await afventFanelukning(tabId, fjern, Math.max(0, slut - Date.now())) === FRIST_UDLOEB) {
         // R176 (Astra, MAALT i modellen): en udloebet frist er ikke bevis for, at lukningen er opgivet - fjernelsen gik igennem
         // 400 ms senere, og en lukning af den anden fane imens havde regnet med, at denne holdt vinduet aabent: nul faner.
         // Fanen bliver derfor «under lukning», til Chrome svarer. Prisen er i hoejst en unoedig tom fane (R175, Opus), aldrig et

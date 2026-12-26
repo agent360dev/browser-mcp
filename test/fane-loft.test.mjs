@@ -1,3 +1,4 @@
+import './del-10-1-mirrors.mjs';
 /**
  * 1.37 (row 8.1, MAC-M24): Browser MCP closes one of its OWN tabs when it grows out of hand, and says so in the next answer.
  *
@@ -645,7 +646,7 @@ describe('(c) the extension: only the session\'s own tabs, and no new permission
       },
       'storage.local.set': (obj) => { if (lager) Object.assign(lager, JSON.parse(JSON.stringify(obj))); },
       // storage.session: what a service worker that slept finds again (the cancelled debugger bars).
-      'storage.session.get': (arg) => (arg && 'bmcpAnnulleret' in arg ? { bmcpAnnulleret: annulleret } : { ...arg }),
+      'storage.session.get': (arg) => (arg && typeof arg === 'object' && 'bmcpAnnulleret' in arg ? { bmcpAnnulleret: annulleret } : { ...arg }),
     } });
     u.hent('sessions').set(9876, { tabIds: new Set(tabIds), activeTabId: 1, groupId, label: 'Claude 1', color: 'blue', faneGen: new Map(), nummer: 1 });
     u.hent('sessions').set(9877, { tabIds: new Set([6]), activeTabId: 6, groupId: 2, label: 'Claude 2', color: 'red', faneGen: new Map(), nummer: 2 });

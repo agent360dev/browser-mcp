@@ -434,3 +434,66 @@ test('T8 udløser 12: the clock of another tab turns off that tab\'s Fetch only:
     assert.equal(await vente(async () => (fetchNu(h) === null ? true : null), 2000), true, `Fetch is still on after the card ended with Fill: ${JSON.stringify(fetchNu(h))}`);
   } finally { await fuldfoer(h, nav); await ryd(h); }
 });
+
+test('T8 udløser F7: the error page of the first 401, committed after the card opened, keeps the card; a new document still ends it', FRIST, async () => {
+  const h = lav();
+  let nav = null;
+  const svarTilChrome = () => cdpKald(h, 'Fetch.continueWithAuth').map((c) => ud(c.args[2]).authChallengeResponse.response);
+  const nytDok = (frame) => h.u.fyr('debugger.onEvent', { tabId: TAB }, 'Page.frameNavigated', { frame: { id: 'F', ...frame } });
+  try {
+    ({ nav } = await startNav(h));
+    await svar(h);   // loaderId 'r401'
+    assert.equal((await enables(h)).length, 1, IKKE_TAENDT);
+    await authKrav(h);
+    assert.ok(await authKort(h), 'no basic-auth card after Fetch.authRequired');
+    // The order measured in Chrome 26/12: the card first, then the commit of the first 401's error page.
+    await nytDok({ loaderId: 'r401', url: 'chrome-error://chromewebdata/', unreachableUrl: U });
+    await vent(50);
+    assert.equal((await status(h))?.art, 'basic-auth', 'the late commit of the first 401 closed the login card');
+    assert.deepEqual(svarTilChrome(), [], 'Chrome got an answer although nobody answered the card');
+    await nytDok({ loaderId: 'doc-left', url: `${ORIGIN}/away` });
+    await vent(50);
+    assert.equal(await status(h), null, 'a new document did not end the card');
+    assert.deepEqual(svarTilChrome(), ['CancelAuth']);
+  } finally { await fuldfoer(h, nav); await ryd(h); }
+});
+
+// An iframe («Document» with its own frameId) that answers 401: the same round as for the main frame, with the card tied to the subframe.
+async function underrammeKort(h) {
+  const { nav } = await startNav(h);
+  await h.u.fyr('debugger.onEvent', { tabId: TAB }, 'Network.responseReceived', { requestId: 'sub401', loaderId: 'sub401', frameId: 'SUB', type: 'Document', timestamp: 1,
+    response: { url: U, status: 401, statusText: 'Unauthorized', headers: BASIC, mimeType: 'text/html' } });
+  assert.equal((await enables(h)).length, 1, IKKE_TAENDT);
+  await h.u.fyr('debugger.onEvent', { tabId: TAB }, 'Fetch.authRequired', { ...AUTH(), frameId: 'SUB' });
+  assert.ok(await authKort(h), 'no basic-auth card after Fetch.authRequired from the subframe');
+  return nav;
+}
+const dokument = async (h, frame) => {
+  await h.u.fyr('debugger.onEvent', { tabId: TAB }, 'Page.frameNavigated', { frame });
+  await vent(50);
+};
+const chromeSvar = (h) => cdpKald(h, 'Fetch.continueWithAuth').map((c) => ud(c.args[2]).authChallengeResponse.response);
+
+test('T8 udløser F7 underramme: the late error page of the subframe 401 keeps the card', FRIST, async () => {
+  const h = lav();
+  let nav = null;
+  try {
+    nav = await underrammeKort(h);
+    await dokument(h, { id: 'SUB', parentId: 'F', loaderId: 'sub401', url: 'chrome-error://chromewebdata/', unreachableUrl: U });
+    assert.equal((await status(h))?.art, 'basic-auth', 'the late commit of the subframe 401 closed the login card');
+    assert.deepEqual(chromeSvar(h), []);
+  } finally { await fuldfoer(h, nav); await ryd(h); }
+});
+
+for (const [hvor, frame] of [['the subframe', { id: 'SUB', parentId: 'F', loaderId: 'sub-new' }], ['the main frame', { id: 'F', loaderId: 'main-new' }]]) {
+  test(`T8 udløser F7 underramme: a new document in ${hvor} ends the card`, FRIST, async () => {
+    const h = lav();
+    let nav = null;
+    try {
+      nav = await underrammeKort(h);
+      await dokument(h, { ...frame, url: `${ORIGIN}/away` });
+      assert.equal(await status(h), null, `a new document in ${hvor} did not end the card`);
+      assert.deepEqual(chromeSvar(h), ['CancelAuth']);
+    } finally { await fuldfoer(h, nav); await ryd(h); }
+  });
+}

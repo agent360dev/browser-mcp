@@ -1,3 +1,4 @@
+import './del-10-1-mirrors.mjs';
 /**
  * #69 (1.30.3): browser_navigate ved «Leave site?» og browser_handle_dialog gennem én dialog-koordinator.
  *
@@ -201,6 +202,12 @@ function model(opt = {}) {
     adresser: () => log.filter((x) => x[0] === 'tabs.update').length,
     enables: () => log.filter((x) => x[0] === 'cdp' && x[1] === 'Page.enable').length,
     menneskeLukker: (accept) => luk(accept),
+    // A person can only close a dialog that is there. The fixed sleeps before menneskeLukker do not promise that on a
+    // busy machine, so wait until the extension has registered the dialog.
+    dialogRegistreret: async () => {
+      for (let i = 0; i < 2000 && !u.hent('dialogFaner').get(1)?.boks; i++) await sov(2);
+      assert.ok(u.hent('dialogFaner').get(1)?.boks, 'the dialog was never registered');
+    },
   };
 }
 // Et kald, der aldrig svarer (main's navigate ind i en aaben boks), bliver et roedt udfald i stedet for en haengende proeve.
@@ -702,6 +709,7 @@ test('R108-A2: et udestaaende dialogsvar fra A kan ikke ramme B\'s boks - B vent
   const m = model({ svarMs: 150 });
   const a = fang(m.nav({ leave_page: true }));
   await sov(30);
+  await m.dialogRegistreret();
   m.menneskeLukker(false);                                   // mennesket trykker Stay, mens A's Leave stadig er undervejs
   const ra = await a;
   assert.equal(ra.error, 'beforeunload-blocked', vis(ra));
@@ -720,6 +728,7 @@ test('R108-A2b: handle_dialog paa en ny boks, mens et tidligere svar er undervej
   const m = model({ svarMs: 200 });
   const a = fang(m.nav({ leave_page: true }));
   await sov(30);
+  await m.dialogRegistreret();
   m.menneskeLukker(false);
   await a;
   m.sidenNavigerer('https://siden-selv.example/');            // en ny boks, mens A's Leave stadig er undervejs
@@ -918,6 +927,7 @@ test('R109-A1: et dialogsvar, der opstaar under navigationens klargoering, holde
   m.t.boksType = 'confirm';
   m.sidenNavigerer('https://confirm.example/');                 // armeringen forbruges paa denne confirm (Accept, forsinket)
   await sov(20);
+  await m.dialogRegistreret();
   m.menneskeLukker(false);                                      // mennesket trykker Annuller foerst
   m.t.boksType = 'beforeunload';
   const r = await p;
@@ -974,6 +984,7 @@ test('R109-A3: et Stay fra FOER adressen blev sendt tilskrives ikke den nye navi
   await sov(40);                                                // porten har svaret; faneopslaget foer afsendelsen venter
   m.sidenNavigerer('https://siden-selv.example/');              // sidens egen navigation aabner «Leave site?»
   await sov(15);
+  await m.dialogRegistreret();
   m.menneskeLukker(false);                                      // mennesket: Stay - foer vores adresse er sendt
   m.t.getMs = 0;
   const r = await p;
@@ -987,6 +998,7 @@ test('R109-O-C: reattach_debugger med et udestaaende dialogsvar frigiver fanen',
   const m = model({ svarMs: 2000 });
   const a = fang(m.nav({ leave_page: true }));
   await sov(30);
+  await m.dialogRegistreret();
   m.menneskeLukker(false);
   assert.equal((await a).error, 'beforeunload-blocked');
   assert.equal((await fang(m.nav({ url: 'https://b.example/' }))).error, 'navigation-in-progress', 'svaret er udestaaende');

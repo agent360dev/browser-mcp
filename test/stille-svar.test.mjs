@@ -26,10 +26,12 @@ function udvidelse(ekstra = {}) {
   u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 't', color: 'blue' });
   return u;
 }
-const scripts = (u) => u.optager.til('scripting.executeScript').map((k) => k.args[0]);
+// 10.1: before the tool's own script the extension asks whether the page answers at all (sideSvarer). That is not the tool's script.
+const spoerger = (o) => o.func?.name === 'sideSvarer';
+const scripts = (u) => u.optager.til('scripting.executeScript').map((k) => k.args[0]).filter((o) => !spoerger(o));
 
 test('get_local_storage svarer med det, siden har gemt', async () => {
-  const u = udvidelse({ 'scripting.executeScript': (o) => [{ result: o.args[0] === 'flow' ? 'ja' : null }] });
+  const u = udvidelse({ 'scripting.executeScript': (o) => [{ result: o.args?.[0] === 'flow' ? 'ja' : null }] });
   const svar = await u.hent('dispatch')(9876, 'get_local_storage', { key: 'flow' });
   assert.equal(svar.value, 'ja', `vaerdien fra siden kom ikke med: ${JSON.stringify(svar)}`);
   // JSON, fordi arrayet er skabt i selens VM (en anden Array-prototype end testens).
@@ -166,7 +168,7 @@ test('set_date paa et native datofelt saetter vaerdien i siden og laeser den til
 
 test('dismiss_overlays koerer lukkeren i siden og melder det, den lukkede', async () => {
   let runde = 0;
-  const u = udvidelse({ 'scripting.executeScript': () => [{ result: runde++ === 0
+  const u = udvidelse({ 'scripting.executeScript': (o) => spoerger(o) ? [{ result: true }] : [{ result: runde++ === 0
     ? { dismissed: [{ selector: '#banner button', text: 'x' }], skipped: [] } : { dismissed: [], skipped: [] } }] });
   const svar = await u.hent('dispatch')(9876, 'dismiss_overlays', {});
   assert.ok(scripts(u).length >= 1, 'svaret sagde ok, men lukkeren blev aldrig koert i siden');

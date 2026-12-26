@@ -1,3 +1,4 @@
+import './del-10-1-mirrors.mjs';
 /**
  * #90 (1.36, arasmileska): browser_handle_dialog uden action accepterede en confirm («Delete this item?») og svarede en prompt.
  *
@@ -80,8 +81,8 @@ test('#90: en aaben prompt uden action besvares ikke - heller ikke med text', as
     const f = fane();
     await f.aabn('prompt', 'Name?');
     const r = await inden(f.dialog(params), 2000);
-    assert.equal(r.error, 'action-required', `${vis(params)}: ${vis(r)}`);
-    assert.equal(r.dialog_type, 'prompt');
+    assert.equal(r.error, params.action === undefined ? 'action-required' : 'invalid-action', `${vis(params)}: ${vis(r)}`);
+    if (params.action === undefined) assert.equal(r.dialog_type, 'prompt');
     assert.deepEqual(f.svar(), [], `${vis(params)}: prompten blev besvaret uden action`);
     assert.ok(f.boks());
   }
@@ -91,8 +92,9 @@ test('#90: et action, der ikke er accept eller dismiss, taeller som intet action
   const f = fane();
   await f.aabn('confirm');
   const r = await inden(f.dialog({ action: 'ok' }), 2000);
-  assert.equal(r.error, 'action-required', vis(r));
+  assert.equal(r.error, 'invalid-action', vis(r));
   assert.deepEqual(f.svar(), []);
+  assert.ok(f.boks(), 'the confirm must remain open');
 });
 
 test('#90 kontrol: en aaben alert uden action accepteres stadig - den har kun OK', async () => {

@@ -280,7 +280,8 @@ describe('E7: væg, handover, skrivebordstrin, retur til samme fane (ægte serve
       const efter = await s.kald('browser_get_page_content');
       assert.equal(efter.isError, false, vis(efter));
       assert.match(efter.tekst, /Syntetisk T21-tekst/);
-      assert.deepEqual(v.injektioner, [fane.id], 'returkaldet ramte samme fane');
+      // 10.1: the tool first asks whether the page answers, so there may be more than one call - all of them in the same tab.
+      assert.ok(v.injektioner.length >= 1 && v.injektioner.every((id) => id === fane.id), `returkaldet ramte samme fane: ${v.injektioner}`);
       assert.equal(aktivFane(), fane.id);
     });
   }

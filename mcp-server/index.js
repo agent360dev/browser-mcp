@@ -1398,8 +1398,14 @@ const BATCH_FRA = '1.35.0';   // den foerste udvidelse, der melder batch_safe (p
 // allerede faerdig, da en binding, kaldet startede, blev faerdig, slippes porten her: lukPartition kunne ikke slippe en port,
 // der endnu ikke var aaben. Lukningens egne kald (fanerne lukkes gennem partitionens forbindelse) er undtaget - men kun i
 // deres foerste forsoeg: forsvinder forbindelsen midt i lukningen, venter lukningen ikke paa den, og svaret er "unknown".
+function partitionLukkerFejl(bane, sendt = false) {
+  return new ProfilFejl({ ok: false, error: 'partition-closing', partition: bane.navn, sent: sendt,
+    note: `Partition ${bane.navn} is being closed. Check the close response (tabs_closed and port_released) before using it again. ` +
+      (sendt ? 'This command was already sent and may have run; check the tab before repeating it.' : 'Nothing was sent.') });
+}
 function stopHvisLukket(bane, lukning) {
   if (!bane.lukket || lukning) return;
+  if (bane.lukker) throw partitionLukkerFejl(bane);
   if (!baner.has(bane)) frigivPort(bane, `partition ${bane.navn} is closed`);
   throw partitionFejl('partition-closed', { partition: bane.navn },
     `Partition ${bane.navn} was closed while this call was waiting. Nothing was sent; ids are not reused while this server runs.`);
@@ -1840,6 +1846,7 @@ function baneForKald(partition) {
       'This server has no partition with that id. Partition ids look like "p1" and come from browser_partition with ' +
       'action "new"; browser_about lists them. Nothing was sent, and the call did not go to the default partition instead.');
   }
+  if (p.lukker) throw partitionLukkerFejl(p.bane);
   if (p.lukket) {
     throw partitionFejl('partition-closed', { partition: p.id },
       `Partition ${p.id} was closed. Ids are not reused while this server runs, so nothing was sent. Create a new one with browser_partition ` +
@@ -1981,28 +1988,55 @@ async function lukPartition(id) {
     throw partitionFejl('partition-not-found', { partition: String(id ?? '').slice(0, 40) },
       'This server has no partition with that id. browser_about lists the partitions; the default partition cannot be closed.');
   }
+  if (p.lukker) throw partitionLukkerFejl(p.bane);
   if (p.lukket) throw partitionFejl('partition-closed', { partition: p.id }, `Partition ${p.id} is already closed.`);
-  p.lukket = true;   // fra nu: partition-closed for hvert nyt kald
+  p.lukker = true;   // fra nu: partition-closing for hvert nyt kald
   const bane = p.bane;
-  // R121: ogsaa for kald, der allerede er paa vej - de vaekkes nu og faar partition-closed (stopHvisLukket).
+  // R121: ogsaa for kald, der allerede er paa vej - de vaekkes nu og faar partition-closing (stopHvisLukket).
   bane.lukket = true;
+  bane.lukker = true;
   for (const v of [...bane.vaekkere]) v();
-  // Fanerne lukkes gennem partitionens egen forbindelse, og kun det, udvidelsen bekraefter, giver tabs_closed: true. Kan det
-  // ikke bekraeftes (forbindelsen er vaek, et kald fejler), er svaret "unknown": naar porten slippes nedenfor, lukker
-  // udvidelsen den afbrudte sessions faner selv (som naar en chat forsvinder), men det kan serveren ikke se.
+  for (const [id, kald] of [...pending]) {
+    if (kald.bane !== bane) continue;
+    clearTimeout(kald.timer);
+    pending.delete(id);
+    kald.reject(partitionLukkerFejl(bane, true));
+  }
+  // Keep the lane and its port until the extension confirms every tab is gone.
+  // In particular, disconnecting after beforeunload would abandon the still-open draft.
   let tabsLukket = 'unknown';
+  let afslag = null;
+  // No open port: the extension ended the session itself when its last tab closed (or nothing was ever bound). Nobody can be asked.
+  const udenPort = bane.activePort === null;
   if (!p.brugt) {
-    // Intet vaerktoejskald er rettet til partitionen (new's eget list_tabs aabner ingen fane): den har ingen faner.
     tabsLukket = true;
   } else if (activeConnection(bane)) {
     try {
       const lukning = (method, params) => sendTilBane(bane, method, params, 5000, 5, false, null, null, true);
-      const { tabs = [] } = (await lukning('list_tabs', {})) || {};
-      for (const t of tabs) await lukning('close_tab', { tab_id: t.id });
-      const efter = (await lukning('list_tabs', {})) || {};
-      if (Array.isArray(efter.tabs) && efter.tabs.length === 0) tabsLukket = true;
+      const foer = await lukning('list_tabs', {});
+      if (!Array.isArray(foer?.tabs)) throw new Error('Missing tab list');
+      for (const t of foer.tabs) {
+        const svar = await lukning('close_tab', { tab_id: t.id });
+        if (svar?.ok !== true) { afslag = svar?.error || 'tab-not-closed'; break; }
+      }
+      const efter = await lukning('list_tabs', {});
+      if (Array.isArray(efter?.tabs)) tabsLukket = efter.tabs.length === 0;
     } catch {}
   }
+  const bliver = !udenPort && (tabsLukket !== true || afslag);
+  // The calls woken above must see the closing before the partition opens again: without a connection we get here at once, and they would wait on.
+  if (bliver) await new Promise((r) => setTimeout(r, 0));
+  p.lukker = false;
+  bane.lukker = false;
+  if (bliver) {
+    p.lukket = false;
+    bane.lukket = false;
+    return { ok: false, error: 'partition-not-closed', partition: p.id,
+      port_released: false, tabs_closed: tabsLukket, ...(afslag ? { cause: afslag } : {}),
+      note: `Partition ${p.id} remains open and keeps its port because its tabs were not confirmed closed. ` +
+        'A tab may be waiting for "Leave site?". Check its tabs and answer any dialog before closing the partition again.' };
+  }
+  p.lukket = true;
   const havdePort = bane.activePort;
   frigivPort(bane, `partition ${p.id} closed`);
   baner.delete(bane);
@@ -2013,9 +2047,8 @@ async function lukPartition(id) {
     tabs_closed: tabsLukket,
     note: tabsLukket === true
       ? `Partition ${p.id} is closed: its tabs are closed and its port is free. The id is not reused while this server runs.`
-      : `Partition ${p.id} is closed and its port is free, but the extension did not confirm that its tabs were closed ` +
-        '(the connection was gone, or a call failed). The extension closes them by itself when the connection ends, ' +
-        'but the server cannot see that happen; look in Chrome if it matters. The id is not reused while this server runs.',
+      : `Partition ${p.id} is closed. It had no open port, so the extension could not be asked about its tabs; look in Chrome if it matters. ` +
+        'The id is not reused while this server runs.',
   };
 }
 

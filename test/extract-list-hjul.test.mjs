@@ -214,7 +214,7 @@ test('ruller hjulet ikke listen, rulles der med script, og svaret siger det', as
 
 test('bliver fanen en baggrundsfane undervejs, stopper hjulet, og svaret siger det', async () => {
   const f = feed();
-  const u = sele(f, { aktivEfter: 3 });
+  const u = sele(f, { aktivEfter: 5 });   // 10.1: two more lookups, when the extension first asks whether the page answers
   const svar = await udtraek(u);
   assert.equal(svar.scroll_method, 'wheel, then script');
   assert.match(svar.note, /not the active one in its window/);

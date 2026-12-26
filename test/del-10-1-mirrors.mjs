@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir,e.name)) : [join(dir,e.name)]);
+const left = join(root, 'extension'), right = join(root, 'mcp-server/extension');
+const names = walk(left).map(f => relative(left,f)).sort();
+assert.deepEqual(names, walk(right).map(f => relative(right,f)).sort(), 'extension file lists differ');
+for (const name of names) assert.ok(readFileSync(join(left,name)).equals(readFileSync(join(right,name))), `extension copies differ: ${name}`);

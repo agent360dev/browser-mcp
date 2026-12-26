@@ -38,7 +38,8 @@ function browser({ drawFails = null, startUrl = 'https://app.example/side', star
 
 const scripts = (u) => u.optager.til('scripting.executeScript').map((k) => k.args[0]);
 const draws = (u) => scripts(u).filter((o) => o.func?.name === 'renderAskPrompt');
-const erases = (u) => scripts(u).filter((o) => o.func?.name !== 'renderAskPrompt');
+// 10.1: before anything is shown the extension asks whether the page answers at all (sideSvarer). That is neither a draw nor an erase.
+const erases = (u) => scripts(u).filter((o) => !['renderAskPrompt', 'sideSvarer'].includes(o.func?.name));
 // Objects made inside the VM have its own Object.prototype; deepStrictEqual compares that too.
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
