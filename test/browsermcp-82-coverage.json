@@ -4832,8 +4832,8 @@
      "read": "2026-12-26"
     },
     {
-     "source": "mcp-server/tools.js:544",
-     "quote": "Ask the user to do something or give information.",
+     "source": "mcp-server/tools.js:545",
+     "quote": "Ask the user to act (log in, solve a CAPTCHA, consent) on a small card, or to give values with fields in a dialog over the page.",
      "read": "2026-12-26"
     }
    ],
