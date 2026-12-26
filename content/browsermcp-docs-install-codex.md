@@ -18,7 +18,7 @@
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-**3 - Restart your Codex session.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Restart your Codex session.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to Codex:
 

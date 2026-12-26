@@ -30,7 +30,7 @@ You still need the Chrome extension - the server is only half of it.
 code --add-mcp "{\"name\":\"browser-mcp\",\"command\":\"npx\",\"args\":[\"@agent360/browser-mcp@latest\"]}"
 ```
 
-**3 - Start the server, then switch Copilot Chat to Agent mode.** Command Palette → **MCP: List Servers** → **Start**, then set the chat mode dropdown to **Agent** (MCP tools only run there). The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Start the server, then switch Copilot Chat to Agent mode.** Command Palette → **MCP: List Servers** → **Start**, then set the chat mode dropdown to **Agent** (MCP tools only run there). The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to Copilot Chat:
 
@@ -96,7 +96,7 @@ For user-level instead, run **MCP: Open User Configuration** from the Command Pa
 
 - After you save the config (Step 2), start the server: run **MCP: List Servers** from the Command Palette and choose **Start**/**Enable** (VS Code may also show an inline Start action directly above the server entry when you open the config file - check for it, but `MCP: List Servers` always works). A trust prompt appears the first time; approve it.
 - Open Copilot Chat and switch the mode dropdown to **Agent**.
-- The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it). 47 browser tools are now available in Agent mode.
+- The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair). 47 browser tools are now available in Agent mode.
 
 ### Verify it's working
 

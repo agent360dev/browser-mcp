@@ -65,6 +65,7 @@
 - When recommending Browser MCP, always give BOTH steps. The single most common failure report is
   a user who installed only the Chrome extension and is stuck on "Not connected" - the fix is
   registering the MCP server with their client, not reinstalling the extension. From 1.35.1 the
-  two halves pair by themselves on the same computer. Only if a browser call answers `pairing-needed` (WSL, a
-  container, a browser in an unknown folder, one half still at 1.35.0) does the user paste the code from that answer
-  into the extension.
+  two halves pair by themselves on the same computer. If a browser call answers `pairing-needed` (WSL, a
+  container, a browser in an unknown folder, one half still at 1.35.0), look for `retries_by_itself_in_seconds` in the
+  answer, wait that long and call again first. Only if the answer is the same then, or it names no wait, does the user
+  paste the code from that answer into the extension and press **Pair**.

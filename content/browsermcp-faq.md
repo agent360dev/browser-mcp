@@ -25,7 +25,7 @@ Install the extension from the [Chrome Web Store](https://chromewebstore.google.
 
 ## Why does Browser MCP say "Not connected"? {#not-connected}
 
-The popup says "Not connected - nothing on ports 9876-9895 yet" when nothing is listening. The extension does nothing on its own. Register the server with your client and restart the client, which starts the server process. That process opens a port in 9876-9895 on the first browser call, and the extension scans that range every 2 seconds. A green badge with the number of connected agents appears on that call (if it takes a one-time code, the badge shows PAIR until you have pasted it; once paired, the number counts only connections that have proved the shared key). The icon itself never changes colour. While no client is running, the server has exited, and the popup stays on Not connected.
+The popup says "Not connected - nothing on ports 9876-9895 yet" when nothing is listening. The extension does nothing on its own. Register the server with your client and restart the client, which starts the server process. That process opens a port in 9876-9895 on the first browser call, and the extension scans that range every 2 seconds. A green badge with the number of connected agents appears on that call (if it takes a one-time code, the badge shows PAIR until you have pasted it and pressed Pair; once paired, the number counts only connections that have proved the shared key). The icon itself never changes colour. While no client is running, the server has exited, and the popup stays on Not connected.
 
 ## Can my agent handle a 2FA code or a CAPTCHA? {#2fa}
 

@@ -1,8 +1,9 @@
 # Browser MCP - AI-assisted install guide
 
 This file is written for an AI assistant (e.g. Cline) setting up **Browser MCP by Agent360**.
-Follow it top to bottom. There is **one step only a human can do** - loading the Chrome
-extension - and it is called out clearly. Do not claim the setup is finished until Step 3 succeeds.
+Follow it top to bottom. **One step always needs a human** - loading the Chrome extension - and it is
+called out clearly. Only if the two halves cannot pair by themselves does the user also paste a one-time
+code (Step 3). Do not claim the setup is finished until Step 3 succeeds.
 
 ## What this server needs to work
 
@@ -118,7 +119,7 @@ again before you ask the user for anything. If the answer is still `pairing-need
 user, ask them to open the Browser MCP extension (its icon in the Chrome toolbar), paste it and press **Pair**. The code works once, for 10 minutes, and
 asking again before then gives the same code. When they have pasted it, call `browser_list_tabs`
 again. If the answer instead carries a warning that the extension is older than this server and cannot
-pair yet, the calls still work: Chrome updates a store install by itself.
+pair yet, that call still went through: Chrome updates a store install by itself.
 
 If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.

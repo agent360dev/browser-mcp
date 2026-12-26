@@ -14,7 +14,7 @@
 
 **2 - Add the MCP server in ZCode.** **Settings → MCP Servers → New MCP Server** - scope `User`, name `browser-mcp`, type `stdio`, command `npx`, argument `@agent360/browser-mcp@latest`. Required - the extension does nothing on its own.
 
-**3 - Restart ZCode.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
+**3 - Restart ZCode.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to your ZCode agent:
 
@@ -68,7 +68,7 @@ ZCode also advertises auto-detection of MCP servers you've already configured fo
 
 ### Step 3 - Confirm it's enabled and reload ZCode
 
-Check that `browser-mcp` shows as **Enabled** in ZCode's MCP Servers list. If your agent doesn't see the browser tools right away, restart ZCode - that forces it to pick up the new server. The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it).
+Check that `browser-mcp` shows as **Enabled** in ZCode's MCP Servers list. If your agent doesn't see the browser tools right away, restart ZCode - that forces it to pick up the new server. The extension shows a green badge with the number of connected agents once your agent first uses the browser (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair).
 
 ### Verify it's working
 
