@@ -6,7 +6,7 @@
 //        [--sag P1,P7] [--ud <mappe>] [--behold]   (flere sager koeres parallelt, hver paa sit portomraade)
 //   P19 (laesning af Chromes standardmappe uden dialog) ligger ikke her: parring-selv-gren.sh kalder BMCP_P19.
 //
-// Servermappen skal have node_modules (npm ci). Miljoe: CHROME_PATH, BMCP_RIG_PORT (start paa portomraadet, 39640).
+// Servermappen skal have node_modules (npm ci). Miljoe: CHROME_PATH, BMCP_RIG_PORT (start paa portomraadet, 23640; under systemets frie porte).
 // Udfald pr. sag: GROEN, ROED, TOM (bestod, men det, den skal fange, findes ikke i denne kode), UMAALT. Exit 1 ved ROED eller roed P1.
 // Proeven roerer aldrig 9876-9895: standardomraadet i KOPIEN af offscreen.js skiftes ud, foer udvidelsen indlaeses.
 
@@ -28,7 +28,7 @@ const KENDTE = process.platform === 'darwin'
   : process.platform === 'win32'
     ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium'].map((r) => join('AppData', 'Local', r, 'User Data'))
     : ['google-chrome', 'google-chrome-beta', 'chromium'].map((r) => join('.config', r));
-const PORT0 = Number(process.env.BMCP_RIG_PORT || 39640);
+const PORT0 = Number(process.env.BMCP_RIG_PORT || 23640);
 const OMRAADE = [PORT0, PORT0 + 19];          // det, testudvidelsen skanner
 const UDENFOR = [PORT0 + 60, PORT0 + 64];     // server uden for skanningen (P4)
 const vent = (ms) => new Promise((r) => setTimeout(r, ms));
