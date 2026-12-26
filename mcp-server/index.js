@@ -2071,7 +2071,7 @@ This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/br
 
 ## Key behaviors
 - Open web pages in the user's own Chrome with these tools. Do not start a separate browser (Playwright, Puppeteer, headless) for something this Chrome can do: it is signed in, the others are not. When a tool answers \`handover\`, do that step with the desktop tool in the same tab, then come back here.
-- **Use browser_fill_secret for a password or a one-time (2FA) code.** The person types it in the extension's popup and the extension fills the field; the value never reaches you or this conversation. Never ask for a password or code with browser_ask_user fields, and never guess one. Exception: an extension older than 1.37 answers extension-too-old-for-fill-secret; until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill, and tell the person first that the value then goes through this conversation.
+- **Use browser_fill_secret for a password or a one-time (2FA) code.** The person types it in the extension's popup and the extension fills the field; the value never reaches you or this conversation. Never ask for a password or code with browser_ask_user fields, and never guess one. Exception: an extension older than 1.38 answers extension-too-old-for-fill-secret; until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill, and tell the person first that the value then goes through this conversation.
 - **Use browser_secret_to_keychain for a key a page shows** (an API key, a token) that has to be kept, on macOS: find the element that shows the key with browser_snapshot (it is listed with sensitive: true and a selector, never the key), then call browser_secret_to_keychain with that selector; the person approves in the extension's popup, the extension reads the value and the server stores it in the macOS keychain. If the key is missing from the map or the keychain tool refuses the element, ask the person to copy the key to where it is needed. Do not read or photograph a page that shows a key: browser_get_page_content, browser_screenshot and browser_execute_script show it to you, and so does copying it out of the page yourself. The keychain step exists on macOS only; elsewhere the person copies the key to where it is needed, and you tell them before you read it.
 - **Use browser_ask_user** for CAPTCHA help and anything else the person has to say or do (an email address, a choice, consent). The page in the tab can see what is typed into the prompt, so ask only for values that belong to that page.
 - **ALWAYS close tabs when done** with browser_close_tab after completing each task. Don't leave tabs open - close them immediately after extracting the data you need. Use browser_list_tabs to find and close all session tabs when a task is complete.
@@ -2277,7 +2277,7 @@ function hemmeligAfbrudt(e) {
   const tekst = String((e && e.message) || e || '');
   if (/Unknown method/i.test(tekst)) {
     return hemmeligSvarTekst({ ok: false, error: 'extension-too-old-for-fill-secret', filled: false, sent: false,
-      note: 'The connected extension is older than 1.37 and has no browser_fill_secret. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill: the value then goes through this conversation, so tell the person first.' });
+      note: 'The connected extension is older than 1.38 and has no browser_fill_secret. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill: the value then goes through this conversation, so tell the person first.' });
   }
   return hemmeligSvarTekst({ ok: false, error: 'secret-restarted', filled: false,
     note: 'The call broke off before the extension answered (the extension or the connection restarted, or the extension did not answer in time). Nothing from the card is kept, and nothing was filled unless the person saw it filled. Ask again.' });
@@ -2318,7 +2318,7 @@ function noegleriSvarFraUdvidelse(result) {
 function noegleriAfbrudt(e) {
   const tekst = String((e && e.message) || e || '');
   if (/Unknown method/i.test(tekst)) {
-    return noegleriFejl('extension-too-old-for-keychain', { note: 'The connected extension is older than 1.37 and has no browser_secret_to_keychain. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until then nothing here keeps a key out of this conversation: do not read it out of the page; ask the person to copy it to where it is needed.' });
+    return noegleriFejl('extension-too-old-for-keychain', { note: 'The connected extension is older than 1.38 and has no browser_secret_to_keychain. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until then nothing here keeps a key out of this conversation: do not read it out of the page; ask the person to copy it to where it is needed.' });
   }
   return noegleriFejl('secret-restarted', { note: 'The call broke off before the extension answered (the extension or the connection restarted, or the extension did not answer in time). Nothing was saved unless the keychain says so. Ask again.' });
 }
@@ -3930,7 +3930,7 @@ async function handleDownload(args, bane) {
     await downloads.afbryd(reg, 'no-answer', 'The extension gave no answer. This tool saved nothing.');
     if (/Unknown method/i.test(String(e?.message || e))) {
       return jsonFejl({ ok: false, error: 'extension-too-old-for-download', sent: false,
-        note: 'The connected extension is older than 1.37 and has no browser_download. Nothing was downloaded. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again.' });
+        note: 'The connected extension is older than 1.38 and has no browser_download. Nothing was downloaded. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again.' });
     }
     throw e;
   }

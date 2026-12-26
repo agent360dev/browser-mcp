@@ -297,7 +297,7 @@ test('(e2) the texts of the providers do not tell the agent to copy a key, and t
   const snap = TOOLS.find((x) => x.name === 'browser_snapshot').description;
   assert.match(snap, /role secret/);
   assert.match(snap, /has sensitive: true and its value is not read/);
-  assert.match(snap, /Needs extension 1\.37 or newer\./);
+  assert.match(snap, /Needs extension 1\.38 or newer\./);
 });
 
 function instruktioner() {
@@ -348,7 +348,7 @@ test('(h2) the instructions make the same exception in one sentence; browser_sec
   const t = instruktioner();
   const fill = t.slice(t.indexOf('Use browser_fill_secret for a password'), t.indexOf('Use browser_secret_to_keychain'));
   assert.match(fill, /Never ask for a password or code with browser_ask_user/);
-  assert.match(fill, /older than 1\.37/);
+  assert.match(fill, /older than 1\.38/);
   assert.match(fill, /extension-too-old-for-fill-secret/);
   assert.match(fill, /browser_ask_user[^.]*browser_fill\b/);
   assert.match(fill, /conversation/);

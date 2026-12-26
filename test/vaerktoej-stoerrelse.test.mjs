@@ -347,14 +347,14 @@ const SIKKERHED = {
   browser_right_click: ['"covered"', 'maybe_landed'],
   browser_hover: ['"covered"', 'maybe_landed'],
   browser_fill: ['"covered"'],
-  browser_fill_secret: ['never the value', 'tab-locked-for-secret', 'Needs extension 1.37 or newer.'],
+  browser_fill_secret: ['never the value', 'tab-locked-for-secret', 'Needs extension 1.38 or newer.'],
   // 2.5a: the map reads the page but never a secret: a password, code or card field gives no value, and a locked tab gives nothing.
-  browser_snapshot: ['resolves to that element (checked in the page)', 'href (no query or fragment)', 'has sensitive: true and its value is not read', 'tab-locked-for-secret', 'Needs extension 1.37 or newer.'],
+  browser_snapshot: ['resolves to that element (checked in the page)', 'href (no query or fragment)', 'has sensitive: true and its value is not read', 'tab-locked-for-secret', 'Needs extension 1.38 or newer.'],
   // 9.5: the sentence the tool promises, word for word (design section 2), and the rules that keep a value from the agent and from a keychain item that is not ours.
   browser_secret_to_keychain: ['Keeps the value out of this conversation and out of Browser MCP\'s answers and logs. It does not stop an agent that wants the value: it stays on the page until you leave it, and any program running as you, a terminal agent included, can read the keychain item.',
-    'tab-locked-for-secret', 'exists-not-ours', 'unsupported-platform', 'Browser MCP did not create is never replaced', 'Needs extension 1.37 or newer.'],
+    'tab-locked-for-secret', 'exists-not-ours', 'unsupported-platform', 'Browser MCP did not create is never replaced', 'Needs extension 1.38 or newer.'],
   // 2.5c: the file is never in the answer, never half-written at path, and never replaces another file unless asked; the one case it cannot read is said.
-  browser_download: ['exactly one of selector or url', 'inside the working directory', 'only when it arrived whole', 'only with overwrite: true', 'never the file', 'like Save link as', 'whatever its type', 'a click that opens a page ends in no-download', 'download-new-tab', 'Needs extension 1.37 or newer.'],
+  browser_download: ['exactly one of selector or url', 'inside the working directory', 'only when it arrived whole', 'only with overwrite: true', 'never the file', 'like Save link as', 'whatever its type', 'a click that opens a page ends in no-download', 'download-new-tab', 'Needs extension 1.38 or newer.'],
   browser_select_option: ['"covered"', 'maybe_landed'],
   browser_press_key: ['Paste inserts the user\'s real clipboard into the page', 'copy and cut replace what is on it', 'press Enter only when that is what you want'],
   browser_set_group_label: ['reserved-label', 'Needs extension 1.35 or newer.'],

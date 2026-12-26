@@ -1480,7 +1480,7 @@ describe('the REAL server with a fake extension', { concurrency: 6 }, () => {
       const r = await s.kald('browser_download', { selector: 'a', path: 'gammel.bin' });
       assert.equal(r.json?.error, 'extension-too-old-for-download', r.tekst);
       assert.equal(r.json.sent, false);
-      assert.match(r.json.note, /1\.37/);
+      assert.match(r.json.note, /1\.38/);
       assert.deepEqual(filer(arbejd), []);
     } finally { await s.stop(); }
   });
@@ -1528,14 +1528,14 @@ const UDV = LAES('extension/background.js');
 const dlBlok = UDV.slice(UDV.indexOf('// ── 2.5c browser_download (start)'), UDV.indexOf('// ── 2.5c browser_download (slut)'));
 const SRV = LAES('mcp-server/index.js') + '\n' + LAES('mcp-server/download.js');
 
-test('the tool: one of selector or url, path, overwrite, timeout_ms; it writes a file and can replace one, so it is destructive; it needs extension 1.37', () => {
+test('the tool: one of selector or url, path, overwrite, timeout_ms; it writes a file and can replace one, so it is destructive; it needs extension 1.38', () => {
   const t = TOOLS.find((x) => x.name === 'browser_download');
   assert.ok(t, 'browser_download is not in tools.js');
   assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['overwrite', 'partition', 'path', 'selector', 'timeout_ms', 'url']);
   assert.deepEqual(t.inputSchema.required, ['path']);
   const { title, ...hints } = t.annotations;
   assert.deepEqual(hints, { readOnlyHint: false, destructiveHint: true });
-  assert.match(t.description, /Needs extension 1\.37 or newer/);
+  assert.match(t.description, /Needs extension 1\.38 or newer/);
   for (const ord of ['exactly one of selector or url', 'sha256', 'never the file', 'overwrite']) assert.ok(t.description.includes(ord), `the description does not say "${ord}"`);
   assert.equal(TOOLS.length, 51);
 });

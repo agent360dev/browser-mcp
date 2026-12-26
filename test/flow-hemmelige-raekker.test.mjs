@@ -71,8 +71,8 @@ test('afslag: «Unknown tool», an extension older than 1.37, the server\'s own 
   assert.match(afslag({ tekst: '', data: null, isError: false }, 'not-a-text-field', 'filled'), /\(no text\)/);
   assert.notEqual(afslag(undefined, 'not-a-text-field', 'filled'), null);
   // an extension older than 1.37 (the server's fixed answers, sent: false): not the refusal, even though it is an honest no
-  const gammelFill = { ok: false, error: 'extension-too-old-for-fill-secret', filled: false, sent: false, note: 'The connected extension is older than 1.37.' };
-  const gammelNoegle = { ok: false, saved: false, error: 'extension-too-old-for-keychain', sent: false, note: 'The connected extension is older than 1.37.' };
+  const gammelFill = { ok: false, error: 'extension-too-old-for-fill-secret', filled: false, sent: false, note: 'The connected extension is older than 1.38.' };
+  const gammelNoegle = { ok: false, saved: false, error: 'extension-too-old-for-keychain', sent: false, note: 'The connected extension is older than 1.38.' };
   assert.notEqual(afslag(svarAf(gammelFill), 'not-a-text-field', 'filled'), null);
   assert.notEqual(afslag(svarAf(gammelNoegle), 'field-editable', 'saved'), null);
   // the server's own refusals come before the extension is asked: they prove nothing about it

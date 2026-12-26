@@ -130,10 +130,10 @@ test('no file outside CHANGELOG.md says "' + FRA_136 + '" (the same check as git
   assert.deepEqual(linjer, [], `"${FRA_136}" is still written`);
 });
 
-test('the two popup copies are identical and the ChatGPT desktop app line says 1.37', () => {
+test('the two popup copies are identical and the ChatGPT desktop app line says 1.38', () => {
   const a = laes('extension/popup.html');
   assert.equal(laes('mcp-server/extension/popup.html'), a);
-  assert.match(a, /and from 1\.37 also with the ChatGPT desktop app/);
+  assert.match(a, /and from 1\.38 also with the ChatGPT desktop app/);
 });
 
 test('CHANGELOG.md has one "## 1.37.0" and no "## 1.36.0"', () => {

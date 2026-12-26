@@ -861,7 +861,7 @@ test('the tool\'s definition says what it promises and what it does not, and is 
   assert.deepEqual(hints, { readOnlyHint: false, destructiveHint: false });
   assert.deepEqual(t.inputSchema.required, ['selector', 'reason']);
   for (const frase of ['never the value', 'KEY', 'marked as yours', 'does not stop an agent that wants the value', 'tools outside Browser MCP', 'free of your own JavaScript',
-    'tab-locked-for-secret', 'dates', 'no recording may run in the tab', 'leaves the field\'s text out of its answer', 'One request at a time', '2 minutes', '30 seconds', 'secret-refused', 'secret-expired', 'Needs extension 1.37 or newer.']) {
+    'tab-locked-for-secret', 'dates', 'no recording may run in the tab', 'leaves the field\'s text out of its answer', 'One request at a time', '2 minutes', '30 seconds', 'secret-refused', 'secret-expired', 'Needs extension 1.38 or newer.']) {
     assert.ok(t.description.includes(frase), `the description does not say «${frase}»`);
   }
   assert.ok(t.inputSchema.properties.partition, 'the tool does not take partition like every other tool that reaches the browser');

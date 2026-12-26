@@ -1811,14 +1811,14 @@
     "browser_fill_secret": [
       "never the value",
       "tab-locked-for-secret",
-      "Needs extension 1.37 or newer."
+      "Needs extension 1.38 or newer."
     ],
     "browser_snapshot": [
       "resolves to that element (checked in the page)",
       "href (no query or fragment)",
       "has sensitive: true and its value is not read",
       "tab-locked-for-secret",
-      "Needs extension 1.37 or newer."
+      "Needs extension 1.38 or newer."
     ],
     "browser_secret_to_keychain": [
       "Keeps the value out of this conversation and out of Browser MCP's answers and logs. It does not stop an agent that wants the value: it stays on the page until you leave it, and any program running as you, a terminal agent included, can read the keychain item.",
@@ -1826,7 +1826,7 @@
       "exists-not-ours",
       "unsupported-platform",
       "Browser MCP did not create is never replaced",
-      "Needs extension 1.37 or newer."
+      "Needs extension 1.38 or newer."
     ],
     "browser_download": [
       "exactly one of selector or url",
@@ -1838,7 +1838,7 @@
       "whatever its type",
       "a click that opens a page ends in no-download",
       "download-new-tab",
-      "Needs extension 1.37 or newer."
+      "Needs extension 1.38 or newer."
     ],
     "browser_select_option": [
       "\"covered\"",

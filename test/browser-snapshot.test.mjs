@@ -53,7 +53,7 @@ test('the tool: read only, one parameter of its own (selector), and it says what
   assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['partition', 'selector']);
   assert.equal(t.inputSchema.properties.selector.type, 'string');
   assert.deepEqual(t.inputSchema.required ?? [], []);
-  for (const ord of ['role', 'name', 'selector that browser_click resolves to that element', 'sensitive: true', 'tab-locked-for-secret', 'truncated: true', 'Needs extension 1.37 or newer.']) {
+  for (const ord of ['role', 'name', 'selector that browser_click resolves to that element', 'sensitive: true', 'tab-locked-for-secret', 'truncated: true', 'Needs extension 1.38 or newer.']) {
     assert.ok(t.description.includes(ord), `the description does not say «${ord}»`);
   }
   const index = readFileSync(join(ROD, 'mcp-server/index.js'), 'utf8');

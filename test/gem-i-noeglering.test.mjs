@@ -1000,7 +1000,7 @@ test('the tool\'s definition says what it promises and what it does not, takes n
   assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['account', 'partition', 'selector', 'service']);
   assert.deepEqual([...t.inputSchema.required].sort(), ['account', 'selector', 'service']);
   assert.equal(t.annotations.readOnlyHint, false);
-  assert.match(t.description, /Needs extension 1\.37 or newer\./);
+  assert.match(t.description, /Needs extension 1\.38 or newer\./);
   assert.match(t.description, /exists-not-ours/);
   assert.match(t.description, /unsupported-platform/);
   assert.match(t.description, /tab-locked-for-secret/);
