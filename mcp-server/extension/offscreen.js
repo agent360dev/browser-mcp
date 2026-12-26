@@ -435,7 +435,7 @@ function byggFuldHilsen() {
   let id = null;
   try { id = chrome.runtime.id; } catch (e) { console.warn('[Offscreen] could not build the handshake:', e?.message || e); }
   return { type: 'hello', extensionId: id, version: minVersion(), name: null, kode, instance: MIN_INSTANS, profile: minProfil,
-    dialog_leave_page: true, batch_safe: true, recording: true, dialog_action_required: true };
+    dialog_leave_page: true, batch_safe: true, recording: true, recording_frames: true, dialog_action_required: true };
 }
 function sendFuldHilsen(ws) {
   const hilsen = byggFuldHilsen();
@@ -833,6 +833,9 @@ async function behandl(ws, st, msg) {
     case 'pair_ok': return haandterKvittering(P, ws, st, msg);
     case 'pair_refused': return haandterAfvist(ws, st, msg);
     case 'code_used': return haandterKodeBrugt(ws, st);
+    case 'recording_written':   // 10.17: serveren har skrevet et billede (mode "frames"); kun paa den beviste forbindelse, optagelsen koerer paa
+      if (st.tilstand === 'bevist') optKvittering(ws, msg);
+      return;
     default: return;   // intet andet gaar igennem, foer forbindelsen er bevist
   }
 }
@@ -1305,6 +1308,7 @@ const OPT_GRAENSER = {
   buffer: 8 * 1024 * 1024, // B2: sokkel-bufferen over dette: server-not-keeping-up
   tikMs: 10000,            // S10: saa laenge uden tik fra service workeren
   flushMs: 3000,           // saa laenge ventes paa koderens sidste billeder ved slut
+  kvitMs: 30000,           // 10.17: saa laenge maa serveren vaere om at skrive ét billede: server-not-keeping-up
   statsMs: 900,            // tallene skubbes alene, naar intet andet er skubbet saa laenge
 };
 // Grunde, hvor koderens sidste billeder ikke hentes: koderen er i stykker, eller de kan ikke naa frem.
@@ -1336,16 +1340,18 @@ function optSokkel(o) {
 }
 
 function optTal(o) {
+  if (o.frames) return { ...o.swStats };   // 10.17: serveren taeller selv de billeder, den har skrevet
   return { ...o.swStats, frames: o.billeder, keyframes: o.noegler, heartbeats: o.hjerteslag, dropped_frames: o.droppet,
     width: o.W, height: o.H };
 }
 
 // Ét skub: { id, seq, data?, stats, end? }. seq taelles foerst, naar beskeden er sendt. Data gemmes ikke bagefter.
-function optSend(o, data, end) {
+function optSend(o, data, end, billede = null) {
   const ws = optSokkel(o);
   if (!ws) return false;
   const besked = { type: 'recording_data', id: o.id, seq: o.seq + 1, stats: optTal(o) };
   if (data) besked.data = optB64(data);
+  if (billede) { besked.frame = billede.data; besked.timestamp = billede.timestamp; }
   if (end) besked.end = end;
   if (!sendJson(ws, besked)) return false;
   o.seq++;
@@ -1421,6 +1427,7 @@ async function optStart(m) {
   if (!ws || genAf.get(ws) !== m.gen || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) {
     return { ok: false, error: 'connection-closed', note: 'The connection this start came on is no longer open, so there is nowhere to send the video. Nothing was recorded.' };
   }
+  if (m.mode === 'frames') return optStartBilleder(m, ws);
   const W = Number(m.width), H = Number(m.height);
   if (typeof m.id !== 'string' || !m.id || !(Number.isInteger(W) && Number.isInteger(H) && W >= 16 && H >= 16 && W <= 1280 && H <= 1280)) {
     return { ok: false, error: 'invalid-argument', note: 'The recording id or the video size is not valid. Nothing was recorded.' };
@@ -1454,9 +1461,40 @@ async function optStart(m) {
   return { ok: true, codec: config.codec };
 }
 
+// 10.17 (mode "frames"): ingen koder og intet laerred. Hvert billede fra Chrome skubbes uaendret, og svaret til service workeren kommer
+// foerst, naar serveren har skrevet filen (recording_written): dér kvitterer den til Chrome. Tik, slutgrunde og vagt er videoens.
+function optStartBilleder(m, ws) {
+  if (typeof m.id !== 'string' || !m.id) return { ok: false, error: 'invalid-argument', note: 'The recording id is not valid. Nothing was recorded.' };
+  const o = { id: m.id, port: m.port, gen: m.gen, ws, frames: true, enc: null, aabne: [], seq: 0, t0: optNu(), swStats: {}, sidsteTik: optNu(),
+    sidsteSkub: 0, kvit: new Map(), harBillede: false, slut: false, udLukket: true, grund: null, slutLoefte: null, vagt: null };
+  o.vagt = setInterval(() => optVagt(o), 1000);
+  opt = o;
+  return { ok: true };
+}
+function optFilbillede(o, m) {
+  const ws = optSokkel(o);
+  if (!ws) { optAfslut(o, 'connection-closed'); return { kendt: false, grund: o.grund }; }
+  if (ws.bufferedAmount > OPT_GRAENSER.buffer) { optAfslut(o, 'server-not-keeping-up'); return { kendt: false, grund: o.grund }; }
+  if (!optSend(o, null, null, { data: String(m.data || ''), timestamp: m.timestamp ?? null })) {
+    optAfslut(o, 'connection-closed');
+    return { kendt: false, grund: o.grund };
+  }
+  const seq = o.seq;
+  return new Promise((ok) => o.kvit.set(seq, { siden: optNu(), ok }));
+}
+function optKvittering(ws, msg) {
+  const o = opt;
+  if (!o || !o.frames || o.slut || o.ws !== ws || msg.id !== o.id) return;
+  const k = o.kvit.get(msg.seq);
+  if (!k) return;
+  o.kvit.delete(msg.seq);
+  k.ok({ ok: true, written: true });
+}
+
 async function optBillede(m) {
   const o = opt;
   if (!o || o.id !== m.id || o.slut) return { kendt: false, grund: o && o.id === m.id ? o.grund : null };
+  if (o.frames) return optFilbillede(o, m);
   if (o.enc.encodeQueueSize > OPT_GRAENSER.koe) { o.droppet++; return { ok: true, dropped: true }; }   // S4
   let bmp = null;
   try {
@@ -1485,6 +1523,10 @@ function optVagt(o) {
   if (o !== opt || o.slut) return;
   const nu = optNu();
   if (nu - o.sidsteTik > OPT_GRAENSER.tikMs) { optAfslut(o, 'extension-background-restarted'); return; }
+  if (o.frames) {
+    for (const k of o.kvit.values()) if (nu - k.siden > OPT_GRAENSER.kvitMs) { optAfslut(o, 'server-not-keeping-up'); return; }
+    return;
+  }
   if (o.harBillede && nu - o.sidsteBillede >= OPT_GRAENSER.hjerteslagMs && o.enc.encodeQueueSize <= OPT_GRAENSER.koe) {
     if (optKod(o, { hjerteslag: true })) o.hjerteslag++;
   }
@@ -1509,6 +1551,7 @@ function optAfslut(o, grund, { fraSW = false, stats = null } = {}) {
   clearInterval(o.vagt);
   if (stats && typeof stats === 'object') o.swStats = stats;
   if (OPT_UDEN_FLUSH.has(grund)) o.udLukket = true;
+  if (o.frames) { for (const k of o.kvit.values()) k.ok({ kendt: false, grund }); o.kvit.clear(); }
   o.slutLoefte = (async () => {
     if (!o.udLukket && o.enc.state === 'configured') {
       let ur;
@@ -1516,7 +1559,7 @@ function optAfslut(o, grund, { fraSW = false, stats = null } = {}) {
       clearTimeout(ur);
     }
     o.udLukket = true;
-    try { o.enc.close(); } catch { /* lukket */ }
+    try { o.enc?.close(); } catch { /* lukket */ }
     // Det sidste billede vises til nu (hoejst et hjerteslag), saa filens laengde foelger uret.
     const sidste = o.aabne.at(-1);
     const naeste = sidste ? Math.max(sidste.ts + 1, Math.min(Math.round(optNu() - o.t0), sidste.ts + OPT_GRAENSER.hjerteslagMs)) : 0;

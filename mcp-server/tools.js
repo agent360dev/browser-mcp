@@ -420,16 +420,16 @@ export const TOOLS = [
   {
     name: 'browser_recording',
     annotations: { title: 'Record tab as video', readOnlyHint: false, destructiveHint: true },
-    description: 'Record this session\'s tab as a video (MP4, no sound) without bringing Chrome forward. "start" records only that tab, the active one at that moment; browser_switch_tab does not move it, and the user\'s own tabs are never recorded. One recording at a time. Chrome shows a notification. path must end in .mp4 and stay inside the working directory (also through links); an existing file is not replaced unless overwrite is true. The file can be read by anything that can read the working folder, the agent included. What the page shows (a code, a mail) is in the video, as in a screenshot; password fields show as dots. No frames are taken while browser_ask_user waits in that tab, or while Chrome cannot draw the tab (for example under heavy load). It ends on stop, at max_duration_s or 500 MB, on Stop all agents (the file is kept), or when the tab closes, when the debugger is detached or the extension connection ends; a client that restarts this server after each answer ends it too. stop on a recording that has already ended answers the same final result again; not-recording is the answer only when this server has not started any recording. While recorded, even a background page runs requestAnimationFrame about 6-8 times a second, and its main thread works harder (up to about a quarter of its time on a heavy page). A tab that is not the active tab in its window records at a much lower rate (about 0.4 frames a second, measured on Windows with Chrome 158): call browser_switch_tab first. Error extension-too-old-for-recording (update the extension).',
+    description: 'Record this session\'s tab without bringing Chrome forward: a video (MP4, no sound) or, with mode: \'frames\', JPEG files and frames.jsonl in path, a new or empty folder (quality 1-100, default 90; a picture only when the page is redrawn, none from an inactive tab). start records only that tab, the one active then; browser_switch_tab does not move it, and the user\'s own tabs are never recorded. One recording at a time. Chrome shows a notification. Videos end in .mp4. path stays inside the working directory (also through links); an existing file is not replaced unless overwrite is true. Open to anything that can read the working folder, you too. What the page shows (a code, a mail) is in the video, as in a screenshot; password fields show as dots. No frames are taken while browser_ask_user waits there, or while Chrome cannot draw the tab (for example under heavy load). It ends on stop, at max_duration_s or 500 MB, on Stop all agents (the file is kept), or when the tab closes, when the debugger is detached or the connection ends (also when a client restarts this server after each answer). stop on one already ended gives the same final result again; not-recording is the answer only when this server has not started any recording. While recorded, even a background page runs requestAnimationFrame about 6-8 times a second, and its main thread works harder (up to about a quarter of its time on a heavy page). A tab that is not the active tab in its window records at about 0.4 frames a second (measured on Windows with Chrome 158): call browser_switch_tab first. Error extension-too-old-for-recording (update the extension).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'start, stop (finish the file) or status.' },
-        path: { type: 'string', description: 'For start: where to save (.mp4).' },
-        overwrite: { type: 'boolean', description: 'For start: replace an existing file (default false).' },
-        max_fps: { type: 'number', description: 'For start: frames a second, default and max 2.' },
-        max_width: { type: 'number', description: 'For start: max width and height in px, 160 to 1280 (default 1280).' },
-        max_duration_s: { type: 'number', description: 'For start: seconds before it ends (default 600, max 3600).' },
+        action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'start (takes the rest), stop (finish) or status.' },
+        path: { type: 'string', description: 'Where to save.' },
+        overwrite: { type: 'boolean', description: 'Replace an existing file.' },
+        max_fps: { type: 'number', description: 'Video frames a second, default and max 2.' },
+        max_width: { type: 'number', description: 'Video max width and height, 160 to 1280 px (default 1280).' },
+        max_duration_s: { type: 'number', description: 'Max seconds (default 600, max 3600).' },
       },
       required: ['action'],
     },

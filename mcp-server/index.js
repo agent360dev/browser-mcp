@@ -18,7 +18,7 @@ import { execFileSync, execFile, spawn } from 'child_process';
 import { dirname, join, resolve, sep, isAbsolute, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { homedir } from 'os';
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync, writeSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync, writeSync, readdirSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, validerKald, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
 import { lavParring, LOKAL_VENT_MS } from './parring.js';
@@ -206,6 +206,8 @@ const optagelser = lavOptagelser({
   maksBytes: proeveFrist('BROWSER_MCP_TEST_RECORDING_MAX_BYTES', OPTAGELSE_MAKS_BYTES),
   diskGulv: process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR !== undefined && Number(process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR) >= 0
     ? Number(process.env.BROWSER_MCP_TEST_RECORDING_DISK_FLOOR) : OPTAGELSE_DISK_GULV,
+  // 10.17: et billede er skrevet. Offscreen-dokumentet giver kvitteringen videre til Chrome, som foerst da sender flere.
+  kvitter: (reg, seq) => { reg.conn?.ws?.send(JSON.stringify({ type: 'recording_written', id: reg.id, seq })); },
   naarSlut: (reg, grund) => {
     sendTilBane(reg.bane || standardBane, 'recording', { action: 'stop', id: reg.id, reason: grund }, 15000, 0).catch(() => {});
   },
@@ -1084,6 +1086,7 @@ function createWSS(bane, port = BASE_PORT) {
         conn.batchSafe = msg.batch_safe === true;
         // #133: evnen til at optage (browser_recording). Uden den afviser serveren start, foer noget optages.
         conn.optagelse = msg.recording === true;
+        conn.optagelseBilleder = msg.recording_frames === true;   // 10.17: mode "frames"; en aeldre udvidelse ville optage en video
         conn.name = typeof msg.name === 'string' ? msg.name : null;
         // Fingeraftryk af udvidelsens egen background.js (plan 1.10 / R2): versionsnummeret siger ikke hvilken KODE der
         // koerer. Udgivelsens flowtest sammenligner det med repoets fil, saa en gammel kopi med samme nummer ikke kan
@@ -1720,6 +1723,11 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     throw new ProfilFejl({ ok: false, error: 'extension-too-old-for-recording', sent: false, extension_version: conn.version || null,
       note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) cannot record a video. Nothing was ` +
         'recorded. Update the extension (from the Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again.' });
+  }
+  if (method === 'recording' && params?.action === 'start' && params.mode === 'frames' && !conn.optagelseBilleder) {
+    throw new ProfilFejl({ ok: false, error: 'extension-too-old-for-recording', sent: false, extension_version: conn.version || null,
+      note: `The connected extension (${conn.version ? 'v' + conn.version : 'version not reported'}) cannot record single pictures (mode "frames" needs 1.38). ` +
+        'Nothing was recorded. Update the extension, or record a video.' });
   }
   if (method === 'handle_dialog' && foer133(conn)) {
     params = params || {};
@@ -2430,6 +2438,9 @@ function downloadStiInde(sti) {
 }
 const OPTAGELSE_STI = { endelse: 'mp4', hvad: 'the video', eksempel: 'video/run.mp4', indhold: 'the recording is an MP4 video',
   ingen: 'Nothing was recorded.', ingenLille: 'nothing was recorded' };
+// 10.17: optagelsen som enkeltbilleder skriver en MAPPE. Samme regler for stien som filen; det sidste led er mappen selv.
+const BILLEDMAPPE_STI = { endelse: null, mappe: true, hvad: 'the pictures (a folder)', eksempel: 'video/run', indhold: '',
+  ingen: 'Nothing was recorded.', ingenLille: 'nothing was recorded' };
 function filStiTjek(args, t) {
   if (!args || typeof args.path !== 'string' || !args.path.trim()) {
     throw new Error(`path is required: where to save ${t.hvad}, inside the working directory (e.g. "${t.eksempel}"). ${t.ingen}`);
@@ -2448,10 +2459,17 @@ function filStiTjek(args, t) {
   const navnLaengde = process.platform === 'linux' ? (d) => Buffer.byteLength(d) : (d) => d.length;
   if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. ${t.ingen}`);
   let st = null; try { st = lstatSync(oensket); } catch {}
-  if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and ${t.ingenLille}. Choose a file name.`);
+  if (t.mappe) {
+    // Listen inde i mappen tjekkes, ikke mappen selv: en mappe har altid flere navne (nlink), og reglen er lavet til filer. Mappens eget navn
+    // taeller med som et led (.git, .husky ...), og er mappen et link ud, peger listen udenfor.
+    downloadStiInde(join(raa, 'frames.jsonl'));
+    if (st && !st.isDirectory()) throw Object.assign(new Error(`${oensket} exists and is not a folder, and ${t.ingenLille}. With mode "frames", path is an empty folder or a new name.`), { kode: 'file-exists' });
+    if (st && readdirSync(oensket).length) throw Object.assign(new Error(`${oensket} is not empty, and nothing in it is replaced. Choose an empty folder or a new name. ${t.ingen}`), { kode: 'folder-not-empty' });
+  }
+  if (!t.mappe && st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and ${t.ingenLille}. Choose a file name.`);
   if (t === DOWNLOAD_STI) downloadStiInde(raa);
-  else skaermStiInde(raa);   // arbejdsmappen og links
-  if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and ${t.ingenLille}. Choose another name.`);
+  else if (!t.mappe) skaermStiInde(raa);   // arbejdsmappen og links
+  if (!t.mappe && st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and ${t.ingenLille}. Choose another name.`);
   // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
   let forfader = dirname(oensket);
   for (;;) {
@@ -2575,13 +2593,20 @@ function stiTjek(name, method, args) {
   // Optagelsen svarer JSON med beskrivelsens fejlkoder (e2e 2/12: en fil, der fandtes, gav ren tekst og aldrig file-exists).
   if (name === 'browser_recording' && args) {
     const felter = TOOLS.find(t => t.name === name).inputSchema.properties;
-    const fejl = Object.keys(args).filter(k => !Object.hasOwn(felter, k)).map(k => `"${k}" is an unknown field`);
+    // 10.17: mode og quality staar i vaerktoejets beskrivelse, ikke i skemaet (de laaste skema-proever; se klargoering/10.17/BRIEF.md).
+    const fejl = Object.keys(args).filter(k => !Object.hasOwn(felter, k) && k !== 'mode' && k !== 'quality').map(k => `"${k}" is an unknown field`);
+    if (args.mode !== undefined && args.mode !== 'video' && args.mode !== 'frames') fejl.push('"mode" must be "video" or "frames"');
+    if (args.quality !== undefined && !(Number.isInteger(args.quality) && args.quality >= 1 && args.quality <= 100)) fejl.push('"quality" must be a whole number from 1 to 100');
+    if (args.quality !== undefined && args.mode !== 'frames') fejl.push('"quality" is only for mode "frames"');
+    if (args.mode === 'frames') {
+      for (const k of ['overwrite', 'max_fps', 'max_width']) if (args[k] !== undefined && args[k] !== false) fejl.push(`"${k}" is only for mode "video"`);
+    }
     if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') fejl.push('"overwrite" must be true or false');
     if (fejl.length) return jsonFejl({ ok: false, error: 'invalid-argument', sent: false, note: `${fejl.join('; ')}. Nothing was recorded.` });
   }
   if (name === 'browser_recording' && args && args.action === 'start') {
-    try { filStiTjek(args, OPTAGELSE_STI); } catch (e) {
-      return jsonFejl({ ok: false, error: e?.kode === 'file-exists' ? 'file-exists' : 'invalid-argument', sent: false, note: String(e?.message || e) });
+    try { filStiTjek(args, args.mode === 'frames' ? BILLEDMAPPE_STI : OPTAGELSE_STI); } catch (e) {
+      return jsonFejl({ ok: false, error: e?.kode || 'invalid-argument', sent: false, note: String(e?.message || e) });
     }
   }
   // 1.37 (row 2.5c): browser_download. The arguments and the path are decided here, before the page is touched; a refusal says sent:false.
@@ -3824,16 +3849,21 @@ async function handleRecording(args, bane) {
   try { tal = optagelsesTal(args); } catch (e) { if (e.svar) return jsonFejl({ ...e.svar, sent: false }); throw e; }
   const sti = resolve(process.cwd(), String(args.path));
   let rodReel = resolve(process.cwd()); try { rodReel = realpathSync.native(rodReel); } catch {}
+  const billeder = args.mode === 'frames';
+  const kvalitet = args.quality ?? 90;
   let reg;
   try {
-    reg = optagelser.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: downloadStiInde, bane });
+    reg = billeder ? optagelser.aabnMappe({ sti, rodReel, tjekSti: (s) => downloadStiInde(join(s, 'frames.jsonl')), bane })
+      : optagelser.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: downloadStiInde, bane });
   } catch (e) {
     if (e.svar) return jsonFejl({ ...e.svar, sent: false });
     throw e;
   }
   let res;
   try {
-    res = await sendTilBane(bane, 'recording', { action: 'start', id: reg.id, max_fps: tal.max_fps, max_width: tal.max_width,
+    res = await sendTilBane(bane, 'recording', billeder
+      ? { action: 'start', id: reg.id, mode: 'frames', quality: kvalitet, max_duration_s: tal.max_duration_s }
+      : { action: 'start', id: reg.id, max_fps: tal.max_fps, max_width: tal.max_width,
       max_duration_s: tal.max_duration_s }, KALD_FRIST_MS);
   } catch (e) {
     // Intet sendt (en aeldre udvidelse, ingen forbindelse): filen fjernes. Uvist om start naaede frem: udvidelsen faar et stop.
@@ -3845,6 +3875,14 @@ async function handleRecording(args, bane) {
     optagelser.slut(reg, 'start-refused', 'start');
     await reg.afsluttet;
     return jsonFejl(optagelsesAfslag(res));
+  }
+  if (billeder) {
+    optagelser.noter(reg.id, { tab_id: res.tab_id, waiting: res.waiting });
+    return jsonSvar({ ok: true, recording: true, id: reg.id, mode: 'frames', path: sti, tab_id: Number.isFinite(res.tab_id) ? res.tab_id : null,
+      quality: kvalitet, max_duration_s: tal.max_duration_s, ...(reg.stats.waiting ? { waiting: reg.stats.waiting } : {}),
+      note: (reg.stats.waiting === 'tab-not-visible' ? 'Chrome sends no pictures now: the tab is not the active tab in its window, or the window is minimized. Call browser_switch_tab. ' : '') +
+        'Saving this session\'s tab as numbered JPEG files, with one line for each in frames.jsonl. Chrome sends a picture only when the page is drawn again: a page that stands still gives one. ' +
+        'Call browser_recording with action "stop" to end it; "status" shows how far it has come.' + (tal.kappet.length ? ` ${tal.kappet.join('; ')}.` : '') });
   }
   optagelser.noter(reg.id, { tab_id: res.tab_id, width: res.width, height: res.height });
   const ud = { ok: true, recording: true, id: reg.id, path: sti, tab_id: Number.isFinite(res.tab_id) ? res.tab_id : null,

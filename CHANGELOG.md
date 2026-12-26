@@ -17,8 +17,9 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **Downloads:** the answer says only what was measured on disk.
 - **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
 - **Keychain:** Replace answers `keychain-write-unverified`, because the new value cannot be confirmed without reading it.
+- **Recording as single pictures:** `browser_recording` with `mode: "frames"` saves numbered JPEG files and `frames.jsonl` with Chrome's own timestamps in an empty or new folder. Chrome sends the next pictures only when a file is written. A tab that is not the active tab in its window gives none, and the answer says so. It needs extension 1.38.
 - **Pairing** holds when several servers start at once.
-- **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,934 characters, and answers are 18 percent shorter on our own test pages.
+- **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,939 characters, and answers are 18 percent shorter on our own test pages.
 
 
 ## 1.37.0 (2026-12-26)

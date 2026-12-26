@@ -1808,6 +1808,7 @@ function optVenter(r, nu = Date.now()) {
   if (optAskPaaFanen(r)) return 'paused-for-user';
   if (optDialogPaaFanen(r)) return 'dialog';
   if (r.laastLogget) return 'locked-for-secret';   // 1.37 (round 4, F5): the loop skips pictures while the tab shows a locked document; `recording status` says so
+  if (r.billedfiler) return r.usynlig ? 'tab-not-visible' : null;   // 10.17: Chrome siger selv, om fanen vises (Page.screencastVisibilityChanged)
   if (r.sidsteFejl && nu - (r.sidsteBillede || r.startet) > 2000) return 'covered';
   return null;
 }
@@ -1826,6 +1827,11 @@ function optStats(r, nu = Date.now()) {
   if (!r.slutter) optPauseTjek(r, nu);
   const sek = (ms) => Math.round(ms / 100) / 10;
   const gaaet = Math.max(1, nu - r.startet);
+  if (r.billedfiler) {
+    return { tab_id: r.tabId, dropped_frames: r.tabt, paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
+      seconds_without_frames: sek(nu - (r.sidsteBillede || r.startet)),
+      ...(r.foersteBillede ? { first_frame_after_s: sek(r.foersteBillede - r.startet) } : {}), waiting: optVenter(r, nu) };
+  }
   return {
     tab_id: r.tabId, width: r.bredde, height: r.hoejde, frames: r.billeder, capture_timeouts: r.tidsgraenser, skipped_frames: r.oversprunget,
     paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
@@ -1911,6 +1917,95 @@ async function optLoekke(r) {
   }
 }
 
+// ── 10.17: mode "frames" ──
+// Chrome sender selv billederne (Page.startScreencast, JPEG i fanens egen stoerrelse), og de skrives uaendret. Maalt i Chrome 159:
+//  - uden kvittering sender Chrome hoejst tre billeder og venter saa. Kvitteringen gives foerst, naar serveren har skrevet filen.
+//  - hver start giver straks ét billede og et sessionId, der er én hoejere. Et billede fra en tidligere start kan altsaa kendes.
+//  - en fane, der ikke er den aktive, og et minimeret vindue giver intet; Chrome melder det med Page.screencastVisibilityChanged.
+// Pauserne er videoens (ask_user, dialog, laast dokument, Stop all agents), men her STANDSES Chromes strøm, mens de varer: ellers skulle
+// et billede, der ikke maa gemmes, kvitteres for at faa det naeste. Bagefter startes den igen, og det foerste billede kommer straks.
+// Et billede, der var paa vej, da pausen begyndte, kommer med det gamle sessionId og smides vaek. Det taelles (dropped_frames).
+async function optStroemStart(r) {
+  r.stroemAsk = optAskSkift.get(r.tabId) || 0;
+  r.stroemDok = await optDokument(r);
+  if (r.slutter) return;
+  r.stroem = true;
+  r.ugyldig = false;
+  r.stroemFra = Date.now();
+  try {
+    await optKald(r.tabId, 'Page.startScreencast', { format: 'jpeg', quality: r.kvalitet });
+  } catch (e) { r.stroem = false; throw e; }
+}
+async function optStroemSlut(r) {
+  if (!r.stroem) return;
+  r.stroem = false;
+  r.ugyldig = false;
+  r.sidUkendt = !(r.sidsteSid >= (r.mindsteSid || 1));   // kom intet billede fra denne stroem, kendes dens nummer ikke: saa afgoer tiden
+  r.mindsteSid = (r.sidsteSid || 0) + 1;
+  await optKald(r.tabId, 'Page.stopScreencast', {}, 5000).catch(() => {});
+}
+// Holder pausen? De samme fire grunde, i samme raekkefoelge som optLoekke.
+async function optMaaIkke(r) {
+  if (pausetNu || optPauseTjek(r) || optDialogPaaFanen(r)) return true;
+  if (await optLaast(r)) { optLaastLog(r); return true; }
+  r.laastLogget = false;
+  return false;
+}
+async function optBilledLoekke(r) {
+  while (!r.slutter) {
+    const nej = await optMaaIkke(r);
+    if (r.slutter) break;
+    try {
+      if (r.stroem && (nej || r.ugyldig)) await optStroemSlut(r);
+      if (!r.slutter && !nej && !r.stroem) { await optStroemStart(r); r.stroemFejl = 0; }
+    } catch (e) {
+      r.stroemFejl = (r.stroemFejl || 0) + 1;
+      r.sidsteFejl = String(e?.message || e).slice(0, 200);
+      if (r.stroemFejl >= OPT_SEND_FEJL) { console.warn('[MCP] recording: Chrome did not start sending pictures:', r.sidsteFejl); optagelseSlut('ended', { r }); break; }
+    }
+    if (!r.slutter && !r.ugyldig) await optSov(r, 250);
+  }
+}
+async function optBilledeModtaget(r, p) {
+  if (r.slutter) return;
+  const tid = Number(p.metadata?.timestamp);
+  const gammelt = !r.stroem || r.ugyldig || p.sessionId < (r.mindsteSid || 0) || (r.sidUkendt && Number.isFinite(tid) && tid * 1000 < r.stroemFra);
+  // Som videoen: et billede, der blev taget, mens et spoergsmaal, en dialog eller et laast dokument var fremme, gemmes ikke.
+  const nej = gammelt || await optMaaIkke(r) || (optAskSkift.get(r.tabId) || 0) !== r.stroemAsk || (await optDokument(r)) !== r.stroemDok;
+  if (r.slutter) return;
+  if (nej || typeof p.data !== 'string' || !p.data) {
+    r.tabt++;
+    if (!gammelt) optForfra(r);
+    return;   // ingen kvittering for et billede, der ikke er skrevet: stroemmen startes forfra
+  }
+  let svar = null;
+  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: p.data, timestamp: p.metadata?.timestamp ?? null }); } catch { svar = null; }
+  if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); return; }
+  if (!optOffscreenSvarede(r, svar)) { r.tabt++; optForfra(r); return; }
+  if (!svar.written) return;
+  r.billeder++;
+  r.sidsteBillede = Date.now();
+  if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
+  if (r.slutter) return;
+  chrome.debugger.sendCommand({ tabId: r.tabId }, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
+}
+// Stroemmen startes forfra af loekken, som vaekkes nu. Alt fra den gamle stroem er ugyldigt fra dette oejeblik.
+function optForfra(r) {
+  if (!r.stroem) return;
+  r.ugyldig = true;
+  for (const v of [...r.vaekkere]) v();
+}
+function optBilledHaendelse(kilde, metode, p) {
+  const r = optagelse;
+  if (!r || !r.billedfiler || r.slutter || !kilde || kilde.tabId !== r.tabId || kilde.sessionId) return;
+  if (metode === 'Page.screencastVisibilityChanged') { r.usynlig = p?.visible === false; return; }
+  // Et laast dokument kan komme og gaa mellem to blikke. Fanen har laase, og den skifter dokument: intet fra den gamle stroem gemmes.
+  if (metode === 'Page.frameNavigated' && !p?.frame?.parentId && laeseLaase.has(r.tabId)) { optForfra(r); return; }
+  if (metode !== 'Page.screencastFrame' || !p) return;
+  r.sidsteSid = Math.max(r.sidsteSid || 0, Number(p.sessionId) || 0);
+  r.billedKoe = (r.billedKoe || Promise.resolve()).then(() => optBilledeModtaget(r, p)).catch((e) => console.warn('[MCP] recording picture:', e?.message || e));
+}
+
 // 1.37 (round 3, N4-rest): browser_fill_secret refuses to start while a recording runs on the tab, and `recording start` is refused on a locked
 // document - but a recording that was started on ANOTHER document runs on when the locked one comes back from the back/forward cache, and would
 // film what the person typed. The loop looks at the lock before and after every picture: while the tab shows a locked document (or the stored lock
@@ -1927,7 +2022,7 @@ async function optDokument(r) {
 function optLaastLog(r) {
   if (r.laastLogget) return;
   r.laastLogget = true;
-  console.log(`[MCP] recording ${r.id}: pictures of tab ${r.tabId} are skipped while it shows a document locked for a secret (browser_fill_secret); the video holds its last picture`);
+  console.log(`[MCP] recording ${r.id}: pictures of tab ${r.tabId} are skipped while it shows a document locked for a secret (browser_fill_secret); ${r.billedfiler ? 'no files are written' : 'the video holds its last picture'}`);
 }
 
 // Review F5: er offscreen-dokumentet vaek (det gik ned, eller Chrome lukkede det), fejler hver besked. Tre fejl i traek (billede eller
@@ -1984,7 +2079,7 @@ function optSynligStart(r, tab) {
   malHemmeligMaerke() || malOptagelsesMaerke();
   Promise.resolve(chrome.notifications.create(`bmcp-rec-${r.id}`, {
     type: 'basic', iconUrl: 'icons/icon-128.png', title: `${r.session.label} is recording a tab`,
-    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to a video file on this computer. ` +
+    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to ${r.billedfiler ? 'picture files' : 'a video file'} on this computer. ` +
       'It ends when the agent stops it, or when you click Stop all agents in the Browser MCP popup.',
     priority: 0, silent: true,
   })).catch(() => {});
@@ -2008,6 +2103,11 @@ function optagelseSlut(grund, { fraOffscreen = false, r = optagelse } = {}) {
   clearInterval(r.tik);
   clearTimeout(r.varighedsUr);
   try { chrome.debugger.onEvent.removeListener(optSidenFaldt); } catch { /* ingen lytter */ }
+  if (r.billedfiler) {
+    try { chrome.debugger.onEvent.removeListener(optBilledHaendelse); } catch { /* ingen lytter */ }
+    // Direkte, som resten af optageren: er debuggeren vaek, fejler kaldet, og den tilsluttes ikke igen.
+    if (r.stroem) { r.stroem = false; Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId: r.tabId }, 'Page.stopScreencast', {})).catch(() => {}); }
+  }
   for (const v of r.vaekkere) { try { v(); } catch { /* sovet faerdig */ } }
   r.vaekkere.clear();
   if (r.pauseFra) { r.pauseMs += Date.now() - r.pauseFra; r.pauseFra = 0; }
@@ -2065,7 +2165,8 @@ async function optagelseStart(port, params) {
   const tal = (v, standard, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : standard);
   const session = getSession(port);
   // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
-  const r = { id, port, session, gen: session.gen ?? null, tabId: null, fps: tal(params.max_fps, 2, 0.1, 2),
+  const r = { id, port, session, gen: session.gen ?? null, tabId: null, billedfiler: params.mode === 'frames',
+    kvalitet: Math.round(tal(params.quality, 90, 1, 100)), tabt: 0, usynlig: false, fps: tal(params.max_fps, 2, 0.1, 2),
     maxBredde: Math.round(tal(params.max_width, 1280, 160, 1280)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
     bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
     sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,
@@ -2088,7 +2189,7 @@ async function optagelseStart(port, params) {
   r.tabId = tab.id;
   try {
     await debuggerAttach(tab.id);
-    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);
+    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);   // ogsaa for enkeltbilleder: svarer siden?
     const kasse = optKasse(maal, r.maxBredde);
     if (!kasse) throw new Error('the page reported no size');
     r.bredde = kasse.bredde; r.hoejde = kasse.hoejde; r.maal = maal; r.maalTid = Date.now();
@@ -2100,7 +2201,8 @@ async function optagelseStart(port, params) {
   // Offscreen-dokumentet koder og skubber paa den forbindelse, start kom fra (port + generation). Det tjekker selv, at den er bevist.
   let klar = null;
   try {
-    klar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
+    klar = await chrome.runtime.sendMessage(r.billedfiler ? { type: 'bmcp_rec_start', id, port, gen: r.gen, mode: 'frames' }
+      : { type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
   } catch (e) { klar = { ok: false, error: 'recording-failed', note: `The extension's bridge did not answer (${String(e?.message || e).slice(0, 160)}).` }; }
   if (!klar || klar.ok !== true) {
     return afvis({ ok: false, error: typeof klar?.error === 'string' ? klar.error : 'recording-failed', tab_id: tab.id,
@@ -2116,6 +2218,14 @@ async function optagelseStart(port, params) {
   r.tik = setInterval(() => { optTik(r).catch(() => {}); }, OPT_FRISTER.tik);
   r.varighedsUr = setTimeout(() => optagelseSlut('max-duration', { r }), r.varighedS * 1000);
   optSynligStart(r, tab);
+  if (r.billedfiler) {
+    chrome.debugger.onEvent.addListener(optBilledHaendelse);
+    optBilledLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
+    // Chrome melder straks, om fanen vises. Der ventes kort paa den besked, saa svaret paa start siger det.
+    for (let i = 0; i < 10 && !r.slutter && !r.usynlig && !r.billeder; i++) await optSov(r, 50);
+    const venter = optVenter(r);
+    return { ok: true, recording: true, id, tab_id: tab.id, mode: 'frames', ...(venter ? { waiting: venter } : {}) };
+  }
   optLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
   return { ok: true, recording: true, id, tab_id: tab.id, width: r.bredde, height: r.hoejde };
 }
