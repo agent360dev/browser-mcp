@@ -318,7 +318,7 @@ async function serverMedFalskChrome({ ps, env = {} }) {
 
 // macOS only: off macOS `maaskeStartChrome` never starts anything (the setting does nothing on Linux and Windows), so a start cannot be
 // expected there. The ubuntu CI job runs this file; these three would be red on it.
-describe('a real server with the setting on (fake ps, fake spawn: nothing is started)', { concurrency: 3, skip: process.platform !== 'darwin' }, () => {
+describe('a real server with the setting on (fake ps, fake spawn: nothing is started)', { concurrency: 3, skip: process.platform !== 'darwin' && 'macOS only' }, () => {
   test('the FIRST call after a new port starts Chrome once (B1), and no later call inside the minute starts it again', { timeout: 240000 }, async () => {
     const { s, startede } = await serverMedFalskChrome({ ps: ANDET });
     try {

@@ -537,7 +537,7 @@ test('#chatgpt: uden Codex-mappe oprettes hverken mappe eller fil', () => {
 });
 
 // Appens formular har to felter, «Command to launch» og «Arguments» (Codex.app, maalt 5/12); hele linjen i det foerste ville ikke starte.
-test('#chatgpt: findes appen men ikke Codex-mappen, oprettes intet, og vejen i appen skrives ud', { skip: process.platform !== 'darwin' }, () => {
+test('#chatgpt: findes appen men ikke Codex-mappen, oprettes intet, og vejen i appen skrives ud', { skip: process.platform !== 'darwin' && 'macOS only' }, () => {
   const { ud, fund } = chatgpt({ mappe: false, app: true });
   assert.equal(fund.standardMappeFindes, false, '~/.codex blev oprettet');
   assert.match(ud, /ChatGPT desktop app found, but .* does not exist, so nothing was written/);
