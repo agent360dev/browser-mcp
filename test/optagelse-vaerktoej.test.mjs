@@ -194,9 +194,9 @@ test('stiens regler og tallene afgoeres, foer noget sendes; intet oprettes', { t
     // over loftet: kappes og siges
     const r = await s.kald('browser_recording', { action: 'start', path: 'kappet.mp4', max_fps: 5, max_width: 4000, max_duration_s: 99999 });
     assert.equal(r.isError, false, r.tekst);
-    assert.deepEqual([r.json.max_fps, r.json.max_width, r.json.max_duration_s], [2, 1280, 3600]);
+    assert.deepEqual([r.json.max_fps, r.json.max_width, r.json.max_duration_s], [2, 1920, 3600]);
     assert.match(r.json.note, /max_fps is capped at 2/);
-    assert.deepEqual(u.optagelsesKald()[0].params, { action: 'start', id: r.json.id, max_fps: 2, max_width: 1280, max_duration_s: 3600 });
+    assert.deepEqual(u.optagelsesKald()[0].params, { action: 'start', id: r.json.id, max_fps: 2, max_width: 1920, max_duration_s: 3600 });
     // en optagelse ad gangen
     const anden = await s.kald('browser_recording', { action: 'start', path: 'anden.mp4' });
     assert.equal(anden.json?.error, 'recording-running', anden.tekst);
