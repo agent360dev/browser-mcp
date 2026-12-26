@@ -57,7 +57,7 @@ const fabrik = new Function(
    const npmLatestVersion = async () => null;
    const aabneForbindelser = () => [], liveConnections = () => [], distinctExtensions = () => [];
    const activeConnection = () => null, forbindelsesAdvarsel = () => null, profilDiagnose = () => null;
-   const parring = { uparredeKlare: () => [], afviste: () => [], lager: { maskinenHarParret: () => false } };
+   const parring = { uparredeKlare: () => [], udenTilbud: () => [], afviste: () => [], lager: { maskinenHarParret: () => false } };
    const skrivTilLogbog = () => ({ logged: false });
    const installationer = () => [], installationsNote = () => '', parringsOversigt = () => ({}), partitionsListe = () => [];
    ${FORMULAR_FELTER}
@@ -165,6 +165,16 @@ test('the link stays under the cap, with whole characters, however long the repo
   const lang2 = new URL(about({ intent: 'bug', title: 'x'.repeat(5000), body: 'ø'.repeat(9000) }));
   assert.ok(lang2.href.length <= 7000 + 2000, 'browser_about with a long title and body stays small enough for GitHub');
   assert.ok(lang2.searchParams.get('title').length <= 256);
+});
+
+test('browser_about cleans the title and the body as browser_provide_feedback does: no address and no key in the link', () => {
+  const noegle = 'sk_live_' + '4eC39HqLyjWDarjtT1zdp7dc';
+  for (const intent of ['bug', 'use_case']) {
+    const url = decodeURIComponent(about({ intent, title: 'Login fails for anna@example.com', body: `key ${noegle} and anna@example.com, on the checkout page` }));
+    assert.doesNotMatch(url, /anna@example\.com/, intent);
+    assert.ok(!url.includes(noegle), intent);
+    assert.match(url.replaceAll('+', ' '), /on the checkout page/, `${intent}: the rest of the text is gone`);
+  }
 });
 
 test('a lone half of an emoji in the report does not make the link throw (R47)', async () => {

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Agent360 Browser MCP",
-  "version": "1.35.0",
-  "description": "Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code or a decision. Needs a local MCP server.",
+  "version": "1.37.0",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code or a decision. Needs a local MCP server.",
   "permissions": [
     "tabs",
     "tabGroups",

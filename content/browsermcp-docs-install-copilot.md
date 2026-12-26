@@ -1,4 +1,4 @@
-// KILDE: https://code.visualstudio.com/docs/agent-customization/mcp-servers + https://code.visualstudio.com/docs/agents/reference/mcp-configuration (hentet 19/9-2026, to uafhaengige research-koersler enige om at noeglen er `servers`). 74.604.637 installationer af GitHub Copilot paa VS Code Marketplace, hentet 19/9. ⚠️ 128-vaerktoejs-graensen staar KUN i deres issue-tracker, ikke i dokumentationen - derfor er den formuleret forsigtigt her. Fjern ikke forbeholdet.
+// KILDE: https://code.visualstudio.com/docs/agent-customization/mcp-servers + https://code.visualstudio.com/docs/agents/reference/mcp-configuration (hentet 19/9-2026, to uafhaengige research-koersler enige om at noeglen er `servers`). 74.604.637 installationer af GitHub Copilot paa VS Code Marketplace, hentet 19/9. ⚠️ 128-vaerktoejs-graensen staar KUN i deres issue-tracker, ikke i dokumentationen - derfor er den formuleret forsigtigt her. Fjern ikke forbeholdet. Copilot CLI 1.0.129 maalt 22/12-2026; /mcp list og --timeout fra GitHubs reference, --timeout-vaerdien ikke koert.
 
 # Browser MCP for GitHub Copilot
 
@@ -34,7 +34,7 @@
 
 > Open example.com and take a screenshot.
 
-The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the icon shows **PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then say it again. You do this once per Chrome profile. With an older extension from the store, the calls still work and each answer carries a warning; the code comes the first time after Chrome has updated the extension to 1.35.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 You get an image back instead of *"I don't have browser access"*. **That's it - you're running.**
 
@@ -53,6 +53,8 @@ Most clients on this site use `mcpServers`. VS Code does not (Zed uses `context_
 **There may be a tool ceiling.** The VS Code issue tracker reports a limit of 128 tools per chat request in Copilot agent mode, mitigated by `github.copilot.chat.virtualTools.threshold`. It is not in the official documentation, so treat it as a thing to recognise if you see it rather than a rule.
 
 **Copilot's own file is not ours, and not Cline's.** Three MCP config files can live in one editor: `.vscode/mcp.json` (Copilot, key `servers`), Cline's own settings file (key `mcpServers`), and the user-level file behind **MCP: Open User Configuration**.
+
+> **Using Copilot CLI instead of VS Code?** The CLI does not read `.vscode/mcp.json`. Run `copilot mcp add browser-mcp -- npx -y @agent360/browser-mcp@latest`, then start `copilot` and type `/mcp list` to see whether it connected. If the first start takes more than a minute, add `--timeout 120000` before the `--`.
 
 ## What Copilot can do with your real browser
 

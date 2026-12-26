@@ -11,23 +11,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 
-test('1.36: each of the four requests has one changelog line linked to its regression tests', async () => {
+test('1.36 content, released as 1.37: each of the four requests has one changelog paragraph linked to its regression tests', async () => {
   const { readFileSync } = await import('node:fs');
   const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
-  const release = changelog.split(/^## 1\.36\.0\b/m)[1]?.split(/^## /m)[0];
-  assert.ok(release, 'The 1.36 changelog section is missing');
+  // 1.36 is never released: its changelog section is merged into 1.37.0.
+  const release = changelog.split(/^## 1\.37\.0\b/m)[1]?.split(/^## /m)[0];
+  assert.ok(release, 'The 1.37 changelog section is missing');
   for (const [request, files] of [
-    ['F17', ['gruppenavn', 'klient-gennem-broen']],
-    ['F14', ['stoetter-kort', 'popup-star-hint']],
-    ['Welcome tab', ['velkomst-aabning']],
-    ['F26', ['ikke-browsermcp-io']],
+    ['Tab groups are named after the program that drives them.', ['gruppenavn', 'klient-gennem-broen']],
+    ['A welcome page, and up to three cards in the popup.', ['velkomst-aabning', 'stoetter-kort', 'popup-star-hint']],
+    ['The server tells the agent it is not browsermcp.io.', ['ikke-browsermcp-io']],
   ]) {
-    const lines = release.split('\n').filter((line) => line.startsWith(`- **${request}:`));
-    assert.equal(lines.length, 1, `${request} needs exactly one request coverage line`);
+    const paragraphs = release.split(/\n\s*\n/).filter((p) => p.trim().startsWith(`**${request}**`));
+    assert.equal(paragraphs.length, 1, `"${request}" needs exactly one changelog paragraph`);
     for (const file of files) {
-      assert.ok(lines[0].includes(`](test/${file}.test.mjs)`), `${request} must link to ${file}.test.mjs`);
+      assert.ok(paragraphs[0].includes(`](test/${file}.test.mjs)`), `"${request}" must link to ${file}.test.mjs`);
     }
   }
+  // The changelog is public: no codes from our own plan ("F14: ...") in front of a point.
+  assert.doesNotMatch(release, /^- \*\*[A-Z]\d{1,2}: /m, 'an internal plan code stands in the public changelog');
 });
 
 function sele(groupId = 5) {

@@ -21,7 +21,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, copyFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, copyFileSync, writeFileSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,7 +37,10 @@ const MAX = 81978;
 // The three largest tools in 3ce8043d, in characters of JSON.
 const BEFORE = { browser_batch: 5558, browser_network: 4527, browser_navigate: 4403 };
 
-const total = () => JSON.stringify(TOOLS).length;
+// Without annotations.title, as scripts/tael-vaerktoejer.mjs counts: the title is shown to the user (policy 5E), not given to the model.
+const counted = (t) => { const { title, ...hints } = t.annotations; return { ...t, annotations: hints }; };
+const size = (list) => JSON.stringify(list.map(counted)).length;
+const total = () => size(TOOLS);
 const byName = (n) => TOOLS.find((t) => t.name === n);
 
 // ---------------------------------------------------------------- 1. the size
@@ -48,12 +51,26 @@ test('the definitions of all tools are under the 81,978 characters npm 1.35.0 se
 
 test('the three tools that were largest in 3ce8043d are each smaller than they were', () => {
   for (const [name, before] of Object.entries(BEFORE)) {
-    const now = JSON.stringify(byName(name)).length;
+    const now = JSON.stringify(counted(byName(name))).length;
     assert.ok(now < before, `${name}: ${now} characters, was ${before}`);
   }
 });
 
 const kor = (args, opts = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60000, ...opts });
+
+test('the counting script exits 2 on a file it cannot load, says why, and leaves no copy behind', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bmcp-tael-'));
+  try {
+    const daarlig = join(dir, 'tools.js');
+    writeFileSync(daarlig, 'export const TOOLS = [;\n');
+    const r = kor([daarlig], { env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir } });
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /could not load/);
+    assert.deepEqual(readdirSync(dir), ['tools.js'], 'the copy it loaded is still there');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('scripts/tael-vaerktoejer.mjs prints the same total as JSON.stringify of the list, and the five largest tools', () => {
   const r = kor([toolsFile]);
@@ -62,7 +79,7 @@ test('scripts/tael-vaerktoejer.mjs prints the same total as JSON.stringify of th
   const efter = r.stdout.split('largest:\n')[1] || '';
   const linjer = efter.split('\n').filter((l) => /^ {2}browser_\w+: \d+$/.test(l));
   assert.equal(linjer.length, 5, r.stdout);
-  const stoerst = TOOLS.map((t) => [t.name, JSON.stringify(t).length]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const stoerst = TOOLS.map((t) => [t.name, JSON.stringify(counted(t)).length]).sort((a, b) => b[1] - a[1]).slice(0, 5);
   assert.deepEqual(linjer.map((l) => l.trim()), stoerst.map(([n, c]) => `${n}: ${c}`));
 });
 
@@ -79,8 +96,8 @@ test('--alle-annoteret exits 1 when a tool has no annotations, and names it', ()
   const dir = mkdtempSync(join(tmpdir(), 'bmcp-tael-'));
   try {
     const kilde = readFileSync(toolsFile, 'utf8');
-    const linje = "    annotations: { readOnlyHint: true, destructiveHint: false },\n";
-    assert.ok(kilde.includes(linje), 'the fixture assumes one tool carries exactly this annotations line');
+    const linje = kilde.match(/ {4}annotations: \{ title: '[^'\n]*', readOnlyHint: true, destructiveHint: false \},\n/)?.[0];
+    assert.ok(linje, 'the fixture assumes one tool carries an annotations line with these hints');
     const uden = join(dir, 'tools.mjs');
     writeFileSync(uden, kilde.replace(linje, ''));
     const r = kor([uden, '--alle-annoteret']);
@@ -88,7 +105,9 @@ test('--alle-annoteret exits 1 when a tool has no annotations, and names it', ()
     assert.match(r.stderr, /lack annotations: browser_/);
     assert.equal(kor([toolsFile, '--alle-annoteret']).status, 0, 'the real file has them all');
     const bool = join(dir, 'bool.mjs');
-    writeFileSync(bool, kilde.replace('annotations: { readOnlyHint: false, destructiveHint: true },', 'annotations: { readOnlyHint: false },'));
+    const udenHint = kilde.replace('readOnlyHint: false, destructiveHint: true },', 'readOnlyHint: false },');
+    assert.notEqual(udenHint, kilde, 'the fixture found no destructiveHint to remove');
+    writeFileSync(bool, udenHint);
     assert.equal(kor([bool, '--alle-annoteret']).status, 1, 'a missing destructiveHint is a missing annotation');
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -162,7 +181,7 @@ test('a real server sends exactly as many characters on tools/list as the script
     assert.equal(JSON.stringify(svar.result.tools).length, JSON.stringify(egne).length,
       'the list on the wire is not the list the script counts');
     const r = kor([join(rod, 'mcp-server', 'tools.js')]);
-    assert.match(r.stdout, new RegExp(`${JSON.stringify(svar.result.tools).length} characters of definitions`));
+    assert.match(r.stdout, new RegExp(`${size(svar.result.tools)} characters of definitions`));
   } finally {
     barn.removeAllListeners('exit');
     barn.kill('SIGKILL');
@@ -195,6 +214,8 @@ const linjeFor = (t) => { const ud = []; graenseflade(t.inputSchema, '', ud); re
 const SNAPSHOT = {
   browser_navigate: "P eget_vindue:boolean | P fokuser:boolean | P leave_page:boolean | P new_tab:boolean | P partition:string | P url:string | P vindue_bredde:number | P vindue_hoejde:number | P vindue_x:number | P vindue_y:number | R .=url",
   browser_get_page_content: "E format=html,text | P format:string | P max_chars:number | P partition:string | P selector:string",
+  // 2.5a: the map of the page. Two parameters: the part of the page to map (a CSS selector) and the partition every tool has.
+  browser_snapshot: "P partition:string | P selector:string",
   browser_extract_list: "P container:string | P max_rows:number | P partition:string | P scroll_step:number | P selector:string | P stable_rounds:number | P wait_ms:number | R .=selector",
   browser_screenshot: "P bring_to_front:boolean | P overwrite:boolean | P partition:string | P path:string",
   browser_execute_script: "P code:string | P partition:string | R .=code",
@@ -204,6 +225,8 @@ const SNAPSHOT = {
   browser_reattach_debugger: "P partition:string",
   browser_click: "P partition:string | P selector:string | R .=selector",
   browser_fill: "P partition:string | P selector:string | P value:string | R .=selector,value",
+  browser_fill_secret: "P partition:string | P reason:string | P selector:string | R .=reason,selector",
+  browser_secret_to_keychain: "P account:string | P partition:string | P selector:string | P service:string | R .=account,selector,service",
   browser_press_key: "P alt:boolean | P code:string | P ctrl:boolean | P key:string | P meta:boolean | P partition:string | P shift:boolean | R .=key",
   browser_scroll: "P partition:string | P selector:string | P x:number | P y:number",
   browser_wait: "E state=attached,visible | P partition:string | P selector:string | P state:string | P timeout:number | R .=selector",
@@ -219,6 +242,8 @@ const SNAPSHOT = {
   browser_emulate: "E color_scheme=dark,light | E preset=desktop,phone,tablet | P color_scheme:string | P device_scale_factor:number | P height:number | P mobile:boolean | P partition:string | P preset:string | P reset:boolean | P touch:boolean | P user_agent:string | P width:number",
   browser_pdf: "E format=A3,A4,Legal,Letter | P format:string | P landscape:boolean | P overwrite:boolean | P page_ranges:string | P partition:string | P path:string | P prefer_css_page_size:boolean | P print_background:boolean | P scale:number | R .=path",
   browser_recording: "E action=start,status,stop | P action:string | P max_duration_s:number | P max_fps:number | P max_width:number | P overwrite:boolean | P partition:string | P path:string | R .=action",
+  // 2.5c: download a file the page offers. One of selector or url, a path, and the two switches every file writer has.
+  browser_download: "P overwrite:boolean | P partition:string | P path:string | P selector:string | P timeout_ms:number | P url:string | R .=path",
   browser_fetch: "P body:string | P headers:object | P method:string | P partition:string | P url:string | R .=url",
   browser_list_tabs: "P partition:string",
   browser_get_cookies: "P domain:string | P partition:string | R .=domain",
@@ -242,7 +267,7 @@ const SNAPSHOT = {
   browser_batch: "I steps[]:object | P budget_ms:number | P partition:string | P steps:array | P steps[].args:object | P steps[].tool:string | R .=steps | R steps[]=tool",
 };
 
-test('the same 47 tools, in the same order, as in 3ce8043d', () => {
+test('the same 47 tools plus browser_snapshot, browser_fill_secret, browser_secret_to_keychain and browser_download (1.37), in the same order, as in 3ce8043d', () => {
   assert.deepEqual(TOOLS.map((t) => t.name), Object.keys(SNAPSHOT));
 });
 
@@ -281,7 +306,7 @@ const SIKKERHED = {
     'unmeasured in desktop Chrome', 'new_tab: true'],
   browser_handle_dialog: ['ask the user first (browser_ask_user)', 'Delete this item?', 'leave_page', 'loses anything unsaved on it',
     'Ask the user first.', 'extension-too-old-for-leave-page', 'leave-page-required', 'action-required', 'dialog-being-answered', 'nothing was armed',
-    'An extension older than 1.36.0 accepts a confirm without action, so the server sends it no call without action (error action-required, sent: false).',
+    'An extension older than 1.37.0 accepts a confirm without action, so the server sends it no call without action (error action-required, sent: false).',
     'An extension older than 1.33.0 (its store update can lag a release) does not enforce leave_page when accepting dialogs, so the server does not send it an accept without leave_page: true (error extension-too-old-for-leave-page); an arming it is sent is capped at 30 s but survives a page or tab change.',
     'With extension 1.33.0 or newer, an arming is dropped when a new document loads or becomes active in the tab (a reload or a prerendered page too; not an address change within the page) or the session moves to another tab.'],
   browser_execute_script: ['MAY have run', 'it is not repeated', 'only if it is safe to run twice', 'dialog-open'],
@@ -290,7 +315,7 @@ const SIKKERHED = {
     'read a body before you paste it anywhere public', 'not a wall', 'a value given for a secret-named field', 'Authorization, Cookie, Set-Cookie',
     'be a passphrase', 'at most 2 tabs', 'Needs extension 1.35 or newer.'],
   browser_wait_for_network: ['REDACTED', 'a binary body or one over 400,000 characters is not shown'],
-  browser_batch: ['Not allowed as steps: browser_ask_user, browser_solve_captcha, browser_batch, browser_provide_feedback, browser_about, browser_partition, browser_extract_token, browser_recording, and browser_handle_dialog with wait: true',
+  browser_batch: ['Not allowed as steps: browser_ask_user, browser_solve_captcha, browser_batch, browser_provide_feedback, browser_about, browser_partition, browser_extract_token, browser_recording, browser_fill_secret, browser_secret_to_keychain, and browser_handle_dialog with wait: true',
     'checked BEFORE anything runs', 'nothing is sent to the browser (sent: false)', 'at most 25 steps and at most 2 screenshots', 'lane-busy',
     'do not resend them', 'Stop all agents', 'file path rules', 'only reading steps still run', 'partition goes at the top level of browser_batch only',
     'are replaced by a marker',
@@ -319,6 +344,14 @@ const SIKKERHED = {
   browser_right_click: ['"covered"', 'maybe_landed'],
   browser_hover: ['"covered"', 'maybe_landed'],
   browser_fill: ['"covered"'],
+  browser_fill_secret: ['never the value', 'tab-locked-for-secret', 'Needs extension 1.37 or newer.'],
+  // 2.5a: the map reads the page but never a secret: a password, code or card field gives no value, and a locked tab gives nothing.
+  browser_snapshot: ['resolves to that element (checked in the page)', 'href (no query or fragment)', 'has sensitive: true and its value is not read', 'tab-locked-for-secret', 'Needs extension 1.37 or newer.'],
+  // 9.5: the sentence the tool promises, word for word (design section 2), and the rules that keep a value from the agent and from a keychain item that is not ours.
+  browser_secret_to_keychain: ['Keeps the value out of this conversation and out of Browser MCP\'s answers and logs. It does not stop an agent that wants the value: it stays on the page until you leave it, and any program running as you, a terminal agent included, can read the keychain item.',
+    'tab-locked-for-secret', 'exists-not-ours', 'unsupported-platform', 'Browser MCP did not create is never replaced', 'Needs extension 1.37 or newer.'],
+  // 2.5c: the file is never in the answer, never half-written at path, and never replaces another file unless asked; the one case it cannot read is said.
+  browser_download: ['exactly one of selector or url', 'inside the working directory', 'only when it arrived whole', 'only with overwrite: true', 'never the file', 'like Save link as', 'whatever its type', 'a click that opens a page ends in no-download', 'download-new-tab', 'Needs extension 1.37 or newer.'],
   browser_select_option: ['"covered"', 'maybe_landed'],
   browser_press_key: ['Paste inserts the user\'s real clipboard into the page', 'copy and cut replace what is on it', 'press Enter only when that is what you want'],
   browser_set_group_label: ['reserved-label', 'Needs extension 1.35 or newer.'],
@@ -347,7 +380,8 @@ test('every safety word of 3ce8043d still stands in the same tool', () => {
 // extension-too-old-for-recording) are read by plan part 8.3 to list the tools that need a newer extension: they stay word for
 // word (the phrases above), and each tool keeps as many of them as it had in 3ce8043d.
 const VERSION_GATES = { browser_wait: 2, browser_handle_dialog: 4, browser_network: 1, browser_emulate: 1, browser_pdf: 1,
-  browser_recording: 1, browser_get_new_tab: 1, browser_set_group_label: 1, browser_batch: 1 };
+  browser_recording: 1, browser_get_new_tab: 1, browser_set_group_label: 1, browser_batch: 1, browser_fill_secret: 1, browser_secret_to_keychain: 1, browser_snapshot: 1,
+  browser_download: 1 };
 
 test('every tool keeps its version-gate sentences: no more, no fewer than in 3ce8043d', () => {
   for (const t of TOOLS) {
@@ -359,7 +393,7 @@ test('every tool keeps its version-gate sentences: no more, no fewer than in 3ce
 test('every tool that takes a partition says that an unknown or closed id is an error, never the default', () => {
   // browser_partition has a `partition` parameter of its own (the id to close), with its own text.
   const med = TOOLS.filter((t) => t.inputSchema.properties.partition && t.name !== 'browser_partition');
-  assert.equal(med.length, 44, 'every tool that reaches the browser takes partition (all but about, provide_feedback and partition itself)');
+  assert.equal(med.length, 48, 'every tool that reaches the browser takes partition (all but about, provide_feedback and partition itself)');
   for (const t of med) {
     const p = t.inputSchema.properties.partition;
     assert.match(p.description, /unknown or closed id is an error, never the default/, t.name);

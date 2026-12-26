@@ -1,7 +1,7 @@
 {
   "name": "@agent360/browser-mcp",
-  "version": "1.35.0",
-  "description": "Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code.",
+  "version": "1.37.0",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
   "mcpName": "io.github.agent360dev/browser-mcp",
   "type": "module",
   "main": "index.js",
@@ -15,7 +15,11 @@
     "vagt.js",
     "chrome-start.js",
     "parring.js",
+    "lokal-hemmelighed.js",
     "optagelse.js",
+    "download.js",
+    "noeglering.js",
+    "fane-loft.js",
     "bin/",
     "extension/",
     "README.md"
@@ -68,7 +72,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "overrides": {
     "fast-uri": "^3.1.9",

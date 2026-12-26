@@ -57,3 +57,43 @@ test('et felt der VIRKELIG afviser valget, er stadig rullet tilbage (ingen falsk
   assert.equal(svar.landed, false);
   assert.match(String(svar.error || ''), /rolled back/);
 });
+
+// F5 (gennemgang 1.37): «text=Choose» blev lagt i document.querySelector, og agenten fik kun «Error: Uncaught».
+function seleMedTekst(fundet) {
+  const udtryk = [];
+  const u = indlaesUdvidelse({ svar: {
+    'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'tabs.get': { id: 1, url: 'https://x.example', windowId: 1 },
+    'tabs.query': [{ id: 1, url: 'https://x.example', windowId: 1, active: true }],
+    'debugger.sendCommand': (_maal, metode, p) => {
+      if (metode !== 'Runtime.evaluate') return {};
+      const e = String(p?.expression || '');
+      udtryk.push(e);
+      if (e.includes('querySelector("text=')) return { exceptionDetails: { text: 'Uncaught' } };
+      if (e.includes("setAttribute('data-bmcp-fil-sel'")) return { result: { value: fundet } };
+      if (e.includes("tagName === 'SELECT'")) return { result: { value: e.includes('data-bmcp-fil-sel=') } };
+      if (e.includes("dispatchEvent(new Event('change'")) {
+        return { result: { value: JSON.stringify({ found: true, wanted: 'dk', actual: 'dk', text: 'Denmark', foer: '3|1' }) } };
+      }
+      return { result: { value: null } };
+    },
+    'scripting.executeScript': [{ result: null }],
+  } });
+  u.hent('sessions').set(9876, { label: 'Claude 1', color: 'blue', tabIds: new Set([1]), activeTabId: 1, groupId: 1, windowId: 1, pid: 'p1' });
+  return { u, udtryk };
+}
+
+test('select_option: en text=-vaelger, der peger paa en native select, vaelger i den - og fjerner sit maerke', async () => {
+  const { u, udtryk } = seleMedTekst(true);
+  const svar = await u.hent('dispatch')(9876, 'select_option', { selector: 'text=Choose', option: 'Denmark' });
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.equal(svar.type, 'native_select', JSON.stringify(svar));
+  assert.ok(udtryk.some((e) => e.includes("removeAttribute('data-bmcp-fil-sel')")), 'maerket blev staaende paa siden');
+});
+
+test('select_option: en text=-vaelger uden select gaar dropdown-vejen i stedet for at kaste', async () => {
+  const { u } = seleMedTekst(false);
+  u.ctx.resolveElement = async () => null;
+  const svar = await u.hent('dispatch')(9876, 'select_option', { selector: 'text=Country', option: 'Denmark' });
+  assert.match(String(svar.error), /^Dropdown trigger not found: text=Country/, JSON.stringify(svar));
+});

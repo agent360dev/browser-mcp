@@ -61,6 +61,8 @@ async function vaelg({ faner = {}, session = {}, aktivér = undefined, opretMed 
     'const addTabToSession = async (p, id) => { const sess = getSession(p); await tilfoej(p, id);' +
       ' if (sess.tabIds.size > MAX_TABS_PER_SESSION) await evictOldestTabs(sess, id); };',
     udklip('skiftAktiv'),
+    'const hemmeligTilstandLaest = true; const hemmeligLaast = async () => false;',
+    udklip('faneTilListe'),
     udklip('getSessionTab'),
     `return getSessionTab(9877, ${aktivér === undefined ? 'false' : aktivér}, opretMed);`,
   ].join('\n');

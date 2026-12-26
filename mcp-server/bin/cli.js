@@ -577,8 +577,8 @@ function install({ skipExtension = false } = {}) {
   1. Make sure the Agent360 Browser MCP extension is enabled at chrome://extensions
   2. Restart your AI client so it picks up the server
   3. Ask your agent to use the browser once - a green badge appears on the extension icon the first
-     time it is actually used, not on restart. Grey before that is normal. With extension 1.35 or
-     newer it shows PAIR first: paste the code your agent gives you and press Pair.`);
+     time it is actually used, not on restart. Grey before that is normal. The two pair by
+     themselves; if your agent gives you a code, paste it and press Pair.`);
   } else {
     // The store is the way: one click, and Chrome updates it by itself. The copy on disk is the second way, for when the store
     // lags behind this package. This command cannot see the store's version (a lookup would be a network call at install time),
@@ -607,8 +607,8 @@ function install({ skipExtension = false } = {}) {
   1. To keep the extension's icon in the toolbar, open Chrome's Extensions menu (the puzzle-piece
      button next to the address bar) and pin "Agent360 Browser MCP"
   2. Restart your AI client - the browser tools are now available
-  3. The first time your agent uses the browser, it gives you a one-time code: click the
-     extension's icon, paste the code within 10 minutes, press Pair, then ask again`);
+  3. The extension and the server pair by themselves. If your agent gives you a one-time code,
+     click the extension's icon, paste it within 10 minutes, press Pair, then ask again`);
   }
 
   console.log(`
@@ -646,6 +646,7 @@ function cmpSemver(a, b) {
 }
 
 function autoUpdateExtension() {
+  if (process.env.BROWSER_MCP_REMOTE_SESSION) return;   // 7.3: en Remote-session aendrer aldrig filerne paa disken
   const home = homedir();
   const extensionDir = join(home, '.browser-mcp', 'extension');
   const sourceExtension = join(pkgRoot, 'extension');

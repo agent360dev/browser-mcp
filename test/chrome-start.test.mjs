@@ -381,8 +381,8 @@ describe('the source: the wiring is where the error is built, and starts nothing
     const til = index.indexOf("'Chrome extension not connected after 5 retries.\\n'");
     assert.ok(fra > -1 && til > fra, 'the block is found');
     const blok = index.slice(fra, til);
-    assert.match(blok, /if \(forsoegChromeStart\(\)\) \{\s*return sendTilBane\(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode\);\s*\}/,
-      'the existing 5 retries are used again (the extra round), with the same call');
+    assert.match(blok, /if \(forsoegChromeStart\(\)\) \{\s*return sendTilBane\(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode, lokalVent\);\s*\}/,
+      'the existing 5 retries are used again (the extra round), with the same call and what is left of the wait for pairing without a code');
     assert.ok(index.indexOf('if (forsoegChromeStart()) {') > index.indexOf('async function sendTilBane('));
   });
 

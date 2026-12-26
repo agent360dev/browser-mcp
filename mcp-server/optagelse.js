@@ -33,7 +33,7 @@ export const UDVIDELSENS_GRUNDE = new Set(['stop', 'max-duration', 'size-cap', '
 // skipped_frames: de billeder, max_fps ville have givet, men som tempo-reglen sprang over (en tung side, maalt 2/12: ned til ca. ét hvert 4-5 s).
 const STATS_TAL = ['frames', 'keyframes', 'heartbeats', 'dropped_frames', 'skipped_frames', 'capture_timeouts', 'paused_for_user_s',
   'seconds_without_frames', 'fps_reached', 'tab_id', 'width', 'height', 'first_frame_after_s'];
-const STATS_VENTER = new Set(['covered', 'dialog', 'paused-for-user']);
+const STATS_VENTER = new Set(['covered', 'dialog', 'paused-for-user', 'locked-for-secret']);
 
 export class OptagelsesFejl extends Error {
   constructor(error, note) { super(note); this.svar = { ok: false, error, note }; }
@@ -190,6 +190,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     if (ledig !== null && ledig < diskGulv) {
       throw new OptagelsesFejl('disk-full', `Only ${gb(ledig)} GB is free where the file would go, and a recording needs at least ${gb(diskGulv)} GB. Nothing was recorded.`);
     }
+    tjekSti(sti);   // before any folder is made: a refused path leaves nothing behind
     lavMapper(dirname(sti), rodReel);
     tjekSti(sti);   // igen efter mapperne: en mappe kan vaere byttet ud med et link imens
     const skrivSti = overwrite ? join(dirname(sti), `.bmcp-recording-${randomBytes(6).toString('hex')}.part`) : sti;

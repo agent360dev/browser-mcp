@@ -125,6 +125,21 @@ test('etiket: et felt faar sit label eller sin pladsholder - aldrig det, der sta
   }
 });
 
+test('etiket: a list built of other elements never gives what is chosen in it, and a piece of body text gives nothing', () => {
+  const s = side(
+    h('div', { id: 'cb', role: 'combobox' }, 'hemmelig-6'),
+    h('div', { id: 'cbnavn', role: 'combobox', 'aria-label': 'Country' }, 'hemmelig-7'),
+    h('div', { id: 'cbbillede', role: 'combobox' }, h('img', { alt: 'hemmelig-8' })),
+    h('p', { id: 'afsnit' }, 'one two three four five six seven'),
+    h('div', { id: 'kort' }, 'Price list'),
+  );
+  assert.equal(etiketFor(s, '#cb'), null, 'the chosen point became the name');
+  assert.equal(etiketFor(s, '#cbnavn'), 'Country');
+  assert.equal(etiketFor(s, '#cbbillede'), null, 'a picture of the chosen point became the name');
+  assert.equal(etiketFor(s, '#afsnit'), null, 'a cut-off piece of body text became the name');
+  assert.equal(etiketFor(s, '#kort'), 'Price list');
+});
+
 test('etiket: intet for et kodeordsfelt - heller ikke dets label eller aria-label', () => {
   const kode = h('input', { id: 'kode', type: 'password', 'aria-label': 'Password', placeholder: 'Your password', value: 'hemmelig-5' });
   const kodeLabel = bind(h('label', { id: 'kodeLabel' }, 'Password'), kode);

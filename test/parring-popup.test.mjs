@@ -177,7 +177,7 @@ test('de parrede servere staar i en liste med «Remove», og et tryk sender kun 
   const knap = { dataset: { fjern: '4f2a91c0' } };
   await p.node('pairedList').lyt.click({ target: { closest: (sel) => (sel === 'button[data-fjern]' ? knap : null) } });
   assert.deepEqual(p.parring().filter((m) => m.op === 'fjern'), [{ type: 'bmcp_parring', op: 'fjern', server: '4f2a91c0' }]);
-  assert.match(p.node('pairNote').textContent, /Removed\. The next time a program asks to pair, you will get a new code from your agent\./);
+  assert.match(p.node('pairNote').textContent, /Removed\. This program will not pair by itself again; to pair it, paste a new code from your agent\./);
   // Et tryk et andet sted i listen sender intet.
   await p.node('pairedList').lyt.click({ target: { closest: () => null } });
   await p.node('pairedList').lyt.click({ target: {} });
@@ -284,7 +284,8 @@ test('popuppen taler kun med baggrunden: ingen WebSocket, intet fetch, og kun de
   p.node('pairCode').value = 'K7QX-3MWA-PZ9R';
   await p.node('pairGo').lyt.click();
   const typer = new Set(p.sendt.map((m) => m.type));
-  assert.deepEqual([...typer].sort(), ['bmcp_identitet', 'bmcp_parring']);
+  // 1.37 (row 2.5b): the popup also asks once on opening whether a card for a secret waits (bmcp_hemmelighed), and only the background answers.
+  assert.deepEqual([...typer].sort(), ['bmcp_hemmelighed', 'bmcp_identitet', 'bmcp_parring']);
 });
 
 test('popup.html har kortet, feltet og listen, og kortet er skjult fra start', () => {

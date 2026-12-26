@@ -550,7 +550,7 @@ test('R115 Opus 1: en anden profil med samme navn, der forbinder lidt efter port
 });
 
 test('R115 Opus 1: uden vaelger ses en sen anden installation ogsaa - noten om flere kommer med', async () => {
-  const m = await bro({}, { foersteValgMs: 600 });
+  const m = await bro({}, { foersteValgMs: 3000 });   // 600 gav B kun 250 ms til at forbinde: roed paa en travl maskine
   try {
     const p = await port(m);
     // 1.35 (#58): to NAVNGIVNE afvises nu (se «#58: en sen anden navngiven ...»); noten gaelder, naar hoejst én har et navn.

@@ -15,6 +15,7 @@ import { test as nodeTest } from 'node:test';
 const test = (navn, fn) => nodeTest(navn, { timeout: 60000 }, fn);
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -574,6 +575,7 @@ test('en partition, der er brugt, men hvis forbindelse er vaek, kan ikke melde t
 // installationer uden navn, så denne prøve bruger dem.
 test('new uden profil med to installationer: svaret siger hvilken partitionen nu styrer (ikke foerst ved naeste kald)', async () => {
   const m = await bro();
+  m.k('FOERSTE_VALG_MS = 3000');                    // begge naar at forbinde, foer valget (0 var et kaploeb paa en travl maskine)
   const a = installation(m, 'A', { instance: I1, profile: null });
   const b = installation(m, 'B', { instance: I2, profile: null });
   try {
@@ -931,13 +933,17 @@ test('browser_about-listen: aabne og lukkede partitioner med id, label, tilstand
 
 // ── vaerktoejslaget mod den aegte server ───────────────────────────────────────
 
+// Proevens eget udvidelses-id, og serveren bundet til det (BROWSER_MCP_EXTENSION_ID). 22/12: fremmede forbindelser med det faelles id
+// 'aaaa...' naaede partitionens port, saa serveren talte 9 forbindelser i stedet for 2.
+const EGET_ID = Array.from(randomBytes(32), (b) => 'abcdefghijklmnop'[b % 16]).join('');
+
 async function aegteServer(env = {}) {
   const base = await ledigtSpaend(6);
   const hjem = mkdtempSync(join(tmpdir(), 'bmcp-s5-'));
   // R121 (Astra): registreret straks ved oprettelsen (1.31's sporProces), saa filens after() draeber serveren, ogsaa naar en
   // proeve afbrydes af sin frist, foer dens egen finally naar at koere.
   const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
+    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: EGET_ID, BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
       ...env, BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 5) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));
@@ -968,7 +974,7 @@ async function aegteServer(env = {}) {
       const p = Number(mm[1]);
       if (forbundet.has(p)) continue;
       forbundet.add(p);
-      falskUdvidelse(p, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
+      falskUdvidelse(p, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
         e.ws.on('close', () => forbundet.delete(p));
         e.ws.on('message', (d) => {
           const msg = JSON.parse(String(d));
@@ -1044,7 +1050,7 @@ test('aegte server: et kald paa en partition faar partitionens egen forbindelses
     const ny1 = json(await s.tekst(s.send('browser_partition', { action: 'new' })));
     assert.equal(ny1.partition, 'p1', JSON.stringify(ny1));
     // En gammel kopi af udvidelsen (uden installation) forbinder ogsaa til partitionens port.
-    const gammel = await falskUdvidelse(ny1.port, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.30.2', name: null } });
+    const gammel = await falskUdvidelse(ny1.port, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.30.2', name: null } });
     try {
       await vent(300);
       const r = await s.tekst(s.send('browser_list_tabs', { partition: 'p1' }));

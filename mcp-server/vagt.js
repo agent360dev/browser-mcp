@@ -18,6 +18,19 @@
  * frigive tomme porte draebte i stedet levende chats fem sekunder efter opstart.
  */
 
+import { createHash } from 'node:crypto';
+
+// 7.3 (BMCP-R2 del 2, kontrakt CMCP-7.BMCP73 L22): Remote-sessionens egen identitet. CMCP's adapter giver hver initialize en ny,
+// serverstyret noegle. Identiteten er et fast tal under -2147483647: en rigtig pid er > 0, og et KEEP_TABS-navn (navnTilNoegle)
+// ligger i [-2147483647, -1], saa en Remote-session kan aldrig adoptere en lokal sessions faner eller omvendt.
+// Funktionen logger intet og skriver aldrig noeglen nogen steder.
+export function remoteTilstand(raa) {
+  if (raa === undefined || raa === '') return { aktiv: false, noegle: null, fejl: null };
+  if (typeof raa !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(raa)) return { aktiv: true, noegle: null, fejl: 'remote-session-invalid' };
+  const n = createHash('sha256').update('browser-mcp-remote:' + raa).digest().readUIntBE(0, 6);   // 48 bit
+  return { aktiv: true, noegle: -(2147483648 + n), fejl: null };
+}
+
 /**
  * @param pid   processen der skal tjekkes
  * @param kill  injicerbar for test; default er den aegte process.kill
@@ -122,20 +135,21 @@ export function tomgangMs(raa, advar = () => {}) {
  *
  *   (ingen/tom)      slukket - en chat der er forbi, skal ikke efterlade faner
  *   1 / true / yes / on   taendt (ogsaa med store bogstaver og mellemrum omkring); fanerne bindes til klientens proces-id
- *   0 / false / no / off  slukket, udtrykkeligt
+ *   0 / false / no / off / none / disabled  slukket, udtrykkeligt
  *   et navn          taendt, og fanerne bindes til NAVNET (1.36.1, #95): bogstaver, tal, punktum, bindestreg og understreg, starter med
  *                    et bogstav, hoejst 64 tegn. Navnet virker ens paa alle styresystemer, ogsaa naar klienten ikke kan findes.
  *                    KLIENTER MED SAMME NAVN DELER FANER, MED VILJE: navnet er det, der binder dem sammen (to klienter, der skal se
  *                    de samme faner, faar samme navn; to, der ikke skal, faar hver sit). Navnet bliver et tal (navnTilNoegle), og
  *                    tallet er ikke en garanti for, at to forskellige navne faar forskellige noegler (se der)
- *   alt andet        slukket, med en linje paa stderr - en stavefejl maa ikke se ud som taendt
+ *   alt andet        slukket, med en linje paa stderr. Et ord, der starter med et bogstav, er et navn, ogsaa «flase»: derfor staar de
+ *                    almindelige ord for «fra» i listen over nej (1.35 slukkede ved «none» og «disabled», og det skal blive ved)
  *
  * @param raa    vaerdien af BROWSER_MCP_KEEP_TABS (eller undefined)
  * @param advar  injicerbar; kaldes med en engelsk linje til brugeren
  * @returns true naar fanerne skal blive staaende
  */
 const BEHOLD_JA = new Set(['1', 'true', 'yes', 'on']);
-const BEHOLD_NEJ = new Set(['0', 'false', 'no', 'off']);
+const BEHOLD_NEJ = new Set(['0', 'false', 'no', 'off', 'none', 'disabled']);
 const BEHOLD_NAVN = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 export function beholdFaner(raa, advar = () => {}) {
   if (raa === undefined || raa === null || String(raa).trim() === '') return false;

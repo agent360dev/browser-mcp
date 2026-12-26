@@ -48,8 +48,8 @@ third one is the agent saying what it cannot do instead of failing quietly.
 | Site requires a login | **Measured** | It is the Chrome you are already signed into. There is no login step to fail. |
 | Session expires mid-task | **By design** | Same session as your own tab; it expires when yours does, not sooner. |
 | One-time code sent to your email | **Measured** | `browser_navigate` with `new_tab: true` to your webmail (already signed in), `browser_get_page_content`, read it, switch back, type it in. |
-| One-time code from an authenticator app | **By design** | `browser_ask_user` puts the question on the page in front of you. The agent never guesses it. |
-| Password or payment step | **By design** | Same dialog. This is a checkpoint, not a limitation. |
+| One-time code from an authenticator app | **By design** | `browser_fill_secret` (from 1.37) puts a card in the extension's popup: you type the code, the extension fills it into the field, and the agent never sees it. The agent never guesses it. |
+| Password or payment step | **By design** | The same card for a password in the page itself (not in a frame). For a payment the agent can stop and ask you with `browser_ask_user`. This is a checkpoint, not a limitation. |
 | SSO / corporate identity provider | **By design** | Already signed in, same as any other session. |
 | Content behind a subscription you pay for | **By design** | Your account, your session. |
 

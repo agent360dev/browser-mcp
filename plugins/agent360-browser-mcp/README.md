@@ -18,9 +18,18 @@ The plugin does not install the Chrome extension. You add it once, and the serve
   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
 - Node.js 20 or newer
 
+## Examples
+
+Three things to ask your agent once the extension is added and paired:
+
+- "Open example.com and take a screenshot."
+- "Open Gmail and tell me who sent my last 3 emails."
+- "Go to my analytics dashboard, pull this month's numbers, and put them in a table."
+
 ## Install in Claude Code
 
-Claude Code installs the plugin in `plugin/` of this repository, which starts `@latest`. Inside Claude Code:
+Installed from a directory or marketplace listing, this folder starts the pinned release described above. The Claude Code
+marketplace in this repository is a different plugin, in `plugin/`, which starts `@latest`. Inside Claude Code:
 
 ```text
 /plugin marketplace add agent360dev/browser-mcp
@@ -29,9 +38,9 @@ Claude Code installs the plugin in `plugin/` of this repository, which starts `@
 
 Restart Claude Code, then ask it to open example.com and take a screenshot.
 
-The first time with extension 1.35 or newer, your agent gives you a one-time code instead and the extension icon shows
-**PAIR**: click the icon, paste the code within 10 minutes, press **Pair**, then ask again. You do this once per Chrome
-profile.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type.
+A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the extension icon shows
+**PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then ask again.
 
 ## Add the server by hand
 
@@ -41,6 +50,7 @@ In the ChatGPT desktop app: **Settings → MCP servers → Add server**, choose 
 ## Links
 
 - Website and docs: https://browsermcp.dev
+- Privacy policy: https://browsermcp.dev/privacy
 - What it can and cannot get past: https://browsermcp.dev/docs/capability-matrix/
 - Troubleshooting: https://browsermcp.dev/docs/troubleshooting/
 - Source and issues: https://github.com/agent360dev/browser-mcp

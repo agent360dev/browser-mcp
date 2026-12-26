@@ -11,9 +11,11 @@
 ## Uninstall in two steps
 
 1. **Remove the Chrome extension.** Open `chrome://extensions`, find Browser MCP, and click **Remove**. If you loaded it unpacked, delete the extension folder too.
-2. **Remove the MCP server from your client.** Delete the `browser-mcp` entry from your MCP config (e.g. `claude mcp remove browser-mcp`, or delete the block from your Cursor/VS Code/Codex config). If you installed globally, `npm uninstall -g @agent360/browser-mcp`.
+2. **Remove the MCP server from your client.** Delete the `browser-mcp` entry from your MCP config (e.g. `claude mcp remove browser-mcp`, or delete the block from your Cursor/VS Code/Codex config). From 1.37, `npx @agent360/browser-mcp install` also registers the server with Claude Desktop and the ChatGPT desktop app: delete the block from Claude Desktop's `claude_desktop_config.json` too. The ChatGPT desktop app reads the same Codex `config.toml`, so removing the entry there removes it for the app as well. If you installed globally, `npm uninstall -g @agent360/browser-mcp`.
 
 Then delete `~/.browser-mcp/` too: it holds a local log of problems your agent reported, the pairing keys (from 1.35) and, for an unpacked install, the extension files. There is no uninstaller to run, no account to close, and no data of yours on any server to delete.
+
+If you saved keys with `browser_secret_to_keychain` (macOS), they stay in your keychain under service names that start with `browser-mcp.`. Delete them in Keychain Access if you do not want them.
 
 ## Checking it is really gone
 
@@ -50,7 +52,7 @@ What does leave your machine is what you would expect from any AI agent: the pag
 ## FAQ
 
 **Does uninstalling delete my data from your servers?**
-There's nothing to delete - Browser MCP has no account and no server that stores your data. Removing the extension, the config entry and the `~/.browser-mcp/` folder removes Browser MCP; `npx` also keeps a cached copy of the package under `~/.npm/_npx/`, which you can delete too. If you ran `npx @agent360/browser-mcp install`, remove `browser-mcp` from every client it registered with (Claude Code, Codex, VS Code, Cursor).
+There's nothing to delete - Browser MCP has no account and no server that stores your data. Removing the extension, the config entry and the `~/.browser-mcp/` folder removes Browser MCP; `npx` also keeps a cached copy of the package under `~/.npm/_npx/`, which you can delete too. If you ran `npx @agent360/browser-mcp install`, remove `browser-mcp` from every client it registered with (Claude Code, Codex, VS Code, Cursor and, from 1.37, Claude Desktop and the ChatGPT desktop app, which reads Codex's `config.toml`). If you saved keys with `browser_secret_to_keychain` (macOS), they stay in your keychain under service names that start with `browser-mcp.`. Delete them in Keychain Access if you do not want them.
 
 **Why does it need access to all sites and my cookies?**
 Because it drives *your* logged-in browser on whatever site you choose; `<all_urls>` is so you're not limited to a pre-approved list. The `cookies` permission is for the two cookie tools - staying logged in works without it, because Chrome sends your cookies itself. Nothing is sent to us.

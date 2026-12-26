@@ -145,3 +145,27 @@ export function standardOrd({ udgivetUdvidelse, udgivetServer }) {
   const kenderOrdet = (v) => v === null || sammenlign(v, ORDET_KOM_I) >= 0;
   return kenderOrdet(udgivetUdvidelse) && kenderOrdet(udgivetServer) ? 'Agent' : 'Claude';
 }
+
+// ── The two tools that need a person (1.37): the extension's own refusal, before any card ───────────────────────────────────────
+//
+// browser_fill_secret and browser_secret_to_keychain show a card in the extension's popup and wait for a tap, so no row can run them through. What a row
+// can do without a person is ask for something the EXTENSION refuses itself before it shows a card, and read the refusal's own code. That answer holds only
+// if the call went through the server and the pairing to an extension of 1.37 or newer that looked at the element, and it leaves nothing locked, filled or
+// saved. Everything else is something other than that refusal and does not pass: «Unknown tool», an extension older than 1.37
+// (extension-too-old-for-fill-secret / extension-too-old-for-keychain), the server's own refusals (invalid-keychain-name, unsupported-platform,
+// keychain-unreadable, exists-not-ours ...), a card that was shown (secret-expired), and a success. The reading is kept here, in one place, so a row cannot
+// be made green by a looser one.
+
+/**
+ * Is `r` (a tool's answer as the flow reads it: { tekst, data, isError }) the refusal `kode`, with nothing sent, filled or saved?
+ * `udfald` names the field that says whether the tool did its work: `filled` (browser_fill_secret) or `saved` (browser_secret_to_keychain).
+ * Gives null when it is; otherwise a sentence that says what was there instead, for the row to throw.
+ */
+export function afslag(r, kode, udfald) {
+  const d = r?.data;
+  const set = () => `got: ${String(r?.tekst ?? '').replace(/\s+/g, ' ').slice(0, 300) || '(no text)'}`;
+  const vil = `expected the extension's refusal ${kode} (isError, ok: false, sent: false, ${udfald}: false)`;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return `${vil}, ${set()}`;
+  if (r.isError !== true || d.ok !== false || d.error !== kode || d.sent !== false || d[udfald] !== false) return `${vil}, ${set()}`;
+  return null;
+}

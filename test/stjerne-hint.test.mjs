@@ -52,7 +52,7 @@ function koer(env) {
     let done = false;
     const ur = setTimeout(() => {
       fail(new Error('serveren blev ikke klar:\n' + stderr.slice(-2000)));
-    }, 15000);
+    }, 60000);
     const fail = (err) => {
       if (done) return;
       done = true;

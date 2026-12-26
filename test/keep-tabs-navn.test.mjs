@@ -94,7 +94,7 @@ test('vagt.js: navn, ja/nej og noegle', async () => {
     assert.equal(v.beholdNavn(n), n.toLowerCase(), n);
   }
   for (const ja of ['1', 'true', 'YES', ' on ']) { assert.equal(v.beholdFaner(ja), true, ja); assert.equal(v.beholdNavn(ja), null, `${ja} er et ja, ikke et navn`); }
-  for (const nej of ['0', 'false', 'No', 'off', '', '  ', undefined, null]) { assert.equal(v.beholdFaner(nej), false, String(nej)); assert.equal(v.beholdNavn(nej), null, String(nej)); }
+  for (const nej of ['0', 'false', 'No', 'off', 'none', 'Disabled', '', '  ', undefined, null]) { assert.equal(v.beholdFaner(nej), false, String(nej)); assert.equal(v.beholdNavn(nej), null, String(nej)); }
   // en vaerdi, der hverken er ja, nej eller et navn, er slukket - med en linje, og den kaldes ikke et navn
   for (const daarlig of ['2', 'to ord', 'a/b', '-x', 'x'.repeat(65), 'æøå']) {
     const sagt = [];

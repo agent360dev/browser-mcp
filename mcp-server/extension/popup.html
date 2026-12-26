@@ -77,6 +77,18 @@
     .pairbox .pin { margin: 8px 0 0; }
     .pairbox input { flex: 1; min-width: 0; padding: 6px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 1px; }
     .pairbox button { width: auto; margin: 0; padding: 6px 12px; background: #334155; color: #e2e8f0; }
+    /* 1.37 (row 2.5b): the card for «Godkend login». Origin and field name come from Chrome and the page; the reason is the agent's own text and says so. */
+    .secretbox { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #7c3aed; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .secretbox p { font-size: 11px; line-height: 1.5; color: #94a3b8; margin-bottom: 6px; }
+    .secretbox b { color: #e2e8f0; }
+    .secretbox .origin { font-size: 14px; font-weight: 600; color: #e2e8f0; word-break: break-all; margin-bottom: 8px; }
+    .secretbox .reason { background: #0f172a; border-radius: 6px; padding: 6px 8px; color: #e2e8f0; font-style: italic; word-break: break-word; }
+    .secretbox .warn { color: #fbbf24; }
+    .secretbox input { width: 100%; padding: 6px; margin: 4px 0 8px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .secretbox .row { display: flex; gap: 6px; }
+    .secretbox button { margin: 0; padding: 6px 12px; background: #334155; color: #e2e8f0; }
+    .secretbox button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #secretFill { background: #6d28d9; color: #fff; }
     .paired-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: #1e293b; border-radius: 8px; border-left: 3px solid #22c55e; font-size: 11px; color: #94a3b8; }
     .paired-card b { color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .paired-card button { width: auto; margin: 0; padding: 4px 10px; flex-shrink: 0; }
@@ -139,6 +151,44 @@
     </div>
   </div>
 
+  <!-- 1.37 (row 2.5b): «Godkend login». An agent asked for a password or a code; the person types it HERE, and the extension writes it into the page's field. The agent never gets it. -->
+  <div id="secret" hidden>
+    <div class="section-title" id="secretTitle">An agent asks you to type a secret</div>
+    <div class="secretbox">
+      <div id="secretCard" hidden>
+        <p>Page:</p>
+        <p class="origin" id="secretOrigin"></p>
+        <p id="secretFieldLine">Field (the page's own name for it): <b id="secretField"></b></p>
+        <!-- 1.37 (row 2.4, T8): HTTP Basic auth. The site asks for a login; the person types the user name and the password HERE, and the extension answers Chrome directly. The agent never gets either. -->
+        <div id="secretAuthPart" hidden>
+          <p>The site asks you to log in. Its name for this area: <b id="secretAuthRealm"></b></p>
+          <input id="secretAuthUser" type="text" maxlength="2048" autocomplete="off" spellcheck="false" aria-label="User name" placeholder="User name">
+        </div>
+        <div id="secretFillPart">
+          <p id="secretReasonLabel">The agent says (its own words, not Chrome's):</p>
+          <p class="reason" id="secretReason"></p>
+          <input id="secretValue" type="password" maxlength="2048" autocomplete="off" spellcheck="false" aria-label="Value to fill in">
+        </div>
+        <!-- 1.37 (row 9.5): «Gem i nøglering». The agent asked to keep a value the page shows in the macOS keychain; the person sees where it goes and what it starts and ends with. -->
+        <div id="secretKeyPart" hidden>
+          <p>The agent asks to save a value from this page in your keychain.</p>
+          <p>Starts and ends with (the whole value is stored): <b id="secretKeyView"></b></p>
+          <p>Keychain item (service, account):</p>
+          <p class="reason" id="secretKeyName"></p>
+          <p id="secretKeyExists"></p>
+        </div>
+        <div class="row">
+          <button id="secretFill" disabled>Fill</button>
+          <button id="secretSave" hidden disabled>Save</button>
+          <button id="secretRefuse">Refuse</button>
+        </div>
+        <p class="pin" id="secretTimer"></p>
+        <p id="secretNever">The agent never sees what you type.</p>
+      </div>
+      <p id="secretNote" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <div class="stopbar" id="stopbar">
     <button id="stopAll">Stop all agents</button>
     <p id="stopNote" role="status" aria-live="polite" hidden>Stopped by you. Agents can do nothing in this Chrome profile until you resume. A step that was already running may still finish.</p>
@@ -148,7 +198,7 @@
   <div class="recording" id="recording" role="status" aria-live="polite" hidden></div>
 
   <div class="star" id="starHint">
-    <p>Browser MCP is free and open source. <a id="starLink" href="https://github.com/agent360dev/browser-mcp?ref=popup" target="_blank" rel="noopener">A GitHub star helps others find it.</a></p>
+    <p>Browser MCP is free and open source. <a id="starLink" href="https://github.com/agent360dev/browser-mcp?ref=popup" target="_blank" rel="noopener">A GitHub star helps others find it.</a> <a id="rateLink" href="https://chromewebstore.google.com/detail/jdehgalffmffhfhmmhaokfbfnafnmgcl/reviews" target="_blank" rel="noopener">Rate it</a></p>
     <button id="dismissStar" type="button" aria-label="Dismiss">×</button>
   </div>
 
@@ -173,7 +223,7 @@
       <button class="aldrig" id="stjerneAldrig">Don't ask again</button>
     </div>
     <div class="stoetter-card folg" id="kortFolg" hidden>
-      <p><b>Want to hear what we build next?</b></p>
+      <p><b>Want to see what we build next?</b></p>
       <div class="row">
         <a class="go" id="folgGo" href="https://browsermcp.dev/follow/#from-popup" target="_blank" rel="noopener">Follow along</a>
         <button id="folgNej">No thanks</button>
@@ -194,7 +244,7 @@
     <p><b>Otherwise: this extension is only half of Browser MCP.</b> It needs a local MCP server to talk to - the Chrome Web Store cannot install that part. Register it once, then restart your agent. Claude Code:</p>
     <code id="setupCmd">claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest</code>
     <p class="clients">Codex: <code>codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest</code><br>
-      VS Code, Cursor and Claude Desktop: run <code>npx @agent360/browser-mcp install --skip-extension</code> - it registers with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.36 also with the ChatGPT desktop app (when <code>~/.codex</code> exists) and Claude Desktop. Other clients: see the setup guide.</p>
+      VS Code, Cursor and Claude Desktop: run <code>npx @agent360/browser-mcp install --skip-extension</code> - it registers with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with the ChatGPT desktop app (when <code>~/.codex</code> exists) and Claude Desktop. Other clients: see the setup guide.</p>
     <div class="row">
       <button id="copyCmd">Copy command</button>
       <a href="https://browsermcp.dev/docs/install-claude-code/" target="_blank" rel="noopener">Setup guide</a>

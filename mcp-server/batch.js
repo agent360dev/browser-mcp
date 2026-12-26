@@ -28,13 +28,15 @@ export const UDELUKKEDE = {
   browser_partition: 'a new lane in the middle of a batch would make "all steps on the same lane" untrue (pass partition at the top level of browser_batch)',
   browser_extract_token: 'it hands the work back to you with instructions instead of a result a later step can build on',
   browser_recording: 'it starts something that outlives the batch: start it before browser_batch and stop it after',
+  browser_fill_secret: 'a person has to type the value, and the answer must reach you before you choose the next step',
+  browser_secret_to_keychain: 'a person has to approve the card, and the answer must reach you before you choose the next step',
 };
 
 // Trin, der kun LAESER: efter et usikkert svar (maybe_landed) maa kun de koere (§6.5). Ligger her som en eksplicit liste, ikke som
 // en regel om «ser harmloes ud»: execute_script, fetch, extract_list (hjul-scroll) og alle handlinger er med vilje IKKE med.
 const LAESENDE = new Set([
   'browser_wait', 'browser_get_page_content', 'browser_screenshot', 'browser_list_tabs', 'browser_console_logs',
-  'browser_list_frames', 'browser_get_cookies', 'browser_get_local_storage', 'browser_wait_for_network',
+  'browser_list_frames', 'browser_get_cookies', 'browser_get_local_storage', 'browser_wait_for_network', 'browser_snapshot',
 ]);
 export function erLaesende(tool, args) {
   return LAESENDE.has(tool) || (tool === 'browser_network' && args?.action === 'read');
@@ -44,7 +46,7 @@ export function erLaesende(tool, args) {
 const VISES = new Set([
   'browser_get_page_content', 'browser_extract_list', 'browser_execute_script', 'browser_select_frame', 'browser_list_tabs',
   'browser_list_frames', 'browser_get_cookies', 'browser_get_local_storage', 'browser_console_logs', 'browser_fetch',
-  'browser_wait_for_network', 'browser_get_new_tab',
+  'browser_wait_for_network', 'browser_get_new_tab', 'browser_snapshot', 'browser_download',
 ]);
 const viser = (tool, args) => VISES.has(tool) || (tool === 'browser_network' && args?.action === 'read');
 
@@ -482,7 +484,8 @@ const kort = (t, maks) => { const r = rens(t); return r.length > maks ? r.slice(
 // siden. Det staar i `koert` (dets linje og HELE svar skal med), men det KOERTE ikke: «Steps 1-k ran - do not resend them» maa ikke
 // taelle det, ellers tror agenten, at trinnet er gjort, og sender ikke det trin, der ikke skete. Alt andet end sent:false (true,
 // 'unknown', mangler) taeller som koert: der er ikke bevis for, at det ikke naaede siden.
-const naaedeIkke = (k) => Boolean(k?.v?.haard) && k.laest?.json?.sent === false;
+// A refused tab id is a thrown error without JSON: it did nothing either.
+const naaedeIkke = (k) => Boolean(k?.v?.haard) && (k.laest?.json?.sent === false || /^Error: Tab \S+ does not belong to this session/.test(k.laest?.tekst || ''));
 const antalKoert = (r) => (r.koert.length > 0 && naaedeIkke(r.koert[r.koert.length - 1]) ? r.koert.length - 1 : r.koert.length);
 
 /**

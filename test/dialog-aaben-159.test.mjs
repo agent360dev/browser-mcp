@@ -122,3 +122,94 @@ test('#159: switch_tab on a normal tab still reports the visibility', async () =
   assert.equal(svar.dialog_open, undefined);
   assert.equal(s.scripting(), 1);
 });
+
+// The rest of finding 2: every tool that talks to the page answers from the same knowledge, at one place (dispatch), not only the two
+// tools the tester happened to call.
+const SIDE_KALD = {
+  get_page_content: {}, snapshot: {}, extract_list: { container_selector: 'ul', item_selector: 'li' }, screenshot: {},
+  click: { selector: '#a' }, fill: { selector: '#a', value: 'x' }, set_date: { selector: '#a', date: '2026-01-02' },
+  dismiss_overlays: {}, set_combobox: { selector: '#a', value: 'x' }, drop_file: { selector: '#a', name: 'a.txt', data: 'eA==' },
+  wait: { selector: '#a', timeout: 3000 }, press_key: { key: 'Enter' }, scroll: {}, double_click: { selector: '#a' },
+  right_click: { selector: '#a' }, click_xy: { x: 1, y: 1 }, hover: { selector: '#a' }, select_option: { selector: '#a', option: 'x' },
+  get_local_storage: {}, set_local_storage: { items: { a: 'b' } }, console_logs: {}, ask_user: { question: 'Leave?' },
+  select_frame: { selector: 'iframe' }, solve_captcha: {}, upload_file: { selector: '#a', files: [] },
+  fill_secret: { selector: '#a' }, secret_to_keychain: { selector: '#a' },
+};
+
+for (const [metode, params] of Object.entries(SIDE_KALD)) {
+  test(`#159: ${metode} on a tab with an open dialog answers dialog-open at once, and touches nothing`, async () => {
+    const s = sele();
+    await s.aabn(1, 'confirm', 'Delete this item?');
+    const { svar, ms } = await s.kald(metode, { ...params });
+    assert.equal(svar.error, 'dialog-open', JSON.stringify(svar));
+    assert.equal(svar.ok, false);
+    assert.equal(svar.sent, false);
+    assert.equal(svar.tab_id, 1);
+    assert.equal(svar.dialog_type, 'confirm');
+    assert.match(svar.note, /browser_handle_dialog/);
+    assert.match(svar.note, /nothing was sent/i);
+    assert.ok(svar.note.length <= 700, 'the server drops a longer note on the two secret tools');
+    assert.ok(ms < 1000, `the answer took ${ms} ms`);
+    assert.equal(s.u.optager.antal('debugger.sendCommand'), 0, 'something was sent to the debugger');
+    assert.equal(s.scripting(), 0, 'a script was sent to a page held by a dialog');
+  });
+}
+
+test('#159: list_tabs and close_tab still work while the dialog is open', async () => {
+  const s = sele();
+  await s.aabn(1, 'confirm', 'Delete this item?');
+  assert.notEqual((await s.kald('list_tabs', {})).svar.error, 'dialog-open');
+  assert.notEqual((await s.kald('close_tab', { tab_id: 2 })).svar.error, 'dialog-open');
+  assert.notEqual((await s.kald('handle_dialog', { action: 'dismiss' })).svar.error, 'dialog-open');
+});
+
+test('#159: the advice for "Leave site?" does not send the agent to browser_ask_user while the box is still open', async () => {
+  const s = sele();
+  await s.aabn(1, 'beforeunload', '');
+  const { svar } = await s.kald('click', { selector: '#a' });
+  assert.match(svar.note, /dismiss[^.]*first[^.]*browser_ask_user/i, svar.note);
+});
+
+// Review of the guard: it may only refuse while the box STANDS. The coordinator can hold a box that is already answered (Chrome never
+// confirmed it) and could hold one from before our own detach (Chrome sends no onDetach for that) - a guard that trusted those would shut every
+// page tool out of the tab, for good.
+test('#159: a box that was answered, but never confirmed closed, does not shut the page tools out', async () => {
+  const s = sele({ sideHaenger: false });
+  s.u.hent('NAV_FRISTER').luk = 60;
+  await s.aabn(1, 'confirm', 'Delete this item?');
+  const svaret = await s.kald('handle_dialog', { action: 'dismiss' });
+  assert.equal(svaret.svar.error, 'dialog-unconfirmed', JSON.stringify(svaret.svar));
+  assert.match(svaret.svar.note, /browser_screenshot/, 'the advice names a page tool, so that tool must be let through');
+  for (const metode of ['execute_script', 'screenshot', 'ask_user', 'snapshot']) {
+    const { svar } = await s.kald(metode, metode === 'execute_script' ? { code: '6 * 7' } : { question: 'Is a dialog open?' });
+    assert.notEqual(svar.error, 'dialog-open', `${metode}: ${JSON.stringify(svar)}`);
+  }
+});
+
+test('#159: a box from before our own detach is forgotten, and the page tools work after the next attach', async () => {
+  const s = sele({ sideHaenger: false });
+  assert.equal((await s.kald('execute_script', { code: '6 * 7' })).svar.result, 42);   // attaches the debugger
+  await s.aabn(1, 'confirm', 'Delete this item?');
+  assert.equal((await s.kald('execute_script', { code: '6 * 7' })).svar.error, 'dialog-open');
+  s.u.hent('debuggerForceDetach')(1);
+  const { svar } = await s.kald('execute_script', { code: '6 * 7' });
+  assert.equal(svar.result, 42, JSON.stringify(svar));
+  assert.equal(s.u.hent('dialogFaner').get(1)?.boks ?? null, null, 'navigate, pdf and emulate answer from the same box');
+});
+
+test('c-M1: a confirm() that the script itself opens answers dialog-open at once', async () => {
+  const s = sele();
+  const send = s.u.ctx.chrome.debugger.sendCommand;
+  s.u.ctx.chrome.debugger.sendCommand = (maal, metode, p) => {
+    if (metode === 'Runtime.evaluate') { queueMicrotask(() => s.aabn(1, 'confirm', 'synkron?')); return hang(); }
+    return send(maal, metode, p);
+  };
+  const { svar, ms } = await s.kald('execute_script', { code: "confirm('synkron?')" });
+  assert.equal(svar.error, 'dialog-open', JSON.stringify(svar));
+  assert.equal(svar.ok, false);
+  assert.equal(svar.sent, true);
+  assert.equal(svar.maybe_landed, true);
+  assert.deepEqual(svar.dialog_open, { type: 'confirm', message: 'synkron?' });
+  assert.match(svar.note, /browser_handle_dialog/);
+  assert.ok(ms < 1500, `the answer took ${ms} ms`);
+});

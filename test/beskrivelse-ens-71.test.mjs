@@ -1,7 +1,8 @@
 /**
  * Plan 7.1b (BMCP-R1): the five package files and the plugin manifests say the same short sentence in `description`.
  *
- * Gustav approved this wording on 11/12-2026 23.05. It is his text, character for character, full stop included.
+ * Gustav approved the first wording on 11/12-2026 23.05 and this one (85 characters) on 19/12-2026 20.54 (card BMCP-137-KORTTEKST).
+ * It is his text, character for character, full stop included.
  * npm (package.json), the MCP registry / VS Code / PulseMCP (server.json, mcp-server/server.json), the Gemini gallery
  * (gemini-extension.json) and the MCPB bundle (mcpb-manifest.json) all read this one field. Before 7.1b they carried
  * five different sentences, and three of them promised "47 tools" that nobody kept in step.
@@ -36,8 +37,11 @@ import { fileURLToPath } from 'node:url';
 const ROD = resolve(process.env.SV_BESKRIVELSE_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..'));
 const laes = (f) => JSON.parse(readFileSync(join(ROD, f), 'utf8'));
 
-// Gustav's approved wording (BMCP-R1, Godkend 11/12 23.05). 88 characters.
-const KORT = 'Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code.';
+// The wording of BMCP-R1 (Gustav, Godkend 11/12 23.05) had 88 characters; the 1.37 sentence below has 85.
+// 1.37 (row 9.5b, fuld-review C4): «can ask you on the page for a 2FA code» (Gustav's wording of 11/12 23.05) said what 1.36 does; from 1.37 the agent is told to
+// never ask for a code with browser_ask_user, and the code is typed in the extension's popup. The sentence now uses README's own words, «can stop and ask you for a 2FA
+// code» (README.md line 3), and nothing else is changed. 85 characters. Gustav approved this 85-character sentence on 19/12-2026 20.54 (card BMCP-137-KORTTEKST).
+const KORT = 'Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.';
 const REGISTER_MAKS = 100;
 
 const FILER = ['mcp-server/package.json', 'server.json', 'mcp-server/server.json', 'gemini-extension.json', 'mcpb-manifest.json'];
@@ -50,8 +54,8 @@ const CURSOR_MARKEDSPLADS = '.cursor-plugin/marketplace.json';
 const CLAUDE_CODE_MARKEDSPLADS = '.claude-plugin/marketplace.json';
 const CLAUDE_CODE_PLUGIN = 'plugin/.claude-plugin/plugin.json';
 
-test('the approved short text is 88 characters and fits the registry limit of 100', () => {
-  assert.equal(KORT.length, 88, 'the approved wording is 88 characters - the constant above was edited');
+test('the short text is 85 characters and fits the registry limit of 100', () => {
+  assert.equal(KORT.length, 85, 'the wording is 85 characters - the constant above was edited');
   assert.ok(KORT.length >= 1 && KORT.length <= REGISTER_MAKS, `the registry takes 1-${REGISTER_MAKS} characters, the text has ${KORT.length}`);
   assert.equal(KORT, KORT.trim(), 'no leading or trailing whitespace');
   assert.ok(KORT.endsWith('2FA code.'), 'the full stop belongs to the approved wording');

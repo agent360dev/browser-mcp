@@ -15,10 +15,10 @@
  * skal staa i rapporten frem for at blive talt som groenne.
  */
 import { diagnoseFejl } from './diagnosedom.mjs';
-import { laesSvar, udledUndtagelse, godtagNej, kodefiler, standardOrd } from './svar.mjs';
+import { laesSvar, udledUndtagelse, godtagNej, kodefiler, standardOrd, afslag } from './svar.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, realpathSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -48,6 +48,13 @@ const VENT_PAA_UDVIDELSE_MS = 40000;
 const html = readFileSync(join(her, 'fixture.html'), 'utf8');
 const hardHtml = readFileSync(join(her, 'fixture-hard.html'), 'utf8');
 const hardJs = readFileSync(join(her, 'fixture-hard.js'), 'utf8');
+// 1.37 (2.5c, browser_download): a page with one button, and a file of 1.5 MB (over the 1 MB piece the extension reads) that the server sends as an attachment.
+const hentHtml = readFileSync(join(her, 'fixture-download.html'), 'utf8');
+const DOWNLOAD_FIL = Buffer.alloc(1536000);
+for (let i = 0; i < DOWNLOAD_FIL.length; i++) DOWNLOAD_FIL[i] = (i * 31 + (i >> 8)) & 255;
+const DOWNLOAD_SHA = createHash('sha256').update(DOWNLOAD_FIL).digest('hex');
+const VIS_TEKST = 'A plain text file for browser_download.';
+const PDF_FIL = Buffer.from('%PDF-1.4\n% a tiny file for browser_download\n%%EOF\n');
 
 // Anden server = anden ORIGIN. En iframe herfra er aegte cross-origin, hvilket er
 // det eneste der saetter frame-haandteringen rigtigt paa proeve - en srcdoc-ramme
@@ -62,6 +69,22 @@ const FREMMED = `http://localhost:${fremmed.address().port}/`;   // localhost �
 const web = createServer((req, res) => {
   if (req.url.startsWith('/langsom')) {                     // til wait_for_network
     return setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); }, 700);
+  }
+  if (req.url.startsWith('/hent/')) {                       // browser_download: a file Chrome saves instead of showing
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="flow-fil.bin"', 'content-length': DOWNLOAD_FIL.length });
+    return res.end(DOWNLOAD_FIL);
+  }
+  if (req.url.startsWith('/vis/')) {                        // browser_download: a text file Chrome shows in the tab; saved by address and by click
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end(VIS_TEKST);
+  }
+  if (req.url.startsWith('/pdf/')) {                        // browser_download: a PDF that Chrome would open in its viewer; saved by address and by click
+    res.writeHead(200, { 'content-type': 'application/pdf' });
+    return res.end(PDF_FIL);
+  }
+  if (req.url.startsWith('/hent-side')) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(hentHtml);
   }
   if (req.url.startsWith('/fixture-hard.js')) {
     res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
@@ -224,6 +247,7 @@ const KRAEVER_FOKUS = new Set([
   'browser_click', 'browser_click_xy', 'browser_double_click', 'browser_right_click',
   'browser_hover', 'browser_press_key', 'browser_scroll', 'browser_select_option',
   'browser_set_combobox', 'browser_drop_file', 'browser_upload_file', 'browser_dismiss_overlays',
+  'browser_download',   // with a selector it clicks, so it needs the tab in front as browser_click does
 ]);
 
 // Saettes til 1 naar koerslen ikke maa roere menneskets skaerm. Se `proev` for hvorfor.
@@ -295,7 +319,8 @@ const skalVaere = (betingelse, besked) => { if (!betingelse) throw new Error(bes
 const KUN_PARRING = process.argv.includes('--kun-parring');   // delkoersel: kun parringen og M1 (til udvikling af dem); skriver ingen DAEKNING-linje
 const ISOLERET = Boolean(process.env.FLOW_CDP_PORT);
 const KANDIDATENS_EGEN = ISOLERET && !process.env.BMCP_UDVIDELSE_KILDE && !process.env.BMCP_SERVER_INDEX;
-const PAAKRAEVEDE = ['#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side'];
+const PAAKRAEVEDE = ['#parring-selv', '#parring-foerste-kald', '#parring-popup', '#parring-nyt-kald', '#parring-maalt-i-chrome', '#parring-ny-server', '#parring-remove', 'M1-egen-side',
+  '#fill-tekst', '#fill-fokus', '#select-skjult'];
 
 // ── kør ─────────────────────────────────────────────────────────────────────
 let kode = 0;
@@ -350,7 +375,7 @@ try {
   console.log(' forbundet.\n');
 
   // ── Parring (#188): som en bruger goer den, i udvidelsens ægte popup ──────────────────────────────────────────────────────────────
-  // Et nyt installeret Chrome er en ny installation, saa det foerste kald svarer pairing-needed med en engangskode. Koden maa KUN komme
+  // Fra 1.35.1 parrer kandidatens udvidelse og server selv, uden en kode (#parring-selv). Efter «Remove» svarer kaldet pairing-needed. Koden maa KUN komme
   // fra popup.html uden fane, og der er ingen genvej i udvidelsen eller serveren. Se test/flow/parring-chrome.mjs for hvordan og hvorfor.
   console.log('── Parring i rigtig Chrome ──');
   // FLOW_PLANTET_FEJL (kun test/flow/parring-chrome.mjs): plantede fejl til prøven af prøven. Den kan kun goere koerslen roed, aldrig groen.
@@ -485,6 +510,18 @@ try {
     const r = await kald('browser_get_page_content', { format: 'text' });
     skalVaere(r.tekst.includes('Fast tekst der kan laeses'), 'fandt ikke den faste tekst');
   });
+  // 1.37 (raekke 2.5a): kortet over siden. Fixturens faste knap (#klik, «Tryk her») skal staa i det med en selector, der rammer netop den knap -
+  // opslaget her er det samme som browser_click's (dokumentet foerst). Selve klikket paa selectoren er raekken `#snapshot-klik` i Interaktion (fokus).
+  await proev('browser_snapshot', 'kortet har den faste knap med en selector, der rammer netop den', async () => {
+    const r = await kald('browser_snapshot', {});
+    skalVaere(r.data && Array.isArray(r.data.elements), `intet kort i svaret: ${r.tekst.slice(0, 200)}`);
+    skalVaere(r.data.count === r.data.elements.length && r.data.total >= r.data.count, `tallene i kortet passer ikke: ${r.tekst.slice(0, 200)}`);
+    const knap = r.data.elements.find((e) => e.role === 'button' && e.name === 'Tryk her');
+    skalVaere(knap, `knappen «Tryk her» (#klik) staar ikke i kortet: ${r.tekst.slice(0, 300)}`);
+    skalVaere(typeof knap.selector === 'string' && knap.selector, `knappen har ingen selector: ${JSON.stringify(knap)}`);
+    const ramt = await kald('browser_execute_script', { script: `document.querySelector(${JSON.stringify(knap.selector)}) === document.getElementById("klik")` });
+    skalVaere(/true/.test(ramt.tekst), `kortets selector ${knap.selector} rammer ikke #klik: ${ramt.tekst.slice(0, 100)}`);
+  });
   await proev('browser_execute_script', 'koerer JS og faar vaerdien tilbage', async () => {
     const r = await kald('browser_execute_script', { script: 'document.getElementById("titel").textContent' });
     skalVaere(r.tekst.includes('Flow-fixture'), 'fik ikke vaerdien tilbage');
@@ -510,6 +547,18 @@ try {
   await proev('browser_click', 'klikker og siden reagerer FAKTISK', async () => {
     await kald('browser_click', { selector: '#klik' });
     skalVaere((await status()).includes('klikket'), 'siden reagerede ikke - klikket landede ikke');
+  });
+  // Against a published extension older than 1.37 the first call of this row is browser_snapshot, whose honest no is accepted under the row of that name only (godtagNej):
+  // the row would be a failure for the wrong reason. It is not required there (the row browser_snapshot above carries the honest no).
+  if (NYE.has('browser_snapshot')) ikkeKraevet('#snapshot-klik', 'browser_snapshot is newer than the published extension under test; the row browser_snapshot holds the honest no');
+  else await proev('#snapshot-klik', 'kortets selector er den browser_click rammer: klikket lander paa knappen fra kortet', async () => {
+    const kort = await kald('browser_snapshot', {});
+    const knap = (kort.data?.elements || []).find((e) => e.role === 'button' && e.name === 'Tryk her');
+    skalVaere(knap && typeof knap.selector === 'string', `kortet har ikke knappen med en selector: ${kort.tekst.slice(0, 300)}`);
+    // statusfeltet nulstilles foerst: raekken browser_click ovenfor har allerede sat det til «klikket», og et klik der ikke lander maa ikke kunne bestaa paa dens regning
+    await kald('browser_execute_script', { script: 'document.getElementById("status").textContent = "tom"' });
+    await kald('browser_click', { selector: knap.selector });
+    skalVaere((await status()).includes('klikket'), `klikket paa kortets selector ${knap.selector} landede ikke`);
   });
   await proev('browser_double_click', 'dobbeltklik udloeser ondblclick', async () => {
     await kald('browser_double_click', { selector: '#dbl' });
@@ -589,6 +638,55 @@ try {
     skalVaere(v.tekst.includes('Danmark'), 'valget landede ikke i feltet');
   });
 
+  // 25/12: a round of testers found three faults that this gate had passed. No row had used a text selector in these two tools, or filled a field in a
+  // window without focus, so each has a row of its own now. The fields are put on the page here and taken away again. An older published extension is not
+  // asked for them: 1.35 adds to the field's text, and 1.36 and older take no text selector in select_option.
+  const FELTER = {
+    '#fill-tekst': '<label for="fx-navn">Flow name</label> <input id="fx-navn" value="old text">',
+    '#fill-fokus': '<input id="fx-maal" value="KEEP-A" onfocus="document.getElementById(\'fx-andet\').focus()"> <input id="fx-andet" value="KEEP-B">',
+    '#select-skjult': '<style>.fx-vaek { visibility: hidden }</style><div class="fx-vaek"><label for="fx-s1">Flow plan</label> <select id="fx-s1"><option>Free</option><option>Team</option></select></div>'
+      + '<div><label for="fx-s2">Flow plan</label> <select id="fx-s2"><option>Free</option><option>Team</option></select></div>',
+  };
+  const medFelter = async (navn, fn) => {
+    await kald('browser_execute_script', { script: `(() => { const d = document.createElement('div'); d.id = 'fx'; d.innerHTML = ${JSON.stringify(FELTER[navn])}; document.body.prepend(d); return d.children.length; })()` });
+    try { return await fn(); } finally { await raaKald('browser_execute_script', { script: '(() => { document.getElementById("fx")?.remove(); return 1; })()' }).catch(() => {}); }
+  };
+  const vaerdier = async (...id) => (await kald('browser_execute_script', { script: `${JSON.stringify(id)}.map((i) => document.getElementById(i).value).join('|')` })).data?.result;
+  const FOR_GAMMEL = 'the published extension under test is older than 1.37, where this changed';
+  if (NYE.size) for (const navn of Object.keys(FELTER)) ikkeKraevet(navn, FOR_GAMMEL);
+  else {
+    await proev('#fill-tekst', 'browser_fill with a text selector clicks the field and replaces its text', () => medFelter('#fill-tekst', async () => {
+      await forrest();
+      const r = await raaKald('browser_fill', { selector: 'text=Flow name', value: 'new text' });
+      const v = await vaerdier('fx-navn');
+      skalVaere(v === 'new text' && r.data?.ok === true, `the field holds «${v}»: ${r.tekst.replace(/\s+/g, ' ').slice(0, 220)}`);
+    }));
+    await proev('#select-skjult', 'browser_select_option with a text selector leaves a <select> that nobody can see alone', () => medFelter('#select-skjult', async () => {
+      const r = await raaKald('browser_select_option', { selector: 'text=Flow plan', option: 'Team' });
+      const v = await vaerdier('fx-s1', 'fx-s2');
+      skalVaere(v === 'Free|Team', `hidden|visible = ${v}: ${r.tekst.replace(/\s+/g, ' ').slice(0, 220)}`);
+    }));
+    await proev('#fill-fokus', 'browser_fill in a window without focus: a page that moves focus on keeps both its fields', async () => {
+      const tilbage = fokusFane;
+      const aaben = await kald('browser_navigate', { url: BASE, new_tab: true, eget_vindue: true });
+      const id = aaben.data?.tab_id ?? aaben.data?.tabId;   // with eget_vindue the answer says tabId
+      skalVaere(id != null, `no tab id came back from navigate with eget_vindue: ${aaben.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
+      try {
+        await medFelter('#fill-fokus', async () => {
+          const fokus = (await kald('browser_execute_script', { script: 'String(document.hasFocus())' })).data?.result;
+          skalVaere(fokus === 'false', `the window has focus (${fokus}), so this row measures nothing`);
+          const r = await raaKald('browser_fill', { selector: '#fx-maal', value: 'NEW' });
+          const v = await vaerdier('fx-maal', 'fx-andet');
+          skalVaere(v === 'KEEP-A|KEEP-B', `the fields hold ${v}: ${r.tekst.replace(/\s+/g, ' ').slice(0, 220)}`);
+          skalVaere(r.data?.error === 'focus-moved', `the answer is not focus-moved: ${r.tekst.replace(/\s+/g, ' ').slice(0, 220)}`);
+        });
+      } finally {
+        await raaKald('browser_close_tab', { tab_id: id }).catch(() => {});
+        if (tilbage != null) { await raaKald('browser_switch_tab', { tab_id: tilbage }).catch(() => {}); fokusFane = tilbage; }
+      }
+    });
+  }
+
   console.log('\n── Faner & rammer ──');
   let nyFane = null, hovedFane = null;
   await proev('browser_list_tabs', 'ser sessionens egne faner', async () => {
@@ -656,6 +754,45 @@ try {
     const efter = (await kald('browser_list_tabs', {})).data?.tabs || [];
     skalVaere(efter.length < t.length, 'fanen blev ikke lukket');
   });
+
+  // ── Secrets (1.37): the two tools that need a person ───────────────────────────────────────────────────────────────────────────────
+  // browser_fill_secret and browser_secret_to_keychain show a card in the extension's popup and wait for a tap, so no row can run them through. What a row
+  // can do is ask for something the EXTENSION refuses itself before it shows a card, and read the refusal's own code (afslag, svar.mjs): a button to be
+  // filled with a password, an editable field to be read for the keychain. That holds only if the call went through the server and the pairing to an
+  // extension of 1.37 or newer that looked at the element, and it leaves nothing locked, filled or saved (the keychain is never written: the refusal
+  // comes before the card). «Unknown tool», an older extension, the server's own refusals and a success are all something else, and none of them passes.
+  // Against a published extension older than 1.37 the tools are not required (NYE), as #snapshot-klik: the extension would answer «too old», not the refusal.
+  // The extension also refuses both tools in a document where our own JavaScript has run (document-not-clean), and for good in a tab that an opener link
+  // joins to one where it did (every row above has run scripts, and the tab rows have opened windows). So the rows work in a tab of their own, which the
+  // extension opens without an opener and which no script of ours ever touches.
+  console.log('\n── Secrets (1.37) ──');
+  const iEnRenFane = async (fn) => {
+    const tilbage = fokusFane;
+    const aaben = await kald('browser_navigate', { url: `${BASE}/#secrets`, new_tab: true });
+    const id = aaben.data?.tab_id;
+    skalVaere(id != null, `no tab id came back from navigate with new_tab: ${aaben.tekst.replace(/\s+/g, ' ').slice(0, 160)}`);
+    try { return await fn(); } finally {
+      // The tab is closed, and the session goes back to the tab it was in (the next rows, and forrest(), work in that one).
+      await raaKald('browser_close_tab', { tab_id: id }).catch(() => {});
+      const rest = (await raaKald('browser_list_tabs', {}).catch(() => null))?.data?.tabs || [];
+      const maal = rest.find((t) => t.id === tilbage) || rest[0];
+      if (maal) { await raaKald('browser_switch_tab', { tab_id: maal.id }).catch(() => {}); fokusFane = maal.id; }
+    }
+  };
+  if (NYE.has('browser_fill_secret')) ikkeKraevet('browser_fill_secret', 'browser_fill_secret is newer than the published extension under test, which answers extension-too-old-for-fill-secret instead of the refusal this row reads');
+  else await proev('browser_fill_secret', 'a button is not a field to fill: the extension refuses with its own code before it shows a card', () => iEnRenFane(async () => {
+    const r = await raaKald('browser_fill_secret', { selector: '#klik', reason: 'flow check: this call is refused before a card is shown' });
+    const fejl = afslag(r, 'not-a-text-field', 'filled');
+    skalVaere(!fejl, fejl);
+  }));
+  // The server refuses outside macOS before it asks the extension (unsupported-platform), and that refusal is what the tool promises there.
+  const NOEGLERING_AFSLAG = process.platform === 'darwin' ? 'field-editable' : 'unsupported-platform';
+  if (NYE.has('browser_secret_to_keychain')) ikkeKraevet('browser_secret_to_keychain', 'browser_secret_to_keychain is newer than the published extension under test, which answers extension-too-old-for-keychain instead of the refusal this row reads');
+  else await proev('browser_secret_to_keychain', `an editable field is not text to keep: refused with its own code (${NOEGLERING_AFSLAG}) before any card, and nothing is written to the keychain`, () => iEnRenFane(async () => {
+    const r = await raaKald('browser_secret_to_keychain', { selector: '#tekstfelt', service: 'flow-refusal', account: 'flow' });
+    const fejl = afslag(r, NOEGLERING_AFSLAG, 'saved');
+    skalVaere(!fejl, fejl);
+  }));
 
   console.log('\n── Data & lager ──');
   await proev('browser_set_cookies', 'saetter en cookie', () => kald('browser_set_cookies', { url: BASE, name: 'flow', value: 'ja' }));
@@ -809,6 +946,47 @@ try {
       ude = e.message;
     }
     skalVaere(/points outside/.test(ude), `en sti ud af arbejdsmappen blev ikke afvist: ${ude.slice(0, 160)}`);
+  });
+  // 1.37 (2.5c): browser_download. Against a published extension older than 1.37 the tool is «not required» (NYE): the extension would answer
+  // extension-too-old-for-download, not the file this row reads. The row reads the FILE on the disk, not only the answer.
+  if (NYE.has('browser_download')) ikkeKraevet('browser_download', 'browser_download is newer than the published extension under test, which answers extension-too-old-for-download instead of the file this row reads');
+  else await proev('browser_download', 'klikker paa en knap, der henter en fil med Content-Disposition: attachment, og laeser FILEN paa disken: bytes og sha256 er svarets, ingen halv fil er tilbage', async () => {
+    await kald('browser_navigate', { url: `${BASE}/hent-side` });
+    const sti = `flow-download-${Date.now()}.bin`;
+    const r = (await kald('browser_download', { selector: '#hent', path: sti }, 90000)).data;
+    skalVaere(r?.ok === true && r.source === 'response' && r.filename === 'flow-fil.bin' && r.bytes === DOWNLOAD_FIL.length && r.sha256 === DOWNLOAD_SHA && String(r.path).endsWith(sti),
+      `filen kom ikke hel: ${JSON.stringify(r).slice(0, 300)}`);
+    const fil = readFileSync(join(flowMappe, sti));
+    skalVaere(fil.length === r.bytes && fil.equals(DOWNLOAD_FIL), `filen paa disken er ikke den, serveren sendte: ${fil.length} bytes mod ${DOWNLOAD_FIL.length}`);
+    // The same file by address, into a second path; the first file is not replaced without overwrite, and a path out of the working folder is refused.
+    const sti2 = `flow-download-adresse-${Date.now()}.bin`;
+    const r2 = (await kald('browser_download', { url: `${BASE}/hent/flow-fil.bin`, path: sti2 }, 90000)).data;
+    skalVaere(r2?.ok === true && r2.sha256 === DOWNLOAD_SHA && r2.bytes === DOWNLOAD_FIL.length, `url-vejen gav ikke filen: ${JSON.stringify(r2).slice(0, 300)}`);
+    const igen = await raaKald('browser_download', { selector: '#hent', path: sti }, 30000);
+    skalVaere(igen.isError && igen.data?.error === 'file-exists' && igen.data?.sent === false, `en eksisterende fil blev ikke beskyttet: ${igen.tekst.slice(0, 200)}`);
+    const ude = await raaKald('browser_download', { selector: '#hent', path: '../ude-af-mappen.bin' }, 30000);
+    skalVaere(ude.isError && /points outside/.test(ude.tekst), `en sti ud af arbejdsmappen blev ikke afvist: ${ude.tekst.slice(0, 200)}`);
+    // A text file Chrome shows in the tab is saved by address, and by a click that opens it, as a person would save it from the viewer; the file on the disk is the text.
+    const sti3 = `flow-download-tekst-${Date.now()}.txt`;
+    const tekst = (await kald('browser_download', { url: `${BASE}/vis/tekst`, path: sti3 }, 60000)).data;
+    skalVaere(tekst?.ok === true && tekst.content_type === 'text/plain' && tekst.bytes === VIS_TEKST.length && readFileSync(join(flowMappe, sti3), 'utf8') === VIS_TEKST, `en tekstfil blev ikke gemt ved adressen: ${JSON.stringify(tekst).slice(0, 300)}`);
+    const sti4 = `flow-download-klik-${Date.now()}.txt`;
+    const klik = (await kald('browser_download', { selector: '#vis', path: sti4 }, 60000)).data;
+    skalVaere(klik?.ok === true && klik.bytes === VIS_TEKST.length && readFileSync(join(flowMappe, sti4), 'utf8') === VIS_TEKST, `en tekstfil blev ikke gemt ved et klik: ${JSON.stringify(klik).slice(0, 300)}`);
+    // A PDF that Chrome would open in its viewer is saved the same two ways, byte for byte.
+    const sti6 = `flow-download-pdf-${Date.now()}.pdf`;
+    const pdf = (await kald('browser_download', { url: `${BASE}/pdf/flow.pdf`, path: sti6 }, 60000)).data;
+    skalVaere(pdf?.ok === true && pdf.content_type === 'application/pdf' && pdf.bytes === PDF_FIL.length && readFileSync(join(flowMappe, sti6)).equals(PDF_FIL), `en PDF blev ikke gemt ved adressen: ${JSON.stringify(pdf).slice(0, 300)}`);
+    const sti7 = `flow-download-pdf-klik-${Date.now()}.pdf`;
+    const pdfKlik = (await kald('browser_download', { selector: '#pdf', path: sti7 }, 60000)).data;
+    skalVaere(pdfKlik?.ok === true && pdfKlik.bytes === PDF_FIL.length && readFileSync(join(flowMappe, sti7)).equals(PDF_FIL), `en PDF blev ikke gemt ved et klik: ${JSON.stringify(pdfKlik).slice(0, 300)}`);
+    // A click that ends in a page is a navigation, not a download: no-download, and nothing is left at the path.
+    const sti5 = `flow-download-side-${Date.now()}.bin`;
+    const side = await raaKald('browser_download', { selector: '#side', path: sti5, timeout_ms: 4000 }, 60000);
+    skalVaere(side.isError && side.data?.error === 'no-download' && !existsSync(join(flowMappe, sti5)), `et klik, der ender paa en side, blev ikke afvist med no-download: ${side.tekst.slice(0, 300)}`);
+    const levninger = readdirSync(flowMappe).filter((f) => /^\.bmcp-download-.*\.part$/.test(f));
+    skalVaere(levninger.length === 0, `en halv fil blev liggende: ${levninger.join(', ')}`);
+    await kald('browser_navigate', { url: BASE });
   });
   await proev('browser_recording', 'optager fanen til en MP4-fil i arbejdsmappen og stopper den', async () => {
     // 1.35 (#133): start, mindst ét stykke paa disken, stop. Proeven laeser FILEN: den er en MP4 (ftyp), og dens stoerrelse er svarets.

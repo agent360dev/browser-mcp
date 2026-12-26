@@ -92,7 +92,7 @@ const klikSynlig = (p, id) => {
 
 test('popup.html: A1, A2 og A3 har planens ordlyd, de rigtige links, og alle tre kort starter skjulte', () => {
   assert.equal(tekst(kortHtml('kortStjerne')), "★ Is Browser MCP saving you time? A star on GitHub helps other developers find it. Star on GitHub Not now Don't ask again");
-  assert.equal(tekst(kortHtml('kortFolg')), 'Want to hear what we build next? Follow along No thanks');
+  assert.equal(tekst(kortHtml('kortFolg')), 'Want to see what we build next? Follow along No thanks');
   assert.equal(tekst(kortHtml('kortMac')), "Control the rest of your Mac too. Computer MCP lets the same agent use your other apps. See it work Not now Don't ask again");
   assert.match(kortHtml('kortStjerne'), /id="stjerneGo" href="https:\/\/github\.com\/agent360dev\/browser-mcp"/);
   assert.match(kortHtml('kortFolg'), /id="folgGo" href="https:\/\/browsermcp\.dev\/follow\/#from-popup"/);

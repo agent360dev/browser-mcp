@@ -151,8 +151,9 @@ test('warning: the install guide for AI assistants describes the warning the way
 });
 
 test('changelog: 1.36 says the popup\'s "See what\'s new" opens the releases page, not the welcome page', () => {
-  const sektion = laes('CHANGELOG.md').split(/^## /m).find((s) => s.startsWith('1.36.0'));
-  assert.ok(sektion, 'no 1.36.0 section');
+  // 1.36 is never released: its changelog section is merged into 1.37.0.
+  const sektion = laes('CHANGELOG.md').split(/^## /m).find((s) => s.startsWith('1.37.0'));
+  assert.ok(sektion, 'no 1.37.0 section');
   assert.doesNotMatch(sektion, /"See what's new" \(the welcome page\)/);
   assert.match(sektion, /"See what's new" \(the releases page on GitHub\)/);
 });

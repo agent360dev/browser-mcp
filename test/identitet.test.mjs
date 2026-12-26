@@ -130,6 +130,8 @@ test('popuppens beskeder naar baggrunden: bmcp_identitet og bmcp_saet_profil sva
   assert.equal(id.ok, true);
   assert.equal(id.profile, 'hjem');
   assert.match(id.instance, /^[0-9a-f]{16}$/);
+  // 1.35.1: broen laeser baggrundens egen version her (test/gammel-baggrund.test.mjs). Den er skrevet i koden og kommer ikke fra manifestet.
+  assert.equal(id.kode, JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8')).version);
   const s = await svar({ type: 'bmcp_saet_profil', profile: 'arbejde' });
   assert.equal(s.profile, 'arbejde');
   assert.equal(s.instance, id.instance);

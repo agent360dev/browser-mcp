@@ -149,7 +149,9 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       get: (navn, cb) => { optager.kald.push({ sti: 'alarms.get', args: [navn] }); if (cb) cb(svar['alarms.get']); },
       onAlarm: haendelse('alarms.onAlarm'),
     },
-    webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted') },
+    webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted'),
+      // 1.37 round 4 (R1x-k): the window link between tabs. Chrome has the event; a stub without it makes background.js throw when it is loaded.
+      onCreatedNavigationTarget: haendelse('webNavigation.onCreatedNavigationTarget'), onErrorOccurred: haendelse('webNavigation.onErrorOccurred') },
     notifications: { create: kald('notifications.create'), clear: kald('notifications.clear'), getAll: kald('notifications.getAll') },
     cookies: { getAll: kald('cookies.getAll'), set: kald('cookies.set'), getAllCookieStores: kald('cookies.getAllCookieStores') },
     permissions: { contains: kald('permissions.contains'), request: kald('permissions.request') },
@@ -201,7 +203,7 @@ export function indlaesUdvidelse({ svar = {}, kilde = 'extension/background.js',
   const loeft = [
     'armeredeDialoger', 'dialogLoefter', 'sessions', 'debuggerAttached',
     'agentLukkedeFaner', 'SELECT_ALL_MODS', 'CDP_CHAR_CODES', 'RETRYABLE_CDP_METHODS',
-    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'AGENTKODE_FRIST', 'LUK_FANE', 'netOptagelser', 'netVenter', 'PDF_LOFT', 'emulering', 'EMU_LOFT',
+    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'agentKodeDok', 'AGENTKODE_FRIST', 'LUK_FANE', 'netOptagelser', 'netVenter', 'PDF_LOFT', 'emulering', 'EMU_LOFT',
     'OPT_FRISTER',   // #133: optagerens tider (proeverne korter dem ned)
   ];
   const hale = '\n;' + loeft.map((n) => `try { globalThis.__t_${n} = ${n}; } catch (e) {}`).join('\n');

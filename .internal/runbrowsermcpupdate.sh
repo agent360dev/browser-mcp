@@ -179,7 +179,7 @@ plugin_pin() {
   if git diff --cached --quiet; then
     ok "plugin-mappen peger allerede paa v${NEW_VERSION} paa '${gren}' - intet at committe"
   else
-    git commit -q -m "release: plugin-pin v${NEW_VERSION} (efter npm publish)" || die "kunne ikke committe plugin-pinnen"
+    git commit -q -m "release: plugin-pin v${NEW_VERSION} (after npm publish)" || die "kunne ikke committe plugin-pinnen"
     ok "plugin-pinnen er v${NEW_VERSION} paa '${gren}' ($(git rev-parse --short HEAD)) - intet er skubbet eller udgivet"
   fi
   say "naeste: skub grenen og aabn en PR mod main med de fem plugin-filer - foerst naar den er merget, peger markedspladsen paa v${NEW_VERSION}"
@@ -709,7 +709,8 @@ else
   # der bestemmer hvad vaerktoejerne svarer (udvidelsen, vaerktoejslisten og serveren der formidler svaret).
   # 30/11 (1.35): mcp-server/batch.js bygger browser_batch's svar og hoerer derfor med til den kode, maalingen skal gaelde.
   # 2/12 (1.35, #133): mcp-server/optagelse.js bygger browser_recording's svar (status og stop) og hoerer derfor ogsaa med.
-  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js mcp-server/optagelse.js)
+  # 1.37: mcp-server/download.js bygger browser_download's svar og hoerer derfor ogsaa med.
+  AERLIGHED_FILER=(extension/background.js extension/offscreen.js mcp-server/tools.js mcp-server/index.js mcp-server/batch.js mcp-server/optagelse.js mcp-server/download.js)
   # 1/10 (Astra runde 3): stderr maa ikke blandes ind i listen over aendrede filer - en harmloes git-advarsel blev laest som en produktforskel.
   AERLIGHED_FEJL="$(mktemp)"
   trap 'rm -f "$AERLIGHED_FEJL"' EXIT   # Astra runde 4: gate() afslutter via die(), saa oprydningen nedenfor naas ikke ved en afvisning under ship
@@ -878,7 +879,7 @@ if [[ "$PREPARE" == 1 ]]; then
   if git diff --cached --quiet; then
     ok "kandidaten v${NEW_VERSION} var allerede forberedt paa '$BRANCH' - intet at committe"
   else
-    git commit -q -m "release: forbered v${NEW_VERSION}" || die "kunne ikke committe prepares output"
+    git commit -q -m "release: prepare v${NEW_VERSION}" || die "kunne ikke committe prepares output"
     ok "kandidaten v${NEW_VERSION} er committet paa '$BRANCH' ($(git rev-parse --short HEAD)) - intet er udgivet"
   fi
   [[ -z "$(git status --porcelain)" ]] || { git status --short; die "prepare efterlod filer uden for commit'en"; }

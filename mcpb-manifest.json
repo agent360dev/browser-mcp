@@ -2,8 +2,8 @@
   "manifest_version": "0.2",
   "name": "browser-mcp",
   "display_name": "Browser MCP by Agent360",
-  "description": "Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code.",
-  "long_description": "Browser MCP gives your agent the Chrome you already use - your sessions, your cookies, your logins - instead of a fresh headless browser that hits a login wall on the first page. 47 tools.\n\nIMPORTANT - this is half of Browser MCP. The other half is a Chrome extension, and Chrome does not allow an extension to be installed from a bundle. Without it the server sits on \"Not connected\" forever.\n\nInstall it from the Chrome Web Store:\nhttps://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl\n\nNothing is sent to us: the extension talks to a server on 127.0.0.1 that you started. No account, no telemetry, no API key. MIT.",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
+  "long_description": "Browser MCP gives your agent the Chrome you already use - your sessions, your cookies, your logins - instead of a fresh headless browser that hits a login wall on the first page. 51 tools.\n\nIMPORTANT - this is half of Browser MCP. The other half is a Chrome extension, and Chrome does not allow an extension to be installed from a bundle. Without it the server sits on \"Not connected\" forever.\n\nInstall it from the Chrome Web Store:\nhttps://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl\n\nNothing is sent to us: the extension talks to a server on 127.0.0.1 that you started. No account, no telemetry, no API key. MIT.",
   "author": {
     "name": "Agent360",
     "email": "hello@agent360.dk",
@@ -46,7 +46,7 @@
       "linux"
     ],
     "runtimes": {
-      "node": ">=18"
+      "node": ">=20"
     }
   }
 }

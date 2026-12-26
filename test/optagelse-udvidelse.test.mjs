@@ -620,6 +620,21 @@ test('S9/T20: en opdatering venter paa optagelsen; reload_extension afslutter fo
   } finally { await s.ryd(); }
 });
 
+test('a card for a secret that waits keeps its KEY on the icon when a recording starts and when it ends', async () => {
+  const s = sele();
+  const maerke = () => s.u.optager.til('action.setBadgeText').map((k) => k.args[0].text).at(-1);
+  try {
+    s.live("hemmelighed = { id: 'k', art: 'felt', tilstand: 'venter', afsluttet: false }");
+    await s.start();
+    assert.equal(maerke(), 'KEY', 'the recording took the mark from the card');
+    await s.stop();
+    assert.equal(maerke(), 'KEY', 'the card lost its mark when the recording ended');
+    s.live('hemmelighed = null');
+    await s.start();
+    assert.equal(maerke(), 'REC', 'without a card a recording shows its own mark');
+  } finally { s.live('hemmelighed = null'); await s.ryd(); }
+});
+
 test('S8/T23: gruppens navn faar maerket (ogsaa efter set_group_label og i en ny gruppe), notifikation, REC og popuppens raekke - og det fjernes ved slut', async () => {
   const s = sele();
   const titler = () => s.u.optager.til('tabGroups.update').map((k) => k.args[1]?.title).filter((t) => t !== undefined);

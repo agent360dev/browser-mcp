@@ -44,6 +44,17 @@ test('Claude Desktop instructions match the existing registration path', () => {
   assert.match(cli, /function registerWithClaudeDesktop\(\)[\s\S]*?fletMcpFil\('Claude Desktop', mappe, join\(mappe, 'claude_desktop_config\.json'\)\)/);
 });
 
+// #123 asks for the config path on all three systems; each row must be the path cli.js registers into.
+test('Claude Desktop page lists the config path cli.js uses on macOS, Windows and Linux', () => {
+  const text = readPage('claude-desktop');
+  assert.match(text, /^\| macOS \| `~\/Library\/Application Support\/Claude\/claude_desktop_config\.json` \|$/m);
+  assert.match(text, /^\| Windows \| `%APPDATA%\\Claude\\claude_desktop_config\.json` \|$/m);
+  assert.match(text, /^\| Linux \| `\$XDG_CONFIG_HOME\/Claude\/claude_desktop_config\.json`, or `~\/\.config\/Claude\/claude_desktop_config\.json` /m);
+  assert.match(cli, /'darwin'\) return join\(homedir\(\), 'Library', 'Application Support', 'Claude'\)/);
+  assert.match(cli, /process\.env\.APPDATA \|\| join\(homedir\(\), 'AppData', 'Roaming'\), 'Claude'\)/);
+  assert.match(cli, /return join\(process\.env\.XDG_CONFIG_HOME \|\| join\(homedir\(\), '\.config'\), 'Claude'\)/);
+});
+
 test('ChatGPT documents desktop scope, shared config and a timeout longer than ask_user', () => {
   const text = readPage('chatgpt');
   assert.match(text, /ChatGPT desktop app \(Codex or Work thread\), not ChatGPT on the web/);

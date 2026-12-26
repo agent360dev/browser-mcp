@@ -71,6 +71,17 @@ test('stop: ikonet viser «II», mens der er standset - ogsaa naar broen melder 
   assert.equal(u.optager.sidste('action.setBadgeText')?.args[0].text, '', 'en anden noegle eller et andet lager satte stop-maerket');
 });
 
+test('stop: a card for a secret that waits has its KEY on the icon again after Resume, also when the count of agents is read late', async () => {
+  for (const [kort, ventet] of [[true, 'KEY'], [false, '2']]) {
+    const { u } = sele({ ...pausetLager, mcpCount: 2 });
+    await vent();
+    if (kort) vm.runInContext("hemmelighed = { id: 'k', art: 'felt', tilstand: 'venter', afsluttet: false }", u.ctx);
+    u.fyr('storage.onChanged', { bmcpPauset: { newValue: undefined } }, 'local');
+    await vent();
+    assert.equal(u.optager.sidste('action.setBadgeText')?.args[0].text, ventet);
+  }
+});
+
 function popup(lager, { setFejler = false } = {}) {
   const rod = fileURLToPath(new URL('..', import.meta.url)); // .pathname gav D:\\D:\\... paa Windows
   const el = new Map();

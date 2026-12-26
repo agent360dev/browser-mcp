@@ -48,8 +48,14 @@ const STANDARDNAVN = new RegExp(`^(?:${NAVNE.join('|')}) \\d+$`);
 
 test('spoergeboksen bruger udvidelsens egen titel og et sessionsnavn som i koden', () => {
   const titel = bg.match(/textContent = title \|\| '([^']+)'/)[1];
+  // 1.37 (2.5b runde 3, R4): den eneste side med en tegnet boks (codex-2fa) sender nu koden gennem browser_fill_secret, saa ingen underside
+  // tegner boksen i dag. Proeven bestaar ikke tomt (R25): generatorens egen boks holdes til udvidelsens titel, og hver side, hvis kodeblok
+  // tegner en boks, skal vise figuren - og kun de sider.
+  const gen = readFileSync(join(rod, 'scripts/generate-docs.py'), 'utf8');
+  assert.equal(gen.match(/<div class="askcard"><div class="ti">([^<]+)</)[1], titel, 'generatorens boks har en anden titel end udvidelsen');
+  const boksIKode = sider.filter(([, h]) => [...h.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].some((m) => m[1].includes('┌') && m[1].includes('│'))).map(([s]) => s);
   const med = sider.filter(([, h]) => h.includes('class="askcard"'));
-  assert.ok(med.length >= 1, 'ingen side har spoergeboksen - proeven ville bestaa tomt (R25)');
+  assert.deepEqual(med.map(([s]) => s).sort(), boksIKode.sort(), 'en side tegner en boks i sin kode uden figuren, eller viser figuren uden boksen');
   for (const [s, h] of med) {
     assert.equal(h.match(/<div class="askcard"><div class="ti">([^<]+)</)[1], titel, s);
     assert.match(h.match(/<div class="bd">([^<]+)</)[1], STANDARDNAVN, s);

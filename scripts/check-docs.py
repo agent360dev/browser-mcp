@@ -123,7 +123,8 @@ KONKURRENT_TAL = {
     72,   # microsoft/playwright-mcp, genoptalt 2026-09-19 EFTER at vagten fyrede: de fjernede
           # browser_webmcp_call + browser_webmcp_list og tilfoejede browser_emulate_media samme dag
     73,   # samme, foer den aendring - beholdt saa gamle henvisninger ikke bliver falsk roede
-    63,   # ChromeDevTools/chrome-devtools-mcp, genoptalt 2026-11-22 i tagget chrome-devtools-mcp-v1.13.0
+    68,   # ChromeDevTools/chrome-devtools-mcp 1.17.0 (udgivet 2026-12-17), genoptalt 2026-12-22 paa to maader
+          # i den udgivne pakkes tool-reference: 68 overskrifter = summen af kategoritallene. Foer: 63 pr. 2026-11-22 i tagget chrome-devtools-mcp-v1.13.0
           # (npm latest, udgivet 2026-11-11): 63 ###-overskrifter i docs/tool-reference.md = summen af
           # dokumentets egne kategorital; 16 kraever et flag. Nye siden 1.12.0 (59): configure_webauthn,
           # mock_network, remove_network_mock, set_logpoints. 59 er fjernet, saa det gamle tal ikke er fredet.
@@ -177,6 +178,31 @@ if os.path.isfile(tools_page):
         fail('tools page documents %s which tools.js does not define' % ghost)
 else:
     fail('tools reference page missing: docs/docs/tools/index.html')
+
+# ---- 1c. the total line of the tools page adds up ---------------------------
+# 1.37 (fuld-review C2): «Total: 50 tools (6 + 15 + 7 + ...)» added up to 49 - the first term was the navigation section's old count - while the page said
+# «verified line-by-line», and this gate read only «N tools». The terms must add up to the total, the total must be the tools.js count, the terms must be
+# the section headings in order, and every section must hold as many rows as its heading says.
+if os.path.isfile(tools_page):
+    side = open(tools_page, encoding='utf-8').read()
+    m = re.search(r'Total: (\d+) tools</b>\s*\(([\d\s+]+)\)', side)
+    if not m:
+        fail('tools page: the "Total: N tools (a + b + ...)" line is missing')
+    else:
+        led = [int(x) for x in m.group(2).split('+')]
+        if int(m.group(1)) != TOOLCOUNT:
+            fail('tools page: the total line says %s tools, tools.js defines %d' % (m.group(1), TOOLCOUNT))
+        if sum(led) != int(m.group(1)):
+            fail('tools page: the total line says %s, but its terms (%s) add up to %d' % (m.group(1), m.group(2).strip(), sum(led)))
+        afsnit = [int(x) for x in re.findall(r'<h2[^>]*>[^<]*? - (\d+) tools?</h2>', side)]
+        if afsnit != led:
+            fail('tools page: the terms of the total line (%s) are not the section headings in order (%s)' % (led, afsnit))
+        for del_ in re.split(r'(?=<h2)', side):
+            h = re.match(r'<h2[^>]*>([^<]*?) - (\d+) tools?</h2>', del_)
+            if h:
+                raekker = len(re.findall(r'<tr><td><code[^>]*>browser_', del_))
+                if raekker != int(h.group(2)):
+                    fail('tools page: the section "%s" says %s tools but holds %d rows' % (h.group(1), h.group(2), raekker))
 
 # ---- 2. leak markers in rendered HTML --------------------------------------
 LEAKS = ['VERIFICÉR', 'KILDE:', 'Suggested URL', 'Suggested title', 'Suggested meta',

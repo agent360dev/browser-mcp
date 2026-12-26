@@ -207,7 +207,7 @@ TITLE_TAG={'/compare/browsermcp-io':'Looking for BrowserMCP.io? Two projects, on
  '/docs/install-vscode':'Add Browser MCP to VS Code (Agent Mode) · Browser MCP',
  '/docs/install-copilot':'Install Browser MCP for GitHub Copilot agent mode · Browser MCP',
  '/docs/capability-matrix':'What Browser MCP can and cannot get past · Browser MCP',
- '/compare/browser-mcp-alternatives':'Browser MCP alternatives: the five that exist, measured · Browser MCP'}
+ '/compare/browser-mcp-alternatives':'Browser MCP alternatives: eight options, measured · Browser MCP'}
 def related(url):
     if url=='/docs/what-is-browser-mcp': links=INSTALL+['/docs/tools','/compare/browsermcp-io']
     elif url in INSTALL: links=['/docs/what-is-browser-mcp','/docs/tools','/compare/browsermcp-io']+[u for u in INSTALL if u!=url][:2]
@@ -275,6 +275,39 @@ def split_tabelrække(linje):
     celler.append(aktuel)
     return [c.strip() for c in celler]
 
+_LI=re.compile(r'^(\s*)([-*]|\d+\.)\s+(.*)$')
+def _liste(lines, i):
+    """En liste fra linje i, med underlister efter en indrykningsstak.
+
+    18/12-2026 (Gustavs review af 0.14): Mac/Windows/Linux stod indrykket under trin 4 i «Unpacked install», men
+    listen blev fladet ud, saa de tre stod paa siden som trin 5-7. En liste uden indrykning giver samme HTML som foer.
+    Senere-punkt 014-S5 (samme dag): den foerste udgave fulgte den raa indrykning og gik galt i tre tilfaelde, som
+    stakken nu daekker. Hvert aabent niveau er [indrykning, ordnet, punkter]:
+      - et punkt rykket mere ind end det aabne niveau er en underliste under punktet foer det;
+      - et punkt ikke mere ind end det aabne niveau lukker de niveauer, der ligger dybere end punktet, og er
+        et soeskende i det niveau, det lander i. Falder det mellem to niveauer (4 mellemrum, saa 2), er det
+        soeskende i det dybere niveau, saa der kommer EN underliste og ikke to ved siden af hinanden;
+      - er foerste punkt rykket laengere ind end de naeste, er det stadig samme liste (niveauet faar de nyes indrykning);
+      - en tab tael som fire mellemrum (tabulatorstop 4, som CommonMark).
+    """
+    n=len(lines);stak=[]
+    def luk():
+        sub=stak.pop();tag='ol' if sub[1] else 'ul'
+        stak[-1][2][-1]=stak[-1][2][-1][:-len('</li>')]+'<%s>%s</%s>'%(tag,''.join(sub[2]),tag)+'</li>'
+    while i<n:
+        m=_LI.match(lines[i])
+        if not m: break
+        d=len(m.group(1).expandtabs(4))
+        if not stak or d>stak[-1][0]:
+            stak.append([d,m.group(2)[0].isdigit(),[]])
+        else:
+            while len(stak)>1 and stak[-2][0]>=d: luk()
+            stak[-1][0]=d
+        stak[-1][2].append('<li>'+inline(m.group(3))+'</li>');i+=1
+    while len(stak)>1: luk()
+    sub=stak[0];tag='ol' if sub[1] else 'ul'
+    return '<%s>%s</%s>'%(tag,''.join(sub[2]),tag), i
+
 def md_to_html(lines):
     out=[];i=0;n=len(lines)
     while i<n:
@@ -287,7 +320,11 @@ def md_to_html(lines):
             hd=split_tabelrække(line.strip().strip('|'));i+=2;rows=[]
             while i<n and '|' in lines[i] and lines[i].strip(): rows.append(split_tabelrække(lines[i].strip().strip('|')));i+=1
             t='<div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways on small screens"><table><tr>'+''.join('<th scope="col">%s</th>'%(inline(h) or '<span class="vh">Feature</span>') for h in hd)+'</tr>'
-            for r in rows: t+='<tr>'+''.join('<td>%s</td>'%inline(c) for c in r)+'</tr>'
+            # 5.4 (Q8): from the second column on, a cell carries its column name. docs.css shows it above the cell when a row
+            # becomes a card on a phone (max-width:600px), so a comparison row stays readable without the header row.
+            navne=[html.escape(strip_md(h),quote=True) for h in hd]
+            def _celle(i,c): return ('<td data-label="%s">%s</td>'%(navne[i],inline(c))) if i and i<len(navne) and navne[i] else '<td>%s</td>'%inline(c)
+            for r in rows: t+='<tr>'+''.join(_celle(i,c) for i,c in enumerate(r))+'</tr>'
             out.append(t+'</table></div>');continue
         m=re.match(r'^(#{1,4})\s+(.*)$',line)
         if m:
@@ -309,10 +346,7 @@ def md_to_html(lines):
             while i<n and lines[i].strip().startswith('>'): bq.append(lines[i].strip().lstrip('>').strip());i+=1
             out.append('<blockquote>'+inline(' '.join(bq))+'</blockquote>');continue
         if re.match(r'^\s*[-*]\s+',line) or re.match(r'^\s*\d+\.\s+',line):
-            ordered=bool(re.match(r'^\s*\d+\.\s+',line));items=[]
-            while i<n and (re.match(r'^\s*[-*]\s+',lines[i]) or re.match(r'^\s*\d+\.\s+',lines[i])):
-                items.append('<li>'+inline(re.sub(r'^\s*(?:[-*]|\d+\.)\s+','',lines[i]))+'</li>');i+=1
-            tag='ol' if ordered else 'ul';out.append('<%s>%s</%s>'%(tag,''.join(items),tag));continue
+            liste,i=_liste(lines,i);out.append(liste);continue
         if line.strip()=='': i+=1;continue
         para=[line];i+=1
         while i<n and lines[i].strip() and not re.match(r'^(#{1,4}\s|```|>|\s*[-*]\s|\s*\d+\.\s|\s*---+\s*$)',lines[i]) and '|' not in lines[i]: para.append(lines[i]);i+=1
@@ -424,6 +458,10 @@ def head(title, desc, url, seo_title=''):
 # generatoren INGEN dato, og haandindsatte datoer forsvandt ved hver koersel - det skete
 # 8/9-2026, hvor 20 sider mistede deres datePublished og sitemappets lastmod ved en
 # regenerering. Nu er de udledt, saa de overlever og altid passer til indholdet.
+#
+# MAALT 23/12: med 10 s loft og et slugt tidsudloeb fik en travl maskine forkerte datoer med groent udfald (3 af 3 koersler:
+# cursor-captcha blev 2026-10-10 i stedet for 2026-09-19). Et tidsudloeb stopper nu koerslen i stedet for at blive til en dato.
+GIT_FRIST = float(os.environ.get('DOCS_GIT_TIMEOUT') or 120)
 _DATO_CACHE = {}
 def git_datoer(fn):
     """(foerste commit, seneste commit) for en kildefil, som YYYY-MM-DD."""
@@ -432,10 +470,12 @@ def git_datoer(fn):
     def _kald(args):
         try:
             r = subprocess.run(['git','log',*args,'--format=%ad','--date=short','--',sti],
-                               capture_output=True, text=True, timeout=10,
+                               capture_output=True, text=True, timeout=GIT_FRIST,
                                cwd=os.path.dirname(os.path.abspath(__file__)))
             ud = [l for l in r.stdout.strip().split('\n') if l]
             return ud[0] if ud else ''
+        except subprocess.TimeoutExpired:
+            raise
         except Exception:
             return ''
     seneste = _kald(['-1'])
@@ -453,10 +493,12 @@ def git_datoer(fn):
     # koersler sammen: lokalt er filen beskidt -> i dag; paa CI er den commit'et i dag -> i dag.
     try:
         _snavs = subprocess.run(['git', 'status', '--porcelain', '--', sti],
-                                capture_output=True, text=True, timeout=10,
+                                capture_output=True, text=True, timeout=GIT_FRIST,
                                 cwd=os.path.dirname(os.path.abspath(__file__)))
         if _snavs.stdout.strip():
             seneste = TODAY
+    except subprocess.TimeoutExpired:
+        raise
     except Exception:
         pass
     par = (foerste or TODAY, seneste or TODAY)
@@ -691,12 +733,14 @@ def _fast_dato(relsti):
     cwd = os.path.dirname(os.path.abspath(__file__))
     try:
         snavs = subprocess.run(['git', 'status', '--porcelain', '--', sti],
-                               capture_output=True, text=True, timeout=10, cwd=cwd)
+                               capture_output=True, text=True, timeout=GIT_FRIST, cwd=cwd)
         if snavs.stdout.strip():
             return TODAY
         r = subprocess.run(['git','log','-1','--format=%ad','--date=short','--',sti],
-                           capture_output=True, text=True, timeout=10, cwd=cwd)
+                           capture_output=True, text=True, timeout=GIT_FRIST, cwd=cwd)
         return (r.stdout.strip() or TODAY)
+    except subprocess.TimeoutExpired:
+        raise
     except Exception:
         return TODAY
 

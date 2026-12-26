@@ -142,7 +142,7 @@ test('--plugin-pin: npm har versionen -> de fem filer haeves, i én commit, og i
     }
     assert.equal(r.git('rev-list', '--count', 'HEAD').trim(), '2', 'forventede praecis én ny commit');
     const vist = r.git('show', '--name-only', '--format=%s', 'HEAD').trim().split('\n');
-    assert.equal(vist[0], `release: plugin-pin v${NY} (efter npm publish)`);
+    assert.equal(vist[0], `release: plugin-pin v${NY} (after npm publish)`);
     // git show --format=%s saetter en tom linje mellem emnet og filerne (maalt 8/12, delta136b: proeven var roed paa den).
     assert.deepEqual(vist.slice(1).filter(Boolean).sort(), [...FILER].sort(), 'commit\'en skal indeholde de fem plugin-filer og intet andet');
     assert.equal(r.git('status', '--porcelain').trim(), '', 'traeet er ikke rent efter commit\'en');

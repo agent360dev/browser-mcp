@@ -51,10 +51,12 @@ touch a tool that builds a non-trivial page expression, and it is the only layer
 prove a fix without a browser. An outside contributor reproduced a real bug that way in
 September 2026, with no Chrome, no React and nothing installed.
 
-`npm run flow` drives an actual Chrome against `test/flow/fixture.html` and calls all 47 tools
+`npm run flow` drives an actual Chrome against `test/flow/fixture.html` and calls all 51 tools
 for real, reporting OK / FEJL / SPRUNGET per tool. It cannot run in CI. Run it before a release
 and whenever you touch `extension/background.js` - it is the only layer that catches a tool that
 answers `ok: true` while the page did nothing.
+
+CI also runs a clean-installation job on macOS, Ubuntu and Windows (`.github/workflows/ren-installation.yml`): it packs the server from the commit with `npm pack`, starts it from that tarball, loads `extension/` into the Google Chrome the runner already has, pairs through the extension popup and makes a first `browser_list_tabs` call.
 
 ### Every new test has to be shown failing first
 
@@ -84,7 +86,7 @@ extension/           # Chrome extension (Manifest V3)
 
 mcp-server/          # MCP server (Node.js)
   index.js           # MCP server + WebSocket client
-  tools.js           # 47 tool definitions
+  tools.js           # 51 tool definitions
   bin/cli.js         # CLI installer
   package.json       # npm config
 

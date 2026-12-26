@@ -21,6 +21,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const POSIX = process.platform === 'win32' && 'runbrowsermcpupdate.sh koerer kun paa macOS/Linux';
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -159,13 +160,127 @@ test('det kolde npx-tjek koeres med tomt miljoe (env -i), ikke med udgivelsens h
 
 const workflow = () => readFileSync(join(rod, '.github/workflows/udgivelse.yml'), 'utf8');
 /** Teksten for ét job: fra «  navn:» til næste job på samme niveau (eller filens slutning). */
-function job(navn) {
-  const t = workflow();
+function job(navn, t = workflow()) {
   const m = t.match(new RegExp(`^  ${navn}:\\n[\\s\\S]*?(?=^  [a-z][a-z0-9_-]*:\\n|(?![\\s\\S]))`, 'm'));
   assert.ok(m, `jobbet «${navn}» findes ikke i udgivelses-workflowet`);
   // ⛔ kun rigtige trin: en kommentar der FORKLARER hvorfor `npm ci` er udtaget, maa ikke faelde proeven om at der ingen npm ci er
   return m[0].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
 }
+
+// Override only the MCPB inputs to exercise the saved pre-change tree and mutants.
+const mcpbRoot = process.env.MCPB_RELEASE_ROOT || rod;
+const mcpbJob = (name) => job(name, readFileSync(join(mcpbRoot, '.github/workflows/udgivelse.yml'), 'utf8'));
+const mcpbSteps = (name) => mcpbJob(name).split(/\n      - /);
+function mcpbStep(name, pattern) {
+  const step = mcpbSteps(name).find((text) => pattern.test(text));
+  assert.ok(step, `${name}: missing MCPB step ${pattern}`);
+  return step;
+}
+function mcpbShell(step) {
+  const run = step.match(/run: \|\n([\s\S]*)$/)?.[1];
+  assert.ok(run, 'Missing MCPB shell block');
+  return run.replace(/^ {10}/gm, '');
+}
+
+test('MCPB: candidate builds without publishing privileges and saves a required artifact', () => {
+  const candidate = mcpbJob('kandidat');
+  assert.match(candidate, /permissions:\s*\n\s+contents: read/);
+  assert.doesNotMatch(candidate, /:\s*write\b|id-token|environment:|secrets\.|(?:GH|GITHUB|NODE_AUTH|NPM)_TOKEN:/);
+  assert.match(candidate, /persist-credentials: false/);
+  assert.match(candidate, /mcpb_sha256: \$\{\{ steps\.mcpb\.outputs\.sha256 \}\}/);
+  const build = mcpbStep('kandidat', /scripts\/byg-mcpb\.sh/);
+  assert.match(build, /id: mcpb/);
+  assert.doesNotMatch(build, /--udgiv|if:|continue-on-error|\|\|\s*true/);
+  assert.match(build, /SOURCE_SHA: \$\{\{ steps\.sha\.outputs\.sha \}\}/);
+  const save = mcpbStep('kandidat', /uses: actions\/upload-artifact@/);
+  assert.match(save, /actions\/upload-artifact@[0-9a-f]{40}\b/);
+  assert.match(save, /name: mcpb-\$\{\{ steps\.sha\.outputs\.sha \}\}/);
+  assert.match(save, /path: \$\{\{ runner\.temp \}\}\/mcpb\/\*\.mcpb/);
+  assert.match(save, /if-no-files-found: error/);
+  assert.doesNotMatch(save, /if:|continue-on-error/);
+  assert.ok(candidate.indexOf('scripts/byg-mcpb.sh') < candidate.indexOf('uses: actions/upload-artifact@'));
+});
+
+test('MCPB: privileged job only uploads the candidate artifact after the store gate', () => {
+  const publish = mcpbJob('udgiv');
+  assert.match(publish, /id-token: write/);
+  assert.doesNotMatch(publish, /byg-mcpb\.sh|\bnpx\b|\bmcpb\s+(?:pack|validate)\b/);
+  const download = mcpbStep('udgiv', /name: Download MCPB candidate/);
+  assert.match(download, /actions\/download-artifact@[0-9a-f]{40}\b/);
+  assert.match(download, /name: mcpb-\$\{\{ needs\.kandidat\.outputs\.sha \}\}/);
+  assert.match(download, /path: \$\{\{ runner\.temp \}\}\/mcpb/);
+  const upload = mcpbStep('udgiv', /gh release upload/);
+  for (const step of [download, upload]) {
+    assert.match(step, /if: \$\{\{ inputs\.ship && steps\.skript\.outputs\.venter_paa_butik != 'ja' \}\}/);
+    assert.doesNotMatch(step, /continue-on-error|\|\|\s*true/);
+  }
+  assert.match(upload, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(upload, /SOURCE_SHA: \$\{\{ needs\.kandidat\.outputs\.sha \}\}/);
+  assert.match(upload, /MCPB_SHA256: \$\{\{ needs\.kandidat\.outputs\.mcpb_sha256 \}\}/);
+  assert.ok(publish.indexOf('"${flag[@]}"') < publish.indexOf('name: Download MCPB candidate'));
+  assert.ok(publish.indexOf('name: Download MCPB candidate') < publish.indexOf('gh release upload'));
+});
+
+test('MCPB: build and upload shells log provenance and reject wrong versions or altered bytes', { skip: POSIX }, () => {
+  const build = mcpbShell(mcpbStep('kandidat', /scripts\/byg-mcpb\.sh/));
+  const upload = mcpbShell(mcpbStep('udgiv', /gh release upload/));
+  const directory = mkdtempSync(join(rod, '.sv-mcpb-test-'));
+  try {
+    mkdirSync(join(directory, 'scripts'));
+    mkdirSync(join(directory, 'mcp-server'));
+    mkdirSync(join(directory, 'stubs'));
+    mkdirSync(join(directory, 'temp'));
+    mkdirSync(join(directory, 'runner'));
+    writeFileSync(join(directory, 'mcp-server/package.json'), '{"version":"9.9.9"}');
+    writeFileSync(join(directory, 'scripts/byg-mcpb.sh'), `#!/bin/bash
+set -euo pipefail
+printf '%s' "$*" > "$RUNNER_TEMP/build-args"
+mkdir -p "\${TMPDIR:-/tmp}/mcpb-bygge-9.9.9"
+printf 'test bundle bytes' > "\${TMPDIR:-/tmp}/mcpb-bygge-9.9.9/browser-mcp-9.9.9.mcpb"
+`);
+    writeFileSync(join(directory, 'stubs/gh'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/gh-args"\n');
+    chmodSync(join(directory, 'stubs/gh'), 0o755);
+    const source = '0123456789abcdef0123456789abcdef01234567';
+    const env = {
+      ...process.env, PATH: `${join(directory, 'stubs')}:${process.env.PATH}`,
+      VERSION: '9.9.9', SOURCE_SHA: source, GITHUB_REPOSITORY: 'example/browser-mcp',
+      TMPDIR: join(directory, 'temp'), RUNNER_TEMP: join(directory, 'runner'),
+      GITHUB_OUTPUT: join(directory, 'outputs'),
+    };
+    const run = (shell, overrides = {}) => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
+      cwd: directory, encoding: 'utf8', env: { ...env, ...overrides }, timeout: 10000,
+    });
+    const built = run(build);
+    assert.equal(built.status, 0, `${built.stdout}\n${built.stderr}`);
+    assert.equal(readFileSync(join(env.RUNNER_TEMP, 'build-args'), 'utf8'), '', 'Builder must receive no publish flag');
+    const bundle = join(env.RUNNER_TEMP, 'mcpb/browser-mcp-9.9.9.mcpb');
+    const checksum = spawnSync('shasum', ['-a', '256', bundle], { encoding: 'utf8' }).stdout.split(/\s/)[0];
+    assert.match(checksum, /^[a-f0-9]{64}$/);
+    assert.ok(built.stdout.includes(source), 'Build log must include the source SHA');
+    assert.ok(built.stdout.includes(checksum), 'Build log must include the bundle SHA256');
+    assert.match(readFileSync(env.GITHUB_OUTPUT, 'utf8'), new RegExp(`^sha256=${checksum}$`, 'm'));
+    const uploaded = run(upload, { MCPB_SHA256: checksum });
+    assert.equal(uploaded.status, 0, `${uploaded.stdout}\n${uploaded.stderr}`);
+    assert.ok(uploaded.stdout.includes(source), 'Upload log must identify the tested source');
+    assert.ok(uploaded.stdout.includes(checksum), 'Upload log must identify the bundle checksum');
+    const ghLog = join(env.RUNNER_TEMP, 'gh-args');
+    assert.deepEqual(readFileSync(ghLog, 'utf8').trim().split('\n'), [
+      'release', 'upload', 'v9.9.9', bundle, '--clobber', '--repo', 'example/browser-mcp',
+    ]);
+    rmSync(ghLog);
+    writeFileSync(bundle, 'altered bundle bytes');
+    assert.notEqual(run(upload, { MCPB_SHA256: checksum }).status, 0, 'Altered bundle must fail verification');
+    assert.equal(existsSync(ghLog), false, 'Altered bundle must never reach gh');
+    rmSync(join(env.RUNNER_TEMP, 'build-args'));
+    assert.notEqual(run(build, { VERSION: '9.9.8' }).status, 0, 'Requested version must match the source');
+    assert.equal(existsSync(join(env.RUNNER_TEMP, 'build-args')), false, 'Wrong version must fail before building');
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('MCPB: manifest requires Node >=20', () => {
+  const manifest = JSON.parse(readFileSync(join(mcpbRoot, 'mcpb-manifest.json'), 'utf8'));
+  assert.equal(manifest.compatibility.runtimes.node, '>=20');
+});
 
 test('workflow: «kandidat» koerer tests og pakketjek UDEN rettigheder, token eller miljoe', () => {
   const j = job('kandidat');
@@ -196,22 +311,78 @@ test('workflow: genoptagelse passerer «kandidat» (testene koerer, scriptet koe
   const j = job('kandidat');
   const scriptTrin = j.split(/\n      - /).find((t) => /runbrowsermcpupdate\.sh/.test(t));
   assert.doesNotMatch(scriptTrin, /--genoptag/, 'kandidat sender --genoptag uden --ship, og scriptet afviser det');
-  assert.match(scriptTrin, /if:\s*\$\{\{\s*!inputs\.genoptag\s*\}\}/, 'scriptet springes ikke over ved genoptagelse');
+  assert.match(scriptTrin, /if:\s*\$\{\{\s*!inputs\.genoptag && !inputs\.kun_kandidat\s*\}\}/, 'scriptet springes ikke over ved genoptagelse');
   const sha = j.match(/outputs:\s*\n\s+sha:/);
   assert.ok(sha, 'kandidat melder ikke hvilken commit den testede (genoptagelse kan ikke bindes til den)');
 });
 
+test('workflow: kandidatgrenen går uden om releasescriptets main-krav', () => {
+  const candidate = job('kandidat');
+  const steps = candidate.split(/\n      - /);
+  const release = steps.find(step => /runbrowsermcpupdate\.sh/.test(step));
+  const branch = steps.find(step => /Pakketjek på kandidatgrenen/.test(step));
+  assert.match(release, /if: \$\{\{ !inputs\.genoptag && !inputs\.kun_kandidat \}\}/);
+  assert.match(branch, /if: \$\{\{ inputs\.kun_kandidat \}\}/);
+  for (const command of ['npm pack', 'pakke-roegtest.mjs']) assert.ok(branch.includes(command));
+  assert.match(candidate, /ref: \$\{\{ inputs\.genoptag && format\('v\{0\}', inputs\.version\) \|\| '' \}\}/);
+  assert.match(script(), /\[\[ "\$BRANCH" == "main" \]\]/);
+  assert.match(job('udgiv'), /!inputs\.kun_kandidat/);
+});
+
 test('workflow: «udgiv» venter paa kandidaten, koerer INGEN afhaengighedskode, ingen npm ci og ingen ufastlaast binaer', () => {
   const j = job('udgiv');
-  assert.match(j, /needs:\s*\[\s*spaerre,\s*kandidat\s*\]/, 'udgiv venter ikke paa kandidat-jobbet');
-  // 8/12 (1.36): hele linjen, uden statusfunktion. Saa saetter GitHub success() foran, og !cancelled() kan ikke snige sig ind igen.
-  assert.match(j, /\n    if: \$\{\{ needs\.spaerre\.result == 'success' && needs\.kandidat\.result == 'success' \}\}\n/, 'udgiv kan starte uden en groen spaerre og kandidat');
+  assert.match(j, /needs:\s*\[\s*spaerre,\s*kandidat,\s*zip-kontrol,\s*kandidat-live,\s*livebevis-kontrol\s*\]/, 'udgiv venter ikke paa kandidaten og livebeviset');
+  // 8/12 (1.36): uden statusfunktion. Saa saetter GitHub success() foran, og !cancelled() kan ikke snige sig ind igen.
+  assert.match(j, /\n    if: \$\{\{ !inputs\.kun_kandidat && needs\.kandidat-live\.result == 'success' [^\n]* && needs\.spaerre\.result == 'success' && needs\.kandidat\.result == 'success' && needs\.zip-kontrol\.result == 'success' \}\}\n/, 'udgiv kan starte uden en groen spaerre, kandidat og livebevis');
+  assert.doesNotMatch(j.match(/\n    if: [^\n]*/)[0], /cancelled\(|always\(|failure\(/);
   for (const flag of ['--skip-tests', '--skip-pack', '--skip-cold', '--registry-eget-job']) assert.match(j, new RegExp(flag), `udgiv-jobbet sender ikke ${flag}`);
   assert.match(j, /UDGIVELSE_ISOLERET:\s*'?1'?/, 'udgiv-jobbet siger ikke at de tunge tjek koerte isoleret');
   assert.doesNotMatch(j, /npm ci|npm install --prefix/, 'udgiv-jobbet installerer afhaengigheder med udgivelsesrettighederne');
   assert.doesNotMatch(j, /brew install/, 'udgiv-jobbet henter en ufastlaast tredjepartsbinaer med udgivelsesrettighederne (Astra runde 4)');
   assert.match(j, /id-token: write/, 'kalibrering: udgiv-jobbet SKAL stadig have id-token (ellers kan det ikke udgive)');
   assert.match(j, /ref:.*needs\.kandidat\.outputs\.sha/, 'ved genoptagelse tjekker udgiv ikke den commit kandidat testede ud');
+});
+
+// Baaret med fra test/npm-foerst-135.test.mjs, da 1.35-undtagelsen udgik: kun_kandidat-vagten og udgivs betingelse, koert.
+test('workflow: kun_kandidat kan hverken kombineres med ship eller genoptag, og spaerren venter paa vagten', { skip: POSIX }, () => {
+  const run = job('felter').split(/\n        run: \|\n/)[1].split('\n').map((l) => l.slice(10)).join('\n').split('\n\n')[0];
+  const code = (KUN_KANDIDAT, SHIP, GENOPTAG) => spawnSync('bash', ['-c', run], { env: { PATH: process.env.PATH, KUN_KANDIDAT, SHIP, GENOPTAG } }).status;
+  assert.equal(code('true', 'true', 'false'), 1, 'ship og kun_kandidat');
+  assert.equal(code('true', 'false', 'true'), 1, 'genoptag og kun_kandidat');
+  assert.equal(code('true', 'false', 'false'), 0, 'kandidatproeven alene');
+  assert.equal(code('false', 'true', 'false'), 0, 'en almindelig udgivelse');
+  assert.match(job('spaerre'), /\n    needs: felter\n/, 'spaerren venter ikke paa vagten');
+});
+
+test('workflow: udgivs betingelse kraever livebevis for netop den kandidat og den zip', () => {
+  const expr = job('udgiv').match(/\n    if: \$\{\{ (.*) \}\}\n/)[1].replace(/needs\.([a-z-]+)/g, "needs['$1']");
+  const eligible = ({ live = 'success', sha = 'kilde', zip = 'digest', zipId = '10', zipAttempt = '1', proof = 'success', candidateOnly = false, gate = 'success' } = {}) =>
+    runInNewContext(expr, {
+      inputs: { kun_kandidat: candidateOnly },
+      needs: {
+        spaerre: { result: gate }, kandidat: { result: 'success', outputs: { sha: 'kilde' } },
+        'zip-kontrol': { result: 'success', outputs: { sha256: 'digest', artifact_id: '10', attempt: '1' } },
+        'kandidat-live': { result: live, outputs: { sha, sha256: zip, zip_id: zipId, zip_attempt: zipAttempt } },
+        'livebevis-kontrol': { result: proof },
+      },
+    });
+  assert.equal(eligible(), true);
+  for (const input of [{ live: 'skipped' }, { live: 'failure' }, { sha: 'anden' }, { zip: 'anden' }, { zipId: '11' }, { zipAttempt: '2' },
+    { proof: 'failure' }, { proof: 'skipped' }, { candidateOnly: true }, { gate: 'failure' }]) {
+    assert.equal(eligible(input), false, JSON.stringify(input));
+  }
+});
+
+test('workflow: «kandidat-live» er nøglefrit og læser de samme kilde- og ZIP-artefakter', () => {
+  const live = job('kandidat-live');
+  assert.match(live, /needs: \[kandidat, zip-kontrol\]/);
+  assert.match(live, /permissions:\s*\n\s+contents: read/);
+  assert.doesNotMatch(live, /id-token|contents: write|secrets\.|environment:|Chrome for Testing/);
+  assert.equal((live.match(/persist-credentials: false/g) ?? []).length, 2);
+  assert.match(live, /name: indsendelse-\$\{\{ needs\.kandidat\.outputs\.sha \}\}-\$\{\{ needs\.zip-kontrol\.outputs\.attempt \}\}/);
+  const uses = [...live.matchAll(/uses:\s*(\S+)/g)];
+  assert(uses.length >= 5);
+  for (const [, action] of uses) assert.match(action, /@[0-9a-f]{40}$/);
 });
 
 test('workflow: «efter» koerer det kolde tjek UDEN rettigheder, kun ved en rigtig udgivelse', () => {
@@ -488,10 +659,13 @@ for (const pv of ['9999-99-99', '2026-01-01']) {
 }
 
 test('koldt-tjek.sh: klienten sender notifications/initialized, og en server der doer paa den fanges', { skip: POSIX }, () => {
-  const dod = koldt(`echo '${GYLDIGT}'\nread -r _\nexit 42`);
-  const levende = koldt(`echo '${GYLDIGT}'\nread -r _\nsleep 3`);
+  // 22/12: eftertiden er 20 s for den doeende stub. Med 300 ms blev den godkendt, naar stubben under hoej load ikke naaede at slutte i tide;
+  // afvisningen kommer fra exit-haendelsen, saa den lange eftertid koster intet, naar stubben doer.
+  const dod = koldt(`echo '${GYLDIGT}'\nread -r _\nexit 42`, { KOLDT_FRIST_MS: '30000', KOLDT_EFTERTID_MS: '20000' });
+  const levende = koldt(`echo '${GYLDIGT}'\nread -r _\nsleep 3`, { KOLDT_FRIST_MS: '30000' });
   try {
-    assert.notEqual(dod.r.status, 0, 'en server der doer paa notifications/initialized blev godkendt');
+    assert.equal(dod.r.status, 1, 'en server der doer paa notifications/initialized blev godkendt (eller tjekket loeb toer for tid)');
+    assert.match(dod.r.stdout, /pakken stoppede lige efter sit svar/);
     assert.equal(levende.r.status, 0, `en server der klarer notifications/initialized blev afvist: ${levende.r.stdout}`);
   } finally { dod.ryd(); levende.ryd(); }
 });
@@ -505,14 +679,17 @@ test('koldt-forsoeg.mjs: SIGTERM til hjælperen draeber stadig npx-gruppen (inge
   chmodSync(join(stubs, 'npx'), 0o755);
   const barn = spawn(process.execPath, [join(rod, 'scripts/koldt-forsoeg.mjs'), '9.9.9', d], { env: { PATH: `${stubs}:${process.env.PATH}`, HOME: d, KOLDT_FRIST_MS: '30000' }, stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50 && !existsSync(pidFil); i++) await new Promise((r) => setTimeout(r, 100));
-    assert.ok(existsSync(pidFil), 'stubben naaede ikke at starte sit barn');
-    const pid = Number(readFileSync(pidFil, 'utf8').trim());
+    // The file exists before its content does. Read too early it gave pid 0, and kill(0, 0) always succeeds (measured 25 Dec on a slow disk).
+    let pid = 0;
+    for (let i = 0; i < 100 && !(pid > 0); i++) { if (existsSync(pidFil)) pid = Number(readFileSync(pidFil, 'utf8').trim()); if (!(pid > 0)) await new Promise((r) => setTimeout(r, 100)); }
+    assert.ok(pid > 0, 'stubben naaede ikke at starte sit barn');
     const afsluttet = new Promise((r) => barn.on('exit', r));
     barn.kill('SIGTERM');
     await afsluttet;
-    await new Promise((r) => setTimeout(r, 300));
-    let lever = true; try { process.kill(pid, 0); } catch { lever = false; }
+    // A killed orphan stays visible as a zombie until the system reaps it: measured 24 Dec, 1 ms at best and 271 ms on a Mac under load.
+    // The stub's child sleeps for 40 s, so a child that was never killed is still there after these 5 s.
+    let lever = true;
+    for (let i = 0; i < 100 && lever; i++) { try { process.kill(pid, 0); await new Promise((r) => setTimeout(r, 50)); } catch { lever = false; } }
     assert.equal(lever, false, `npx' barn (pid ${pid}) lever efter SIGTERM til hjælperen`);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });

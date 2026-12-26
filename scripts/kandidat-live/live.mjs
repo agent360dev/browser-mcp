@@ -1,0 +1,498 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { cpSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
+import { createServer as createTcp } from 'node:net';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
+import * as lib from '../ren-installation-lib.mjs';
+import * as flow from '../../test/flow/parring-chrome.mjs';
+import { observeReason, reasonBreakpoint } from './reload-reason.mjs';
+import { observeWelcome } from './welcome.mjs';
+
+// De frosne CDP-hjælpere forventer ws' eventgrænseflade. Node har WebSocket med EventTarget.
+export function socketWithEvents(Base) {
+  return class extends Base {
+    on(name, listener) {
+      this.addEventListener(name, event => {
+        if (name === 'message') listener(event.data);
+        else if (name === 'error') listener(event.error ?? new Error(event.message ?? 'CDP WebSocket-fejl'));
+        else listener(event);
+      });
+    }
+  };
+}
+
+const PRIMARY_PORT = 9876;
+const OTHER_PORT = 9877;
+const CLI_PORT = 9878;
+const WELCOME = 'https://browsermcp.dev/welcome/';
+const PROFILE = 'Kandidat-52';
+const EXTENSIONS = 'chrome://extensions/';
+const short = AbortSignal.timeout;
+const json = file => JSON.parse(readFileSync(file, 'utf8'));
+
+async function poll(proc, seconds, stage, read, signal) {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
+    signal.throwIfAborted();
+    if (proc.exitCode !== null || proc.signalCode) throw new Error(`${stage}: proces afsluttet`);
+    const value = await read();
+    if (value) return value;
+    await wait(350, undefined, { signal });
+  }
+  throw new Error(`${stage}: timeout efter ${seconds}s`);
+}
+
+async function portsFree() {
+  const sockets = [];
+  try {
+    for (let port = 9876; port <= 9895; port += 1) {
+      const sock = createTcp();
+      sockets.push(sock);
+      sock.listen(port, '127.0.0.1');
+      await once(sock, 'listening').catch(() => { throw new Error(`Browser MCP-port ${port} er optaget`); });
+    }
+  } finally {
+    await Promise.all(sockets.map(sock => new Promise(resolve => sock.close(resolve))));
+  }
+}
+
+function stopOwned(proc) {
+  if (!proc.pid) return Promise.resolve();
+  const exit = proc.exitCode === null && !proc.signalCode ? once(proc, 'exit') : Promise.resolve();
+  try { process.kill(-proc.pid, 'SIGKILL'); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
+  return exit;
+}
+
+async function initialize(proc, version) {
+  const reader = createInterface({ input: proc.stdout });
+  let timer;
+  try {
+    const response = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Kandidatserver: initialize fik timeout')), 25000);
+      reader.once('close', () => reject(new Error('Kandidatserver: afsluttet før initialize')));
+      reader.on('line', line => {
+        let msg;
+        try { msg = JSON.parse(line); } catch { return; }
+        if (msg.id === 1) resolve(msg.result?.serverInfo);
+      });
+    });
+    proc.stdin.write(JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'kandidat-52', version: '1' } },
+    }) + '\n');
+    const info = await response;
+    if (info?.name !== 'agent360-browser' || info.version !== version) {
+      throw new Error(`Kandidatserver: initialize matchede ikke agent360-browser ${version}`);
+    }
+    proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  } finally {
+    clearTimeout(timer);
+    reader.close();
+  }
+}
+
+export function browserDebugger(value, port) {
+  const url = new URL(value);
+  if (url.origin !== `ws://127.0.0.1:${port}` || !/^\/devtools\/browser\/[\w-]+$/.test(url.pathname) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error('Chrome: ugyldig debuggeradresse fra engangsprofilen');
+  }
+  return url.href;
+}
+
+// Chrome med vindue afviser chrome://-adresser fra kommandolinjen, så siden åbnes over debuggingporten. Uden
+// udviklertilstand slår Chrome en udpakket udvidelse fra efter Reload og beholder den gamle version i minutter.
+export async function prepareExtensionsPage({ proc, endpoint, evalAt, signal, request = fetch }) {
+  const opened = await request(`${endpoint}/json/new?${EXTENSIONS}`, { method: 'PUT', signal: short(15000) });
+  if (!opened.ok) throw new Error(`Chrome: udvidelsessiden kunne ikke åbnes (HTTP ${opened.status})`);
+  await poll(proc, 30, 'Chrome: udviklertilstand læst tilbage', async () => {
+    try {
+      const list = await (await request(`${endpoint}/json/list`, { signal: short(2500) })).json();
+      const page = list.find(t => t.type === 'page' && t.url === EXTENSIONS);
+      return Boolean(page) && await evalAt(page, `(async () => {
+        await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+        return (await chrome.developerPrivate.getProfileConfiguration()).inDeveloperMode;
+      })()`) === true;
+    } catch { return false; }
+  }, signal);
+}
+
+export async function loadUnpacked(openSession, path) {
+  const session = await openSession();
+  try {
+    const { id } = await session.send('Extensions.loadUnpacked', { path }, 15000);
+    if (!/^[a-p]{32}$/.test(id ?? '')) throw new Error('Chrome: Extensions.loadUnpacked gav intet gyldigt id');
+    return id;
+  } finally { session.luk(); }
+}
+
+export function sourceId(items, ext) {
+  if (!Array.isArray(items)) throw new Error('Chrome: udvidelsesregisteret gav intet gyldigt svar');
+  const matches = items.filter(item => item.path === ext);
+  if (!matches.length) return null;
+  if (matches.length !== 1 || !/^[a-p]{32}$/.test(matches[0].id ?? '')) {
+    throw new Error('Chrome: kildestien gav et tvetydigt eller ugyldigt udvidelses-id');
+  }
+  return matches[0].id;
+}
+
+export function retained(tabs, expected) {
+  return Array.isArray(tabs) && tabs.some(tab => tab.id === expected.id && tab.url === expected.url);
+}
+
+export async function navigateSynthetic({ call }, page, dataOf, record) {
+  const result = await call('browser_navigate', { url: page, new_tab: true }, 30000);
+  const data = dataOf(result);
+  if (result.isError || data?.ok !== true || data.url !== page || !Number.isInteger(data.tab_id)) {
+    throw new Error('Syntetisk navigation: kandidatens svar bekræftede ikke den lokale side');
+  }
+  record('syntetisk-fane', { url: page, id: data.tab_id });
+  return { id: data.tab_id, url: page };
+}
+
+async function listTabs({ proc, call }, lib) {
+  if (proc.exitCode !== null || proc.signalCode) return { ok: false, outcome: 'proces-afsluttet' };
+  try {
+    const reply = await call('browser_list_tabs', {}, 25000);
+    if (lib.answerOk(reply)) return { ok: true, outcome: 'ok', tabs: lib.dataOf(reply).tabs };
+    const error = lib.dataOf(reply)?.error;
+    return { ok: false, outcome: /^[a-z][a-z-]{1,60}$/.test(error ?? '') ? error : 'afvist' };
+  } catch (error) {
+    return { ok: false, outcome: /timeout/i.test(error.message) ? 'timeout' : 'kald-fejlede' };
+  }
+}
+
+export async function measureCliFirstCalls(client, lib, waitForUpgrade, record) {
+  // Binding the lazy port via the first call lets the product request its own reload.
+  const startup = listTabs(client, lib).then(result => {
+    record('CLI-kald-ved-start', { ok: result.ok, outcome: result.outcome });
+    return result;
+  });
+  const worker = await Promise.resolve().then(waitForUpgrade).catch(() => null);
+  const started = await startup;
+  const first = worker ? await listTabs(client, lib) : started;
+  return { worker, first };
+}
+
+export async function keepCliSession({ server, base, navigate, readStorage, targets, lib, record, chrome, signal }) {
+  const client = await server(base, false, OTHER_PORT);
+  const tab = await navigate(client, '/anden');
+  const storedInPort = storage => storage?.sessions?.[client.port]?.tabIds?.includes(tab.id) ?? false;
+  const before = await listTabs(client, lib);
+  await poll(chrome, 10, 'CLI-basis: fanen i den særskilte sessions lager',
+    async () => storedInPort(await readStorage()), signal);
+  const visibleBefore = (await targets()).some(target => target.type === 'page' && target.url === tab.url);
+  if (!before.ok || !retained(before.tabs, tab) || !visibleBefore) {
+    throw new Error('CLI-basis: samme fane skal kunne ses i Chrome, lager og kald før opgraderingen');
+  }
+  const { proc, port } = client;
+  const { pid } = proc;
+  record('CLI-anden-session-foer', { pid, port, tab, stored: true, visible: true, callable: true });
+  return { tab, async after(upgraded) {
+    const first = await listTabs(client, lib);
+    const [storage, pages] = await Promise.all([
+      Promise.resolve().then(readStorage).catch(() => null),
+      Promise.resolve().then(targets).catch(() => null),
+    ]);
+    const processAlive = proc.pid === pid && proc.exitCode === null && !proc.signalCode;
+    const stored = storage?.sessions ? storedInPort(storage) : null;
+    const visible = pages?.some(target => target.type === 'page' && target.url === tab.url) ?? null;
+    const callable = first.ok && Array.isArray(first.tabs) ? retained(first.tabs, tab) : null;
+    const measured = upgraded && processAlive && stored !== null && visible !== null &&
+      callable !== null && stored === callable && (!callable || visible);
+    const preserved = measured ? callable : null;
+    record('CLI-anden-session', { pid, port, tab, processAlive, stored, visible, callable,
+      firstCallOk: first.ok, firstCallOutcome: first.outcome, preserved,
+      outcome: preserved === null ? 'UMÅLT' : preserved ? 'BEVARET' : 'TAB OBSERVERET' });
+    return { preserved, storage };
+  } };
+}
+
+export async function prove({ ctx, dir, env, proof, candidate, base, record, fileParity }) {
+  if (process.platform !== 'darwin') throw new Error('Kandidatprøven kræver installeret Google Chrome på macOS');
+  const Chrome = lib.findChrome(process.platform, env);
+  const processes = execFileSync('/bin/ps', ['-axo', 'comm='], { env, encoding: 'utf8' });
+  if (processes.split('\n').some(line => /(?:^|\/)Google Chrome(?: Helper(?: \([^)]+\))?)?$/.test(line.trim()))) {
+    throw new Error('Browserisolering: en anden Google Chrome kører allerede');
+  }
+  await portsFree();
+
+  const profile = join(dir, 'profile');
+  mkdirSync(profile, { mode: 0o700 });
+  const ext = ctx.scenario === 'frisk' ? proof.extract : ctx.scenario === 'cli'
+    ? join(env.HOME, '.browser-mcp', 'extension') : join(dir, 'indlaest');
+  if (base) {
+    mkdirSync(dirname(ext), { recursive: true, mode: 0o700 });
+    cpSync(base.extension, ext, { recursive: true });
+  }
+  const Socket = socketWithEvents(WebSocket);
+  const children = new Set();
+  const abort = new AbortController();
+  const { signal } = abort;
+  const interrupt = () => abort.abort(new Error('Prøve afbrudt'));
+  process.once('SIGINT', interrupt);
+  process.once('SIGTERM', interrupt);
+  const local = createHttp((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>Kandidat 5.2</title><h1>Kandidat 5.2</h1>');
+  });
+  const start = (exe, args, extra, stdio) => {
+    signal.throwIfAborted();
+    const proc = spawn(exe, args, { env: { ...env, ...extra }, cwd: dir, detached: true, stdio });
+    proc.on('error', interrupt);
+    proc.stdin?.on('error', () => {});
+    children.add(proc);
+    return proc;
+  };
+
+  let reasonObserver, welcomeObserver;
+  try {
+    local.listen(0, '127.0.0.1');
+    await once(local, 'listening');
+    const url = `http://127.0.0.1:${local.address().port}`;
+    const chrome = start(Chrome, [
+      `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--use-mock-keychain',
+      '--no-first-run', '--no-default-browser-check',
+    ], {}, 'ignore');
+    const cdpPort = await poll(chrome, 30, 'Chrome debuggingport', () => {
+      try {
+        const [port] = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n');
+        return /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535 ? port : null;
+      } catch { return null; }
+    }, signal);
+    const endpoint = `http://127.0.0.1:${cdpPort}`;
+    const chromeJson = async path => {
+      const response = await fetch(`${endpoint}/json/${path}`, { signal: short(2500) });
+      if (!response.ok) throw new Error(`Chrome debugging: HTTP ${response.status}`);
+      return response.json();
+    };
+    const { Browser: build, webSocketDebuggerUrl } = await chromeJson('version');
+    if (!/^Chrome\/\d+(?:\.\d+){3}$/.test(build ?? '')) throw new Error('Chrome: uventet browseridentitet');
+    const wsUrl = browserDebugger(webSocketDebuggerUrl, cdpPort);
+    const targets = () => chromeJson('list');
+    const registryAt = async () => (await targets()).find(t => t.type === 'page' && t.url === EXTENSIONS);
+    const evalAt = async (target, expr, ms = 2500) => {
+      const session = await flow.CdpSession.aabn(Socket, target.webSocketDebuggerUrl, 2500);
+      try { return await session.evaluer(expr, ms); }
+      finally { session.luk(); }
+    };
+    await prepareExtensionsPage({ proc: chrome, endpoint, evalAt, signal });
+    const automatic = Boolean(ctx['ci-run']);
+    record('indlæs', { build, ext, version: base?.version ?? proof.version,
+      method: automatic ? 'Extensions.loadUnpacked' : 'chrome://extensions/ · Indlæs udpakket' });
+    const loadId = automatic && await loadUnpacked(
+      () => flow.CdpSession.aabn(Socket, wsUrl, 2500), ext,
+    );
+    const registeredId = async () => {
+      const registry = await registryAt();
+      return registry && sourceId(await evalAt(registry, `(async () =>
+        (await chrome.developerPrivate.getExtensionsInfo({})).map(({id, path}) => ({id, path}))
+      )()`), ext);
+    };
+    const id = await poll(chrome, automatic ? 15 : 150, 'Chrome: registrering fra præcis kildesti', registeredId, signal);
+    if (loadId && loadId !== id) throw new Error('Chrome: CDP-id og udvidelsesregister afviger');
+    const manifestAt = () => json(join(ext, 'manifest.json'));
+    const workerAt = async version => {
+      const manifest = manifestAt();
+      const workerUrl = `chrome-extension://${id}/${manifest.background?.service_worker}`;
+      const worker = await poll(chrome, 100, `Chrome: indlæst version ${version}`, async () => {
+        const target = (await targets()).find(t => t.type === 'service_worker' && t.url === workerUrl);
+        if (!target) return false;
+        try {
+          const loaded = await evalAt(target, 'chrome.runtime.getManifest()');
+          return loaded?.version === version && loaded.name === manifest.name && target;
+        } catch { return false; }
+      }, signal);
+      if (await registeredId() !== id) throw new Error('Chrome: udvidelsens kildesti ændrede sig');
+      return worker;
+    };
+    const selector = flow.lavChromeSele({ cdpPort, udvidelsesId: id, WebSocket: Socket });
+    let worker = await workerAt(base?.version ?? proof.version);
+    record('indlæst', { id, version: base?.version ?? proof.version });
+    const welcome = async () => (await targets()).filter(t => t.type === 'page' && t.url === WELCOME);
+    if (!base) {
+      const title = await poll(chrome, 45, 'Velkomst: synlig side', async () => {
+        const [page] = await welcome();
+        if (!page) return null;
+        return evalAt(page, `document.readyState === 'complete' && document.visibilityState === 'visible' &&
+          location.href === ${JSON.stringify(WELCOME)} && !document.querySelector('#main-frame-error') &&
+          document.body?.innerText.trim() && document.title`).catch(() => null);
+      }, signal);
+      record('velkomst', { url: WELCOME, title, visible: true });
+    } else {
+      record('navngiv profil', { name: PROFILE, method: automatic ? 'popup' : 'Gem navnet i popup under This Chrome profile.' });
+      if (automatic) {
+        const popup = await selector.aabnPopup();
+        try {
+          await popup.evaluer(`(() => {
+            document.getElementById('profileName').value = ${JSON.stringify(PROFILE)};
+            document.getElementById('saveProfile').click();
+          })()`);
+          await poll(chrome, 10, 'Popup: navnet blev gemt', () => popup.evaluer(
+            "document.getElementById('profileNote').textContent.startsWith('Saved. ')"
+          ), signal);
+        } finally {
+          popup.luk();
+          await selector.lukAllePopups();
+        }
+      }
+      await poll(chrome, 90, 'Særskilt profilnavn', () => evalAt(worker,
+        `chrome.storage.local.get('bmcpProfil').then(x => x.bmcpProfil === ${JSON.stringify(PROFILE)})`).catch(() => false), signal);
+      if ((await welcome()).length) throw new Error('Basis: velkomstfanen var allerede åben før opdateringen');
+    }
+
+    async function server(bundle, cli = false, port = PRIMARY_PORT) {
+      const entry = cli ? 'bin/cli.js' : 'index.js';
+      const proc = start(process.execPath, [join(bundle.server, entry)], {
+        BROWSER_MCP_EXTENSION_ID: id, BROWSER_MCP_KEEP_TABS: '1',
+        BROWSER_MCP_BASE_PORT: String(port), BROWSER_MCP_MAX_PORT: String(port),
+        ...(base ? { BROWSER_MCP_PROFILE: PROFILE } : {}),
+      }, ['pipe', 'pipe', 'pipe']);
+      // Drain diagnostics. Record only the known CLI observations, since other lines may contain pairing data.
+      const stderr = createInterface({ input: proc.stderr });
+      stderr.on('line', line => {
+        if (cli && line === `[MCP] Extension files copied: ${base.version} → ${bundle.version}`) {
+          record('CLI-kopi', { before: base.version, after: bundle.version });
+        }
+      });
+      await initialize(proc, bundle.version);
+      record('server', { entry, version: bundle.version, port, pid: proc.pid });
+      return { proc, port, call: flow.lavRaaKald(proc) };
+    }
+
+    async function pair({ proc, call }) {
+      const offer = await poll(proc, 70, 'Parring: pairing-needed', async () => {
+        const result = await call('browser_list_tabs', {}, 7000).catch(() => null);
+        if (!result) return null;
+        if (lib.answerOk(result)) throw new Error('Frisk HOME og profil gav adgang før parring');
+        return flow.ikkeParret(result) ? lib.dataOf(result) : null;
+      }, signal);
+      if (!lib.CODE_FORM.test(offer?.code ?? '')) throw new Error('Parring: uventet kodeformat');
+      await flow.parViaPopup(selector, offer.code);
+      record('parring', { before: 'pairing-needed', popup: 'Paired.' });
+    }
+
+    const initial = await server(base ?? candidate);
+    await pair(initial);
+    const navigate = (client, path) => navigateSynthetic(client, url + path, lib.dataOf, record);
+    const primary = await navigate(initial, '/primaer');
+    await poll(chrome, 10, 'Syntetisk side: faktisk dokument', async () => {
+      const page = (await targets()).find(target => target.type === 'page' && target.url === primary.url);
+      return page && await evalAt(page, "document.querySelector('h1')?.textContent === 'Kandidat 5.2'");
+    }, signal);
+    record('foerste-kald', { tool: 'browser_navigate', ok: true, fixtureDocument: true });
+    if (!base) return { complete: true, detail: 'Velkomst, ægte popup og første kald mod syntetisk side' };
+
+    const readStorage = () => evalAt(worker, `chrome.storage.local.get(['bmcpProfil','sessions']).then(x => ({
+      name: x.bmcpProfil, sessions: x.sessions ?? {}
+    }))`);
+    let other;
+    if (ctx.scenario === 'cli') {
+      other = await keepCliSession({ server, base, navigate, readStorage, targets, lib, record, chrome, signal });
+    }
+    record('opgradering-foer', { version: manifestAt().version, profile: PROFILE,
+      sessions: [primary.id, ...(other ? [other.tab.id] : [])] });
+    if (!other) {
+      await stopOwned(initial.proc);
+      children.delete(initial.proc);
+      await portsFree();
+    }
+
+    const openDebugger = () => {
+      return new Promise((resolve, reject) => {
+        const pending = new Socket(wsUrl);
+        const timer = setTimeout(() => {
+          pending.close();
+          reject(new Error('Chrome: timeout til browserens debugger'));
+        }, 2500);
+        pending.on('open', () => { clearTimeout(timer); resolve(pending); });
+        pending.on('error', () => { clearTimeout(timer); reject(new Error('Chrome: browserens debugger utilgængelig')); });
+      });
+    };
+    try {
+      welcomeObserver = await observeWelcome(await openDebugger(), WELCOME, signal);
+    } catch {
+      // Continue independent observations if CDP discovery is unavailable.
+    }
+    if (ctx.scenario === 'reload') {
+      try {
+        const point = reasonBreakpoint(proof.extract, json(join(proof.extract, 'manifest.json')), id);
+        if (!point) throw new Error('Chrome: kandidatens handler kunne ikke bindes');
+        reasonObserver = await observeReason(await openDebugger(), point, signal);
+      } catch {
+        record('reload-debugger', { status: 'UMÅLT' });
+      }
+      renameSync(ext, join(dir, 'tidligere-extension'));
+      renameSync(proof.extract, ext);
+      record('reload', { method: automatic ? 'chrome://extensions/ · reloadItem' : 'Tryk Reload i den samme prøveprofil.' });
+      if (automatic) {
+        const registry = await registryAt();
+        if (!registry) throw new Error('Chrome: udvidelsessiden mangler før Reload');
+        const ok = await evalAt(registry, `(async () => {
+          const error = await chrome.developerPrivate.reload(${JSON.stringify(id)}, {
+            failQuietly: true, populateErrorForUnpacked: true
+          });
+          return !error;
+        })()`, 15000);
+        if (!ok) throw new Error('Chrome: Reload af den indlæste kandidat fejlede');
+      }
+      worker = await workerAt(proof.version);
+    }
+    let first, upgraded = true;
+    if (other) {
+      const next = await server(candidate, true, CLI_PORT);
+      const diskVersion = manifestAt().version;
+      const parity = fileParity(ext, proof.extract);
+      record('CLI-disk', { before: base.version, after: diskVersion, fileParity: parity });
+      const measured = await measureCliFirstCalls(next, lib, () => workerAt(proof.version), record);
+      first = measured.first;
+      upgraded = Boolean(measured.worker);
+      if (upgraded) worker = measured.worker;
+      record('CLI-indlaest-efter', { version: upgraded ? proof.version : null, status: upgraded ? 'MÅLT' : 'UMÅLT' });
+    } else {
+      first = await listTabs(await server(candidate), lib);
+    }
+    const primaryRestored = other ? null : first.ok && retained(first.tabs, primary);
+    record('foerste-kald-efter', { tool: 'browser_list_tabs', ok: first.ok, outcome: first.outcome,
+      sessionRestored: primaryRestored });
+
+    const welcomeTabs = await welcomeObserver?.finish() ?? null;
+    record('opgradering-velkomst', { welcomeTabs, status: welcomeTabs === null ? 'UMÅLT' : 'MÅLT' });
+    const aftermath = other ? await other.after(upgraded) : null;
+    const storage = other ? aftermath.storage : upgraded ? await readStorage().catch(() => null) : null;
+    const otherRestored = aftermath?.preserved ?? null;
+    record('opgradering-efter', { version: upgraded ? proof.version : null, profilePreserved: storage ? storage.name === PROFILE : null,
+      welcomeTabs, otherSessionAndTabPreserved: otherRestored });
+    if (!upgraded || !storage || welcomeTabs === null || (other && otherRestored === null)) {
+      return { complete: false, detail: 'En nødvendig opgraderingsobservation mangler.' };
+    }
+    if (!first.ok || primaryRestored === false || storage.name !== PROFILE || welcomeTabs || (otherRestored === false && proof.version !== '1.36.0') ||
+        (other && (manifestAt().version !== proof.version || !fileParity(ext, proof.extract)))) {
+      throw new Error('Opgraderingsmåling: kald, version, profil, velkomst eller session afviger.');
+    }
+    if (ctx.scenario === 'reload') {
+      const reason = reasonObserver && await Promise.race([
+        reasonObserver.result, wait(5_000, null, { signal, ref: false }),
+      ]);
+      record('reload-onInstalled', { reason, status: reason ? 'MÅLT' : 'UMÅLT' });
+      if (!reason) return { complete: false, detail: 'Reload målte version og session. onInstalled blev ikke observeret.' };
+      if (reason !== 'update') throw new Error(`Reload: onInstalled meldte reason=${reason}`);
+      return { complete: true, detail: 'Reload målte reason=update, bevaret profil og session samt første kald' };
+    }
+    return { complete: true, detail: otherRestored
+      ? 'CLI opdaterede filerne, første kald lykkedes og den øvrige session blev bevaret'
+      : 'CLI opdaterede filerne og første kald lykkedes. Tab af den øvrige session blev observeret.' };
+  } finally {
+    process.removeListener('SIGINT', interrupt);
+    process.removeListener('SIGTERM', interrupt);
+    reasonObserver?.close();
+    welcomeObserver?.close();
+    local.close();
+    local.closeAllConnections();
+    await Promise.all([...children].map(stopOwned));
+  }
+}

@@ -59,6 +59,11 @@ test('alle versionsfelter oplyser det samme tal', () => {
   for (const p of json('mcp-server/server.json').packages || []) {
     if (p?.version) v[`server.json/packages/${p.identifier || '?'}`] = p.version;
   }
+  // 1.35.1: baggrundens egen version staar i koden, for getManifest() svarer med de NYE filers version, ogsaa i en gammel service worker.
+  // Passer den ikke til manifestet, tror broen, at baggrunden er gammel, og genindlaeser udvidelsen hos alle.
+  const kode = [...readFileSync(join(rod, 'extension', 'background.js'), 'utf8').matchAll(/^const BAGGRUND_KODE = '([^']+)';$/gm)];
+  assert.equal(kode.length, 1, 'BAGGRUND_KODE staar ikke præcis én gang i extension/background.js');
+  v['extension/background.js BAGGRUND_KODE'] = kode[0][1];
   const unikke = [...new Set(Object.values(v))];
   assert.equal(unikke.length, 1,
     `versionerne driver fra hinanden:\n${Object.entries(v).map(([k, x]) => `    ${x}  ${k}`).join('\n')}`);

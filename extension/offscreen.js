@@ -205,6 +205,7 @@ async function scanPorts() {
         finally { iLuften.delete(port); }
       }),
     );
+    await baggrundTjekket;   // ingen forbindelse, foer det er afgjort, om udvidelsen skal genindlaeses
     for (const port of levende) {
       if (port !== null) tryConnect(port);
     }
@@ -222,7 +223,9 @@ async function scanPorts() {
 //   ny -> hilst -> auth-sendt -> bevist                          (vi har en noegle til serverens id, og beviset holder)
 //   hilst -> uden-noegle (no_key) -> tilbud ...                 (vi har ingen noegle: vejen tilbage efter «Remove»)
 //   hilst / uden-noegle -> tilbud (pair_pub sendt, venter paa koden) -> kode-sendt -> bekraeftet -> bevist
-//   hilst / uden-noegle -> tilbud-afvist                        (vi HAR en noegle til det id: en ny parring godtages aldrig, 4.3)
+//   hilst / uden-noegle -> tilbud-afvist                        (vi HAR en noegle til det id: en ny parring med kode godtages aldrig, 4.3)
+//   hilst / uden-noegle -> lokal -> lokal-sendt -> lokal-bekraeftet -> bevist   (1.35.1: parringen uden et menneske, se «Den lokale vej»)
+//                          lokal -> tilbud (ingen noegle) / tilbud-afvist (vi har en noegle): forsoegene er brugt
 //   afvist                                                       (serverens bevis passede ikke: lukket, alarm, pause)
 const forb = new WeakMap();                     // WebSocket -> { port, gen, tilstand, serverId, nonceE, ... }
 const alarmer = new Map();                      // port -> tidspunkt: et program paa porten udgav sig for serveren og blev afvist (siges i popuppen)
@@ -293,7 +296,8 @@ function aabnLager() {
   lagerLoefte.catch(() => { lagerLoefte = null; });
   return lagerLoefte;
 }
-// Én transaktion: `brug(store)` giver en foresporgsel, og svaret er dens resultat, naar transaktionen er fuldfoert.
+// Én transaktion: `brug(store)` giver en foresporgsel, og svaret er dens resultat, naar transaktionen er fuldfoert. Med en liste af lagre faar
+// `brug` transaktionen selv, saa to poster skrives samlet eller slet ikke.
 async function lagerKald(tilstand, brug, store = LAGER_STORE) {
   const db = await aabnLager();
   return new Promise((ok, fejl) => {
@@ -302,25 +306,56 @@ async function lagerKald(tilstand, brug, store = LAGER_STORE) {
     tx.oncomplete = () => ok(svar);
     tx.onerror = () => fejl(tx.error || new Error('the key store failed'));
     tx.onabort = () => fejl(tx.error || new Error('the key store was aborted'));
-    const req = brug(tx.objectStore(store));
+    const req = brug(Array.isArray(store) ? tx : tx.objectStore(store));
     if (req) req.onsuccess = () => { svar = req.result; };
   });
 }
 const hentNoegle = async (serverId) => (await lagerKald('readonly', (s) => s.get(serverId))) || null;
 const alleNoegler = async () => (await lagerKald('readonly', (s) => s.getAll())) || [];
 const alleBevist = async () => (await lagerKald('readonly', (s) => s.getAll(), BEVIST_STORE)) || [];
-const sletNoegle = (serverId) => lagerKald('readwrite', (s) => s.delete(serverId));
+// «Remove» er brugerens nej (1.35.1, S5): noeglen slettes, og server-id'et maerkes `fjernet` i den post, der overlever sletningen, i samme
+// transaktion. Saa laenge maerket staar, proeves den lokale vej aldrig for det id; kun en indsat kode parrer igen og fjerner maerket.
+const fjernNoegle = (serverId) => lagerKald('readwrite', (tx) => {
+  tx.objectStore(LAGER_STORE).delete(serverId);
+  const s = tx.objectStore(BEVIST_STORE), r = s.get(serverId);
+  r.onsuccess = () => { s.put({ serverId, senest: Number(r.result?.senest) || 0, fjernet: Date.now() }); };
+  return null;
+}, [LAGER_STORE, BEVIST_STORE]);
+const erFjernet = async (serverId) => Boolean((await lagerKald('readonly', (s) => s.get(serverId), BEVIST_STORE))?.fjernet);
 function bedOmVedvarendeLager() {
   try {
     const s = navigator.storage;
     if (s && typeof s.persist === 'function') Promise.resolve(s.persist()).then((v) => { vedvarendeLager = v === true; }, () => {});
   } catch { /* intet lager-API i proever */ }
 }
-async function gemNoegle(serverId, kNoegle) {
+// S6: hvordan noeglen blev til. Feltet findes kun i en post, der er lavet lokalt; mangler det, er noeglen lavet med en kode (ogsaa hver post
+// fra 1.35.0). Erstatter et lokalt forsoeg en noegle, arver den nye den gamles vaerdi, saa et menneskes kode ikke glemmes undervejs.
+const viaFor = (rec) => (rec?.via === 'local' ? 'local' : 'code');
+// En parring med kode rydder maerket fra «Remove» (S5). En lokal parring gemmer intet, hvis maerket er sat imens.
+async function gemNoegle(serverId, kNoegle, { lokal = false, via = 'code' } = {}) {
   bedOmVedvarendeLager();
   const nu = Date.now();
-  await lagerKald('readwrite', (s) => s.put({ serverId, k: kNoegle, oprettet: nu, senest: nu }));
+  let fjernet = false;
+  await lagerKald('readwrite', (tx) => {
+    const b = tx.objectStore(BEVIST_STORE), r = b.get(serverId);
+    r.onsuccess = () => {
+      fjernet = Boolean(r.result?.fjernet);
+      if (fjernet && lokal) return;
+      if (fjernet) b.put({ serverId, senest: Number(r.result.senest) || 0 });
+      tx.objectStore(LAGER_STORE).put({ serverId, k: kNoegle, oprettet: nu, senest: nu, ...(via === 'local' ? { via } : {}) });
+    };
+    return null;
+  }, [LAGER_STORE, BEVIST_STORE]);
+  if (fjernet && lokal) throw new Error('the server was removed by the user');
 }
+// 1.35.1: skal en lokal parring erstatte en noegle, vi har, gemmes den nye som `ny` ved siden af den gamle, foer serveren faar vores svar.
+// Serveren gemmer sin foerst; falder forbindelsen, foer kvitteringen er her, staar den ene side ellers med den gamle noegle og den anden
+// med den nye, og kun et menneske kunne loese det. Den gamle bliver, til kvitteringen (eller naeste haandtryk) har vist, at den nye gaelder.
+const gemNyNoegle = (serverId, kNoegle) => lagerKald('readwrite', (s) => {
+  const r = s.get(serverId);
+  r.onsuccess = () => { if (r.result) s.put({ ...r.result, ny: kNoegle }); };
+  return null;
+});
 // «Senest bevist» bruges kun til advarslen i popuppen (4.3). Et slaaet fejl her aendrer intet ved beviset. Den staar i sin egen post (BEVIST_STORE),
 // som «Remove» ikke roerer.
 function noterBevist(serverId) {
@@ -328,7 +363,8 @@ function noterBevist(serverId) {
     const r = s.get(serverId);
     r.onsuccess = () => {
       const rec = r.result;
-      if (!rec || Date.now() - (rec.senest || 0) > SENEST_OPDATERES_EFTER_MS) s.put({ serverId, senest: Date.now() });
+      // Resten af posten bevares: et sent bevis maa ikke fjerne maerket fra «Remove» (`fjernet`, S5).
+      if (!rec || Date.now() - (rec.senest || 0) > SENEST_OPDATERES_EFTER_MS) s.put({ ...rec, serverId, senest: Date.now() });
     };
     return null;
   }, BEVIST_STORE).catch((e) => console.warn('[Offscreen] could not note the time of the proof:', e?.message || e));
@@ -355,7 +391,9 @@ async function sendFoersteHilsen(ws, st) {
   }
   st.nonceE = P.lavNonce();
   st.tilstand = 'hilst';
-  sendJson(ws, { type: 'hello', pairing: P.PROTOKOL_VERSION, instance: MIN_INSTANS, nonce_e: P.tilB64u(st.nonceE) });
+  st.hilsenTid = Date.now();
+  // `local: 1` (1.35.1): denne udvidelse kan parre uden kode. En server uden den vej ser bort fra feltet og tilbyder koden som foer.
+  sendJson(ws, { type: 'hello', pairing: P.PROTOKOL_VERSION, instance: MIN_INSTANS, nonce_e: P.tilB64u(st.nonceE), local: 1 });
   kodeAftryk();   // regnes nu, saa det er klart, naar beviset er i hus. Intet sendes foer.
 }
 
@@ -388,6 +426,7 @@ function sendFuldHilsen(ws) {
 function bevisFaerdig(ws, st) {
   st.tilstand = 'bevist';
   st.noeglepar = null; st.tilbud = null; st.forslag = null;
+  clearTimeout(st.lokalLoft);
   alarmer.delete(st.port);
   afvisteIndtil.delete(st.port);
   udfald.delete(st.port);
@@ -434,12 +473,22 @@ async function haandterAuth(P, ws, st, msg) {
     sendJson(ws, { type: 'no_key' });
     return;
   }
-  const hs = await P.afledHaandtryksnoegle(rec.k);
+  let k = rec.k;
+  let hs = await P.afledHaandtryksnoegle(k);
   const felter = felterForHaandtryk(st, serverId, nonceS);
   // Beviset tjekkes med den port, DENNE forbindelse blev aabnet til (st.port). En mellemmand, der videresender et haandtryk fra en anden
   // port, har et bevis, der staar paa den anden port.
-  if (!(await P.tjekServerBevis(hs, macS, felter))) return afvisServer(ws, st);
+  if (!(await P.tjekServerBevis(hs, macS, felter))) {
+    // 1.35.1: en lokal erstatning, hvis kvittering aldrig naaede frem (gemNyNoegle). Holder beviset under den nye noegle, er det den, der gaelder.
+    if (!rec.ny) return afvisServer(ws, st);
+    k = rec.ny;
+    hs = await P.afledHaandtryksnoegle(k);
+    if (!(await P.tjekServerBevis(hs, macS, felter))) return afvisServer(ws, st);
+    try { await gemNoegle(serverId, rec.ny, { lokal: true, via: viaFor(rec) }); } catch (e) { return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`); }
+  }
   st.nonceS = nonceS;
+  // 1.37 (row 9.5): the session key of this connection, derived ONCE, from the same K as the proof (a value is sealed with it, see udfoerKommando).
+  st.sess = await P.afledSessionsnoegle(k);
   st.tilstand = 'auth-sendt';
   sendJson(ws, { type: 'auth_e', mac_e: P.tilB64u(await P.udvidelsesBevis(hs, felter)) });
 }
@@ -448,15 +497,27 @@ async function haandterTilbud(P, ws, st, msg) {
   if (st.tilstand !== 'hilst' && st.tilstand !== 'uden-noegle') return;
   const serverId = msg.server_id, nonceS = P.fraB64u(msg.nonce_s, 16), pubS = P.fraB64u(msg.pub_s, 65);
   if (!P.gyldigServerId(serverId) || !nonceS || !pubS || pubS[0] !== 4) return;
+  const lokalTil = Date.now() + LOKAL_LOFT_MS;   // P18: loftet regnes fra tilbuddet, saa ogsaa lagerlaesning, noeglepar og koetid taeller med
+  // Sat FOER lageret laeses: gemmer en anden forbindelse noeglen til samme id imens, skal genaabnMedServerId ogsaa finde denne. Ellers parrede
+  // den en gang til uden at vide, at noeglen nu findes.
+  st.serverId = serverId;
   let rec;
   try { rec = await hentNoegle(serverId); } catch (e) {
     noterLagerFejl(e);
     afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS);
     return lukUbevist(ws, st, `the key store cannot be read (${e?.message || e})`);
   }
-  st.serverId = serverId;
-  if (rec) {
-    // 4.3 (T6): en parring for et server-id, vi allerede har en noegle til, godtages aldrig. Brugeren skal trykke «Remove» foerst.
+  // Er noeglen gemt, EFTER at vi hilste, blev en anden server med samme id (og samme noeglemappe) parret, mens dette tilbud var undervejs.
+  // Serveren har noeglen nu. Forbindelsen aabnes igen, saa den faar en udfordring i stedet for at staa stille, til et menneske griber ind.
+  // Det sker hoejst én gang pr. gemt noegle: den naeste hilsen er senere end den. En tid i fremtiden (uret er stillet tilbage) taeller ikke.
+  if (rec && rec.oprettet >= st.hilsenTid && rec.oprettet <= Date.now()) {
+    lukUbevist(ws, st, 'another connection paired with this server meanwhile: connecting again');
+    scanPorts().catch(() => {});
+    return;
+  }
+  const lokalt = msg.local === 1 && await maaProeveLokalt(serverId, Boolean(rec), ws);
+  if (rec && !lokalt) {
+    // 4.3 (T6): en parring med kode for et server-id, vi allerede har en noegle til, godtages aldrig. Brugeren skal trykke «Remove» foerst.
     // Der svares intet; forbindelsen staar stille, til serveren lukker den.
     st.tilstand = 'tilbud-afvist';
     updateStatus();
@@ -465,13 +526,132 @@ async function haandterTilbud(P, ws, st, msg) {
   st.tilbud = { nonceS, pubS };
   st.noeglepar = await P.lavNoeglepar();
   st.resultat = null;
-  st.tilstand = 'tilbud';
-  sendJson(ws, { type: 'pair_pub', pub_e: P.tilB64u(st.noeglepar.offentlig) });
+  st.harNoegle = Boolean(rec);
+  st.via = rec ? viaFor(rec) : 'local';   // S6: det, en lokal noegle paa denne forbindelse gemmes som
+  st.tilstand = lokalt ? 'lokal' : 'tilbud';
+  // `local: 1` i svaret siger til serveren, at et lokalt forsoeg foelger. Uden det venter dens agentkald ikke paa ét.
+  sendJson(ws, { type: 'pair_pub', pub_e: P.tilB64u(st.noeglepar.offentlig), ...(lokalt ? { local: 1 } : {}) });
+  if (lokalt) {
+    st.lokalLoft = setTimeout(() => lokalLoftNaaet(ws, st), Math.max(0, lokalTil - Date.now()));
+    stilILokalKoe(ws);
+  }
   updateStatus();
 }
 
+// ── Den lokale vej (1.35.1): parringen uden et menneske ─────────────────────────────────────────────────────────────────────────
+//
+// Koden beviser, at mennesket ser baade agenten og popuppen. Det samme kan vises uden mennesket: udvidelsen laegger en tilfaeldig hemmelighed
+// i sit eget lager (chrome.storage.local, en fil kun brugeren kan laese), og den server, der koerer som samme bruger, laeser den og bruger den
+// paa kodens plads i det samme haandtryk (ECDH, HKDF med eget maerke, serveren beviser foerst). Hemmeligheden sendes ALDRIG paa forbindelsen,
+// gaelder ét forsoeg paa én forbindelse (posten baerer begge nonces, porten og instansen) og slettes, naar forsoeget er slut.
+//
+//  - Ét forsoeg ad gangen i hele udvidelsen; et forsoeg, der slog fejl, gaar bagest i koeen, saa ét program ikke kan holde de andre ude.
+//    Pladsen holdes, til noeglen er gemt: serverprocesser med samme server-id deler én noeglefil, og to parringer oven i hinanden kunne
+//    ellers ende med hver sin noegle paa de to sider.
+//  - Hoejst LOKAL_FORSOEG pr. forbindelse, alle inden for LOKAL_LOFT_MS fra tilbuddet (koetiden taeller med, P18). Derefter koden som foer,
+//    men kun hvis vi ingen noegle har: har vi en, ender hver fejl, frist og lukning i «tilbud-afvist», og en indsat kode tages aldrig (S3).
+//  - Hverken ikonet eller popuppen siger noget, foer forsoegene er brugt (tilstandene staar ikke i VENTER_PAA_KODE).
+const LOKAL_FORSOEG = 3;
+// MAALT 23/12 paa en travl Mac (load 270): serverens opslag tog over 1,5 s, og med 3 og 5 s her endte en parring, der ville vaere lykkedes, med
+// en kode til et menneske. Tiderne koster kun ventetid, naar maskinen er langsom: et opslag, der er faerdigt, svarer med det samme.
+const LOKAL_FRIST_MS = 7000;   // saa laenge venter ét forsoeg hoejst paa serverens bevis; mere end laeserens frist (6 s) i lokal-hemmelighed.js
+const LOKAL_LOFT_MS = 20000;   // alle forsoeg paa én forbindelse, regnet fra dens tilbud - ogsaa ventetiden paa kvitteringen
+const LOKAL_UMULIG_MS = 20000; // efter `no-access-level` loves der ingen lokale forsoeg saa laenge; skal vaere mindre end serverens LOKAL_IGEN_MS (30 s) i mcp-server/parring.js
+const LOKALE_TILSTANDE = new Set(['lokal', 'lokal-sendt', 'lokal-bekraeftet']);
+const lokalKoe = [];
+let lokalIGang = false;
+let lokalUmuligIndtil = 0;
+
+// Maa den lokale vej proeves for dette server-id? Ikke efter «Remove» (S5), og ikke som erstatning, mens en anden forbindelse med samme
+// server-id er bevist (S3). Kan maerket ikke laeses, er svaret nej: saa er det koden. Og ikke lige efter, at lageret ikke kunne lukkes for
+// websider (S4): `pair_pub.local` faar serveren til at lade agentens kald vente, saa det sendes kun, naar forsoeget faktisk kan foelge.
+async function maaProeveLokalt(serverId, harNoegle, ws) {
+  if (Date.now() < lokalUmuligIndtil) return false;
+  if (harNoegle && [...connections.values()].some((w) => w !== ws && erBevist(w) && forb.get(w).serverId === serverId)) return false;
+  try { return !(await erFjernet(serverId)); } catch (e) { noterLagerFejl(e); return false; }
+}
+
+function stilILokalKoe(ws) { lokalKoe.push(ws); lokalTur(); }
+function lokalTur() {
+  if (lokalIGang || !lokalKoe.length) return;
+  lokalIGang = true;
+  const ws = lokalKoe.shift();
+  lokaltForsoeg(ws, forb.get(ws)).catch((e) => { console.warn('[Offscreen] the local pairing failed:', e?.message || e); })
+    .finally(() => { lokalIGang = false; lokalTur(); });
+}
+
+async function lokaltForsoeg(ws, st) {
+  if (ws.readyState !== WebSocket.OPEN || st.tilstand !== 'lokal') return;
+  const P = await protokol();
+  // Situationen kan have aendret sig i koeen: en anden forbindelse er bevist, eller brugeren har trykket «Remove».
+  const maa = await maaProeveLokalt(st.serverId, st.harNoegle, ws);
+  if (ws.readyState !== WebSocket.OPEN || st.tilstand !== 'lokal') return;
+  if (!maa) return lokalOpgivet(ws, st);
+  const forsoeg = { nr: ++st.lokaleForsoeg, hemmelighed: P.tilB64u(P.tilfaeldige(32)), slut: null, gemmer: false };
+  const slutning = new Promise((r) => { forsoeg.slut = r; });
+  // Er vores svar sendt, gemmer serveren maaske noeglen nu: pladsen holdes da, til kvitteringen er behandlet, eller loftet lukker forbindelsen.
+  const frist = setTimeout(() => { if (st.tilstand !== 'lokal-bekraeftet') forsoeg.slut(); }, LOKAL_FRIST_MS);
+  st.lokal = forsoeg;
+  let skrevet = null;
+  try {
+    const post = { instans: MIN_INSTANS, port: st.port, nonce: `${P.tilB64u(st.nonceE)}.${P.tilB64u(st.tilbud.nonceS)}`,
+      hemmelighed: forsoeg.hemmelighed, tid: Date.now() };
+    // Skrivningen sendes kun én gang: et nyt forsoeg i sendTilBaggrund kunne lande EFTER sletningen nedenfor og efterlade hemmeligheden.
+    // Den venter paa oprydningen fra opstarten (ellers kunne den slette DENNE hemmelighed), og er forsoeget slut imens, skrives intet.
+    const skriver = opryddet.then(() => (st.lokal === forsoeg && st.tilstand === 'lokal'
+      ? sendTilBaggrund({ type: 'bmcp_lokal', op: 'skriv', post }, { forsoeg: 1 }) : { ok: false, fejl: 'late' }))
+      .catch((e) => ({ ok: false, fejl: String(e?.message || e) }));
+    skrevet = await Promise.race([skriver, slutning]);
+    if (skrevet?.ok && ws.readyState === WebSocket.OPEN && st.tilstand === 'lokal') {
+      st.tilstand = 'lokal-sendt';
+      if (sendJson(ws, { type: 'pair_ready', local: 1, n: forsoeg.nr })) await slutning;
+    }
+  } finally {
+    clearTimeout(frist);
+    st.lokal = null;
+    await sletLokalHemmelighed();
+  }
+  // `no-access-level`: lageret kunne ikke lukkes for websider, og intet er skrevet (S4). Det bliver ikke bedre af at proeve igen med det samme.
+  const umulig = skrevet?.fejl === 'no-access-level';
+  if (umulig) lokalUmuligIndtil = Date.now() + LOKAL_UMULIG_MS;
+  // Bevist, afvist, opgivet eller lukket: faerdig.
+  if (ws.readyState !== WebSocket.OPEN || (st.tilstand !== 'lokal' && st.tilstand !== 'lokal-sendt')) return;
+  st.tilstand = 'lokal';
+  if (umulig || st.lokaleForsoeg >= LOKAL_FORSOEG) return lokalOpgivet(ws, st);
+  stilILokalKoe(ws);
+}
+
+function lokalOpgivet(ws, st) {
+  console.log(`[Offscreen] The program on port ${st.port} could not pair by itself`);
+  clearTimeout(st.lokalLoft);
+  st.tilstand = st.harNoegle ? 'tilbud-afvist' : 'tilbud';
+  updateStatus();
+}
+
+// P18: loftet er naaet. Venter vi kun paa kvitteringen, har serveren maaske gemt noeglen: forbindelsen lukkes, og den naeste retter det selv
+// (serveren sender en udfordring under den nye noegle; vi har den som `ny`, eller vi svarer no_key og faar et nyt tilbud).
+function lokalLoftNaaet(ws, st) {
+  if (ws.readyState !== WebSocket.OPEN || !LOKALE_TILSTANDE.has(st.tilstand)) return;
+  if (st.tilstand === 'lokal-bekraeftet') lukUbevist(ws, st, 'no receipt of the local pairing in time');
+  else lokalOpgivet(ws, st);
+  st.lokal?.slut();
+}
+
+// En parring, der falder EFTER bekraeftelsen, ville scanneren ellers gentage hvert 2. sekund, og intet menneske er med til at stoppe det.
+function lokalPause(st) { afvisteIndtil.set(st.port, Date.now() + AFVIST_PAUSE_MS); }
+
+// Fejler sletningen, er hemmeligheden stadig brugt eller foraeldet: den passer kun til forbindelsens egne nonces.
+async function sletLokalHemmelighed() {
+  try { await sendTilBaggrund({ type: 'bmcp_lokal', op: 'slet' }); } catch (e) { console.warn('[Offscreen] could not clear the local secret:', e?.message || e); }
+}
+const opryddet = sletLokalHemmelighed();   // en rest fra et dokument, der blev lukket midt i et forsoeg
+
 async function haandterBevis(P, ws, st, msg) {
-  if (st.tilstand !== 'kode-sendt') return;
+  const lokal = st.tilstand === 'lokal-sendt' ? st.lokal : null;
+  if (!lokal && st.tilstand !== 'kode-sendt') return;
+  // Et sent svar paa et tidligere forsoeg er ikke et forkert bevis: serveren gentager forsoegets nummer. Og et sent lokalt bevis er ikke
+  // svaret paa en kode, brugeren har indsat imens.
+  if (lokal ? msg.n !== lokal.nr : msg.local === 1) return;
   const macS = P.fraB64u(msg.mac_s, 32);
   if (!macS) return;
   const t = st.tilbud;
@@ -479,45 +659,73 @@ async function haandterBevis(P, ws, st, msg) {
   try {
     udskrift = P.parringsUdskrift({ ...felterForHaandtryk(st, st.serverId, t.nonceS), pubE: st.noeglepar.offentlig, pubS: t.pubS });
     const ecdh = await P.ecdhHemmelighed(st.noeglepar.privat, t.pubS);
-    const K = await P.parringsNoegle(ecdh, st.kode, udskrift);
+    const K = await P.parringsNoegle(ecdh, lokal ? lokal.hemmelighed : st.kode, udskrift, lokal ? P.MAERKE_PARRING_LOKAL : P.MAERKE_PARRING);
     kNoegle = await P.importerK(K);   // ikke udtraekkelig: det er den, der gemmes
     hs = await P.afledHaandtryksnoegle(kNoegle);
     K.fill(0); ecdh.fill(0);
   } catch (e) {
-    st.tilstand = 'tilbud'; st.resultat = { art: 'forkert-kode' };
     console.warn('[Offscreen] the pairing proof could not be computed:', e?.message || e);
+    if (lokal) return lokal.slut();
+    st.tilstand = 'tilbud'; st.resultat = { art: 'forkert-kode' };
     updateStatus();
     return;
   }
   // Serverens bevis under K skal holde, FOER vi svarer. En forkert kode giver et bevis, der ikke passer, og saa sendes intet videre.
-  if (!(await P.tjekParMac(hs, macS, P.ROLLE_PAR_SERVER, udskrift))) {
+  const holder = await P.tjekParMac(hs, macS, P.ROLLE_PAR_SERVER, udskrift);
+  if (lokal && (st.lokal !== lokal || st.tilstand !== 'lokal-sendt')) return;   // fristen gik imens
+  if (!holder) {
+    // Et program, der siger, at det har laest hemmeligheden, og tager fejl, kan ikke vaere en server, der koerer som brugeren. Det lukkes med
+    // pausen og faar ikke koden tilbudt paa denne forbindelse.
+    if (lokal) return afvisServer(ws, st);
     st.tilstand = 'tilbud'; st.resultat = { art: 'forkert-kode' };
     updateStatus();
     return;
   }
   const macE = await P.parMac(hs, P.ROLLE_PAR_UDVIDELSE, udskrift, macS);
-  st.forslag = { kNoegle, hs, udskrift, macS, macE };
-  st.tilstand = 'bekraeftet';
-  sendJson(ws, { type: 'pair_confirm', mac_e: P.tilB64u(macE) });
+  const sess = await P.afledSessionsnoegle(kNoegle);   // 1.37 (row 9.5): the session key, as in haandterAuth; before the checks below, so nothing is awaited after them
+  if (lokal) {
+    if (st.harNoegle) {
+      // Foerst nu, efter serverens bevis, maa noget om erstatningen gemmes - og kun, hvis ingen anden forbindelse er bevist imens.
+      if (!(await maaProeveLokalt(st.serverId, true, ws))) return lokal.slut();
+      try { await gemNyNoegle(st.serverId, kNoegle); } catch (e) { noterLagerFejl(e); return lokal.slut(); }
+    }
+    if (st.lokal !== lokal || st.tilstand !== 'lokal-sendt' || ws.readyState !== WebSocket.OPEN) return;
+  }
+  st.forslag = { kNoegle, hs, udskrift, macS, macE, sess, lokal: Boolean(lokal), via: lokal ? st.via : 'code' };
+  st.tilstand = lokal ? 'lokal-bekraeftet' : 'bekraeftet';
+  // S6: erstatter den lokale noegle en, brugeren har indsat en kode til, faar serveren det at vide; den har selv mistet sin noegle og ved det ikke.
+  sendJson(ws, { type: 'pair_confirm', mac_e: P.tilB64u(macE), ...(lokal && st.harNoegle && st.via === 'code' ? { via: 'code' } : {}) });
 }
 
 async function haandterKvittering(P, ws, st, msg) {
-  if (st.tilstand !== 'bekraeftet') return;
+  if (st.tilstand !== 'bekraeftet' && st.tilstand !== 'lokal-bekraeftet') return;
+  // Kvitteringen er her: loftet gaelder ikke laengere, og pladsen holdes, til noeglen er gemt - ogsaa hvis forbindelsen lukker imens.
+  clearTimeout(st.lokalLoft);
+  const lokal = st.lokal;
+  if (lokal) lokal.gemmer = true;
+  try { await gemParringen(P, ws, st, msg); } finally { lokal?.slut(); }
+}
+
+async function gemParringen(P, ws, st, msg) {
   const f = st.forslag;
   const macOk = P.fraB64u(msg.mac_ok, 32);
   // Noeglen gemmes FOERST, naar kvitteringen er tjekket (design 4.2.6): en kvittering, der ikke holder, gemmer intet.
   if (!macOk || !(await P.tjekParMac(f.hs, macOk, P.ROLLE_PAR_KVITTERING, f.udskrift, f.macS, f.macE))) {
     st.resultat = { art: 'kvittering-forkert' };
     husUdfald(st.port, 'kvittering-forkert');
+    if (f.lokal) lokalPause(st);
     return lukUbevist(ws, st, 'the receipt of the pairing did not hold');
   }
-  try { await gemNoegle(st.serverId, f.kNoegle); } catch (e) {
+  try { await gemNoegle(st.serverId, f.kNoegle, { lokal: f.lokal, via: f.via }); } catch (e) {
     st.resultat = { art: 'gem-fejlede' };
     husUdfald(st.port, 'gem-fejlede');
+    if (f.lokal) lokalPause(st);
     return lukUbevist(ws, st, `the key could not be saved (${e?.message || e})`);
   }
   sidsteParring = { port: st.port, tid: Date.now() };
-  bevisFaerdig(ws, st);
+  st.sess = f.sess;
+  // Lukkede forbindelsen, mens noeglen blev gemt, er den ikke bevist; scanneren aabner en ny, som noeglen beviser.
+  if (ws.readyState === WebSocket.OPEN) bevisFaerdig(ws, st);
   // 4.4: en ny noegle er gemt, saa alle ANDRE forbindelser med samme server-id lukkes og aabnes igen; de har ventet paa en kode, som nu er
   // brugt, og moedes nu af serveren med en udfordring, som den nye noegle besvarer.
   genaabnMedServerId(st.serverId, ws);
@@ -534,6 +742,18 @@ function genaabnMedServerId(serverId, undtagen) {
 }
 
 function haandterAfvist(ws, st, msg) {
+  if (st.tilstand === 'lokal-sendt') {
+    // Serveren fandt ikke hemmeligheden (eller afviste af en anden grund): forsoeget er brugt, og intet siges i popuppen.
+    if (msg.n === undefined || msg.n === st.lokal?.nr) st.lokal?.slut();
+    return;
+  }
+  // Et sent `local-not-found` hoerer til et forsoeg, der er opgivet: det siger intet om en kode.
+  if (msg.reason === 'local-not-found') return;
+  if (st.tilstand === 'lokal-bekraeftet') {
+    // Serveren afviste EFTER vores bekraeftelse (fx `store-failed`). Uden pausen gentog scanneren hele parringen hvert 2. sekund.
+    lokalPause(st);
+    return lukUbevist(ws, st, `the program refused the local pairing (${String(msg.reason || 'no reason').slice(0, 40)})`);
+  }
   if (!VENTER_PAA_KODE.has(st.tilstand)) return;
   const kendt = ['no-code', 'code-expired', 'code-used', 'store-failed'];
   st.tilstand = 'tilbud';
@@ -591,13 +811,33 @@ async function udfoerKommando(ws, st, cmd) {
     });
 
     if (result && result.__error) {
-      sendJson(ws, { id, error: result.__error });
+      // 1.37 (row 2.4): a wall that came as an error also names the tab it was on, so the server can say where the desktop tool takes over.
+      sendJson(ws, result.tab_id !== undefined ? { id, error: result.__error, tab_id: result.tab_id, url: result.url } : { id, error: result.__error });
     } else {
-      sendJson(ws, { id, result });
+      sendJson(ws, { id, result: await forsegl(st, id, method, result) });
     }
   } catch (err) {
     sendJson(ws, { id, error: err.message || String(err) });
   }
+}
+
+// 1.37 (row 9.5, «Gem i nøglering»): the one answer that carries a value, browser_secret_to_keychain after the person's tap. The background hands the value
+// to this page in `__forsegl`; it leaves only sealed (AES-GCM, the session key of THIS connection, the role of the extension, bound to the command's id),
+// and only on a connection that has proven the key. No key, no value: the answer is secret-needs-pairing and nothing goes. A value never travels
+// in the clear on the socket, and `__forsegl` itself is never sent on.
+async function forsegl(st, id, method, result) {
+  if (!result || typeof result !== 'object' || !('__forsegl' in result)) return result;
+  const { __forsegl, ...rest } = result;
+  const vaerdi = __forsegl && typeof __forsegl.vaerdi === 'string' ? __forsegl.vaerdi : null;
+  result.__forsegl = null;
+  const nej = (error) => ({ ok: false, error, sent: false, note: error === 'secret-needs-pairing'
+    ? 'The connection is not paired with this server by a proven key, so the value is not sent. Nothing was saved.' : 'The value could not be sealed. Nothing was saved.' });
+  if (method !== 'secret_to_keychain' || !vaerdi) return nej('secret-failed');
+  if (st.tilstand !== 'bevist' || !st.sess) return nej('secret-needs-pairing');
+  try {
+    const P = await protokol();
+    return { ...rest, sealed: await P.krypterVaerdi(st.sess, P.ROLLE_VAERDI_UDVIDELSE, 'keychain:' + id, vaerdi) };
+  } catch { return nej('secret-failed'); }
 }
 
 function tryConnect(port) {
@@ -627,7 +867,7 @@ function tryConnect(port) {
   const gen = `${DOKUMENT_GEN}-${++forbindelsesNr}`;
   genAf.set(ws, gen);
   const st = { port, gen, tilstand: 'ny', serverId: null, nonceE: null, nonceS: null, noeglepar: null, tilbud: null, forslag: null,
-    kode: null, resultat: null, kae: Promise.resolve() };
+    kode: null, resultat: null, kae: Promise.resolve(), harNoegle: false, via: 'local', lokaleForsoeg: 0, lokal: null, lokalLoft: null };
   forb.set(ws, st);
 
   // 8000, ikke 2000: Chromes bremse kan lovligt holde et haandtryk i op til 5000 ms,
@@ -670,11 +910,14 @@ function tryConnect(port) {
   ws.onclose = () => {
     clearTimeout(connectTimeout);
     optForbindelseLukket(ws);   // #133: en optagelse, der skubbede paa denne forbindelse, slutter (connection-closed)
+    clearTimeout(st.lokalLoft);
+    // 1.35.1: et lokalt forsoeg slutter med forbindelsen, og hemmeligheden slettes - men gemmes noeglen netop nu, slutter det foerst bagefter.
+    if (!st.lokal?.gemmer) st.lokal?.slut();
     if (connections.get(port) === ws) {
       const varBevist = erBevist(ws);
       connections.delete(port);
       st.tilstand = st.tilstand === 'afvist' ? 'afvist' : 'lukket';
-      st.noeglepar = null; st.forslag = null;
+      st.noeglepar = null; st.forslag = null; st.sess = null;
       console.log(`[Offscreen] Disconnected from port ${port} (${connections.size} remaining)`);
       updateStatus();
       // Notify background to release tabs for this session - kun hvis forbindelsen var bevist: en uproeved forbindelse har aldrig
@@ -710,6 +953,32 @@ async function sendTilBaggrund(besked, { forsoeg = 2, pauseMs = 500 } = {}) {
       await new Promise((r) => setTimeout(r, pauseMs));
     }
   }
+}
+
+// ── En gammel baggrundsdel efter en opdatering (1.35.1) ────────────────────────────────────────────────────────────────────────
+// Maalt 24/12-2026 i en rigtig Chrome: skiftes udvidelsens filer, mens Chrome er lukket, starter Chrome den GAMLE service worker sammen med de
+// nye sider, ogsaa efter endnu en genstart. Nye beskeder til baggrunden (den lokale parring) faar saa intet svar, og brugeren skal bruge en kode.
+// Broen er en side og derfor altid ny: den spoerger baggrunden, hvilken version dens kode er, og genindlaeser udvidelsen, hvis den er en
+// anden. En genindlaesning afregistrerer den gamle service worker. Hoejst én gang pr. version (maerket i localStorage; kan det ikke
+// gemmes, genindlaeses der ikke). En baggrund, der ikke svarer, er ikke et bevis for en gammel: saa sker der intet. Kommer svaret foerst efter
+// ventetiden, og er en forbindelse allerede bevist, genindlaeses der heller ikke: en agent kan vaere i gang, og det naeste dokument proever igen.
+const GENINDLAEST = 'bmcpGenindlaest';
+const BAGGRUND_TJEK_MS = 3000;
+async function genindlaesGammelBaggrund() {
+  const min = minVersion();
+  if (!min) return false;
+  const svar = await sendTilBaggrund({ type: 'bmcp_identitet' });
+  if (svar?.ok !== true) return false;
+  if (svar.kode === min) { localStorage.removeItem(GENINDLAEST); return false; }
+  if (localStorage.getItem(GENINDLAEST) === min) return false;
+  if ([...connections.values()].some(erBevist)) return false;
+  localStorage.setItem(GENINDLAEST, min);
+  console.warn(`[Offscreen] Chrome still runs the background part of an older version (${svar.kode || 'before 1.35.1'}): reloading the extension once to finish the update to ${min}`);
+  // Porten 0 er ingen forbindelse: baggrundens reload_extension er den samme vej, som serveren bruger efter en opdatering med npx.
+  const r = await sendTilBaggrund({ type: 'mcp_command', port: 0, gen: `${DOKUMENT_GEN}-0`, method: 'reload_extension', params: {} });
+  if (r?.ok === true) return true;
+  localStorage.removeItem(GENINDLAEST);   // afvist, fx af «Stop all agents»: det naeste dokument proever igen
+  return false;
 }
 
 // Ikonets tal og portlisten gaelder kun BEVISTE forbindelser (design 7, nr. 18), og `venter` er de forbindelser, der venter paa en kode:
@@ -789,7 +1058,8 @@ async function parringsFjern(prefix) {
   const m = noegler.filter((n) => typeof n.serverId === 'string' && n.serverId.startsWith(prefix));
   if (m.length !== 1) return { ok: false, fejl: m.length ? 'ambiguous' : 'not-found' };
   const serverId = m[0].serverId;
-  await sletNoegle(serverId);
+  await fjernNoegle(serverId);
+  sidsteParring = null;   // «Paired. … is connected.» maa ikke blive staaende, efter at serveren er fjernet
   // «Remove» betyder, at denne installation ikke laengere stoler paa serveren: alle forbindelser med dens id lukkes (ogsaa de beviste), og
   // naeste haandtryk moedes af serveren med et no_key og en ny parring.
   for (const w of [...connections.values()]) {
@@ -1225,6 +1495,45 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   return true;
 });
 // ── #133 optagelse: koderen (slut) ────────────────────────────────────────────────────────────────────────────────────────────────
+
+// ── 2.5c download: stykkerne (start) ──────────────────────────────────────────────────────────────────────────────────────────
+// browser_download: the service worker hands over one piece of the file at a time (bmcp_dl_chunk), and this document pushes it to the server on the
+// connection the command came from (`download_data`, the same road as the recording). The answer to the service worker comes when the socket has room
+// again: while more than DL_KOE_MAKS bytes wait in the socket's own queue, the answer is held back, so the service worker never runs ahead of the server.
+const DL_KOE_MAKS = 4 * 1024 * 1024;
+const DL_VENT_MS = 15000;
+const DL_TIK_MS = 10;
+async function dlStykke(m) {
+  const ws = connections.get(m.port);
+  if (!ws || genAf.get(ws) !== m.gen || ws.readyState !== WebSocket.OPEN || !erBevist(ws)) {
+    return { ok: false, error: 'connection-closed' };
+  }
+  if (typeof m.id !== 'string' || !m.id || !Number.isInteger(m.seq) || m.seq < 1) return { ok: false, error: 'invalid-argument' };
+  const o = { type: 'download_data', id: m.id, seq: m.seq };
+  if (typeof m.data === 'string' && m.data) o.data = m.data;
+  if (m.end === 'eof') o.end = 'eof';
+  if (!sendJson(ws, o)) return { ok: false, error: 'connection-closed' };
+  const slut = Date.now() + DL_VENT_MS;
+  while (ws.bufferedAmount > DL_KOE_MAKS) {
+    if (ws.readyState !== WebSocket.OPEN) return { ok: false, error: 'connection-closed' };
+    if (Date.now() >= slut) return { ok: false, error: 'server-not-keeping-up' };
+    await new Promise((ok) => setTimeout(ok, DL_TIK_MS));
+  }
+  return { ok: true };
+}
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (m?.type !== 'bmcp_dl_chunk') return;
+  if (!fraBaggrunden(sender)) return;
+  dlStykke(m).then(sendResponse, () => sendResponse({ ok: false, error: 'connection-closed' }));
+  return true;
+});
+// ── 2.5c download: stykkerne (slut) ───────────────────────────────────────────────────────────────────────────────────────────
+
+// Afgjort, naar baggrunden er tjekket, dog senest efter BAGGRUND_TJEK_MS. Er en genindlaesning bestilt, ventes tiden ud: dokumentet lukkes forinden.
+const baggrundTjekket = new Promise((ok) => {
+  setTimeout(ok, BAGGRUND_TJEK_MS);
+  genindlaesGammelBaggrund().then((genindlaeser) => { if (!genindlaeser) ok(); }, ok);
+});
 
 // Initial scan + frequent rescan for new servers
 scanPorts();

@@ -37,3 +37,21 @@ test('privatlivspolitikken: historik, tilladelser, agentens JavaScript, dialogen
   for (const p of [...m.permissions, ...m.host_permissions]) assert.ok(naevnt.has(p), `politikken naevner ikke ${p}`);
   for (const p of naevnt) assert.ok([...m.permissions, ...m.host_permissions].includes(p), `politikken naevner ${p}, som manifestet ikke har`);
 });
+
+// ── D99-J: parringssaetningen i privatlivspolitikken (Gustavs ordlyd, 21/12-2026, kort BMCP-137-PRIVATLIV-PARRING) ──
+
+// 1.35.1: parring uden kode. Ordlyden er docs/privacy.html's (godkendt paa 1.35.1's jura-kort, commit 5231aca2).
+const PARRING_NY = 'From version 1.35, the localhost WebSocket bridge only works with a Browser MCP server you have paired with: from 1.35.1 the server reads a one-time secret from the extension\'s storage files on your computer (otherwise you paste a one-time code into the extension), and both sides then prove a shared key on every connection.';
+const PARRING_REST = 'Software that already runs as you on your computer can still read that key, so the extension is only as private as your computer. Browser MCP never exposes this bridge beyond <code>localhost</code>, and the bridge itself sends nothing off your machine. If you share your computer with untrusted software, disable or remove the extension when you are not using it.';
+
+test('privatlivspolitikken PP1: afsnittet om parringen er Gustavs godkendte saetning + den uaendrede rest', () => {
+  const html = readFileSync(join(ROD, 'docs/privacy.html'), 'utf8');
+  const afsnit = [...html.matchAll(/<p>(From version 1\.35[\s\S]*?)<\/p>/g)];
+  assert.equal(afsnit.length, 1, 'praecis ét afsnit skal begynde "From version 1.35"');
+  assert.equal(afsnit[0][1].replace(/\s+/g, ' ').trim(), `${PARRING_NY} ${PARRING_REST}`);
+});
+
+test('privatlivspolitikken PP2: den gamle kode-indsaetnings-saetning staar ikke laengere paa siden', () => {
+  const html = readFileSync(join(ROD, 'docs/privacy.html'), 'utf8').replace(/\s+/g, ' ');
+  assert.equal(html.split('the first time, you paste a one-time code into the extension').length - 1, 0);
+});

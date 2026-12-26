@@ -45,7 +45,7 @@ test('kontakten er slukket som standard og taendes kun af et ja', async () => {
   for (const d of ['1', 'true', 'TRUE', ' yes ', 'Yes', 'on']) {
     assert.equal(beholdFaner(d), true, `"${d}" taendte ikke kontakten`);
   }
-  for (const d of ['0', 'false', 'NO', ' no ', 'off']) {
+  for (const d of ['0', 'false', 'NO', ' no ', 'off', 'none', 'DISABLED']) {   // 1.35 slukkede ved «none» og «disabled»; de maa ikke blive navne
     assert.equal(beholdFaner(d), false, `"${d}" slukkede ikke kontakten`);
   }
   // En vaerdi, der hverken er ja, nej eller et NAVN (1.36.1: et navn taender og binder fanerne til navnet, se keep-tabs-navn.test.mjs),

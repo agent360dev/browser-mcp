@@ -54,6 +54,7 @@ if (!existsSync(file)) usage(`no such file: ${file}`);
 
 let tmp = null;
 let tools;
+let indlaest = false;
 try {
   let target = file;
   if (!file.endsWith('.mjs')) {
@@ -63,19 +64,29 @@ try {
   }
   const mod = await import(pathToFileURL(target).href);
   tools = mod.TOOLS;
+  indlaest = true;
 } catch (e) {
   console.error(`could not load ${file}: ${e && e.message ? e.message : e}`);
-  process.exit(2);
 } finally {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 }
+if (!indlaest) process.exit(2);   // after the cleanup above: process.exit inside catch skips finally
 if (!Array.isArray(tools) || tools.length === 0) usage(`${file} does not export a TOOLS array`);
 
-const total = JSON.stringify(tools).length;
-const perTool = tools.map((t) => ({ name: t.name, chars: JSON.stringify(t).length }));
+// annotations.title is the label a client shows the user, not part of the definition a model is given, so it is left out of the
+// count and reported on its own line.
+const counted = (t) => {
+  if (!t.annotations || typeof t.annotations.title !== 'string') return t;
+  const { title, ...hints } = t.annotations;
+  return { ...t, annotations: hints };
+};
+const total = JSON.stringify(tools.map(counted)).length;
+const titleChars = JSON.stringify(tools).length - total;
+const perTool = tools.map((t) => ({ name: t.name, chars: JSON.stringify(counted(t)).length }));
 const largest = [...perTool].sort((a, b) => b.chars - a.chars).slice(0, 5);
 
 console.log(`${tools.length} tools, ${total} characters of definitions (about ${Math.round(total / 4)} tokens per turn)`);
+console.log(`display titles, not counted above: ${titleChars} characters`);
 console.log('largest:');
 for (const t of largest) console.log(`  ${t.name}: ${t.chars}`);
 console.log(`top 3 together: ${largest.slice(0, 3).reduce((s, t) => s + t.chars, 0)}`);

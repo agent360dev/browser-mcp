@@ -8,7 +8,8 @@
  * Testen starter en AEGTE server og en falsk udvidelse over WebSocket (samme Origin-header som Chrome
  * saetter), som svarer paa skaermbillede-kaldet med en lille PNG. Saa er det serverens egen skrivevej der proeves.
  */
-import { test, after } from 'node:test';
+import { test as nodeTest, after } from 'node:test';
+import { deadlines } from './hjaelp/frister.mjs';
 import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -19,11 +20,13 @@ import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
+const test = deadlines.test(nodeTest);
+
 const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));
 const { WebSocket } = createRequire(new URL('../mcp-server/package.json', import.meta.url))('ws');
 // ⛔ Var et FAST spaend, og to samtidige suiter ramte derfor hinanden: den ene koersels
 // falske udvidelse besvarede den andens server. Se test/hjaelp/ledigt-spaend.mjs.
-const BASE = await ledigtSpaend(5), MAX = BASE + 4;
+const servers = new Map();
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 const arbejd = mkdtempSync(join(tmpdir(), 'bmcp-skaerm-'));
@@ -35,84 +38,117 @@ writeFileSync(join(udenfor, 'vigtig.png'), 'BRUGERENS-FIL');
 linkSync(join(udenfor, 'vigtig.png'), join(arbejd, 'haard.png'));   // hardlink: samme fil som en udenfor
 
 const boern = [];
-const sokler = [];
+const sokler = new Set();
+const retryTimers = new Set();
+const pending = new Set();
 after(async () => {
-  for (const s of sokler) try { s.terminate(); } catch {}
-  // 20/10 (GitHubs Windows-job, run 39471383314): rmSync kom foer et draebt barn havde sluppet mappen - EBUSY paa rmdir.
-  // Vent paa at hvert barn er lukket (hoejst 5 s), og lad rmSync proeve igen et par gange.
-  await Promise.all(boern.map((b) => new Promise((ok) => {
-    if (b.exitCode !== null || b.signalCode !== null) return ok();
-    b.once('exit', ok); setTimeout(ok, 5000);
-    try { b.kill('SIGKILL'); } catch { ok(); }
+  for (const timer of retryTimers) clearTimeout(timer);
+  for (const socket of sokler) socket.terminate();
+  for (const reject of pending) reject(new Error('Screenshot fixture closed'));
+  await Promise.all(boern.map((child) => new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    const timer = setTimeout(resolve, deadlines.exit);
+    child.once('close', () => { clearTimeout(timer); resolve(); });
+    child.kill('SIGKILL');
   })));
-  for (const d of [arbejd, udenfor]) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  for (const dir of [arbejd, udenfor]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-let billederTaget = 0;   // R173: hvor mange skaermbilleder den falske udvidelse blev bedt om
-/** Falsk udvidelse: ringer op til spaendet, hilser, og svarer paa hvert kald. */
-function falskUdvidelse() {
-  let stop = false;
-  const proev = () => {
-    if (stop) return;
-    for (let p = BASE; p <= MAX; p++) {
-      const ws = new WebSocket(`ws://127.0.0.1:${p}`, { origin: 'chrome-extension://' + 'a'.repeat(32) });
-      ws.on('error', () => {});
-      ws.on('open', () => {
-        sokler.push(ws);
-        ws.send(JSON.stringify({ type: 'hello', extensionId: 'a'.repeat(32), version: '1.29.0', name: 'falsk' }));
+let billederTaget = 0;
+async function startServer(cwd) {
+  const base = await ledigtSpaend(5);
+  const child = spawn(process.execPath, [SRV], { cwd, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 4) } });
+  boern.push(child);
+  child.stderr.on('data', () => {});
+  const requests = new Map();
+  let buffer = '', nextId = 0, closed = false, connected = false;
+  const fail = (error) => {
+    closed = true;
+    for (const request of requests.values()) request.reject(error);
+  };
+  child.on('error', fail);
+  child.on('close', () => fail(new Error('Screenshot server exited before replying')));
+  child.stdin.on('error', fail);
+  child.stdout.on('data', (data) => {
+    buffer += data;
+    let newline;
+    while ((newline = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1);
+      let message; try { message = JSON.parse(line); } catch { continue; }
+      const request = requests.get(message.id);
+      if (request) {
+        if (message.error) request.reject(new Error(JSON.stringify(message.error)));
+        else request.resolve(message);
+      }
+    }
+  });
+  const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  const request = (method, params) => new Promise((resolve, reject) => {
+    if (closed) return reject(new Error('Screenshot server is closed'));
+    const id = ++nextId;
+    const finish = (callback, value) => {
+      clearTimeout(timer); requests.delete(id); pending.delete(onError); callback(value);
+    };
+    const onError = (error) => finish(reject, error);
+    const timer = setTimeout(() => onError(new Error(`Screenshot request timed out: ${method}`)), deadlines.call);
+    requests.set(id, { resolve: (value) => finish(resolve, value), reject: onError });
+    pending.add(onError);
+    send({ id, method, params });
+  });
+  const connecting = new Set();
+  const connect = () => {
+    if (closed || connected) return;
+    for (let port = base; port < base + 5; port++) {
+      if (connecting.has(port)) continue;
+      connecting.add(port);
+      const socket = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'chrome-extension://' + 'a'.repeat(32) });
+      sokler.add(socket);
+      socket.on('error', () => {});
+      socket.on('close', () => { connecting.delete(port); sokler.delete(socket); });
+      socket.on('open', () => {
+        connected = true;
+        socket.send(JSON.stringify({ type: 'hello', extensionId: 'a'.repeat(32), version: '1.29.0', name: 'fake' }));
       });
-      ws.on('message', (d) => {
-        let m; try { m = JSON.parse(d); } catch { return; }
-        if (m.id === undefined) return;
-        if (m.method === 'screenshot') billederTaget++;
-        const result = m.method === 'screenshot' ? { image: 'data:image/png;base64,' + PNG } : {};
-        ws.send(JSON.stringify({ id: m.id, result }));
+      socket.on('message', (data) => {
+        let message; try { message = JSON.parse(data); } catch { return; }
+        if (message.id === undefined) return;
+        if (message.method === 'screenshot') billederTaget++;
+        const result = message.method === 'screenshot' ? { image: 'data:image/png;base64,' + PNG } : {};
+        socket.send(JSON.stringify({ id: message.id, result }));
       });
     }
-    setTimeout(proev, 400);
+    const timer = setTimeout(() => { retryTimers.delete(timer); connect(); }, deadlines.retry);
+    retryTimers.add(timer);
   };
-  proev();
-  return () => { stop = true; };
+  connect();
+  await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  send({ method: 'notifications/initialized' });
+  return request;
 }
 
-function skaermbillede(sti, cwd = arbejd, ekstra = {}) {
-  const p = spawn(process.execPath, [SRV], { cwd, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
-  boern.push(p); p.stderr.on('data', () => {});
-  const stopUdvidelse = falskUdvidelse();
-  let buf = '';
-  return new Promise((res) => {
-    const ur = setTimeout(() => { stopUdvidelse(); p.kill('SIGKILL'); res('TIMEOUT'); }, 40000);
-    p.stdout.on('data', (d) => {
-      buf += d;
-      for (const l of buf.split('\n')) {
-        let m; try { m = JSON.parse(l); } catch { continue; }
-        if (m.id === 2) { clearTimeout(ur); stopUdvidelse(); p.kill('SIGKILL'); res(JSON.stringify(m)); }
-      }
-    });
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
-      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call',
-      params: { name: 'browser_screenshot', arguments: { path: sti, ...ekstra } } }) + '\n');
-  });
+async function skaermbillede(sti, cwd = arbejd, ekstra = {}) {
+  const key = realpathSync.native(cwd);
+  if (!servers.has(key)) servers.set(key, startServer(cwd));
+  const request = await servers.get(key);
+  return JSON.stringify(await request('tools/call', { name: 'browser_screenshot', arguments: { path: sti, ...ekstra } }));
 }
 
 // Positiv kontrol FOERST: bevis at den falske udvidelse faktisk leverer et billede og serveren skriver.
 // Uden den ville en vagt der afviser ALT - eller en udvidelse der aldrig svarer - bestaa testene nedenfor.
-test('en almindelig undermappe i arbejdsmappen virker', { timeout: 45000 }, async () => {
+test('en almindelig undermappe i arbejdsmappen virker', async () => {
   const svar = await skaermbillede('inde/ok.png');
   assert.match(svar, /successfully saved/, `billedet blev ikke gemt: ${svar.slice(0, 240)}`);
   assert.ok(existsSync(join(arbejd, 'inde', 'ok.png')));
 });
 
-test('en sti gennem et mappe-symlink ud af arbejdsmappen afvises, og intet skrives udenfor', { timeout: 45000 }, async () => {
+test('en sti gennem et mappe-symlink ud af arbejdsmappen afvises, og intet skrives udenfor', async () => {
   const svar = await skaermbillede('ud/x.png');
   assert.match(svar, /points outside/, `slap forbi vagten: ${svar.slice(0, 240)}`);
   assert.ok(!existsSync(join(udenfor, 'x.png')), 'PNG-bytes blev skrevet uden for arbejdsmappen');
 });
 
-test('en sti der selv er et dinglende symlink afvises, og intet skrives udenfor', { timeout: 45000 }, async () => {
+test('en sti der selv er et dinglende symlink afvises, og intet skrives udenfor', async () => {
   const svar = await skaermbillede('dinglende.png');
   assert.match(svar, /points outside/, `slap forbi vagten: ${svar.slice(0, 240)}`);
   assert.ok(!existsSync(join(udenfor, 'findes-ikke.png')), 'filen blev skabt gennem linket, uden for arbejdsmappen');
@@ -120,18 +156,18 @@ test('en sti der selv er et dinglende symlink afvises, og intet skrives udenfor'
 
 // 1.35 (review af browser_pdf 30/11, maalt): overwrite paa en navngiven pipe frøs hele serveren - skrivningen ventede paa en
 // laeser, der aldrig kom, og alle senere kald hang. Noget, der findes og ikke er en almindelig fil, skrives der aldrig til.
-test('en navngiven pipe skrives der aldrig til, heller ikke med overwrite - og serveren hænger ikke', { timeout: 45000, skip: process.platform === 'win32' }, async () => {
+test('en navngiven pipe skrives der aldrig til, heller ikke med overwrite - og serveren hænger ikke', { skip: process.platform === 'win32' }, async () => {
   execFileSync('mkfifo', [join(arbejd, 'roer.png')]);
   const foer = billederTaget;
   const t = Date.now();
   const svar = await skaermbillede('roer.png', arbejd, { overwrite: true });
   assert.match(svar, /not a regular file/, `skrev til en pipe: ${svar.slice(0, 200)}`);
-  assert.ok(Date.now() - t < 30000, 'serveren hang paa pipen');
+  assert.ok(Date.now() - t < deadlines.ms(30000), 'serveren hang paa pipen');
   assert.equal(billederTaget, foer, 'der blev taget et billede, selv om maalet var en pipe');
 });
 
 // Astra, tredje runde: en eksisterende HARDLINK er ikke et symlink, men writeFileSync trunkerer den faelles fil.
-test('en hardlink til en fil udenfor overskrives ikke', { timeout: 45000 }, async () => {
+test('en hardlink til en fil udenfor overskrives ikke', async () => {
   const svar = await skaermbillede('haard.png');
   assert.match(svar, /points outside/, `slap forbi vagten: ${svar.slice(0, 240)}`);
   assert.equal(readFileSync(join(udenfor, 'vigtig.png'), 'utf8'), 'BRUGERENS-FIL', 'filen udenfor blev overskrevet');
@@ -146,7 +182,7 @@ test('en hardlink til en fil udenfor overskrives ikke', { timeout: 45000 }, asyn
 // vaere roden af den sti MAALET ligger paa, ikke af den mappe proeven koeres fra.
 const roden = parse(arbejd).root;
 
-test('arbejdsmappen "/" (en rod) er ikke et ja til alt: stien afvises og teksten siger hvorfor (K9, afloeser F10)', { timeout: 45000 }, async () => {
+test('arbejdsmappen "/" (en rod) er ikke et ja til alt: stien afvises og teksten siger hvorfor (K9, afloeser F10)', async () => {
   const maal = join(arbejd, 'inde', 'rod.png');
   const svar = await skaermbillede(maal, roden);
   assert.match(svar, /The working directory is the file system root/, `afvisningen siger ikke hvorfor: ${svar.slice(0, 240)}`);
@@ -165,13 +201,13 @@ const anden = (sti) => {
 // Ud fra den rigtige sti (macOS' midlertidige mappe naas ellers gennem /var -> /private/var), saa kun bogstaverne er anderledes.
 const arbejdReel = realpathSync.native(arbejd), udenforReel = realpathSync.native(udenfor);
 const ufoelsom = existsSync(anden(arbejdReel)) && anden(arbejdReel) !== arbejdReel;
-test('#70: en absolut sti med anden bogstavstoerrelse paa arbejdsmappen godtages, hvor disken er ufoelsom', { timeout: 45000, skip: !ufoelsom && 'disken skelner store og smaa bogstaver' }, async () => {
+test('#70: en absolut sti med anden bogstavstoerrelse paa arbejdsmappen godtages, hvor disken er ufoelsom', { skip: !ufoelsom && 'disken skelner store og smaa bogstaver' }, async () => {
   const maal = join(anden(arbejdReel), 'inde', 'stor.png');
   const svar = await skaermbillede(maal);
   assert.match(svar, /successfully saved/, `afvist paa bogstavstoerrelsen alene: ${svar.slice(0, 240)}`);
   assert.ok(existsSync(join(arbejd, 'inde', 'stor.png')));
 });
-test('#70 positiv kontrol: anden bogstavstoerrelse aabner ikke for en mappe udenfor', { timeout: 45000, skip: !ufoelsom && 'disken skelner store og smaa bogstaver' }, async () => {
+test('#70 positiv kontrol: anden bogstavstoerrelse aabner ikke for en mappe udenfor', { skip: !ufoelsom && 'disken skelner store og smaa bogstaver' }, async () => {
   const svar = await skaermbillede(join(anden(udenforReel), 'stor.png'));
   assert.match(svar, /points outside/, `slap forbi vagten: ${svar.slice(0, 240)}`);
   assert.ok(!existsSync(join(udenfor, 'stor.png')), 'PNG-bytes blev skrevet uden for arbejdsmappen');
@@ -181,7 +217,7 @@ test('#70 positiv kontrol: anden bogstavstoerrelse aabner ikke for en mappe uden
 // gennem et 8.3-kortnavn. Paa macOS er /var et link til /private/var. En absolut sti stavet gennem et alias for SELVE
 // arbejdsmappen (ikke for noget udenfor) skal godtages; afgoerelsen tages paa de kanoniske stier.
 const alias = arbejd !== arbejdReel ? arbejd : null;   // mkdtemp's stavemaade, naar den ikke er den kanoniske
-test('#70: en absolut sti gennem et alias for arbejdsmappen (/var, 8.3-kortnavn) godtages', { timeout: 45000, skip: !alias && 'ingen alias-stavemaade paa denne maskine' }, async () => {
+test('#70: en absolut sti gennem et alias for arbejdsmappen (/var, 8.3-kortnavn) godtages', { skip: !alias && 'ingen alias-stavemaade paa denne maskine' }, async () => {
   const svar = await skaermbillede(join(alias, 'inde', 'alias.png'), arbejdReel);
   assert.match(svar, /successfully saved/, `afvist paa stavemaaden alene: ${svar.slice(0, 240)}`);
   assert.ok(existsSync(join(arbejdReel, 'inde', 'alias.png')));
@@ -189,7 +225,7 @@ test('#70: en absolut sti gennem et alias for arbejdsmappen (/var, 8.3-kortnavn)
 
 // 1.33 (R172, MAALT af begge bedoemmere paa d002938): package.json og .vscode/tasks.json i arbejdsmappen blev overskrevet med
 // PNG-bytes, og serveren svarede «successfully saved». Stien kommer fra en model, der laeser fremmede sider.
-test('1.33: en sti uden billedendelse afvises - projektets filer roeres ikke', { timeout: 45000 }, async () => {
+test('1.33: en sti uden billedendelse afvises - projektets filer roeres ikke', async () => {
   writeFileSync(join(arbejd, 'package.json'), '{"name":"brugerens"}');
   mkdirSync(join(arbejd, '.vscode'), { recursive: true });
   writeFileSync(join(arbejd, '.vscode', 'tasks.json'), '{"tasks":[]}');
@@ -209,7 +245,7 @@ test('1.33: en sti uden billedendelse afvises - projektets filer roeres ikke', {
   assert.equal(billederTaget, foer, 'et skaermbillede blev taget, selv om stien blev afvist (R173, Opus)');
 });
 
-test('1.33: et billede, der findes, overskrives kun med overwrite: true', { timeout: 45000 }, async () => {
+test('1.33: et billede, der findes, overskrives kun med overwrite: true', async () => {
   writeFileSync(join(arbejd, 'inde', 'gammel.png'), 'GAMMELT-BILLEDE');
   const foer = billederTaget;
   const nej = await skaermbillede('inde/gammel.png');
@@ -222,21 +258,21 @@ test('1.33: et billede, der findes, overskrives kun med overwrite: true', { time
   assert.deepEqual(readFileSync(join(arbejd, 'inde', 'gammel.png')), Buffer.from(PNG, 'base64'));
 });
 
-test('R173: overwrite skal vaere true - en sandhedsvaerdi som "yes" erstatter ikke', { timeout: 45000 }, async () => {
+test('R173: overwrite skal vaere true - en sandhedsvaerdi som "yes" erstatter ikke', async () => {
   writeFileSync(join(arbejd, 'inde', 'ja.png'), 'BEHOLD');
   const svar = await skaermbillede('inde/ja.png', arbejd, { overwrite: 'yes' });
   assert.match(JSON.stringify(svar), /already exists/, JSON.stringify(svar).slice(0, 200));
   assert.equal(readFileSync(join(arbejd, 'inde', 'ja.png'), 'utf8'), 'BEHOLD');
 });
 
-test('R173 (Opus S4): en billedendelse med store bogstaver godtages', { timeout: 45000 }, async () => {
+test('R173 (Opus S4): en billedendelse med store bogstaver godtages', async () => {
   // Et navn ingen anden proeve bruger: macOS skelner ikke store og smaa bogstaver, og 'inde/stor.png' skrives ovenfor.
   const svar = await skaermbillede('inde/STORE-BOGSTAVER.PNG');
   assert.match(JSON.stringify(svar), /successfully saved/, JSON.stringify(svar).slice(0, 200));
   assert.ok(existsSync(join(arbejd, 'inde', 'STORE-BOGSTAVER.PNG')));
 });
 
-test('R174 (Opus): en mappe ved navn x.png afvises som mappe - uden optagelse', { timeout: 45000 }, async () => {
+test('R174 (Opus): en mappe ved navn x.png afvises som mappe - uden optagelse', async () => {
   mkdirSync(join(arbejd, 'inde', 'mappe.png'), { recursive: true });
   const foer = billederTaget;
   const svar = await skaermbillede('inde/mappe.png');
@@ -244,11 +280,20 @@ test('R174 (Opus): en mappe ved navn x.png afvises som mappe - uden optagelse', 
   assert.equal(billederTaget, foer);
 });
 
-test('R175 (Astra): en sti uden for arbejdsmappen afvises foer optagelsen - ogsaa gennem et link', { timeout: 45000 }, async () => {
+test('R175 (Astra): en sti uden for arbejdsmappen afvises foer optagelsen - ogsaa gennem et link', async () => {
   const foer = billederTaget;
   for (const sti of ['../ude.png', 'ud/x.png', 'haard.png']) {
     const svar = await skaermbillede(sti);
     assert.match(JSON.stringify(svar), /points outside/, `${sti}: ${JSON.stringify(svar).slice(0, 200)}`);
   }
   assert.equal(billederTaget, foer, 'et skaermbillede blev taget til en sti, der blev afvist');
+});
+
+test('server fixture is reused across screenshot calls in the same working directory', async () => {
+  const before = boern.length;
+  for (const path of ['inde/reuse-a.png', 'inde/reuse-b.png']) {
+    assert.match(await skaermbillede(path), /successfully saved/);
+  }
+  assert.equal(boern.length, before, 'repeated screenshots must reuse the existing server');
+  assert.equal(boern.length, 2, 'only the working directory and filesystem root need servers');
 });

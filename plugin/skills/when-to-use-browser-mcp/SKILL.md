@@ -13,4 +13,4 @@ Use Browser MCP when the page only works in the Chrome the user is already signe
 
 Skip Browser MCP when a fresh browser is the point: CI, a scheduled job, a signed-out first visit, or a public page any headless browser can open. There is no headless mode.
 
-The Chrome extension has to be installed. This plugin only starts the local server (`npx -y @agent360/browser-mcp@latest`). Before a longer task, call `browser_list_tabs` or open a page and take a screenshot so both halves are talking.
+The Chrome extension has to be installed. This plugin only starts the local server (`npx -y @agent360/browser-mcp@latest`). Before a longer task, call `browser_list_tabs` or open a page and take a screenshot so both halves are talking. They pair by themselves on the same computer. Only if a call answers `pairing-needed`: when the answer has `retries_by_itself_in_seconds`, wait that long and call again first. If it still says `pairing-needed`, give the user the `code` from that answer, ask them to paste it in the Browser MCP extension and press **Pair**, then call again.

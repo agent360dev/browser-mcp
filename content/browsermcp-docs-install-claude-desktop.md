@@ -7,7 +7,7 @@ meta_description: Register Browser MCP with Claude Desktop using one terminal co
 
 **Connect Claude Desktop to your real, signed-in Chrome.** Browser MCP needs both a Chrome extension and a local MCP server. One terminal command registers the server; you still install the extension and complete the first pairing.
 
-**You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus Claude Desktop opened at least once so its configuration folder already exists. These instructions use the CLI registration included from Browser MCP 1.36.
+**You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus Claude Desktop opened at least once so its configuration folder already exists. These instructions use the CLI registration included from Browser MCP 1.37.
 
 ## 1. Install the Chrome extension
 
@@ -29,6 +29,7 @@ For Claude Desktop it adds `browser-mcp` to `mcpServers` in `claude_desktop_conf
 |---|---|
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Linux | `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json`, or `~/.config/Claude/claude_desktop_config.json` when that variable is not set |
 
 The installer preserves other settings and leaves an existing `browser-mcp` entry as it is. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.
 
@@ -57,9 +58,9 @@ Ask Claude Desktop:
 
 > Open example.com and take a screenshot.
 
-With extension 1.35 or newer, the first call gives you a one-time pairing code. Click the extension icon, paste the code within 10 minutes and press **Pair**, then ask again. Pairing is once per Chrome profile. The icon shows **PAIR** until you pair; a green badge appears when an agent uses the browser. No badge before the first browser call is normal.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): click the extension icon, paste the code within 10 minutes and press **Pair**, then ask again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). If there is a code, the icon shows **PAIR** until you pair; a green badge appears when an agent uses the browser. No badge before the first browser call is normal.
 
-You get an image back after pairing. If the connection fails, use [Troubleshooting](/docs/troubleshooting/).
+You get an image back once the two are paired. If the connection fails, use [Troubleshooting](/docs/troubleshooting/).
 
 ## Without the Chrome Web Store
 

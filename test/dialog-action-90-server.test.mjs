@@ -61,7 +61,7 @@ async function afvist(m, params, version) {
   assert.equal(r.svar?.error, 'action-required', `${JSON.stringify(params)}: ${JSON.stringify(r)}`);
   assert.equal(r.svar.sent, false);
   assert.equal(r.svar.extension_version, version);
-  assert.equal(r.svar.needs, '1.36.0');
+  assert.equal(r.svar.needs, '1.37.0');
   assert.match(r.svar.note, /action "accept" or "dismiss"/);
   assert.match(r.svar.note, /browser_ask_user/);
 }
@@ -90,8 +90,8 @@ for (const version of ['1.33.0', '1.35.0']) {
   });
 }
 
-test('#90: en udvidelse, der melder evnen (grenens 1.36 hedder 1.35.0 til --prepare), eller er 1.36.0, faar kaldet uden action uroert', async () => {
-  for (const [version, handling] of [['1.35.0', true], ['1.36.0', false], ['1.36.1', true]]) {
+test('#90: en udvidelse, der melder evnen (grenens 1.37 hedder 1.35.0 til --prepare), eller er 1.37.0, faar kaldet uden action uroert', async () => {
+  for (const [version, handling] of [['1.35.0', true], ['1.37.0', false], ['1.37.1', true]]) {
     const m = await bro();
     try {
       const e = await udvidelse(m, version, { handling });

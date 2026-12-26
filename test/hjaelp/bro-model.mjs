@@ -26,6 +26,8 @@ import { TOOLS } from '../../mcp-server/tools.js';
 import { lavParring, lavLager } from '../../mcp-server/parring.js';
 // #133: broens blok bruger optagelserne (hilsenens evne, recording_data, en sokkel der lukker). Den AEGTE modul-fabrik; en proeve kan give sin egen.
 import { lavOptagelser } from '../../mcp-server/optagelse.js';
+// 1.37 (2.5c): and the downloads (download_data from a connection, a command bound to its connection, a socket that closes). The REAL factory as well.
+import { lavDownloads } from '../../mcp-server/download.js';
 import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
@@ -68,6 +70,7 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, par
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
     parring: parringen,
     optagelser: optagelser || lavOptagelser({ log: (t) => log.push(`[MCP] ${t}\n`) }),
+    downloads: lavDownloads({ log: (t) => log.push(`[MCP] ${t}\n`) }),
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
     tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker, TOOLS,

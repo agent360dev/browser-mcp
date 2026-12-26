@@ -574,7 +574,10 @@ test('#134 r3 livscyklus: reattach afbryder, 10 minutters tomgang standser og ry
   const steder = bg.split('chrome.debugger.detach(').length - 1;
   assert.equal(steder, 3, 'et nyt sted kobler debuggeren fra: afbryder det optagelsen?');
   for (const m of bg.matchAll(/chrome\.debugger\.detach\(/g)) {
-    const omkring = bg.slice(Math.max(0, m.index - 400), m.index + 500);
+    // From the start of the function the detach stands in, not a fixed number of characters: #159 added two lines above
+    // it and pushed netAfbryd out of a 400-character window, although it was still called.
+    const fra = Math.max(...['\nfunction ', '\nasync function ', '\n  async '].map((s) => bg.lastIndexOf(s, m.index)));
+    const omkring = bg.slice(Math.max(fra, m.index - 1500), m.index + 500);
     assert.match(omkring, /netAfbryd\(/, `frakoblingen ved tegn ${m.index} afbryder ikke optagelsen`);
   }
   const start = ren(await u.hent('netStart')(9, 'ny'));

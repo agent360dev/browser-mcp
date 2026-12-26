@@ -52,14 +52,16 @@ function lavFalskTjeneste({ serverId, tilbud = false, kommando = true } = {}) {
 
 // ── Hilsenen og parringen ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-test('den foerste hilsen er KUN pairing, instans og en nonce - og nonce er ny for hver forbindelse', async () => {
+test('den foerste hilsen er KUN pairing, instans, en nonce og local - og nonce er ny for hver forbindelse', async () => {
   const b = lavBro();
   const s1 = await b.aabn(A);
   const s2 = await b.aabn(B);
   for (const s of [s1, s2]) {
     assert.equal(s.sendt.length, 1, 'der blev sendt mere end hilsenen, foer serveren har bevist noget');
-    assert.deepEqual(Object.keys(s.sendt[0]).sort(), ['instance', 'nonce_e', 'pairing', 'type'], 'hilsenen baerer andet end pairing, instance og nonce_e');
+    // `local: 1` (1.35.1) siger kun, at udvidelsen kan parre uden et menneske. Det er et fast tal og roeber intet om brugeren.
+    assert.deepEqual(Object.keys(s.sendt[0]).sort(), ['instance', 'local', 'nonce_e', 'pairing', 'type'], 'hilsenen baerer andet end pairing, instance, nonce_e og local');
     assert.equal(s.sendt[0].pairing, 1);
+    assert.equal(s.sendt[0].local, 1);
     assert.equal(s.sendt[0].instance, INSTANS);
     assert.equal(P.fraB64u(s.sendt[0].nonce_e, 16)?.length, 16, 'nonce_e er ikke 128 bit');
   }
@@ -497,6 +499,7 @@ test('nr. 20 «Remove» sletter noeglen, lukker alle forbindelser med serverens 
   const id8 = proces.serverId().slice(0, 8);
   assert.deepEqual((await b.status()).servere.map((x) => [x.server, x.port]), [[id8, A]]);
   assert.deepEqual(await b.op('fjern', { server: id8 }), { ok: true });
+  assert.equal((await b.op('status')).parret, null, 'popuppen siger stadig «Paired.» om den server, der lige er fjernet');
   assert.equal(b.idb.alle('bmcp-parring', 'noegler').length, 0, 'noeglen blev ikke slettet');
   assert.ok(s.readyState === 3 && s2.readyState === 3, 'en bevist forbindelse med serverens id blev ikke lukket');
   assert.deepEqual(b.sendt('session_disconnect').map((m) => m.port).sort(), [A, B]);

@@ -36,7 +36,7 @@ test('forsiden naevner kun det rigtige vaerktoejstal, og sammenligningsraekken m
   assert.deepEqual(forkerte.map((m) => m[0]), [], `forsiden siger andre tal end ${VAERKTOEJER}`);
   // Vores celle staar som "N tools", saa udgivelsens tool-sweep (runbrowsermcpupdate.sh 1d) opdaterer den.
   // Playwrights celle er et BART tal med dato, saa samme sweep ikke omskriver en konkurrents tal til vores.
-  const raekke = html.match(/<th scope="row">Tool count<\/th><td class="us"><span class="check">(\d+) tools<\/span><\/td><td>(\d+) \(counted (\d{4}-\d{2}-\d{2})\)<\/td>/);
+  const raekke = html.match(/<th scope="row">Tool count<\/th><td class="us"><span class="check">(\d+) tools<\/span><\/td><td>(\d+) \(counted (\d{1,2} [A-Z][a-z]+ \d{4})\)<\/td>/);
   assert.ok(raekke, 'sammenligningstabellens "Tool count"-raekke har ikke den forventede form');
   assert.equal(Number(raekke[1]), VAERKTOEJER, 'vores tal i tabellen');
   assert.equal(Number(raekke[2]), PLAYWRIGHT, `Playwright-tallet i tabellen skal vaere det pinnede (${PLAYWRIGHT}, data/konkurrent-pin.json)`);
@@ -156,7 +156,7 @@ test('privacy-teksten er last (hash af den synlige tekst: beviser stabilitet, ik
   const body = docs('privacy.html').match(/<body>([\s\S]*)<\/body>/)[1].replace(/<a class="skip"[\s\S]*?<\/header>/, '');
   const tekst = body.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
   // Aendres politikken med vilje, opdateres hashen i samme commit og begrundelsen staar i commit-beskeden.
-  assert.equal(createHash('sha256').update(tekst).digest('hex'), 'c60c11a2524bd14b17184430288608fe11eb3bdc69fd3ab2b332e733d356840d');
+  assert.equal(createHash('sha256').update(tekst).digest('hex'), '28f4c295caf0239dc5373fdfacb50a39692070772e2d93c99b59097e547d0162');
   assert.match(docs('404.html'), /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(readFileSync(join(rod, 'docs/sitemap.xml'), 'utf8'), /404\.html/);
 });
@@ -173,7 +173,7 @@ test('udgivelsens tool-sweep omskriver vores tal men lader konkurrentens stå (O
   assert.ok((readme.match(new RegExp(`${PLAYWRIGHT} documented tools`, 'g')) || []).length >= 2, 'README: Playwright-tallet skal overleve sweepet paa begge steder');
   assert.match(readme, new RegExp(`lists ${PLAYWRIGHT} documented tools \\(counted`), 'README: rettelsesafsnittets Playwright-tal');
   const side = sweep(html, 41);
-  assert.match(side, new RegExp(`<td>${PLAYWRIGHT} \\(counted \\d{4}-\\d{2}-\\d{2}\\)</td>`), 'forsiden: Playwright-cellen overlever ikke sweepet');
+  assert.match(side, new RegExp(`<td>${PLAYWRIGHT} \\(counted \\d{1,2} [A-Z][a-z]+ \\d{4}\\)</td>`), 'forsiden: Playwright-cellen overlever ikke sweepet');
   assert.match(side, /<span class="check">41 tools<\/span>/, 'forsiden: vores celle opdateres ikke af sweepet');
 });
 
@@ -260,7 +260,7 @@ test('toppen: begge trin i heroen paa en computer; paa en beroeringsskaerm i ste
     assert.ok(pc > -1, 'butiksknappen skal ligge inde i et kun-pc-element: ' + a.slice(0, 40));
     assert.match(a, /class="paa-tlf kun-tlf"[\s\S]*class="btn pri sendlink"[\s\S]*github\.com\/agent360dev\/browser-mcp/, 'telefonkort mangler: ' + a.slice(0, 40));
   }
-  assert.match(html, /<h1>Let your AI agent use your real Chrome\.<\/h1>/);
+  assert.match(html, /<h1>When your agent hits a 2FA code, it can ask you and carry on\.<\/h1>/);
 });
 
 // 1.30.2 skive 19 (Opus R38): manifestets beskrivelse sagde «carries on in the tab you were already signed into» - kan

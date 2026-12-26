@@ -27,6 +27,7 @@ const { TOOLS } = await import(pathToFileURL(join(mcpDir, 'tools.js')).href);
 // readOnlyHint: true, destructiveHint: false - the tool only observes.
 const READ_ONLY = {
   browser_get_page_content: 'reads the page text or HTML through a script; nothing is changed',
+  browser_snapshot: 'reads the elements of the page (role, name, selector, state) through the extension\'s own script; it clicks, types and scrolls nothing and changes nothing',
   browser_wait: 'polls the page for a selector or a text; it sends no input',
   browser_wait_for_network: 'listens for a response on the tab; it sends no request',
   browser_network: 'an observer: start, read and stop only control the capture of what the page already requests; the page is untouched',
@@ -49,6 +50,7 @@ const VIEW_ONLY = {
   browser_provide_feedback: 'checks the install and appends one line to ~/.browser-mcp/feedback.jsonl on this machine; it uploads nothing',
   browser_get_cookies: 'hands the raw session cookies of a site the session has open (its logins) to the agent, so the client must be able to ask first; it sets none and writes nothing',
   browser_get_local_storage: 'hands the raw localStorage of the page (often tokens) to the agent, so the client must be able to ask first; it writes none',
+  browser_fill_secret: 'shows a card in the extension popup and, only after the user types the value there and taps Fill, types it into one field of the page; the agent never gets the value, and nothing is submitted, deleted or sent',
   browser_console_logs: 'on its first call it replaces the page\'s own console.log, warn, error and info with collectors, so it changes the page and is not read-only; it writes no page data or file',
 };
 
@@ -62,6 +64,7 @@ const ACTS = {
   browser_click_xy: 'clicks at raw coordinates; the page decides what that does',
   browser_click: 'clicks an element; the page decides what that does (submit, delete, buy)',
   browser_fill: 'types a value into a field',
+  browser_secret_to_keychain: 'after the user presses Save or Replace in the extension popup it writes a keychain item on this computer, and Replace overwrites an item Browser MCP made earlier; it reads one element, changes nothing on the page',
   browser_press_key: 'sends a key (Enter submits a form; ctrl+v pastes the clipboard)',
   browser_select_option: 'chooses an option in a dropdown, native or custom',
   browser_dismiss_overlays: 'clicks close, skip and cancel buttons on popups and dialogs',
@@ -71,6 +74,7 @@ const ACTS = {
   browser_handle_dialog: 'answers a JavaScript alert, confirm or prompt; an accepted confirm can be "Delete this item?"',
   browser_pdf: 'writes a PDF file on this computer, and replaces an existing one when overwrite is true',
   browser_recording: 'records the tab to an MP4 on this computer, and replaces an existing file when overwrite is true',
+  browser_download: 'clicks an element or loads an address in the tab to get a file, writes it inside the working directory, and replaces an existing file when overwrite is true',
   browser_fetch: 'sends any HTTPS request, POST and PUT with a body included, from the extension',
   browser_set_cookies: 'writes cookies into the browser',
   browser_set_local_storage: 'writes localStorage on the page',
@@ -90,6 +94,8 @@ const KIND = new Map([
 ]);
 const REASONS = { ...READ_ONLY, ...VIEW_ONLY, ...ACTS };
 const names = TOOLS.map((t) => t.name);
+// The hints alone: annotations.title is held by test/vaerktoej-titler.test.mjs.
+const hints = ({ title, ...h } = {}) => h;
 
 test('the three hand-written lists share no tool and each carries a real reason', () => {
   assert.equal(KIND.size, Object.keys(READ_ONLY).length + Object.keys(VIEW_ONLY).length + Object.keys(ACTS).length,
@@ -98,7 +104,7 @@ test('the three hand-written lists share no tool and each carries a real reason'
 });
 
 test('every tool has annotations, with readOnlyHint and destructiveHint as plain booleans', () => {
-  assert.equal(names.length, 47, 'the plan counts 47 tools; if this changed on purpose, change the count and the lists together');
+  assert.equal(names.length, 51, 'the plan counts 51 tools; if this changed on purpose, change the count and the lists together');
   for (const t of TOOLS) {
     assert.ok(t.annotations && typeof t.annotations === 'object' && !Array.isArray(t.annotations), `${t.name}: annotations missing`);
     assert.equal(typeof t.annotations.readOnlyHint, 'boolean', `${t.name}: readOnlyHint missing or not a boolean`);
@@ -130,14 +136,14 @@ test('each tool carries the hints its list says', () => {
 // Collector's call on Codex's round 2 (1.36.1): the five read tools below keep readOnlyHint: true although their handlers can reach getSessionTab
 // (extension/background.js), which opens an inactive about:blank in the agent's own tab group when the session has no tab. A "can change"
 // hint would ask the user at every read call; the placeholder sends nothing and changes no page. The reason has to stay written in tools.js.
-test('the five read tools stay read-only on purpose, and tools.js says why', () => {
-  for (const n of ['browser_get_page_content', 'browser_wait', 'browser_wait_for_network', 'browser_network', 'browser_list_frames']) {
-    assert.deepEqual(TOOLS.find((x) => x.name === n)?.annotations, { readOnlyHint: true, destructiveHint: false }, n);
+test('the six read tools stay read-only on purpose, and tools.js says why', () => {
+  for (const n of ['browser_get_page_content', 'browser_snapshot', 'browser_wait', 'browser_wait_for_network', 'browser_network', 'browser_list_frames']) {
+    assert.deepEqual(hints(TOOLS.find((x) => x.name === n)?.annotations), { readOnlyHint: true, destructiveHint: false }, n);
   }
   const src = readFileSync(join(mcpDir, 'tools.js'), 'utf8');
-  assert.match(src, /readOnlyHint: true on get_page_content, wait, wait_for_network, network and list_frames is deliberate/);
+  assert.match(src, /readOnlyHint: true on get_page_content, snapshot, wait, wait_for_network, network and list_frames is deliberate/);
   assert.match(src, /opens one inactive about:blank in the agent's own group \(nothing is sent or changed\)/);
-  assert.equal(src.split('// readOnlyHint: true is deliberate, see the note at the top of this file.').length - 1, 5, 'each of the five carries the pointer');
+  assert.equal(src.split('// readOnlyHint: true is deliberate, see the note at the top of this file.').length - 1, 6, 'each of the six carries the pointer');
 });
 
 // Codex's review of 7.7b (fund/6-1361-gennemgang-codex.md) did not approve these four: a screenshot with `path` writes a file,
@@ -154,7 +160,7 @@ test('screenshot, console_logs, get_cookies and get_local_storage are never read
     const t = TOOLS.find((x) => x.name === navn);
     assert.ok(t, `${navn} is not a tool any more`);
     assert.equal(t.annotations?.readOnlyHint, false, `${navn} is read-only again`);
-    assert.deepEqual(t.annotations, hint, `${navn}: the hints are not the reviewed ones`);
+    assert.deepEqual(hints(t.annotations), hint, `${navn}: the hints are not the reviewed ones`);
     assert.ok(!Object.keys(READ_ONLY).includes(navn), `${navn} stands on the read-only list`);
   }
 });

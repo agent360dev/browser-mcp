@@ -17,6 +17,7 @@ import { startServer, nytHjem } from './hjaelp/aegte-server.mjs';
 import { FalskUdvidelse, bevistUdvidelse, lavMellemmand, WebSocketServer, WebSocket, vent, venteTil } from './hjaelp/falsk-udvidelse.mjs';
 import { GAMMEL_NOTE } from './hjaelp/uden-parringsnote.mjs';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
+import { serverFiler } from './hjaelp/server-filer.mjs';
 
 const INSTANS_A = '0123456789abcdef', INSTANS_B = 'fedcba9876543210';
 const KODEFORM = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -699,21 +700,40 @@ describe('parring mod den aegte server', { concurrency: 6 }, () => {
 
   test('ingen kontakt springer parringen over: intet i serverens kilder laeser en miljoevariabel om den, hverken ved navn eller gennem en klamme (F13, N5, R5)', () => {
     // Alle serverens egne kilder, ogsaa bin/cli.js (som starter serveren). extension/ er udvidelsens og laeses ikke af serveren.
-    const filer = ['parring.js', 'index.js', 'batch.js', 'tools.js', 'vagt.js', 'optagelse.js', 'chrome-start.js', 'bin/cli.js'];
+    // 1.37 (fuld-review A4, B3): filerne FINDES her (alle .js under mcp-server/ uden node_modules og extension/), de er ikke en liste skrevet i haanden:
+    // noeglering.js og fane-loft.js stod ikke i den, og en miljoevariabel, der skifter noegleringsprogrammet, slap igennem.
+    const filer = serverFiler();
+    for (const maa of ['index.js', 'tools.js', 'parring.js', 'noeglering.js', 'fane-loft.js', 'download.js', 'bin/cli.js']) assert.ok(filer.includes(maa), `${maa} er ikke fundet af vagten: ${filer.join(', ')}`);
+    assert.ok(filer.length >= 10, `vagten fandt kun ${filer.length} filer: ${filer.join(', ')}`);
     const kilder = Object.fromEntries(filer.map((f) => [f, readFileSync(new URL(`../mcp-server/${f}`, import.meta.url), 'utf8')]));
+    // Kun index.js og bin/cli.js laeser miljoeet. Resten er rene moduler, der faar alt udefra (en ny frist eller et nyt program i fane-loft.js eller noeglering.js
+    // skal komme ind gennem index.js, hvor vagten herunder ser den).
+    assert.deepEqual(Object.entries(kilder).filter(([, k]) => /process\.env\b/.test(k)).map(([f]) => f), ['bin/cli.js', 'index.js', 'lokal-hemmelighed.js'], 'en anden fil end index.js, bin/cli.js og lokal-hemmelighed.js laeser miljoeet');
+    // 1.35.1: lokal-hemmelighed.js laeser selv miljoeet. Praecis disse to steder, intet andet: den ene udvidelses-id, brugeren selv har
+    // laast serveren til (README, BROWSER_MCP_EXTENSION_ID - den udvider, HVEM der maa parre sig lokalt, men springer ikke parringen over),
+    // og Chrome-mapperne fra styresystemets tre faste navne.
+    const lokal = kilder['lokal-hemmelighed.js'];
+    assert.deepEqual(lokal.match(/process\.env\b(\.\w+|\[\w+\])?/g), ['process.env.BROWSER_MCP_EXTENSION_ID', 'process.env[name]', 'process.env[name]'], 'lokal-hemmelighed.js laeser noget nyt i miljoeet');
+    assert.deepEqual([...lokal.matchAll(/\benv\('([^']*)'/g)].map((m) => m[1]).sort(), ['APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME'], 'mappenavnene fra miljoeet');
     const alt = Object.values(kilder).join('\n');
     const navne = [...alt.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)].map((m) => m[1]);
     assert.deepEqual(navne.filter((n) => /PAIR|PARRING|TOKEN|KEY|NOEGLE|PUBLIC_PORT/i.test(n)).sort(), ['BROWSER_MCP_TOKEN'], 'kun den gamle, ignorerede BROWSER_MCP_TOKEN (1.30.1)');
     assert.doesNotMatch(alt, /BROWSER_MCP_PUBLIC_PORT/);
     assert.doesNotMatch(alt, /BROWSER_MCP_TEST_PAIR|SKIP_PAIR|NO_PAIR/i);
+    // 9.5b round 2 (fuld-review 1.37, fund 6): a contact that switches the keychain program need not have a name with KEY or TOKEN in it (`if (process.env.BROWSER_MCP_SECURITY_BIN)
+    // saetKoerer(lavSecurityKoerer({ sti }))` in index.js). The program is chosen in noeglering.js alone; only the tests call saetKoerer, and only noeglering.js makes a runner.
+    assert.deepEqual(Object.entries(kilder).filter(([, k]) => /\bsaetKoerer\s*\(|\blavSecurityKoerer\s*\(/.test(k)).map(([f]) => f), ['noeglering.js'], 'the keychain program is switched from outside noeglering.js');
     // R5: en klamme-opslag (process.env[navn]) ser en navnemoenster-proeve ikke. Den eneste, der findes, er proeveFrist's, og hver
     // proeveFrist-kald har en kendt bogstavelig tekst som navn (kun frister: ingen af dem er en parrings-kontakt).
     // #133: optagelsens loft paa filens stoerrelse i proeverne (et loft, ingen parrings-kontakt).
     // #159: hvor laenge efter en afvisning svaret siger «afvist» (et vindue, ingen parrings-kontakt).
-    const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS', 'BROWSER_MCP_TEST_PDF_MAX_BASE64',
-      'BROWSER_MCP_TEST_RECORDING_MAX_BYTES', 'BROWSER_MCP_TEST_REFUSED_WINDOW_MS'];
+    // 1.37 (8.1): fanevagtens interval (BROWSER_MCP_TEST_FANE_LOFT_MS) er en frist som de andre, ingen parrings-kontakt.
+    // 1.37 (2.5c): browser_download's loft paa filens stoerrelse og paa koeen af stykker (BROWSER_MCP_TEST_DOWNLOAD_MAX_BYTES, ..._QUEUE_MAX) er loft som de andre.
+    const KENDTE_FRISTER = ['BROWSER_MCP_TEST_AGENTCODE_MARGIN_MS', 'BROWSER_MCP_TEST_BATCH_CONNECT_MS', 'BROWSER_MCP_TEST_CALL_TIMEOUT_MS',
+      'BROWSER_MCP_TEST_DOWNLOAD_MAX_BYTES', 'BROWSER_MCP_TEST_DOWNLOAD_QUEUE_MAX', 'BROWSER_MCP_TEST_FANE_LOFT_MS',
+      'BROWSER_MCP_TEST_PDF_MAX_BASE64', 'BROWSER_MCP_TEST_RECORDING_MAX_BYTES', 'BROWSER_MCP_TEST_REFUSED_WINDOW_MS'];
     const klammer = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/process\.env\s*\[\s*([^\]]*?)\s*\]/g)].map((m) => `${f}: process.env[${m[1]}]`));
-    assert.deepEqual(klammer, ['index.js: process.env[navn]'], 'et opslag med klamme findes kun i proeveFrist');
+    assert.deepEqual(klammer, ['index.js: process.env[navn]', 'lokal-hemmelighed.js: process.env[name]', 'lokal-hemmelighed.js: process.env[name]'], 'et opslag med klamme findes kun i proeveFrist og i lokal-hemmelighed.js (pinnet ovenfor)');
     assert.match(kilder['index.js'], /function proeveFrist\(navn, standard\) \{\s*const v = Number\(process\.env\[navn\]\);/, 'og det er proeveFrist, der laeser det');
     const kald = Object.entries(kilder).flatMap(([f, k]) => [...k.matchAll(/(?<!function )\bproeveFrist\(\s*([^,)]*)/g)].map((m) => `${f}: ${m[1].trim()}`));
     assert.deepEqual(kald.map((x) => x.replace(/^index\.js: '(.*)'$/, '$1')).sort(), KENDTE_FRISTER, 'hvert proeveFrist-kald har en kendt bogstavelig tekst');

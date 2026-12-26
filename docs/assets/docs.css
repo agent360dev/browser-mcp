@@ -15,13 +15,13 @@ code{font-family:var(--mono);font-size:.88em;background:var(--tint);border:1px s
 .top{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
 @media (prefers-reduced-transparency:reduce){.top{background:var(--paper);backdrop-filter:none;-webkit-backdrop-filter:none}}
 .top-in{width:min(100% - 2.5rem,70rem);margin:0 auto;display:flex;align-items:center;gap:1.4rem;min-height:3.5rem}
-.logo{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:-.02em;color:var(--ink);text-decoration:none}
+.logo{display:flex;align-items:center;gap:.6rem;font-weight:700;letter-spacing:-.02em;color:var(--ink);text-decoration:none;white-space:nowrap;flex-shrink:0}
 .logo img{width:1.5rem;height:1.5rem;border-radius:.4rem}
 .tn{display:flex;gap:1.35rem;margin-left:auto;align-items:center;font-size:.97rem}
 .tn a{color:var(--muted);text-decoration:none;padding-block:.75rem}
 .tn a:hover{color:var(--ink)}
 .tn .star{color:var(--ink);font-weight:600;border:1px solid var(--line);border-radius:999px;padding:.35rem .8rem;background:var(--surface)}
-@media (max-width:40rem){.tn a.opt{display:none}}
+@media (max-width:44rem){.tn a.opt{display:none}}
 .shell{width:min(100% - 2.5rem,70rem);margin:0 auto;display:grid;grid-template-columns:14.5rem minmax(0,1fr);grid-template-areas:"side main";gap:clamp(2rem,4vw,3.5rem);padding:2rem 0 4.5rem}
 .side{grid-area:side;position:sticky;top:5rem;align-self:start;font-size:.95rem;max-height:calc(100vh - 6rem);overflow-y:auto}
 .side .grp{font-weight:600;font-size:.84rem;color:var(--muted);margin:1.25rem 0 .35rem;padding-inline:.65rem}
@@ -29,7 +29,7 @@ code{font-family:var(--mono);font-size:.88em;background:var(--tint);border:1px s
 .side a{display:block;color:var(--muted);text-decoration:none;padding:.42rem .65rem;border-radius:8px;margin:1px 0;min-height:2rem}
 .side a:hover{color:var(--ink);background:var(--tint)}
 .side a.active{color:var(--ink);background:var(--tint);font-weight:600;box-shadow:inset 3px 0 0 var(--ink)}
-.content{min-width:0;max-width:46rem}
+.content{min-width:0;max-width:46rem;overflow-wrap:break-word}
 h1,h2,h3,h4{letter-spacing:-.025em;text-wrap:balance;scroll-margin-top:5rem}
 h1{font-weight:700;font-size:clamp(1.9rem,3.8vw,2.7rem);line-height:1.08;margin:0 0 .6rem}
 h2{font-weight:700;font-size:1.55rem;line-height:1.15;margin:2.6rem 0 .5rem;padding-top:1.5rem;border-top:1px solid var(--line)}
@@ -38,9 +38,10 @@ h4{font-weight:650;font-size:1rem;margin:1.4rem 0 .25rem;color:var(--muted)}
 p{margin:.85rem 0;text-wrap:pretty}
 ol,ul{padding-left:1.4rem}li{margin:.3rem 0}
 hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
-.code{margin:1.1rem 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:relative}
-.code pre{margin:0;padding:1rem 4.8rem 1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.88rem;line-height:1.55;color:var(--ink)}
-.copy{position:absolute;top:.55rem;right:.55rem;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
+hr:has(+h2){display:none}
+.code{margin:1.1rem 0;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:relative;display:flex;align-items:flex-start}
+.code pre{flex:1 1 auto;min-width:0;margin:0;padding:1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.88rem;line-height:1.55;color:var(--ink)}
+.copy{flex:none;margin:.55rem .55rem 0 0;font:600 .8rem var(--sans);color:var(--ink);background:var(--tint);border:1px solid var(--line);padding:.4rem .75rem;min-height:2rem;border-radius:8px;cursor:pointer;touch-action:manipulation}
 @media (prefers-reduced-motion:no-preference){.copy:active{transform:scale(.97)}}
 .copy.done{color:var(--green);border-color:var(--green)}
 blockquote{margin:1.2rem 0;padding:.85rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0}
@@ -58,7 +59,7 @@ tr:last-child td{border-bottom:0}
 .related li a{font-weight:600}
 .related li span{display:block;color:var(--muted);font-size:.9rem;font-weight:400}
 @media (max-width:56rem){.shell{grid-template-columns:1fr;grid-template-areas:"main" "side";gap:1.25rem;padding-top:1.25rem}.side{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:.25rem;border-top:1px solid var(--line);padding-top:1.25rem;margin-top:1rem}.side .grp{width:100%;margin:.6rem 0 .1rem}}
-@media (max-width:40rem){.related ul{grid-template-columns:1fr}.code pre{padding:3rem 1.1rem 1rem}}
+@media (max-width:40rem){.related ul{grid-template-columns:1fr}.code{display:block}.code pre{padding:3.5rem 1.1rem 1rem}.code .copy{position:absolute;top:.55rem;right:.55rem;margin:0}}
 @media (prefers-contrast:more){:root{--line:#8A93A0;--muted:#3A424D}}
 @media (prefers-contrast:more) and (prefers-color-scheme:dark){:root{--line:#7A838F;--muted:#C9CFD8}}
 .shell.solo{grid-template-columns:minmax(0,46rem);grid-template-areas:"main";justify-content:center}
@@ -134,7 +135,8 @@ tr:last-child td{border-bottom:0}
 .tn a.navcta:hover{opacity:.9}
 /* PR63 R1: en telefon kan ikke installere en Chrome-udvidelse - topbjaelkens butiksknap og installationsblokken skjules paa beroeringsskaerme */
 @media (hover:none) and (pointer:coarse){.tn a.navcta,.install2{display:none}}
-@media (max-width:36rem){.tn a.opt{display:none}}
+/* 0.14-S8: ogsaa uden beroering mangler der plads til butiksknappen under ca. 26rem (topbjaelken skal bruge 376 px) */
+@media (max-width:26rem){.tn a.navcta{display:none}}
 .install2{margin:3rem 0 0;padding:1.4rem 1.4rem 1.2rem;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
 .install2 h2{border:0;padding:0;margin:0 0 1rem;font-size:1.3rem}
 .install2 ol{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
@@ -143,3 +145,20 @@ tr:last-child td{border-bottom:0}
 .install2 p{margin:0 0 .5rem}
 .install2 .alt{color:var(--muted);font-size:.9rem;margin-top:.5rem}
 .install2 .code{margin:0}
+/* 14/12-2026 (5.4, V6): the one-click install links (Cursor, VS Code) in the markdown sources look like buttons; the editor then runs its own install flow. */
+a[href^="cursor:"],a[href^="vscode:"],a[href^="vscode-insiders:"]{display:inline-block;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600;font-size:.9rem;line-height:1.3;padding:.45rem .9rem;border-radius:10px}
+a[href^="cursor:"]:hover,a[href^="vscode:"]:hover,a[href^="vscode-insiders:"]:hover{opacity:.9}
+/* 14/12-2026 (5.4, Q8/KB-1): on a phone a table was cut off mid-word and the right-hand columns were out of sight. Up to 600 px
+   every row becomes a card: the first cell is its title, each other cell sits under its column name (the generator writes
+   it as data-label; a two-column table needs none). The header row stays in the markup for screen readers. */
+@media (max-width:600px){
+.scroll{overflow:visible;border:0;border-radius:0;background:transparent}
+.scroll table,.scroll tbody{display:block;width:100%;min-width:0}
+.scroll tr:first-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.scroll tr{display:block;margin:0 0 .75rem;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.scroll td{display:block;padding:.55rem .9rem;border-bottom:0}
+.scroll td:first-child{background:var(--tint);border-bottom:1px solid var(--line);font-weight:650}
+.scroll td:first-child code{white-space:normal}
+.scroll td[data-label]::before{content:attr(data-label);display:block;margin-bottom:.1rem;color:var(--muted);font-size:.78rem;font-weight:600}
+.scroll tr:not(:has(td:nth-child(3))) td[data-label]::before{content:none}
+}

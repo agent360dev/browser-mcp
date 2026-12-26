@@ -1,7 +1,7 @@
 {
   "name": "agent360-browser-mcp",
   "version": "1.35.0",
-  "description": "Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code.",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
   "author": {
     "name": "Agent360"
   },

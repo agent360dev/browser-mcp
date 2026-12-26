@@ -1,0 +1,156 @@
+{
+  "name": "klienter",
+  "on": {
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
+    "pull_request": {},
+    "workflow_dispatch": {
+      "inputs": {
+        "e1_only": {
+          "description": "Run only the Gemini fresh-HOME installation probe",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "klienter-${{ github.ref }}",
+    "cancel-in-progress": true
+  },
+  "jobs": {
+    "uden-model": {
+      "name": "uden-model / ${{ matrix.client.name }}",
+      "if": "${{ !(github.event_name == 'workflow_dispatch' && inputs.e1_only == true) }}",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 15,
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "client": [
+            {
+              "id": "claude",
+              "name": "Claude Code",
+              "package": "@anthropic-ai/claude-code",
+              "bin": "claude"
+            },
+            {
+              "id": "codex",
+              "name": "Codex",
+              "package": "@openai/codex",
+              "bin": "codex"
+            },
+            {
+              "id": "gemini",
+              "name": "Gemini CLI",
+              "package": "@google/gemini-cli",
+              "bin": "gemini"
+            },
+            {
+              "id": "qwen",
+              "name": "Qwen",
+              "package": "@qwen-code/qwen-code",
+              "bin": "qwen"
+            },
+            {
+              "id": "copilot",
+              "name": "Copilot CLI",
+              "package": "@github/copilot",
+              "bin": "copilot"
+            },
+            {
+              "id": "cline",
+              "name": "Cline CLI",
+              "package": "cline",
+              "bin": "cline"
+            },
+            {
+              "id": "opencode",
+              "name": "OpenCode",
+              "package": "opencode-ai",
+              "bin": "opencode"
+            },
+            {
+              "id": "goose",
+              "name": "Goose",
+              "package": "",
+              "bin": "goose"
+            },
+            {
+              "id": "cursor",
+              "name": "Cursor-CLI",
+              "package": "",
+              "bin": "agent"
+            }
+          ]
+        }
+      },
+      "env": {
+        "CLIENT_ID": "${{ matrix.client.id }}",
+        "CLIENT_PACKAGE": "${{ matrix.client.package }}",
+        "CLIENT_BIN": "${{ matrix.client.bin }}"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "node-version": "24"
+          }
+        },
+        {
+          "name": "Install this checkout's Browser MCP server",
+          "working-directory": "mcp-server",
+          "run": "npm ci --no-audit --no-fund"
+        },
+        {
+          "name": "Install the client without configuring a model",
+          "shell": "bash",
+          "run": "set -euo pipefail\nif [ -n \"$CLIENT_PACKAGE\" ]; then\n  npm install --prefix .sv-client-tools --no-save --no-audit --no-fund \"$CLIENT_PACKAGE\"\n  client_program=\"$GITHUB_WORKSPACE/.sv-client-tools/node_modules/.bin/$CLIENT_BIN\"\nelif [ \"$CLIENT_ID\" = goose ]; then\n  curl --fail --show-error --silent --location --max-time 120 https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh -o \"$RUNNER_TEMP/goose-install.sh\"\n  CONFIGURE=false GOOSE_BIN_DIR=\"$RUNNER_TEMP/client-bin\" bash \"$RUNNER_TEMP/goose-install.sh\"\n  client_program=\"$RUNNER_TEMP/client-bin/goose\"\nelif [ \"$CLIENT_ID\" = cursor ]; then\n  curl --fail --show-error --silent --location --max-time 120 https://cursor.com/install -o \"$RUNNER_TEMP/cursor-install.sh\"\n  bash \"$RUNNER_TEMP/cursor-install.sh\"\n  client_program=\"$HOME/.local/bin/agent\"\n  \"$client_program\" --help > \"$RUNNER_TEMP/cursor-help.txt\"\n  grep -q -- \"--print\" \"$RUNNER_TEMP/cursor-help.txt\"\nelse\n  echo \"Unknown client: $CLIENT_ID\" >&2\n  exit 1\nfi\n\"$client_program\" --version\necho \"CLIENT_EXECUTABLE=$client_program\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "Fail unless Browser MCP reports connected without a model",
+          "shell": "bash",
+          "run": "node test/hjaelp/klienter-uden-model.mjs \"$CLIENT_ID\" \"$CLIENT_EXECUTABLE\""
+        }
+      ]
+    },
+    "e1-gemini-fresh-home": {
+      "if": "${{ github.event_name == 'workflow_dispatch' && inputs.e1_only == true }}",
+      "runs-on": "macos-latest",
+      "timeout-minutes": 15,
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "ref": "${{ github.event.repository.default_branch }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "node-version": "24",
+            "package-manager-cache": false
+          }
+        },
+        {
+          "name": "Install Browser MCP with Gemini CLI in a fresh HOME",
+          "shell": "bash",
+          "run": "set -euo pipefail\nscratch=$(mktemp -d \"${RUNNER_TEMP}/bmcp-e1.XXXXXX\")\ntrap 'rm -rf \"$scratch\"' EXIT\nmkdir \"$scratch/home\" \"$scratch/bootstrap\" \"$scratch/work\" \"$scratch/tmp\"\ncd \"$scratch/work\"\ntest \"$(uname -s)\" = Darwin\nprintf 'workflow_sha=%s\\nrunner_os=%s\\n' \"$GITHUB_SHA\" \"$RUNNER_OS\"\nsw_vers\nnode_bin=$(dirname \"$(command -v node)\")\nclean_env=(env -i \"PATH=$node_bin:/usr/bin:/bin:/usr/sbin:/sbin\"\n  \"TMPDIR=$scratch/tmp\" \"CI=true\" \"NPM_CONFIG_CACHE=$scratch/npm-cache\")\nbootstrap=(\"${clean_env[@]}\" \"HOME=$scratch/bootstrap\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/bootstrap/.npmrc\")\nfresh=(\"${clean_env[@]}\" \"HOME=$scratch/home\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/home/.npmrc\")\n\"${bootstrap[@]}\" node --version\n\"${bootstrap[@]}\" npm --version\n\"${bootstrap[@]}\" npm install --prefix \"$scratch/client\" --no-save --no-audit --no-fund @google/gemini-cli@0.73.0\ngemini=\"$scratch/client/node_modules/.bin/gemini\"\ntest \"$(\"${bootstrap[@]}\" \"$gemini\" --version)\" = 0.73.0\nprintf 'Gemini CLI 0.73.0\\n'\n\"${bootstrap[@]}\" \"$gemini\" extensions install --help >\"$scratch/install-help.txt\"\ngrep -q -F -- --consent \"$scratch/install-help.txt\"\ntest -z \"$(ls -A \"$scratch/home\")\"\n\"${fresh[@]}\" perl -e 'alarm 180; exec @ARGV' \"$gemini\" extensions install \\\n  https://github.com/agent360dev/browser-mcp --consent\nmanifest=\"$scratch/home/.gemini/extensions/browser-mcp/gemini-extension.json\"\ntest -f \"$manifest\"\n\"${fresh[@]}\" node - \"$manifest\" \"$GITHUB_WORKSPACE/gemini-extension.json\" <<'NODE'\nconst fs = require('node:fs');\nconst manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nconst { version } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));\nif (manifest.name !== 'browser-mcp' || !version || manifest.version !== version ||\n    !manifest.mcpServers?.['browser-mcp']) {\n  throw new Error(`Expected the Browser MCP ${version} Gemini extension, got ${manifest.version}`);\n}\nconsole.log(`Installed .gemini/extensions/browser-mcp/gemini-extension.json: browser-mcp ${version}`);\nNODE"
+        }
+      ]
+    }
+  }
+}

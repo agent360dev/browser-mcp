@@ -2,13 +2,13 @@
 
 # Codex and 2FA: it asks you
 
-*Suggested URL: `/use-cases/codex-2fa` · Suggested title tag: "Codex + 2FA: Let It Ask You for the Code (2026)" · Suggested meta description: "Codex hits a two-factor prompt and stops. With Browser MCP it asks you on your own screen, you type six digits, and it carries on in the same tab." · Last verified: September 19, 2026*
+*Suggested URL: `/use-cases/codex-2fa` · Suggested title tag: "Codex + 2FA: Let It Ask You for the Code (2026)" · Suggested meta description: "Codex hits a two-factor prompt and stops. With Browser MCP you type the six digits in the extension's popup, Codex never sees them, and it carries on in the same tab." · Last verified: September 19, 2026*
 
 ---
 
 **The problem in one line:** your agent gets to the two-factor prompt and there is nothing it can do, because the code is on your phone.
 
-Most browser automation answers this by asking you to hand over credentials, wire up an API, or store a TOTP secret in a config file. Browser MCP answers it by asking you.
+Most browser automation answers this by asking you to hand over credentials, wire up an API, or store a TOTP secret in a config file. Browser MCP answers it by asking you, in a place the agent cannot read.
 
 ## What it looks like
 
@@ -16,20 +16,18 @@ Most browser automation answers this by asking you to hand over credentials, wir
 You:    Log into the admin dashboard and export last month's invoices.
 
 Codex:  [navigates, fills the login form]
-        The site is asking for a 2FA code.
+        The site is asking for a 2FA code. Open the Browser MCP popup (the
+        icon shows KEY), type the 6-digit code there and press Fill.
 
-        ┌─────────────────────────────────────────┐
-        │  Enter the 6-digit code from your app    │
-        │  [______]                                │
-        └─────────────────────────────────────────┘
-
-You:    418293
+        [You type the code in the extension's popup and press Fill.]
 
 Codex:  [continues in the same tab, exports the file]
         Done - invoices-2026-08.csv is in your Downloads.
 ```
 
-The tool behind that pause is `browser_ask_user`. It stops the run, shows you a prompt on your own screen, waits, and carries on in the session's tab, in the Chrome you're signed into. Your password never comes into it. The code goes back to your agent like any tool result, and is never sent to us.
+The tool behind that pause is `browser_fill_secret`, new in 1.37 (it needs extension 1.37 or newer). The agent names the field and gives a short reason. A card in the extension's popup shows the page's address, the field's name and the agent's reason, marked as the agent's own words. You type the code there and press Fill, and the extension writes it into that one field and carries on in the session's tab, in the Chrome you're signed into. The agent gets `filled: true` and never the code. The code is never sent to us.
+
+It keeps the code out of the conversation and out of Browser MCP's answers and logs. It does not stop an agent that wants the code, because the page holds it until you leave the page, and tools outside Browser MCP can read the page.
 
 ## Setting it up
 
@@ -63,13 +61,13 @@ Restart your Codex session. Full walkthrough: [Install for Codex](/docs/install-
 ## Frequently asked questions
 
 **Does it work with SMS codes too?**
-Yes. The tool does not care where the code came from - it asks, you type.
+Yes. The tool does not care where the code came from - the card asks, you type.
 
 **Can it read the code from my Gmail instead of asking me?**
 Yes, if your mail is signed in in the same Chrome: the agent opens Gmail in a new tab with `browser_navigate` (`new_tab: true`), reads the code, and switches back to the login tab with `browser_switch_tab`. That is a different flow and it works, but it needs your mail to be in that browser. (The agent works in tabs its own session opened, not in tabs you opened yourself.)
 
 **What if I am not at my desk when it asks?**
-It waits. There is a timeout, and when it expires the tool says so rather than guessing.
+It waits for up to 2 minutes. When that runs out, the tool answers `secret-expired` and fills nothing, rather than guessing.
 
 **Which other clients does this work with?**
 All of them - the tool is the same. [Claude Code](/docs/install-claude-code/), [Cursor](/docs/install-cursor/), [VS Code](/docs/install-vscode/), [Cline](/docs/install-cline/), [Gemini CLI](/docs/install-gemini-cli/), [Zed](/docs/install-zed/), [Kiro](/docs/install-kiro/), [Continue.dev](/docs/install-continue/).

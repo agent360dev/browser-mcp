@@ -15,7 +15,8 @@ function chrome(vinduer, fejl = {}, typer = {}) {
   const log = [];
   const fanensVindue = (id) => Number(Object.keys(vinduer).find((w) => vinduer[w].includes(id)));
   const u = indlaesUdvidelse({ svar: {
-    'tabs.get': (id) => { const w = fanensVindue(id); if (!w) throw new Error('No tab with id: ' + id); return { id, windowId: w, url: 'https://x.example/' }; },
+    'scripting.executeScript': () => (fejl.side ? fejl.side() : [{ result: true }]),
+    'tabs.get': (id) => { const w = fanensVindue(id); if (!w) throw new Error('No tab with id: ' + id); return { id, windowId: w, groupId: 1, url: 'https://x.example/' }; },
     // Som Chrome: windowTypes filtrerer, og med populate er fanerne dem, der var der, da der blev spurgt - svaret kommer lidt senere.
     'windows.getAll': async (q) => {
       if (fejl.query) throw new Error('query afvist');
@@ -197,4 +198,54 @@ test('R176 (Astra, MAALT): fristen regnes fra kaldets start - et langsomt vindue
   const t = Date.now() - t0;
   assert.equal(r.error, 'tab-not-closed', JSON.stringify(r));
   assert.ok(t < 600, `svaret kom efter ${t} ms - fristen begyndte foerst efter opslaget`);
+});
+
+// MEASURED in Chrome 25/12 (3 of 3): the first close answered tab-not-closed because the page asked "Leave site?". A second close of the same tab
+// closed it without an answer, with ok:true, and the text that was typed there was gone.
+function medKladde() {
+  const fejl = { haenger: 11, side: () => new Promise(() => {}) };
+  const c = chrome({ 1: [11, 12] }, fejl);
+  Object.assign(c.u.hent('LUK_FANE'), { ms: 300, svarMs: 100 });
+  c.u.hent('sessions').set(9876, { tabIds: new Set([11, 12]), activeTabId: 11, groupId: 1, label: 'Claude 1', color: 'blue' });
+  return { fejl, luk: (ekstra = {}) => c.u.hent('dispatch')(9876, 'close_tab', { tab_id: 11, ...ekstra }), sendt: () => c.log.filter((x) => x[0].startsWith('remove')).length,
+    boks: (aaben) => c.u.fyr('debugger.onEvent', { tabId: 11 }, aaben ? 'Page.javascriptDialogOpening' : 'Page.javascriptDialogClosed',
+      aaben ? { type: 'beforeunload', message: '' } : { result: false }) };
+}
+
+test('a second close while the page asks "Leave site?" is not sent, and the answer says how to go on', { timeout: 8000 }, async () => {
+  const m = medKladde();
+  const p = m.luk();
+  await new Promise((r) => setTimeout(r, 40));
+  await m.boks(true);
+  const foerste = await p;
+  assert.equal(foerste.error, 'tab-not-closed', JSON.stringify(foerste));
+  assert.equal(foerste.dialog_type, 'beforeunload', JSON.stringify(foerste));
+  assert.match(foerste.note, /Do not close it again.*browser_handle_dialog/s);
+  const anden = await m.luk();
+  assert.equal(m.sendt(), 1, 'the close was sent a second time');
+  assert.deepEqual([anden.ok, anden.error, anden.sent, anden.dialog_type], [false, 'dialog-open', false, 'beforeunload'], JSON.stringify(anden));
+  assert.match(anden.note, /unsaved work.*browser_handle_dialog.*leave_page: true/s);
+  await m.boks(false);   // Stay: the page answers again, and a close asks once more
+  m.fejl.side = () => [{ result: true }];
+  assert.equal((await m.luk()).error, 'tab-not-closed');
+  assert.equal(m.sendt(), 2, 'after Stay the tab can be closed again');
+});
+
+test('a close is not sent when a navigation is what made the page ask "Leave site?"', { timeout: 8000 }, async () => {
+  const m = medKladde();
+  await m.boks(true);   // browser_navigate was refused by the page; nothing has closed the tab before
+  const svar = await m.luk();
+  assert.equal(m.sendt(), 0, 'the close was sent, and it would have closed the tab without an answer');
+  assert.deepEqual([svar.ok, svar.error, svar.sent, svar.dialog_type], [false, 'dialog-open', false, 'beforeunload'], JSON.stringify(svar));
+});
+
+test('a second close is not sent either when the dialog is unknown and the page does not answer', { timeout: 8000 }, async () => {
+  const m = medKladde();
+  assert.equal((await m.luk()).error, 'tab-not-closed');
+  const anden = await m.luk();
+  assert.equal(m.sendt(), 1, 'the close was sent a second time');
+  assert.deepEqual([anden.ok, anden.error, anden.sent], [false, 'dialog-open', false], JSON.stringify(anden));
+  assert.match(anden.note, /browser_ask_user/);
+  await m.luk({ require_group: true });
+  assert.equal(m.sendt(), 2, 'the tab guard of the server must still be able to close a tab that has run wild');
 });

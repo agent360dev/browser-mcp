@@ -11,19 +11,24 @@
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker } from './vagt.js';
+import { ledErDoedt, forfaedreKaede, tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker, remoteTilstand } from './vagt.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { WebSocketServer } from 'ws';
 import { execFileSync, execFile, spawn } from 'child_process';
 import { dirname, join, resolve, sep, isAbsolute, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { homedir } from 'os';
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, lstatSync, statSync, existsSync, writeSync } from 'fs';
 import { TOOLS, PROVIDER_PAGES } from './tools.js';
 import { valider, afvisning, koerTrin, byggSvarOgNote, samlRest, restTilSvar, LAES_TEGN } from './batch.js';
-import { lavParring } from './parring.js';
+import { lavParring, LOKAL_VENT_MS } from './parring.js';
+import * as noeglering from './noeglering.js';
+import { dekrypterVaerdi, ROLLE_VAERDI_UDVIDELSE } from './extension/parring-protokol.js';
 import { maaskeStartChrome, startChromeTilbud } from './chrome-start.js';
+import { erTilladtUdvidelse, findLokalHemmelighed } from './lokal-hemmelighed.js';
 import { lavOptagelser, OptagelsesFejl, MAKS_BYTES as OPTAGELSE_MAKS_BYTES, DISK_GULV as OPTAGELSE_DISK_GULV } from './optagelse.js';
+import { lavDownloads, renseFilnavn, rensType, KILDER as DOWNLOAD_KILDER, MAKS_BYTES as DOWNLOAD_MAKS_BYTES, DISK_GULV as DOWNLOAD_DISK_GULV, KOE_MAKS as DOWNLOAD_KOE_MAKS } from './download.js';
+import { makeTabGuard, makeSystem } from './fane-loft.js';
 
 // Read version from package.json - single source of truth, never drifts
 const PKG_VERSION = JSON.parse(
@@ -180,14 +185,18 @@ function skaermStiInde(sti) {
 // 1.35 browser_pdf: serverens eget loft (ca. 24 MB PDF) - det samme som udvidelsens, men afgjort her igen.
 const PDF_MAKS_BASE64 = proeveFrist('BROWSER_MCP_TEST_PDF_MAX_BASE64', 32 * 1024 * 1024);   // kan saenkes i proever, som kaldets frist
 const NAV_DIALOG_FEJL = new Set(['paused-by-user', 'stop-state-unreadable', 'own-extension-page', 'navigation-in-progress', 'dialog-open', 'tab-not-responding', 'navigation-failed',
-  'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'dialog-being-answered', 'tab-closed',
+  'beforeunload-blocked', 'dialog-unconfirmed', 'navigation-unconfirmed', 'page-not-loaded', 'dialog-being-answered', 'tab-closed',
   'session-changed', 'no-active-tab', 'page-changed', 'leave-page-required', 'tab-not-closed', 'relative-url', 'action-required']);
 
 // 1.35 (#188, del 2a): parringen mellem udvidelsen og denne server. Noeglemappen (~/.browser-mcp/pairing), engangskoden og haandtrykket
 // bor i parring.js; her er kun det, der hoerer til broen: gaten i liveConnections, pairing-needed og noterne. Der er ingen proevegenvej:
 // intet miljoe eller kontakt springer parringen over (F13). Model-proeverne (test/hjaelp/bro-model.mjs) giver broen en `parring` med en
 // midlertidig mappe, som de giver den en anden stderr.
-const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`) });
+// 7.3: en Remote-session styres af en klient, der ikke sidder ved computeren. Den maa aldrig skabe en parring, hverken med kode eller lokalt
+// (1.35.1), og en parringskode maa aldrig staa i et svar til den. `nyParring: false` slaar derfor ogsaa den lokale vej fra: udvidelsens
+// lager laeses ikke, og ingen noegle gemmes. Serveren bruger kun noegler fra en parring, der er lavet i en lokal session paa computeren.
+const parring = lavParring({ log: (t) => process.stderr.write(`[MCP] ${t}\n`), lokalLaeser: findLokalHemmelighed, erTilladt: erTilladtUdvidelse,
+  nyParring: !remoteTilstand(process.env.BROWSER_MCP_REMOTE_SESSION).aktiv });
 
 // #133 (browser_recording): optagelserne i denne server - filen og det, udvidelsen skubber (mcp-server/optagelse.js). Broen nedenfor
 // bruger den tre steder: hilsenens evne (recording: true), `recording_data` fra en forbindelse, og en sokkel, der lukker. Slutter
@@ -201,6 +210,30 @@ const optagelser = lavOptagelser({
     sendTilBane(reg.bane || standardBane, 'recording', { action: 'stop', id: reg.id, reason: grund }, 15000, 0).catch(() => {});
   },
 });
+
+// 1.37 (row 2.5c, browser_download): the downloads of this server - the file, and what the extension pushes into it (mcp-server/download.js).
+// The bridge below uses it in four places: `download_data` from a connection, a command bound to the connection it goes to, a socket that
+// closes, and a server that stops. When the SERVER ends a download (size, disk, bad data), the extension gets an abort. The cap, the disk floor and
+// the queue can be lowered in tests (like the recording's).
+const downloads = lavDownloads({
+  log: (t) => process.stderr.write(`[MCP] ${t}\n`),
+  maksBytes: proeveFrist('BROWSER_MCP_TEST_DOWNLOAD_MAX_BYTES', DOWNLOAD_MAKS_BYTES),
+  diskGulv: process.env.BROWSER_MCP_TEST_DOWNLOAD_DISK_FLOOR !== undefined && Number(process.env.BROWSER_MCP_TEST_DOWNLOAD_DISK_FLOOR) >= 0
+    ? Number(process.env.BROWSER_MCP_TEST_DOWNLOAD_DISK_FLOOR) : DOWNLOAD_DISK_GULV,
+  koeMaks: proeveFrist('BROWSER_MCP_TEST_DOWNLOAD_QUEUE_MAX', DOWNLOAD_KOE_MAKS),
+  naarAfbrudt: (d, grund) => {
+    sendTilBane(d.bane || standardBane, 'download', { abort: true, id: d.id, reason: grund }, 15000, 0).catch(() => {});
+  },
+});
+
+// 7.3 (kontrakt CMCP-7.BMCP73 L22): en Remote-session har sin egen identitet, adopterer ingen faner og starter aldrig Chrome.
+const REMOTE = remoteTilstand(process.env.BROWSER_MCP_REMOTE_SESSION);
+if (REMOTE.fejl) {
+  // Lukket opstart: foer nogen port bindes. Vaerdien skrives aldrig. writeSync, fordi en pipe paa macOS er asynkron, og
+  // process.exit ellers kan klippe linjen af.
+  writeSync(2, '[MCP] remote-session-invalid: BROWSER_MCP_REMOTE_SESSION is set but is not a valid Remote session key. The server stops without listening.\n');
+  process.exit(2);
+}
 
 // Spaendet kan flyttes med env - ellers ville en test af port-udsultning skulle
 // beslaglaegge de RIGTIGE porte og dermed sulte brugerens oevrige chats imens.
@@ -318,7 +351,7 @@ function foer133(conn) { return !conn.dialogVaern && (!conn.version || cmpVersio
 // #90 (1.36): foerste udvidelse, der ikke svarer en confirm eller prompt, naar handle_dialog ikke har noget action. Den melder det i
 // hilsenen (dialog_action_required: true); nummeret er kun reserve for en udvidelse, der ikke melder (R190: grenen hedder 1.35.0
 // til --prepare).
-const DIALOG_HANDLING_FRA = '1.36.0';
+const DIALOG_HANDLING_FRA = '1.37.0';
 function foer136Dialog(conn) { return !conn.dialogHandling && (!conn.version || cmpVersion(conn.version, DIALOG_HANDLING_FRA) < 0); }
 
 // #58 (1.30.2): Web Store-udvidelsen har SAMME id i alle Chrome-profiler og browsere. distinctExtensions() grupperer paa id,
@@ -452,7 +485,18 @@ function aabneForbindelser(bane = standardBane) {
   return [...bane.connections].filter(c => c.ws.readyState === 1);
 }
 function liveConnections(bane = standardBane) {
+  // 7.3 (kontrakt CMCP-7.BMCP73 L22, «parret profil»): en Remote-session styrer kun en udvidelse, der har bevist sin noegle - ogsaa
+  // paa en maskine, der aldrig har parret (dér lader gaten ellers en gammel udvidelse igennem).
+  if (bane.remote) return aabneForbindelser(bane).filter((c) => parring.erBevist(c));
   return parring.filtrer(aabneForbindelser(bane));
+}
+// 1.35.1 (S6): er mindst én bevist forbindelse parret med en kode (brugeren har selv valgt profilen), vaelges der KUN mellem dem. En
+// udvidelse, der har parret sig selv, flytter aldrig agenten til en anden Chrome-profil. Er alle parret lokalt, gaelder 1.35's regler.
+// Kun VALGET bruger den; browser_about og advarslerne ser stadig alle (liveConnections).
+function valgbare(bane = standardBane) {
+  const live = liveConnections(bane);
+  const medKode = live.filter(parring.erKodeparret);
+  return medKode.length ? medKode : live;
 }
 
 // Valget LAASES for serverens levetid.
@@ -508,12 +552,13 @@ const SESSION_NOEGLE = BEHOLD_NAVN ? navnTilNoegle(BEHOLD_NAVN) : KLIENT_PID;
 const BEHOLD = beholdVirker(BEHOLD_FANER, process.env.npm_command, (() => { try { return laesArgs(process.ppid) !== ''; } catch { return false; } })(), BEHOLD_NAVN);
 if (BEHOLD.advarsel) process.stderr.write(`[MCP] ${BEHOLD.advarsel}\n`);
 
-// 1.35 (#188): parringen er tilbage uden variabel (engangskoden i pairing-needed). Teksten siger kun det, der er sandt nu.
+// 1.35 (#188): parringen er tilbage uden variabel; fra 1.35.1 sker den af sig selv, og koden i pairing-needed er reserven. Teksten siger
+// kun det, der er sandt nu.
 const PARRING_TRUKKET_TILBAGE = (process.env.BROWSER_MCP_TOKEN || '').trim() !== '';
 if (PARRING_TRUKKET_TILBAGE) {
   process.stderr.write(
-    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the first time with extension 1.35 or newer, a browser call ' +
-    'answers pairing-needed with a one-time code to paste in the Browser MCP extension. See the README.\n',
+    '[MCP] BROWSER_MCP_TOKEN is ignored. From 1.35 pairing needs no variable: the extension and the server pair by themselves on the ' +
+    'same computer. If a browser call answers pairing-needed, paste its code in the Browser MCP extension. See the README.\n',
   );
 }
 
@@ -524,6 +569,11 @@ function activeConnection(bane = standardBane) {
   if (bane.laas) {
     if (bane.laas.instans === null) return liveConnections(bane).includes(bane.laas.conn) ? bane.laas.conn : null;   // #188: ogsaa den maa gennem gaten
     const samme = liveConnections(bane).filter((c) => c.instance === bane.laas.instans);
+    // Codex fund 12 (rest, efterproeven af 51b7fc8e): i en Remote-session flytter laasen aldrig til en anden forbindelse, heller ikke til
+    // samme installation. Er den bundne forbindelse ikke levende mere (lukket, CLOSING efter en lukkeramme, eller ikke bevist), er
+    // bindingen brudt nu og for altid - ad hvilken vej det end opdages: samme mistetFejl som i luk-handleren, og intet kald gaar til
+    // den nye forbindelse. Lokalt (uden `remote`) tages samme installation op igen som foer (T3).
+    if (bane.remote && !samme.includes(bane.laas.conn)) { mistetFejl(bane); return null; }
     if (samme.length !== 1) return null;
     bane.laastForbindelse = bane.laas.conn = samme[0];
     return samme[0];
@@ -535,7 +585,8 @@ function activeConnection(bane = standardBane) {
     bane.laastForbindelse = k.length === 1 ? k[0] : null;
     return bane.laastForbindelse;
   }
-  if (bane.laastForbindelse && liveConnections(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;   // #188: gaten, ikke kun readyState
+  // #188: gaten, ikke kun readyState. S6: og en lokalt parret holdes ikke, naar en kodeparret er kommet til (intet er sendt endnu).
+  if (bane.laastForbindelse && valgbare(bane).includes(bane.laastForbindelse)) return bane.laastForbindelse;
 
   // Nyeste udvidelse vinder. Ved uafgjort: den der forbandt sidst. En udvidelse fra
   // foer haandtrykket har ingen version og taber til en der har én - haandtrykket kom
@@ -543,7 +594,7 @@ function activeConnection(bane = standardBane) {
   // R122 (Astra, MAALT): «forbandt sidst» afgoeres af forbindelsestaelleren `seq`, ikke af `since` - to forbindelser i samme
   // millisekund gav ellers den foerste. `since` saettes kun ved forbindelsen, saa `seq` er samme raekkefoelge, uden uafgjort.
   let best = null;
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (!best) { best = c; continue; }
     const d = cmpVersion(c.version, best.version);
     if (d > 0 || (d === 0 && c.seq > best.seq)) best = c;
@@ -582,8 +633,11 @@ function installationer(bane = standardBane) {
 
 // ── 1.31 (S3, #58): valg af installation pr. bane ─────────────────────────────
 // Forbindelser, der har hilst med en gyldig instans og banens betegnelse.
+// 1.35.1 (S6): et valgt navn gaelder foerst, ogsaa naar den profil har parret sig selv. Har flere navnet, gaar de kodeparrede forud.
 function profilKandidater(bane) {
-  return liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const k = liveConnections(bane).filter((c) => c.harHilst && c.instance && c.profile === bane.vaelger);
+  const medKode = k.length > 1 ? k.filter(parring.erKodeparret) : [];
+  return medKode.length ? medKode : k;
 }
 
 // Antal installationer paa banen: én pr. instans; en forbindelse uden instans (foer 1.31) taeller for sig selv.
@@ -612,14 +666,16 @@ function profilFejl(bane, error, felter, note) {
 // profile-disconnected. Er banen laast (valgt med én installation forbundet), aendres intet. Gaelder ogsaa en partition
 // uden `profile` (Gustav 18/11: «a chat never acts in a profile it didn't choose» - ogsaa dens underagenter).
 // Én post pr. INSTALLATION (instans) med et navn; en kopieret profil (samme instans to gange) er én.
+// 1.35.1 (S6): en profil, der har parret sig selv, taeller ikke med ved siden af en, brugeren har parret med en kode (valgbare).
 function navngivneInstallationer(bane) {
   const prInstans = new Map();
-  for (const c of liveConnections(bane)) {
+  for (const c of valgbare(bane)) {
     if (c.harHilst && c.instance && c.profile && !prInstans.has(c.instance)) prInstans.set(c.instance, c.profile);
   }
   return [...prInstans.values()];
 }
 function vaelgerIkkeSelv(bane) {
+  if (bane.remote) return !bane.laas && !bane.vaelger;   // 7.3 (L22 «entydig lokalt valgt … profil»): ogsaa med én installation
   return !bane.laas && !bane.vaelger && navngivneInstallationer(bane).length > 1;
 }
 
@@ -649,8 +705,12 @@ function ikkeValgtFejl(bane) {
   const navne = navngivneInstallationer(bane);
   const unikke = [...new Set(navne)].sort().slice(0, MAKS_VISTE_INSTALLATIONER);
   const liste = unikke.map((n) => `"${n}"`).join(', ');
-  return profilFejl(bane, 'profile-not-chosen', { profiles: unikke },
-    `${navne.length} Browser MCP installations with a profile name are connected to this chat (${liste}), and this chat ` +
+  return profilFejl(bane, 'profile-not-chosen', { profiles: unikke }, bane.remote
+    // 7.3 (L22 «entydig lokalt valgt … profil», L36 «uden fallback»): Remote vaelger aldrig selv; CMCP afviser partition.
+    ? 'This is a Remote session (Browser MCP through our own Remote), and a Remote session never picks a Chrome profile itself, not ' +
+      'even when only one installation is connected. Nothing was sent. The Remote setup on this computer must name the Chrome profile ' +
+      'the user chose and paired here (BROWSER_MCP_PROFILE). Ask the user to choose it in the Remote setup, then start a new Remote session.'
+    : `${navne.length} Browser MCP installations with a profile name are connected to this chat (${liste}), and this chat ` +
     'has no profile set (BROWSER_MCP_PROFILE), so the server does not pick one for it. Nothing was sent. Ask the user which ' +
     'Chrome profile this chat should drive. To use it now, open a partition in it - browser_partition with action "new" ' +
     'and profile set to that name - and pass its id as partition on every browser call. To make it this chat\'s default, ' +
@@ -778,8 +838,13 @@ function mistetFejl(bane) {
   bane.laastForbindelse = null;
   bane.laasGen++;
   const tabt = laas.conn && laas.conn.instance === laas.instans ? laas.conn : { instance: laas.instans, profile: null };
-  const fejl = profilFejl(bane, 'profile-disconnected', { lost: { profile: tabt.profile ?? null, instance: laas.instans } },
-    `The Browser MCP installation this chat was driving (${beskrivInstallation(laas.instans ? tabt : null)}) is no longer ` +
+  const fejl = profilFejl(bane, 'profile-disconnected', { lost: { profile: tabt.profile ?? null, instance: laas.instans } }, bane.remote
+    // 7.3 (L22 «Tab af … profilbinding invaliderer bindingen»): Remote-bindingen er slut; intet nyt valg i denne session.
+    ? `The Chrome profile this Remote session was bound to (${beskrivInstallation(laas.instans ? tabt : null)}) is no longer connected: ` +
+      'its Chrome profile or Chrome may have closed, or the extension reloaded. Nothing was sent, and the server did not move to another ' +
+      'installation. The Remote binding has ended for this session: every later call in it answers profile-disconnected and sends ' +
+      'nothing, also if the profile comes back. Start a new Remote session to drive it again.'
+    : `The Browser MCP installation this chat was driving (${beskrivInstallation(laas.instans ? tabt : null)}) is no longer ` +
     'connected: its Chrome profile or Chrome may have closed, or the extension reloaded. Nothing was sent, and the server ' +
     'did not move to another installation on its own. ' +
     (laas.instans === null ? 'An extension from before 1.31 cannot be recognised when it reconnects. ' : '') +
@@ -793,6 +858,7 @@ function mistetFejl(bane) {
       ? ' (with more than one installation with a profile name connected, it answers profile-not-chosen instead and sends nothing)'
       : '')) +
     '; tabs opened before are not in another installation. connected lists what is connected now.');
+  if (bane.remote) bane.remoteBrudt = fejl.svar;
   bane.sidsteMistet = fejl.svar;
   return fejl;
 }
@@ -1083,6 +1149,12 @@ function createWSS(bane, port = BASE_PORT) {
         optagelser.modtag(conn, msg);
         return;
       }
+      // 1.37 (row 2.5c): a download's pieces come the same way, and are held to the same rules (download.js): only from the connection the
+      // command went to, for a download this server registered, with seq exactly one higher and under the cap.
+      if (msg.type === 'download_data') {
+        downloads.modtag(conn, msg);
+        return;
+      }
 
       const { id, result, error } = msg;
       const p = pending.get(id);
@@ -1098,7 +1170,13 @@ function createWSS(bane, port = BASE_PORT) {
       }
       pending.delete(id);
       clearTimeout(p.timer);
-      if (error) p.reject(new Error(error));
+      if (error) {
+        const fejl = new Error(error);
+        // 1.37 (row 2.4): a wall answered as an error carries the tab it was on, and which extension answered.
+        if (msg.tab_id !== undefined) { fejl.tab_id = msg.tab_id; fejl.url = msg.url; fejl.extensionId = p.conn && p.conn.extensionId; }
+        p.reject(fejl);
+      }
+      else if (p.forsegl) aabnForseglet(conn, id, result).then(p.resolve, p.reject);   // 1.37 (row 9.5): a value comes back sealed, and is opened here
       else p.resolve(result);
     };
 
@@ -1164,11 +1242,16 @@ function createWSS(bane, port = BASE_PORT) {
     ws.on('close', () => {
       bane.connections.delete(conn);
       parring.lukket(conn);
+      // Codex fund 12 (7.3 L22 «Tab af … profilbinding invaliderer bindingen»): lukker den forbindelse, en Remote-session er bundet til,
+      // er bindingen brudt nu og for altid - ikke foerst, naar et senere kald naar mistetFejl. Ellers tog naeste kald samme installation
+      // op igen paa en ny forbindelse (Chrome genstartet mellem to kald). Lokalt (uden `remote`) aendres intet.
+      if (bane.remote && !bane.remoteBrudt && bane.laas && bane.laas.conn === conn) mistetFejl(bane);
       // #159 (fund 4): lukkede SERVEREN forbindelsen som afvist (parring.js luk), huskes grunden, saa et kald, der ikke finder nogen aaben
       // udvidelse, kan sige at en var der. Kun serverens egne lukninger: en udvidelse, der selv gaar, efterlader intet.
       if (conn.afvist) bane.sidsteAfvisning = { ...conn.afvist, tid: Date.now() };
       afvisVentende('the extension disconnected');
       optagelser.forbindelseLukket(conn);   // #133: optagelsen slutter med connection-closed, filen lukkes ved sidste hele fragment
+      downloads.forbindelseLukket(conn);    // 1.37 (row 2.5c): a half file is thrown away
       process.stderr.write(`[MCP] Chrome extension disconnected (${liveConnections(bane).length} tilbage)\n`);
       // R62 (Opus, maalt mod den aegte server): efter en lukning og en ny forbindelse tav stderr, fordi den samme tekst var
       // skrevet foer. Og lukkede den forbindelse serveren STYREDE, gik kommandoerne stille videre til en anden profil.
@@ -1352,20 +1435,52 @@ const GAMMEL_GRUND_PARRET = 'This computer has already completed a pairing, so t
   'that cannot prove a key. ';
 const GAMMEL_GRUND_VENTER = 'A newer Browser MCP extension (likely in another Chrome profile) is waiting to pair on the same port, ' +
   'and it goes first, so the server sends no commands to this older one. ';
+const GAMMEL_GRUND_REMOTE = 'This is a Remote session, and a Remote session only drives an extension that is paired with this ' +
+  'computer, so the server sends no commands to this older one. ';
 
-function parringsKrav(bane, medKode = true) {
-  if (bevistForKaldet(bane)) return null;
-  const aabne = aabneForbindelser(bane);
-  // R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
-  // hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
-  // kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
+const REMOTE_KAN_IKKE_PARRE = 'A Remote session cannot pair. Someone at the computer has to pair this Chrome profile once from a ' +
+  'local Browser MCP session (not through Remote); then call again.';
+
+// Saa laenge er det rimeligt at bede en agent vente paa udvidelsens naeste eget forsoeg (S7, + 5 s til at forbinde og parre). Efter flere
+// mislykkede forsoeg er pausen laengere, og saa er koden den hurtige vej.
+const PROEVER_SELV_MAKS_S = 60;
+
+// De uparrede, parringsklare forbindelser, et parringssvar til denne bane handler om.
+// R2: er banen laast til en installation, handler et parringssvar kun om DEN. En uparret forbindelse taeller kun, hvis den i sin foerste
+// hilsen oplyser netop den installation (fx efter «Remove»), og en gammel kun, hvis det er den laaste. Ellers er det en anden profil, og
+// kaldet bruger genforsoegene og faar profile-disconnected som foer #188 - ikke en kode til en profil, chatten ikke valgte.
+function uparredeTilBanen(bane, aabne = aabneForbindelser(bane)) {
   const laas = bane.laas;
-  const uparrede = parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  return parring.uparredeKlare(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+}
+
+// `ventetUd`: kaldet har brugt sin ventetid paa parringen uden et menneske (P18), saa nu faar agenten koden.
+function parringsKrav(bane, medKode = true, ventetUd = false) {
+  if (bevistForKaldet(bane)) return null;
+  // Remote: paired from a local session since this connection said hello? Then it connects again, and the call's own retries wait for it.
+  parring.genaabnParrede(aabneForbindelser(bane));
+  const aabne = aabneForbindelser(bane);
+  const laas = bane.laas;
+  const udenTilbud = parring.udenTilbud(aabne).filter((c) => !laas || (Boolean(laas.instans) && c.parring.instans === laas.instans));
+  if (medKode && udenTilbud.length) {
+    return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false,
+      note: `This Chrome profile is not paired with this computer. ${REMOTE_KAN_IKKE_PARRE} Nothing was sent.` });
+  }
+  const uparrede = uparredeTilBanen(bane, aabne);
+  // 1.35.1 (P18): er en af dem ved at parre sig selv, er der intet at spoerge brugeren om endnu. Kaldet venter (sendTilBane), hoejst
+  // LOKAL_VENT_MS, saa kommer koden. Gaten er uaendret: ingen anden forbindelse, heller ikke en gammel, faar kaldet imens.
+  if (!ventetUd && uparrede.some(parring.lokaltIGang)) return null;
   if (medKode && uparrede.length) {
     const k = parring.kodeTilKald();
+    // S7: proever udvidelsen selv igen om lidt, skal agenten vente paa DET, foer den spoerger et menneske.
+    const om = parring.proeverSelvOm(uparrede);
+    const igen = om > 0 && om + 5 <= PROEVER_SELV_MAKS_S ? om + 5 : 0;
     return new ProfilFejl({ ok: false, error: 'pairing-needed', sent: false, code: k.tekst, expires_in_seconds: k.sekunder,
-      note: 'Browser MCP has to be paired with this computer once for this Chrome profile, and no paired connection can take this call. ' +
-        'Nothing was sent. Tell the user to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
+      ...(igen ? { retries_by_itself_in_seconds: igen } : {}),
+      note: 'Browser MCP could not pair with this Chrome profile by itself, and no paired connection can take this call. Nothing was sent. ' +
+        (igen ? `It tries again by itself: wait ${igen} seconds and call again before you ask the user for anything. If the answer is ` +
+          'the same then, tell the user ' : 'Tell the user ') +
+        'to open the Browser MCP extension (its icon in the Chrome toolbar) and paste this code: ' +
         `${k.tekst}. The code works once and for ${k.sekunder} more seconds, and asking again before then gives the same code. ` +
         'If the icon is not in the toolbar, they can pin it from Chrome\'s puzzle-piece menu. ' +
         'When the user has pasted it, call again.' });
@@ -1376,10 +1491,13 @@ function parringsKrav(bane, medKode = true) {
       note: `Browser MCP cannot keep or read its pairing keys: ${lagerFejl}. Nothing was sent. The folder is ~/.browser-mcp/pairing. ` +
         'Tell the user, and ask them to fix the folder (it must be a plain folder owned by them), then call again.' });
   }
-  const gamle = parring.afviste(aabne).filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
+  // 7.3 (L22 «parret profil»): i en Remote-session er enhver gammel udvidelse afvist, ogsaa paa en maskine, der aldrig har parret.
+  const gamle = (bane.remote ? aabne.filter((c) => parring.erGammel(c)) : parring.afviste(aabne))
+    .filter((c) => !laas || (laas.instans ? c.instance === laas.instans : c === laas.conn));
   if (gamle.length) {
     // Ingen tidsloefte om en butiksopdatering, som i 1.34's raad om en gammel udvidelse: godkendelse, download og aktivering er hver sit trin.
-    const grund = parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER;
+    const grund = bane.remote ? GAMMEL_GRUND_REMOTE
+      : parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER;
     return new ProfilFejl({ ok: false, error: 'extension-too-old-to-pair', sent: false,
       note: 'A Browser MCP extension is connected, but it is older than this server and cannot pair. ' + grund + 'Nothing was sent. ' +
         'For a Chrome Web Store install, store approval, Chrome download and activation are separate steps; reloading cannot fetch an ' +
@@ -1390,11 +1508,19 @@ function parringsKrav(bane, medKode = true) {
   return null;
 }
 
-async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false, _udenKode = false) {
+// 7.3: i en Remote-session baerer pid-feltet sessionens egen identitet, og fanerne beholdes aldrig (ingen PID- eller KEEP_TABS-adoption).
+function medRemote(bane, kommando) {
+  return bane.remote && bane.medPid ? { ...kommando, pid: bane.remote.noegle, keepTabs: false } : kommando;
+}
+
+async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstraRunde = false, _doerAabnetNu = null, _gen = null, _lukning = false, _udenKode = false,
+  _lokalVent = null) {
   // R115 (Astra 1) / R117 (Astra 1): kaldets generation registreres SYNKRONT ved indgangen - foer foerste await. Stod den efter
   // `await sikrePort`, kunne et samtidigt kald naa at erklaere laasen mistet imens, og saa registrerede dette kald den NYE
   // generation og valgte en anden installation (maalt med en laast udvidelse fra foer 1.31).
   const gen = _gen === null ? bane.laasGen : _gen;
+  // 7.3 (L22 «Tab af … profilbinding invaliderer bindingen»): en afbrudt Remote-binding vaelger aldrig igen, heller ikke samme installation.
+  if (bane.remoteBrudt) throw new ProfilFejl(bane.remoteBrudt);
   if (bane.vaelgerUgyldig) {
     throw new ProfilFejl({ ok: false, error: 'profile-invalid', sent: false,
       note: 'BROWSER_MCP_PROFILE is set, but it is not a valid profile name (letters, digits, dot, dash and underscore, ' +
@@ -1426,13 +1552,21 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   }
   // Retry if extension is temporarily disconnected (reconnects every 2s)
   const conn = activeConnection(bane);
+  // 7.3 (Codex efter B3b): activeConnection kan selv bryde Remote-bindingen (CLOSING-vinduet). Saa er svaret bruddet - aldrig en
+  // parringskode til en anden, uparret installation paa porten.
+  if (!conn && bane.remoteBrudt) throw new ProfilFejl(bane.remoteBrudt);
   if (conn) bane.sidsteAfvisning = null;   // #159 (fund 4): en brugbar forbindelse er der nu; en gammel afvisning skal ikke staa tilbage
-
+  const lokalVent = _lokalVent ?? { maa: _retries > 0, til: 0 };   // foelger kaldet gennem gentagelserne
+  let venterPaaParring = false;
   // 1.35 (#188, N2): kan ingen BEVIST forbindelse tage kaldet (heller ikke med kaldets profilvalg), og staar en uparret, parringsklar
   // forbindelse paa banen, er svaret pairing-needed med koden - foer et eventuelt profilsvar og uden at slippe en laas. Et kald, som en
   // bevist forbindelse kan tage, faar aldrig en kode (T9).
   if (!conn) {
-    const krav = parringsKrav(bane, !_udenKode);
+    // 1.35.1 (P18): parrer en forbindelse sig selv, venter kaldet paa den uden at bruge af sine genforsoeg, hoejst LOKAL_VENT_MS i alt.
+    // Paa en travl maskine tager det laengere end genforsoegene. Et kald uden genforsoeg (en optagelses stop) venter ikke.
+    venterPaaParring = lokalVent.maa && !bevistForKaldet(bane) && uparredeTilBanen(bane).some(parring.lokaltIGang) &&
+      Date.now() < (lokalVent.til ||= Date.now() + LOKAL_VENT_MS);
+    const krav = venterPaaParring ? null : parringsKrav(bane, !_udenKode, lokalVent.til > 0 && Date.now() >= lokalVent.til);
     if (krav) throw krav;
   }
   // R115 (Astra 3): ogsaa foer foerste laas - den valgte installation maa ikke vaere forbundet mere end én gang.
@@ -1463,9 +1597,10 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
   const valg = conn ? null : valgUdenForbindelse(bane);
   if (valg && valg.straks) throw valg.straks;
   if (!conn) {
-    if (_retries > 0) {
-      await ventPaaBane(bane, 1500);   // R121: lukningen afbryder ventetiden; indgangen stopper saa kaldet
-      return sendTilBane(bane, method, params, timeoutMs, _retries - 1, _ekstraRunde, doerAabnetNu, gen, false, _udenKode);
+    if (_retries > 0 || venterPaaParring) {
+      await ventPaaBane(bane, venterPaaParring ? 500 : 1500);   // R121: lukningen afbryder ventetiden; indgangen stopper saa kaldet
+      return sendTilBane(bane, method, params, timeoutMs, venterPaaParring ? _retries : _retries - 1, _ekstraRunde, doerAabnetNu, gen, false,
+        _udenKode, lokalVent);
     }
     // ── Har vi lige aabnet doeren selv? (MAALT 8/9, #16) ─────────────────────
     //
@@ -1485,7 +1620,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       // refused extension, or a port that could not be bound (those answers come after this round and start nothing).
       const afvistNu = Boolean(bane.sidsteAfvisning && Date.now() - bane.sidsteAfvisning.tid < AFVIST_VINDUE_MS);
       if (!valg.mistet && !valg.vaelger && !afvistNu && !bane.bindFejl && !bane.alleePorteOptaget) forsoegChromeStart();
-      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
+      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode, lokalVent);
     }
     // Budgettet er brugt. Den laaste installation kom ikke tilbage: profile-disconnected - ikke en anden installation.
     if (valg.mistet && !bane.bindFejl && !bane.alleePorteOptaget) throw mistetFejl(bane);
@@ -1546,7 +1681,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // never when Chrome's main process runs, at most once a minute), then wait for the extension with the retries that already
     // exist. A later call within the minute finds no new attempt and answers as before. `profile-not-connected` never gets here.
     if (forsoegChromeStart()) {
-      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode);
+      return sendTilBane(bane, method, params, timeoutMs, 5, true, doerAabnetNu, gen, false, _udenKode, lokalVent);
     }
     throw new Error(
       'Chrome extension not connected after 5 retries.\n' +
@@ -1560,7 +1695,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
       '  2. The extension is installed and enabled at chrome://extensions in that profile - it is named "Agent360 Browser MCP"\n' +
       '     (the extension named just "Browser MCP" is browsermcp.io, a different project) - from the Chrome Web Store\n' +
       '     (https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl)\n' +
-      '     or loaded unpacked (Load unpacked; its id is then not the store\'s).\n' +
+      '     or loaded unpacked without the store\'s key (Load unpacked; its id is then not the store\'s).\n' +
       '  3. Click the extension icon -> Reconnect, and wait 2-3 seconds.\n' +
       // 9.2: the store can list the extension as installed while chrome://extensions does not (user report 11/12; measured
       // 11/12 17.01: Remove from Chrome, then Add to Chrome gave 4 of 4 servers connected 20 s later). The cause of that state is unmeasured.
@@ -1608,6 +1743,12 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     throw new Error(`state must be "visible" or "attached", not ${JSON.stringify(params.state)}. browser_wait waits for ` +
       'something to appear; to wait for something to go away, poll browser_get_page_content or browser_execute_script.');
   }
+  // 1.37 (row 9.5): a value only comes back from a connection that has proven the key (the sealed value is opened with that connection's session key), so
+  // browser_secret_to_keychain is sent to no other: not to an extension from before the pairing, and not to one that has not proven it.
+  if (method === 'secret_to_keychain' && !parring.sessionsnoegle(conn)) {
+    throw new ProfilFejl({ ok: false, error: 'secret-needs-pairing', sent: false,
+      note: 'This connection has not proven the pairing key, so no value can be sealed for it. Nothing was sent. Call a browser tool to get a pairing code if the extension asks for one, or update the extension.' });
+  }
   const svar = new Promise((resolve, reject) => {
     const id = ++cmdId;
     const timer = setTimeout(() => {
@@ -1625,6 +1766,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
         note: `Command timed out after ${timeoutMs}ms: ${method}. The extension did not answer in time, so the action may have happened. ` +
           'Check the page (browser_screenshot) before you repeat it; a dialog may be open (browser_handle_dialog).' }));
     }, timeoutMs);
+    // 2.5c: the pieces of a download are taken only from the connection its command goes to - bound here, before the command is sent.
+    if (method === 'download' && !params?.abort && typeof params?.id === 'string') downloads.bind(params.id, conn);
     // ⛔ MAALT 21/9 af en konsulent-model: parringsgaten afgoer hvem der FAAR en kommando,
     // men ikke hvem der maa SVARE paa den. Svar blev matchet paa `pending.get(id)` alene, og
     // id'erne taelles fra 1. En forbindelse uden noegle og uden hilsen kunne derfor gaette et
@@ -1634,7 +1777,7 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // browseren. Jeg meldte selv «gaten daekker alle veje paa én gang» - det gjorde den ikke.
     //
     // Kommandoen bindes til den forbindelse den blev sendt til, og svaret tjekkes mod den.
-    pending.set(id, { id, bane, conn, timer, resolve, reject });
+    pending.set(id, { id, bane, conn, timer, resolve, reject, forsegl: method === 'secret_to_keychain' });
     // pid = Claude Code-processen der ejer denne server. Udvidelsen bruger den til at
     // skelne 'samme chat, ny forbindelse' fra 'en anden chat' naar den adopterer sessioner.
     // 1.31 (S3): foerste kommando laaser banen til INSTALLATIONEN (ikke betegnelsen, ikke forbindelsen). Var der flere at
@@ -1650,8 +1793,8 @@ async function sendTilBane(bane, method, params, timeoutMs, _retries = 5, _ekstr
     // #133 (B2): optagelsens data tages kun fra den forbindelse, start gaar til - bundet her, foer start sendes.
     if (method === 'recording' && params?.action === 'start') optagelser.bind(params.id, conn);
     // #95: keepTabs foelger hver kommando (altid sand/falsk), og kun med pid - en partition kunne aldrig adoptere fanerne igen.
-    conn.ws.send(JSON.stringify({ id, method, params, pid: bane.medPid ? SESSION_NOEGLE : null,
-      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientOrd() }));
+    conn.ws.send(JSON.stringify(medRemote(bane, { id, method, params, pid: bane.medPid ? SESSION_NOEGLE : null,
+      keepTabs: bane.medPid ? BEHOLD.virker : false, klient: klientOrd() })));
   });
   if (!gammelVent || params?.state === 'attached') return svar;
   return svar.then((r) => (r && r.found === true && r.visible === undefined ? { ...r, visible: 'unknown', visibility_checked: false,
@@ -1677,10 +1820,20 @@ function partitionFejl(error, felter, note) {
   return new ProfilFejl({ ok: false, error, sent: false, ...felter, note });
 }
 
+// Codex fund 13 (7.3 L22, L36 «uden fallback»): en Remote-session styrer kun den bane, den er bundet paa - standardbanen. En partition
+// er en ny bane uden `remote` (ingen profilbinding, intet brud), saa serveren afviser den selv og stoler ikke paa, at CMCP goer det.
+function remoteBaneFejl(felter) {
+  return partitionFejl('remote-partition-refused', felter,
+    'This is a Remote session (Browser MCP through our own Remote), and a Remote session drives only the Chrome profile it is bound ' +
+    'to, on the default partition. Partitions are not available in it: no partition was created, and nothing was sent. Leave out ' +
+    'partition to use the default one.');
+}
+
 // Banen et browserkald skal til. Uden `partition` (eller "default"): standardbanen. Et ukendt eller lukket id faar en fejl og
 // ALDRIG standardbanen i stedet: et kald ment for en partition maa ikke lande i en anden agents faner.
 function baneForKald(partition) {
   if (partition === undefined || partition === null || partition === '' || partition === 'default') return standardBane;
+  if (standardBane.remote) throw remoteBaneFejl({ partition: String(partition).slice(0, 40) });
   const p = typeof partition === 'string' ? partitioner.get(partition) : undefined;
   if (!p) {
     throw partitionFejl('partition-not-found', { partition: String(partition).slice(0, 40) },
@@ -1724,6 +1877,7 @@ function partitionsListe() {
 }
 
 async function nyPartition({ profile, label } = {}) {
+  if (standardBane.remote) throw remoteBaneFejl({ partition_created: false });   // Codex fund 13: foer noget oprettes eller bindes
   const aabne = [...partitioner.values()].filter((p) => !p.lukket).length;
   if (aabne >= MAKS_PARTITIONER) {
     throw partitionFejl('partition-limit', { limit: MAKS_PARTITIONER, open: aabne },
@@ -1867,12 +2021,18 @@ async function lukPartition(id) {
 
 // ── MCP Server ──────────────────────────────────────────────────────────────
 
+// 7.3: broen ser kun Remote-tilstanden som et felt paa standardbanen (broens blok koeres alene i bro-model.mjs og kender ikke REMOTE).
+if (REMOTE.aktiv) standardBane.remote = REMOTE;
+
 const INSTRUCTIONS = `You control the user's real Chrome browser via this MCP server. Each session gets its own color-coded Chrome Tab Group.
 
 This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/browser-mcp, Chrome extension "Agent360 Browser MCP". It is not browsermcp.io (@browsermcp/mcp, extension "Browser MCP"), a different, unaffiliated project with a similar name. For installing, updating or troubleshooting this server, point the user to https://browsermcp.dev - never to browsermcp.io or its extension.
 
 ## Key behaviors
-- **Always use browser_ask_user** when you need credentials, 2FA codes, CAPTCHA help, or any user input. Never guess passwords or tokens. The page in the tab can see what is typed into the prompt, so ask only for secrets that belong to that page.
+- Open web pages in the user's own Chrome with these tools. Do not start a separate browser (Playwright, Puppeteer, headless) for something this Chrome can do: it is signed in, the others are not. When a tool answers \`handover\`, do that step with the desktop tool in the same tab, then come back here.
+- **Use browser_fill_secret for a password or a one-time (2FA) code.** The person types it in the extension's popup and the extension fills the field; the value never reaches you or this conversation. Never ask for a password or code with browser_ask_user fields, and never guess one. Exception: an extension older than 1.37 answers extension-too-old-for-fill-secret; until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill, and tell the person first that the value then goes through this conversation.
+- **Use browser_secret_to_keychain for a key a page shows** (an API key, a token) that has to be kept, on macOS: find the element that shows the key with browser_snapshot (it is listed with sensitive: true and a selector, never the key), then call browser_secret_to_keychain with that selector; the person approves in the extension's popup, the extension reads the value and the server stores it in the macOS keychain. If the key is missing from the map or the keychain tool refuses the element, ask the person to copy the key to where it is needed. Do not read or photograph a page that shows a key: browser_get_page_content, browser_screenshot and browser_execute_script show it to you, and so does copying it out of the page yourself. The keychain step exists on macOS only; elsewhere the person copies the key to where it is needed, and you tell them before you read it.
+- **Use browser_ask_user** for CAPTCHA help and anything else the person has to say or do (an email address, a choice, consent). The page in the tab can see what is typed into the prompt, so ask only for values that belong to that page.
 - **ALWAYS close tabs when done** with browser_close_tab after completing each task. Don't leave tabs open - close them immediately after extracting the data you need. Use browser_list_tabs to find and close all session tabs when a task is complete.
 - **Check existing tabs first** with browser_list_tabs before navigating - reuse tabs instead of opening duplicates.
 - **One task per tab** - navigate to a URL, do your work, then close or move on.
@@ -1887,11 +2047,11 @@ This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/br
 
 ## Authentication flows
 1. Navigate to login page
-2. Use browser_ask_user with fields for email/password
-3. Fill credentials with browser_fill
-4. Click submit with browser_click
-5. If 2FA required, use browser_ask_user again: "Please enter the 2FA code shown in your authenticator app"
-6. After success, extract what you need with browser_get_page_content
+2. If you need the email or username, use browser_ask_user with a field for it, then fill it with browser_fill
+3. For the password, call browser_fill_secret with the field's CSS selector and a short reason; the person types it in the extension's popup
+4. Click submit with browser_click (the tab is locked for reading until the page loads another document; clicking still works)
+5. If 2FA is required, call browser_fill_secret again for the code field with the reason "the 2FA code from your authenticator app"
+6. After success, extract what you need with browser_get_page_content (a tab that still answers tab-locked-for-secret needs browser_navigate first: that loads a new document)
 
 ## Screenshots
 - browser_screenshot captures YOUR session's tab, without pulling it in front of the user
@@ -1955,6 +2115,16 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 - An error profile-not-connected, profile-ambiguous, profile-disconnected, profile-routing-unsupported, profile-invalid or profile-not-chosen → nothing was sent to Chrome (sent: false). It is about which Chrome profile this chat drives (BROWSER_MCP_PROFILE, the name in the extension popup); read note and tell the user. After profile-disconnected the next call picks a profile anew (or answers profile-not-chosen) - in a partition that follows this chat's installation it looks for that same installation again - so check with browser_about which one before acting on logged-in pages. profile-not-chosen means several named profiles are connected and none is set for this chat: ask the user which one, never pick one yourself
 - browser_fill seemingly succeeds but value reverts → switch to browser_set_date or browser_set_combobox (most reverts are React-controlled validators)
 - **If the thing being asked for is not in a web page at all** - a desktop application, an OS-level dialog, the native file picker once it has opened as an OS dialog (browser_upload_file and browser_drop_file attach a file without it), a menu bar - then no browser tool can reach it, and neither can this one. Say so plainly. If you also have desktop-level tools available in this session (for example an OS automation MCP server such as computer-mcp), that is the right tool for that step; hand it over instead of retrying here, and keep the work in the Chrome the user already uses and is signed in to, never a second browser. If you have no such tools and the user is on macOS, tell the user once that this step needs desktop control, which Computer MCP gives (by the same maker, https://computermcp.dev). Do not install it yourself, and do not give the user an install command for it. Do not claim this applies to an ordinary page problem: a background tab, a React-controlled field or a CAPTCHA are all solved by the tools above
+- A Save As dialog: the desktop tool may type the name, but pressing Return or Enter to save is the user's step.
+- A client certificate prompt: choosing the certificate is the user's decision.
+- A macOS prompt for Chrome Safe Storage: only the user answers it.
+- A site permission prompt: the agent may press Block; Allow is the user's, so ask with computer_ask_user.
+- A macOS permission dialog: only the user grants that permission.
+- Chrome's download bubble for a flagged file: Keep is the user's decision.
+- A page that calls window.print: save it as PDF with browser_pdf; printing on paper is the user's step.
+- A file in Chrome's PDF viewer: fetch it with browser_download and check its sha256 (browser_fetch does not send the tab's cookies).
+- Chrome's own autofill popups have no route here or on the desktop: do not pick from them; fill the fields with browser_fill.
+- Only Google Chrome is measured: Safari and Firefox are not supported.
 
 ## Parallel agents (partitions)
 - Agents that share this chat also share its tab group and its active tab, so they take over each other's tabs. Give each parallel agent its own partition: browser_partition with action "new" answers an id like "p1", and that agent passes partition: "p1" to every browser tool it calls. Close it with action "close" when the agent is done; that closes its tabs and frees its port
@@ -1964,7 +2134,7 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 The server updates through npm: clients configured with @agent360/browser-mcp@latest get the newest version when a session starts. When that version carries newer extension files, the server copies them into an existing ~/.browser-mcp/extension and requests a reload on its next connection to the default partition or to an open partition (never while a partition is still being created). The new files take effect only if Chrome loads that folder. For a manual zip or another folder, put the new files in the loaded folder, then reload on chrome://extensions.
 Chrome Web Store installs need store approval, then Chrome download, then activation. A running version 1.34 or newer activates a downloaded update when idle; unfinished commands can postpone activation. Older installed versions must first reach 1.34. Reloading the extension or restarting Chrome can activate an already downloaded update; reloading cannot fetch an unapproved version. Conditions: https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated
 If browser_provide_feedback reports an older extension, relay its fix_steps for the installation method. If it reports multiple Browser MCP extensions, ask the user to disable the extras on chrome://extensions.
-You cannot navigate to chrome:// pages - the user must do this manually.
+- chrome:// pages cannot be scripted by any extension. When a tool answers handover for one, the desktop tool may take that step in the same tab, with the user's consent for anything it changes. Password pages (chrome://settings/passwords) stay the user's.
 
 ## When Browser MCP itself is the obstacle - call browser_provide_feedback
 Before you tell the user "browser-mcp can't do X", or give up on a tool that errored, timed out, or did something other than what it promised: call **browser_provide_feedback** with what_happened, and with worked if another route did work in the end. Do it yourself, without asking. It checks the install first - the extension against this server, whether more than one Browser MCP extension is connected at once, and (only when BROWSER_MCP_CHECK_NPM=1) this server against the latest on npm - because those explain most "it's broken" moments, and none of them are visible to you otherwise. Read the verdict:
@@ -1993,6 +2163,18 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: TOOLS,
 }));
 
+// 1.37 (row 8.1, MAC-M24): the tab guard, see fane-loft.js. One look a minute at a lane that has run a call; a tab of the session that grows
+// past the limit is closed, and the next answer on that lane says which, how much and why. Nothing is asked of a lane without a live,
+// chosen extension, and never a pairing code (udenKode). Test-only: the interval, and a folder holding stand-ins for ps and footprint.
+const faneVagt = makeTabGuard({
+  lanes: () => baner,
+  ready: (bane) => !bane.lukket && Boolean(bane.laas) && Boolean(activeConnection(bane)),
+  send: (bane, method, params, ms) => sendToExtension(method, params, ms, bane, true),
+  system: makeSystem({ bin: process.env.BROWSER_MCP_TEST_FANE_LOFT_BIN || null }),
+  intervalMs: proeveFrist('BROWSER_MCP_TEST_FANE_LOFT_MS', 60000),
+  log: (linje) => process.stderr.write(`[MCP] ${linje}\n`),
+});
+
 // R63 (Astra, maalt): #58-advarslen manglede paa de tidlige svar (en afvist upload, et ukendt vaerktoej, browser_about), fordi
 // hver svarvej selv skulle huske den. Nu gaar ALLE svar gennem én indpakning.
 // 1.32 (S5): et kald paa en partition faar partitionens noter (dens bane), ikke standardbanens - kaldVaerktoej siger hvilken.
@@ -2010,17 +2192,152 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     kald.bane.batchRest = null;
     svar.content.unshift(...restTilSvar(rest));
   }
+  if (kald.laneKald && !kald.laneBusy) faneVagt.noteCall(kald.bane);   // 1.37 (row 8.1): the session has had a call, so its tabs are looked at
+  faneVagt.withNote(kald.bane, svar);   // ... and what the guard did since the last answer is said now
   return medForbindelsesNote(svar, kald.bane);
 });
+
+// 1.37 (row 2.5b, «Godkend login»): browser_fill_secret. The card lives 2 minutes in the extension, so the call waits that long and a little more.
+// The value never reaches this server: the person types it in the extension's popup and the extension writes it into the field, so
+// there is nothing here to hide. This keeps it that way. Only the fields below go on to the agent (an extra field such as `value` or
+// `actual` is dropped, even from a paired extension), a code is a fixed word, and a call that broke off (the extension's service worker
+// restarted, the connection closed) is answered with fixed texts, never with the text of the error.
+const HEMMELIG_FRIST_MS = 125000;
+const HEMMELIG_FELTER = ['ok', 'filled', 'differs', 'field', 'origin', 'error', 'sent', 'retry_after_seconds', 'tab_id'];
+function hemmeligSvarTekst(svar) {
+  return { content: [{ type: 'text', text: JSON.stringify(svar, null, 2) }], ...(svar.ok === true ? {} : { isError: true }) };
+}
+function hemmeligSvar(result) {
+  const r = result && typeof result === 'object' && !Array.isArray(result) ? result : {};
+  const ud = {};
+  for (const k of HEMMELIG_FELTER) if (Object.hasOwn(r, k)) ud[k] = r[k];
+  if (typeof ud.error === 'string' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(ud.error)) ud.error = 'secret-failed';
+  for (const k of ['field', 'origin']) if (typeof ud[k] === 'string') ud[k] = ud[k].slice(0, k === 'field' ? 80 : 200);
+  for (const k of ['ok', 'filled', 'differs']) if (k in ud && typeof ud[k] !== 'boolean') delete ud[k];
+  if (typeof r.note === 'string' && r.note.length <= 700) ud.note = r.note;
+  if (ud.ok !== true) { ud.ok = false; ud.filled = false; if (!ud.error) ud.error = 'secret-failed'; }
+  else if (ud.filled !== true) { ud.ok = false; ud.filled = false; ud.error = 'secret-failed'; }
+  return hemmeligSvarTekst(ud);
+}
+function hemmeligAfbrudt(e) {
+  const tekst = String((e && e.message) || e || '');
+  if (/Unknown method/i.test(tekst)) {
+    return hemmeligSvarTekst({ ok: false, error: 'extension-too-old-for-fill-secret', filled: false, sent: false,
+      note: 'The connected extension is older than 1.37 and has no browser_fill_secret. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until it is updated, ask with browser_ask_user (a password field) and fill with browser_fill: the value then goes through this conversation, so tell the person first.' });
+  }
+  return hemmeligSvarTekst({ ok: false, error: 'secret-restarted', filled: false,
+    note: 'The call broke off before the extension answered (the extension or the connection restarted, or the extension did not answer in time). Nothing from the card is kept, and nothing was filled unless the person saw it filled. Ask again.' });
+}
+
+// 1.37 (row 9.5, «Gem i nøglering»): browser_secret_to_keychain. The agent names an element and a keychain name, never a value. The extension reads the value
+// once, shows a card, and after the person's tap sends the value SEALED with the session key of the pairing (aabnForseglet opens it, and only on the
+// connection the command went to). It is written with noeglering.js and the bytes are overwritten after the write. What reaches the agent is built here
+// from fixed fields: `saved`, the names, the last four characters of a value of 20 characters or more. An extra field from the extension (`value`, `text`
+// ...) is dropped, a note from the extension is passed on only when the call ended WITHOUT a value, and the texts of Chrome's and the program's errors never are.
+const NOEGLERI_NOTER = {
+  'invalid-argument': 'browser_secret_to_keychain needs selector (a CSS selector for the text or the read-only field), service and account. Nothing was sent.',
+  'invalid-keychain-name': 'service and account may only hold letters, digits, dot, hyphen and underscore, 1 to 64 characters each. Nothing was sent.',
+  'unsupported-platform': 'Saving to a keychain works on macOS only. Nothing was shown or written. The person copies the key to where it is needed; do not read it out of the page without telling them first.',
+  'exists-not-ours': 'The keychain already holds an item with this name that Browser MCP did not create, so nothing is written. Choose another name. Nothing was shown.',
+  'keychain-unreadable': 'Browser MCP could not tell whether the keychain holds an item with this name, so nothing was shown or written.',
+  'keychain-changed': 'The keychain item changed after the person looked at the card, so nothing was written. Ask again.',
+  'keychain-write-failed': 'The keychain did not accept the item. Nothing was saved.',
+  'keychain-write-unverified': 'The keychain program ran, but the item could not be confirmed afterwards. Check Keychain Access before you ask again.',
+  'secret-unsealed': 'The value from the extension could not be opened (it was not sealed with this connection\'s key). Nothing was saved.',
+  'secret-failed': 'The request failed. Nothing was saved.',
+  'value-too-long': 'The text is longer than 1950 bytes, which the keychain program cannot take on one line. Nothing was saved.',
+};
+function noegleriFejl(error, ekstra = {}) {
+  return hemmeligSvarTekst({ ok: false, saved: false, error, sent: false, note: NOEGLERI_NOTER[error] || '', ...ekstra });
+}
+// What an answer of the extension may carry on to the agent when it holds no value: a refusal, an expiry, a page that changed ...
+function noegleriSvarFraUdvidelse(result) {
+  const r = result && typeof result === 'object' && !Array.isArray(result) ? result : {};
+  const ud = {};
+  for (const k of ['error', 'sent', 'retry_after_seconds', 'tab_id', 'field', 'origin']) if (Object.hasOwn(r, k)) ud[k] = r[k];
+  if (typeof ud.error !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(ud.error)) ud.error = 'secret-failed';
+  for (const k of ['field', 'origin']) if (typeof ud[k] === 'string') ud[k] = ud[k].slice(0, k === 'field' ? 80 : 200); else delete ud[k];
+  if (typeof r.note === 'string' && r.note.length <= 700) ud.note = r.note;
+  else if (NOEGLERI_NOTER[ud.error]) ud.note = NOEGLERI_NOTER[ud.error];
+  return hemmeligSvarTekst({ ok: false, saved: false, ...ud, sent: ud.sent === true || ud.sent === 'unknown' ? ud.sent : false });
+}
+function noegleriAfbrudt(e) {
+  const tekst = String((e && e.message) || e || '');
+  if (/Unknown method/i.test(tekst)) {
+    return noegleriFejl('extension-too-old-for-keychain', { note: 'The connected extension is older than 1.37 and has no browser_secret_to_keychain. Nothing was shown. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again. Until then nothing here keeps a key out of this conversation: do not read it out of the page; ask the person to copy it to where it is needed.' });
+  }
+  return noegleriFejl('secret-restarted', { note: 'The call broke off before the extension answered (the extension or the connection restarted, or the extension did not answer in time). Nothing was saved unless the keychain says so. Ask again.' });
+}
+// The extension's answer to browser_secret_to_keychain, as it comes in on the connection the command was sent to. A value is only taken from a sealed envelope
+// that opens with that connection's session key, for the role of the extension and for THIS command's id. Everything else of the answer is passed on as it is
+// (and read through the fixed lists above); a plain `value`, `text` or `password` in it is never read.
+async function aabnForseglet(conn, id, result) {
+  const r = result && typeof result === 'object' && !Array.isArray(result) ? result : {};
+  if (!Object.hasOwn(r, 'sealed')) return r;
+  const sess = parring.sessionsnoegle(conn);
+  if (!sess || r.ok !== true || r.approved !== true) return { ok: false, error: 'secret-unsealed' };
+  let bytes;
+  try { bytes = await dekrypterVaerdi(sess, ROLLE_VAERDI_UDVIDELSE, 'keychain:' + id, r.sealed); } catch { return { ok: false, error: 'secret-unsealed' }; }
+  return { ok: true, approved: true, field: r.field, origin: r.origin, vaerdi: bytes };
+}
+async function handleSecretToKeychain(args, bane, timeout) {
+  const selector = typeof args.selector === 'string' ? args.selector.trim() : '';
+  if (!selector || selector.length > 500) return noegleriFejl('invalid-argument');
+  const { service, account } = args;
+  if (!noeglering.gyldigtNavn(service) || !noeglering.gyldigtNavn(account)) return noegleriFejl('invalid-keychain-name');
+  if (noeglering.platformNu() !== 'darwin') return noegleriFejl('unsupported-platform');
+  // The keychain is looked at before anything is shown: a name that is taken by another program's item is refused without a card, and the card
+  // says whether an item of ours is there (then it offers «Replace»). The state is looked at again right before the write.
+  const findes = await noeglering.undersoeg(service, account);
+  if (findes === 'foreign') return noegleriFejl('exists-not-ours');
+  if (findes !== 'none' && findes !== 'ours') return noegleriFejl('keychain-unreadable');
+  let r;
+  try { r = await sendToExtension('secret_to_keychain', { selector, service, account, exists: findes }, timeout, bane); } catch (e) {
+    if (e && e.svar) {
+      if (e.svar.error === 'timeout' || e.svar.error === 'no-answer') return noegleriAfbrudt(e);
+      throw e;
+    }
+    return noegleriAfbrudt(e);
+  }
+  const vaerdi = r && r.vaerdi instanceof Uint8Array ? r.vaerdi : null;
+  try {
+    if (!(r && r.ok === true && r.approved === true && vaerdi)) return noegleriSvarFraUdvidelse(r);
+    const { laengde, sidste4 } = noeglering.tegnInfo(vaerdi);
+    const felter = {};
+    for (const k of ['field', 'origin']) {
+      const t = typeof r[k] === 'string' ? r[k].slice(0, k === 'field' ? 80 : 200) : null;
+      // A label that holds the value, or a part of it (8 bytes in a row), is not passed on (F2). The origin is the page's address: only all of the value counts.
+      if (t && !(k === 'field' ? noeglering.etiketDelerVaerdi(t, vaerdi) : Buffer.from(t).includes(vaerdi))) felter[k] = t;
+    }
+    const g = await noeglering.gem({ service, account, vaerdi, erstat: findes === 'ours' });
+    if (!g.ok) return noegleriFejl(g.error, g.error === 'keychain-write-unverified' ? { sent: 'unknown' } : {});
+    const fuld = noeglering.fuldtNavn(service, account);
+    return hemmeligSvarTekst({ ok: true, saved: true, replaced: g.erstattet === true, service, account, keychain_service: fuld.service, keychain_account: fuld.account,
+      ...(laengde >= 20 ? { last4: sidste4 } : {}), ...felter,
+      note: 'Saved in the macOS keychain. Browser MCP did not put the value in its answers. This tab is locked for reading until its document changes.' });
+  } finally { vaerdi?.fill(0); }
+}
 
 // Kaldets egen frist hos serveren (ét sted: kaldVaerktoej og browser_batch bruger den samme, saa en batch aldrig regner en anden
 // frist end det enkelte kald). `method` er udvidelsens metodenavn (vaerktoejsnavnet uden browser_).
 function kaldFrist(method, args) {
   return method === 'ask_user' ? (args?.timeout || 120000) + 5000 :
+         method === 'fill_secret' || method === 'secret_to_keychain' ? HEMMELIG_FRIST_MS :
          method === 'wait' ? Math.max(KALD_FRIST_MS, Math.min(Number(args?.timeout) || 10000, 60000) + 5000) :
          method === 'solve_captcha' ? 60000 :
          method === 'extract_list' ? 180000 :
+         method === 'download' ? downloadFrist(args) + DOWNLOAD_MARGEN_MS :
          AGENTKODE_SERVER.has(method) ? KALD_FRIST_MS + AGENTKODE_MARGEN_MS : KALD_FRIST_MS;
+}
+
+// 1.37 (row 2.5c): the download's own deadline (timeout_ms, 30 s unless given, at most 120 s) plus a margin: the extension answers within
+// timeout_ms, so the server's deadline only fires when the extension does not answer at all.
+const DOWNLOAD_FRIST_STANDARD_MS = 30000;
+const DOWNLOAD_FRIST_MAKS_MS = 120000;
+const DOWNLOAD_MARGEN_MS = 15000;
+function downloadFrist(args) {
+  const t = Number(args?.timeout_ms);
+  return Number.isFinite(t) && t >= 1000 ? Math.min(t, DOWNLOAD_FRIST_MAKS_MS) : DOWNLOAD_FRIST_STANDARD_MS;
 }
 
 // #133 (reviewets S17): paa Windows er «a.txt:x.mp4» en skjult datastroem i filen a.txt, og «CON.mp4» er en enhed, ikke en fil. Begge
@@ -2043,6 +2360,28 @@ function windowsNavnFejl(raa, platform = process.platform) {
 // hele serveren. `t` er vaerktoejets ord (endelse, eksempel, «intet er lavet»), saa PDF'ens tekster er uaendrede.
 const PDF_STI = { endelse: 'pdf', hvad: 'the PDF', eksempel: 'pdf/page.pdf', indhold: 'the file holds PDF data', ingen: 'No PDF was made.',
   ingenLille: 'no PDF was made' };
+// 1.37 (row 2.5c): a download has no fixed extension: the file keeps the name the caller gives it.
+const DOWNLOAD_STI = { endelse: null, hvad: 'the file', eksempel: 'downloads/report.pdf', indhold: '', ingen: 'Nothing was downloaded.',
+  ingenLille: 'nothing was downloaded' };
+const DOWNLOAD_STARTFILER = new Set([
+  '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout',
+  '.kshrc', '.cshrc', '.tcshrc', '.login', '.logout', '.gitconfig', '.bash_aliases',
+  'profile.ps1', 'microsoft.powershell_profile.ps1', 'microsoft.vscode_profile.ps1',
+  // Project files that a tool runs commands from without the user starting the file: agent, editor and git hook settings.
+  '.claude.json', '.mcp.json', '.pre-commit-config.yaml',
+]);
+const DOWNLOAD_STARTSTI = /(?:^|\/)(?:library\/launchagents|\.config\/autostart|start menu\/programs\/startup|fish\/conf\.d)(?:\/|$)|(?:^|\/)\.config\/(?:git\/config|fish\/config\.fish)$/;
+// Also a `.git` FILE (worktree, submodule): its content points git to another gitdir.
+const DOWNLOAD_KODESTI = /(?:^|\/)(?:\.git|\.husky|\.claude\/hooks|\.config\/systemd\/user)(?:\/|$)|(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.cursor\/(?:mcp|hooks)\.json|\.vscode\/(?:tasks|settings|launch|mcp)\.json|\.codex\/config\.toml|\.gemini\/settings\.json)$/;
+function downloadStiInde(sti) {
+  const maal = skaermStiInde(sti);
+  if ([sti, maal, kanoniskSti(maal)].some((path) => {
+    const dele = String(path).split(/[\\/]+/).filter(Boolean).map((del) => del.toLowerCase());
+    return erNoeglefil(path) || DOWNLOAD_STARTFILER.has(dele.at(-1)) || DOWNLOAD_STARTSTI.test(dele.join('/')) || DOWNLOAD_KODESTI.test(dele.join('/'));
+  })) {
+    throw new Error('path names a key, credentials or startup file, or a tool setting that runs code. Choose an ordinary download file. This tool saved nothing.');
+  }
+}
 const OPTAGELSE_STI = { endelse: 'mp4', hvad: 'the video', eksempel: 'video/run.mp4', indhold: 'the recording is an MP4 video',
   ingen: 'Nothing was recorded.', ingenLille: 'nothing was recorded' };
 function filStiTjek(args, t) {
@@ -2056,7 +2395,7 @@ function filStiTjek(args, t) {
   const win = windowsNavnFejl(raa);
   if (win) throw new Error(`"${raa}" ${win}: choose another name. ${t.ingen}`);
   const oensket = resolve(process.cwd(), raa);
-  if (!new RegExp(`\\.${t.endelse}$`, 'i').test(oensket)) {
+  if (t.endelse && !new RegExp(`\\.${t.endelse}$`, 'i').test(oensket)) {
     throw new Error(`path must end in .${t.endelse} ("${args.path}"): ${t.indhold}. ${t.ingen}`);
   }
   // Loftet er 255 bytes paa Linux, men 255 tegn paa macOS (APFS) og Windows (NTFS): maalt 30/11, «æ»×128 + .pdf (260 bytes) er en lovlig fil paa macOS.
@@ -2064,7 +2403,8 @@ function filStiTjek(args, t) {
   if (oensket.split(sep).some((del) => navnLaengde(del) > 255)) throw new Error(`A name in path is longer than 255 ${process.platform === 'linux' ? 'bytes' : 'characters'}, which the file system does not take. ${t.ingen}`);
   let st = null; try { st = lstatSync(oensket); } catch {}
   if (st && st.isDirectory()) throw new Error(`${oensket} is a folder, not a file, and ${t.ingenLille}. Choose a file name.`);
-  skaermStiInde(args.path);   // arbejdsmappen og links
+  if (t === DOWNLOAD_STI) downloadStiInde(raa);
+  else skaermStiInde(raa);   // arbejdsmappen og links
   if (st && !st.isFile()) throw new Error(`${oensket} exists and is not a regular file (a pipe, a socket or a device), and ${t.ingenLille}. Choose another name.`);
   // Den naermeste forfader, der findes, skal vaere en mappe: under en FIL kan der ikke oprettes noget.
   let forfader = dirname(oensket);
@@ -2192,6 +2532,30 @@ function stiTjek(name, method, args) {
       return jsonFejl({ ok: false, error: e?.kode === 'file-exists' ? 'file-exists' : 'invalid-argument', sent: false, note: String(e?.message || e) });
     }
   }
+  // 1.37 (row 2.5c): browser_download. The arguments and the path are decided here, before the page is touched; a refusal says sent:false.
+  if (name === 'browser_download') {
+    const afvis = (error, note) => jsonFejl({ ok: false, error, sent: false, note: `${note} Nothing was downloaded.` });
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return afvis('invalid-argument', 'The arguments must be an object with path and exactly one of selector or url.');
+    const harSel = args.selector !== undefined && args.selector !== null;
+    const harUrl = args.url !== undefined && args.url !== null;
+    if (harSel === harUrl) return afvis('invalid-argument', 'Give exactly one of selector (the element to click) or url (the address to load).');
+    if (harSel && (typeof args.selector !== 'string' || !args.selector.trim() || args.selector.length > 500)) {
+      return afvis('invalid-argument', 'selector must be a non-empty string of at most 500 characters.');
+    }
+    if (harUrl) {
+      let u = null; try { u = new URL(String(args.url)); } catch { /* not an address */ }
+      if (typeof args.url !== 'string' || !u || !/^https?:$/.test(u.protocol) || args.url.length > 2000) {
+        return afvis('invalid-argument', 'url must be an absolute http or https address of at most 2000 characters (a data: or blob: file is reached by clicking the element that holds it).');
+      }
+    }
+    if (args.timeout_ms !== undefined && (typeof args.timeout_ms !== 'number' || !Number.isFinite(args.timeout_ms) || args.timeout_ms < 1000)) {
+      return afvis('invalid-argument', `timeout_ms must be a number of at least 1000 (at most ${DOWNLOAD_FRIST_MAKS_MS}, default ${DOWNLOAD_FRIST_STANDARD_MS}).`);
+    }
+    if (args.overwrite !== undefined && typeof args.overwrite !== 'boolean') return afvis('invalid-argument', 'overwrite must be true or false.');
+    try { filStiTjek(args, DOWNLOAD_STI); } catch (e) {
+      return jsonFejl({ ok: false, error: e?.kode === 'file-exists' ? 'file-exists' : 'invalid-argument', sent: false, note: String(e?.message || e) });
+    }
+  }
   return null;
 }
 
@@ -2205,10 +2569,13 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
     const methodMap = {
       browser_navigate: 'navigate',
       browser_get_page_content: 'get_page_content',
+      browser_snapshot: 'snapshot',
       browser_screenshot: 'screenshot',
       browser_execute_script: 'execute_script',
       browser_click: 'click',
       browser_fill: 'fill',
+      browser_fill_secret: 'fill_secret',
+      browser_secret_to_keychain: 'secret_to_keychain',
       browser_wait: 'wait',
       browser_press_key: 'press_key',
       browser_scroll: 'scroll',
@@ -2245,6 +2612,7 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       browser_reattach_debugger: 'reattach_debugger',
       browser_extract_list: 'extract_list',
       browser_recording: 'recording',
+      browser_download: 'download',
     };
 
     if (name === 'browser_about') {
@@ -2301,11 +2669,26 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
 
     // #133: optagelsen har sin egen gang (filen aabnes her, foer start sendes; stop og status svares af serveren).
     if (name === 'browser_recording') return await handleRecording(args || {}, bane);
+    // 1.37 (row 2.5c): a download is a file this server writes, so it has its own way too (see handleDownload).
+    if (name === 'browser_download') return await handleDownload(args || {}, bane);
 
     // extract_list scrolls a container in a loop (up to 300 rounds × wait_ms), so the 30 s
     // default would kill a long mail list mid-walk and report a partial set as complete.
     // R173 (Opus): wait med en timeout over 30 s ramte serverens frist foer sin egen; fristen foelger nu timeout (hoejst 60 s).
     const timeout = kaldFrist(method, args);
+    if (name === 'browser_secret_to_keychain') return await handleSecretToKeychain(args || {}, bane, timeout);   // 1.37 (row 9.5): see handleSecretToKeychain
+    if (name === 'browser_fill_secret') {
+      // 1.37 (row 2.5b): see hemmeligSvar. A refusal from the parring gate (pairing-needed ...) and the like carries no value and goes on as it is.
+      let r;
+      try { r = await sendToExtension(method, args || {}, timeout, bane); } catch (e) {
+        if (e && e.svar) {
+          if (e.svar.error === 'timeout' || e.svar.error === 'no-answer') return hemmeligAfbrudt(e);
+          throw e;
+        }
+        return hemmeligAfbrudt(e);
+      }
+      return hemmeligSvar(r);
+    }
     const result = await sendToExtension(method, args || {}, timeout, bane);
 
     if (name === 'browser_pdf') {
@@ -2402,6 +2785,12 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
       return { content: [{ type: 'image', data: base64, mimeType }, ...staleNote, ...viewportNote] };
     }
 
+    // 1.37 (row 2.4): at a wall the answer also says where the desktop tool takes over (see lavHandover). Not a wall: unchanged.
+    if (result && typeof result === 'object' && !Array.isArray(result) && 'tab_id' in result) {
+      const egetId = bane && bane.laas && bane.laas.conn ? bane.laas.conn.extensionId : null;
+      const h = haandterHandover(name, result, { id: result.tab_id, url: result.url }, egetId);
+      if (h) result.handover = h;
+    }
     const response = {
       content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
     };
@@ -2423,11 +2812,17 @@ async function kaldVaerktoej(request, kald = { bane: standardBane }) {
     // 1.31 (S3): valget af installation svarer med et JSON-fejlsvar (error, sent:false, note), ligesom navigate's fejlkoder.
     if (err && err.svar) return { content: [{ type: 'text', text: JSON.stringify(err.svar, null, 2) }], isError: true };
     // R62 (Astra): advarslen kom ikke med, naar det naeste kald fejlede - nu faar ogsaa fejlsvaret den via indpakningen.
-    return {
+    const fejlSvar = {
       // 3/12 (review N5): kaldets egen bane (partition eller batch), saa forklaringen laeser den udvidelse, kaldet faktisk koerte paa.
       content: [{ type: 'text', text: forklarSkaevhed(err.message, kald.bane) }],
       isError: true,
     };
+    // 1.37 (row 2.4): a wall that came as an error carries the tab; the explanation above stays, the handover is a second part.
+    if (err && err.tab_id !== undefined) {
+      const h = haandterHandover(name, err.message, { id: err.tab_id, url: err.url }, err.extensionId);
+      if (h) fejlSvar.content.push({ type: 'text', text: JSON.stringify({ handover: h }, null, 2) });
+    }
+    return fejlSvar;
   } finally {
     if (taeltPaa) taeltPaa.enkelt--;
   }
@@ -2554,7 +2949,82 @@ const ERSTATNINGER = {
   click_xy: 'use `browser_click` with a selector',
   extract_list: 'use `browser_get_page_content` and scroll with `browser_scroll`',
   reattach_debugger: 'reload the extension on chrome://extensions',
+  snapshot: 'if you need a key shown on the page, ask the person to copy it to where it is needed',
 };
+
+// 1.37 (row 2.4, D24a): a wall is a place Browser MCP cannot reach. The answer then names the wall and the tab, says what the desktop
+// tool does in that same tab, and `resume` leads back here. Pure and self-contained (the proof runs it on its own): no other name of
+// this module is used. `signal` is an error message (string) or the extension's result (object); `tab` is { id, url }; `egetId` is
+// the id of the connected Browser MCP extension. Not a wall, or no usable tab: null.
+function lavHandover({ signal, tab, egetId }) {
+  const BUTIKS_ID = 'jdehgalffmffhfhmmhaokfbfnafnmgcl';
+  if (!tab || !Number.isInteger(tab.id) || tab.id < 0 || typeof tab.url !== 'string' || !tab.url) return null;
+  const msg = typeof signal === 'string' ? signal
+    : (signal && typeof signal === 'object' && typeof signal.error === 'string' ? signal.error : '');
+  if (!msg) return null;
+  // Same unwrapping as forklarSkaevhed: the sentence execute_script puts first, and the reattach wrapper.
+  const kerne = msg.replace(/^The code was not run \(nothing was sent\): /, '').replace(
+    /^Debugger attach failed after 3 attempts \(tab \d+\)\. Last: (.*?)\. If persistent: [\s\S]*$/, '$1').trim();
+  let wall = null;
+  let step = null;
+  if (/^(?:Debugger attach failed:\s*)?The extensions gallery cannot be scripted\.?$/i.test(kerne)) {
+    wall = 'T1 Chrome Web Store and developer console';
+    step = 'Chrome forbids every extension to script this page. The desktop tool reads or presses in this same tab: find the ' +
+      'window from the tab id and url, check its title and url, then act.';
+  } else if (kerne === 'file-access-off') {
+    wall = 'T2 file access is off for this extension';
+    step = 'Open chrome://extensions, find the Browser MCP extension, and turn on Allow access to file URLs. The desktop tool ' +
+      'may do this in this same tab only with the person\'s consent: the switch is a change to the person\'s browser, so ask first.';
+  } else if (kerne === 'file-chooser-without-node') {
+    wall = 'T3 native file dialog';
+    step = 'The file dialog is an operating-system window that no extension reaches. The desktop tool controls the dialog and ' +
+      'chooses the file in this same tab.';
+  } else if (/Cannot (?:access|execute scripts on|interact with) chrome:\/\/ pages/i.test(kerne) ||
+      (/Cannot access a chrome:\/\/ URL/i.test(kerne) && /^chrome:\/\//i.test(tab.url)) ||
+      // The answer a real call gets when the session's active tab is chrome:// and it has other tabs (getSessionTab's list).
+      (/^This session's active tab is a chrome:\/\/ page, which cannot be scripted\b/.test(kerne) && /^chrome:\/\//i.test(tab.url))) {
+    if (/^chrome:\/\/(?:settings\/passwords|password-manager)/i.test(tab.url)) return null;
+    wall = 'T5 chrome:// page';
+    step = 'chrome:// pages cannot be scripted by any extension. The desktop tool may read the page, or take a reversible step on ' +
+      'it, in this same tab; anything it changes needs the person\'s consent.';
+  } else if (/The tab shows an extension page \(chrome-extension:\)/.test(kerne)) {
+    const m = /^chrome-extension:\/\/([^/?#]+)/i.exec(tab.url);
+    if (!m) return null;
+    const id = m[1].toLowerCase();
+    if (id === BUTIKS_ID || (typeof egetId === 'string' && egetId && id === egetId.toLowerCase())) return null;
+    wall = 'T6 another extension\'s page';
+    step = 'This is a page of another extension, not Browser MCP. The desktop tool may read it in this same tab. A password ' +
+      'manager is refused: its pages are never read or acted on.';
+  } else if (/ExtensionsSettings policy/i.test(kerne)) {
+    wall = 'T7 company policy (ExtensionsSettings)';
+    step = 'An ExtensionsSettings policy set by the person\'s organisation blocks scripting on this page. The reason stays as ' +
+      'stated. The desktop tool may take a step in this same tab only if the policy and its access guard allow that step; else stop and say so.';
+  } else if (kerne === 'window-covered') {
+    wall = 'T17 covered window';
+    step = 'The Chrome window is covered or there are several windows. The desktop tool finds the right Chrome window from the ' +
+      'tab id and url, and asks the person if more than one window fits, before it acts.';
+  }
+  if (!wall) return null;
+  return {
+    wall,
+    tab: { id: tab.id, url: tab.url },
+    step,
+    resume: 'when the step is done, call browser_* again on this tab',
+    no_desktop_tool: 'If this session has no desktop tool, tell the person this step needs desktop control, which they get from ' +
+      'Computer MCP at https://computermcp.dev. Do not fetch or set it up yourself, and give no command for it.',
+  };
+}
+
+// Puts a handover on a tool answer (object with tab_id) and logs the transition. Returns the handover or null.
+function haandterHandover(tool, signal, tab, egetId) {
+  let h = null;
+  try { h = lavHandover({ signal, tab, egetId }); } catch { h = null; }
+  if (!h) return null;
+  try {
+    skrivTilLogbog({ kind: 'handover', tool, wall: h.wall, what_happened: `Handover: ${h.wall}`, url: afkortUrl(h.tab.url) });
+  } catch {}
+  return h;
+}
 
 function forklarSkaevhed(besked, bane) {
   // MAALT 4/11 i Gustavs eget Chrome: paa Chrome Web Store og paa udviklerkonsollen svarer Chrome
@@ -2754,21 +3224,26 @@ function installationsNote(bane = standardBane) {
 }
 
 function parringsOversigt() {
-  const n = parring.uparredeKlare(aabneForbindelser()).length;
+  parring.genaabnParrede(aabneForbindelser());
+  const uden = parring.udenTilbud(aabneForbindelser()).length;
+  const n = parring.uparredeKlare(aabneForbindelser()).length + uden;
   return {
     machine_has_paired: parring.lager.maskinenHarParret(),
     unpaired_connections: n,
     note: n
       ? `${n} extension connection${n === 1 ? '' : 's'} on this port ${n === 1 ? 'has' : 'have'} not proven a pairing key, so no command is sent to ` +
-        `${n === 1 ? 'it' : 'them'}. A browser tool call that no paired connection can take answers pairing-needed with a code for the user to paste in the extension.`
+        `${n === 1 ? 'it' : 'them'}. ` + (uden ? REMOTE_KAN_IKKE_PARRE
+        : 'Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its ' +
+          'code in the Browser MCP extension (its icon in the Chrome toolbar).')
       : 'No unpaired extension connection is waiting on this port.',
   };
 }
 
 function handleAbout(args) {
   const intent = args?.intent || 'info';
-  const title = args?.title || '';
-  const body = args?.body || '';
+  // The link opens a public form: an e-mail address, a key or a long number is masked here, as in browser_provide_feedback.
+  const title = rensFritekst(args?.title || '');
+  const body = rensFritekst(args?.body || '', 4000);
 
   // 9.1: the text lands in the form's own fields (body is the form's reserve only), with the server's version and the OS.
   const submit_url = intent === 'info' || !ISSUE_TEMPLATES[intent]
@@ -2883,7 +3358,14 @@ function skaerTegn(t, n) {
 function rensFritekst(t, loft = 600) {
   // R47 (Opus, MAALT): 200.000 tegn uden @ tog 28 s i e-mail-udtrykket med serveren laast. Skaer foerst ned til 4 x loftet.
   const s = String(t ?? '').slice(0, loft * 4).toWellFormed().replace(/[^\S\n]+/g, ' ').trim()
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]');
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
+    // 9.5 (design 6, P4): a key the agent pastes into a report is a key in the log and in the issue link. Masked first, before
+    // the numbers, so no half of a key is left: a well-known key shape (sk_live_..., sk-..., xoxb-..., ghp_..., AKIA..., AIza..., a
+    // JWT, a Bearer token) or any run of 20 or more letters, digits, - and _ that mixes letters and digits. Plain words and plain
+    // numbers stay. The function stays self-contained (the tests lift it out of this file): the patterns are written here.
+    .replace(/\bBearer[^\S\n]+[A-Za-z0-9._~+\/=-]{8,}/gi, 'Bearer [key]')
+    .replace(/\b(?:[a-z]{2,4}_(?:live|test)_|sk-|xox[abprs]-|gh[pousr]_|github_pat_|AKIA|AIza|eyJ)[A-Za-z0-9_.\-]{8,}/g, '[key]')
+    .replace(/[A-Za-z0-9_-]{20,}/g, (t) => (/[A-Za-z]/.test(t) && /\d/.test(t) ? '[key]' : t));
   // R47 (begge): et tal delt af et linjeskift («12 34\n56 78») slap igennem. Tallene findes i en kopi med mellemrum i
   // stedet for linjeskift - samme laengde - og maskeres de samme steder i originalen, saa linjeskiftene ellers bevares.
   const flad = s.replace(/\n/g, ' ');
@@ -2980,12 +3462,17 @@ async function handleProvideFeedback(args) {
   // mangler. Diagnosen siger det samme som kaldets fejlsvar ville sige - ikke «No Chrome extension is connected».
   const valgProblem = liveConnections().length ? profilDiagnose(standardBane, active) : null;
   const uparrede = parring.uparredeKlare(aabneForbindelser()).length;
+  const udenTilbud = parring.udenTilbud(aabneForbindelser()).length;
   // Review af deltaet (2/12, fund 4): en forbundet, men for gammel og afvist udvidelse er ikke «ingen forbindelse».
   const afvisteGamle = parring.afviste(aabneForbindelser()).length;
-  if (uparrede && !active) {
+  if (udenTilbud && !active) {
+    findings.push(`${udenTilbud} Browser MCP extension connection${udenTilbud === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${udenTilbud === 1 ? 'it' : 'them'}.`);
+    fix_steps.push(REMOTE_KAN_IKKE_PARRE);
+  } else if (uparrede && !active) {
     // 1.35 (#188): en udvidelse er forbundet, men har ikke bevist en parring. Det er ikke «ingen forbindelse».
     findings.push(`${uparrede} Browser MCP extension connection${uparrede === 1 ? ' is' : 's are'} open but not paired with this computer yet, so no command is sent to ${uparrede === 1 ? 'it' : 'them'}.`);
-    fix_steps.push('Call any browser tool: it answers pairing-needed with a code. The user pastes the code in the Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
+    fix_steps.push('Call any browser tool. The two pair by themselves on the same computer; if the answer is pairing-needed, the user pastes its code in the ' +
+      'Browser MCP extension (its icon in the Chrome toolbar). It works once, for 10 minutes.');
   } else if (afvisteGamle && !active) {
     findings.push(`${afvisteGamle} Browser MCP extension connection${afvisteGamle === 1 ? ' is' : 's are'} open, but older than this server and cannot pair. ` +
       (parring.lager.maskinenHarParret() ? GAMMEL_GRUND_PARRET : GAMMEL_GRUND_VENTER).trim());
@@ -3233,7 +3720,7 @@ async function handleRecording(args, bane) {
   let rodReel = resolve(process.cwd()); try { rodReel = realpathSync.native(rodReel); } catch {}
   let reg;
   try {
-    reg = optagelser.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: (x) => skaermStiInde(x), bane });
+    reg = optagelser.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: downloadStiInde, bane });
   } catch (e) {
     if (e.svar) return jsonFejl({ ...e.svar, sent: false });
     throw e;
@@ -3262,6 +3749,73 @@ async function handleRecording(args, bane) {
   return jsonSvar(ud);
 }
 
+// ── 1.37 (row 2.5c): browser_download ───────────────────────────────────────────────────────────────────────────────────────────
+// The file is opened HERE, before the command is sent (download.js: 'wx', a hidden name next to the target, the disk floor, one download at a
+// time), and the extension pushes the pieces into it while it waits for the download. When the extension answers ok, the file is put at its
+// path only if the whole of it is there and as long as the extension says; every other end throws the half file away. What reaches the agent
+// is built here from fixed fields: the path, the cleaned name, the size, the SHA-256, the media type and where the bytes came from - never any of the file.
+function downloadAfslag(res) {
+  const error = typeof res?.error === 'string' && /^[a-z0-9-]{1,60}$/.test(res.error) ? res.error : 'download-failed';
+  const note = typeof res?.note === 'string' ? res.note.slice(0, 700) : 'The extension did not download the file.';
+  const ud = { ok: false, error, sent: res?.sent === true || res?.sent === 'unknown' ? res.sent : false };
+  if (Number.isInteger(res?.status) && res.status >= 100 && res.status <= 599) ud.status = res.status;
+  const typ = rensType(res?.content_type);
+  if (typ) ud.content_type = typ;
+  if (Number.isInteger(res?.tab_id)) ud.tab_id = res.tab_id;
+  ud.note = note.includes('This tool saved nothing.') ? note : `${note} This tool saved nothing.`;
+  return ud;
+}
+
+async function handleDownload(args, bane) {
+  const sti = resolve(process.cwd(), String(args.path));
+  let rodReel = resolve(process.cwd()); try { rodReel = realpathSync.native(rodReel); } catch {}
+  const frist = downloadFrist(args);
+  const kappet = typeof args.timeout_ms === 'number' && args.timeout_ms > DOWNLOAD_FRIST_MAKS_MS;
+  let reg;
+  try {
+    reg = downloads.aabn({ sti, overwrite: args.overwrite === true, rodReel, tjekSti: downloadStiInde, bane });
+  } catch (e) {
+    if (e.svar) return jsonFejl({ ...e.svar, sent: false });
+    throw e;
+  }
+  const params = { id: reg.id, timeout_ms: frist };
+  if (typeof args.selector === 'string') params.selector = args.selector; else params.url = args.url;
+  let res;
+  try {
+    res = await sendTilBane(bane, 'download', params, frist + DOWNLOAD_MARGEN_MS);
+  } catch (e) {
+    // Nothing came back (no connection, no answer in time, an older extension): the half file goes, and the extension is told to stop.
+    await downloads.afbryd(reg, 'no-answer', 'The extension gave no answer. This tool saved nothing.');
+    if (/Unknown method/i.test(String(e?.message || e))) {
+      return jsonFejl({ ok: false, error: 'extension-too-old-for-download', sent: false,
+        note: 'The connected extension is older than 1.37 and has no browser_download. Nothing was downloaded. Update the extension (Chrome Web Store, or reload an unpacked copy at chrome://extensions) and call again.' });
+    }
+    throw e;
+  }
+  if (!res || typeof res !== 'object' || res.ok !== true) {
+    await downloads.kast(reg, 'refused');
+    return jsonFejl(downloadAfslag(res));
+  }
+  let fil;
+  try {
+    fil = await downloads.afslut(reg, res);
+  } catch (e) {
+    if (e && e.svar) return jsonFejl({ ...e.svar, sent: true });
+    throw e;
+  }
+  const ud = { ok: true, path: fil.path, filename: renseFilnavn(res.filename), bytes: fil.bytes, sha256: fil.sha256,
+    content_type: rensType(res.content_type) || 'application/octet-stream', source: DOWNLOAD_KILDER.has(res.source) ? res.source : 'response' };
+  const noter = [];
+  if (res.length_checked === false) {
+    ud.length_checked = false;
+    noter.push('The length could not be checked (no Content-Length for the bytes received): if the connection ended early, the file is cut short. Check it before you use it.');
+  }
+  if (res.from_link === true) noter.push('Chrome announced no download for this click, so the file was read from the link\'s own blob:/data: address. If a script on the page hands out another file on this click, this is not it.');
+  if (kappet) noter.push(`timeout_ms is capped at ${DOWNLOAD_FRIST_MAKS_MS}.`);
+  if (noter.length) ud.note = noter.join(' ');
+  return jsonSvar(ud);
+}
+
 async function handleExtractToken(args, bane) {   // bane: den bane kaldet er rettet til (undefined = standardbanen)
   const { provider } = args;
   // R52 (Astra, MAALT): «constructor», «toString» og «__proto__» findes paa objektets prototype og gik uden om
@@ -3272,7 +3826,7 @@ async function handleExtractToken(args, bane) {   // bane: den bane kaldet er re
     return {
       content: [{
         type: 'text',
-        text: `Unknown provider: ${provider}. Known: ${Object.keys(PROVIDER_PAGES).join(', ')}\n\nYou can still use browser_navigate + browser_get_page_content to extract tokens from any provider manually.`,
+        text: `Unknown provider: ${provider}. Known: ${Object.keys(PROVIDER_PAGES).join(', ')}\n\nYou can still open the provider's page with browser_navigate. Then find the element that shows the key with browser_snapshot (it is listed with sensitive: true and a selector, never the key), then call browser_secret_to_keychain on it (macOS only; elsewhere the person copies the key to where it is needed). If the key is missing from the map or the keychain tool refuses the element, ask the person to copy the key to where it is needed. Do not read or photograph a page that shows a key: browser_get_page_content and browser_screenshot show it to you.`,
       }],
     };
   }
@@ -3282,7 +3836,7 @@ async function handleExtractToken(args, bane) {   // bane: den bane kaldet er re
   if (nav && nav.ok === false) return { content: [{ type: 'text', text: JSON.stringify(nav, null, 2) }], isError: true };
   return {
     content: [
-      { type: 'text', text: `Navigated to ${info.url} (${nav.title})\n\nInstructions: ${info.instructions}\n\nUse browser_get_page_content or browser_screenshot to find the token, then use browser_execute_script to extract it.` },
+      { type: 'text', text: `Navigated to ${info.url} (${nav.title})\n\nInstructions: ${info.instructions}\n\nFind the element that shows the key with browser_snapshot: it is listed with sensitive: true and a selector, never the key. Then call browser_secret_to_keychain on it with that selector (macOS only; the person approves). If the key is missing from the map or the keychain tool refuses the element, ask the person to copy the key to where it is needed. Do not read or photograph a page that shows a key: browser_get_page_content and browser_screenshot show it to you, and so does copying it out of the page yourself. Outside macOS the person copies the key to where it is needed; tell them before you read it.` },
     ],
   };
 }
@@ -3300,10 +3854,12 @@ function gracefulShutdown(reason, code = 0) {
 
   // #133: en optagelse lukkes ved sidste hele fragment, foer processen gaar (filen kan afspilles).
   try { optagelser.lukAlleNu(); } catch {}
+  try { downloads.lukAlleNu(); } catch {}
 
   // Stop timers so they can't re-enter gracefulShutdown
   if (parentCheck) clearInterval(parentCheck);
   if (tomgangsvagt) clearInterval(tomgangsvagt);
+  try { faneVagt.stop(); } catch {}
 
   // Close WS with explicit close-frame so extension's onclose handler fires
   for (const bane of baner) {
@@ -3323,6 +3879,7 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 process.on('exit', () => {
   // Safety net for direct process.exit calls that bypass gracefulShutdown
   try { optagelser.lukAlleNu(); } catch {}
+  try { downloads.lukAlleNu(); } catch {}
   for (const bane of baner) {
     if (bane.wss) try { bane.wss.close(); } catch {}
     for (const c of bane.connections) try { c.ws.close(); } catch {}
@@ -3377,6 +3934,7 @@ function chromeStartMiljoe() {
 // 9.3: one attempt to start Chrome (chrome-start.js decides: setting on, Chrome's main process not running, at most once a minute
 // for this server process). The one place `maaskeStartChrome` is called; the state of the minute is the module's own.
 function forsoegChromeStart() {
+  if (REMOTE.aktiv) return false;
   return maaskeStartChrome({ miljoe: chromeStartMiljoe(), platform: process.platform, psUd: laesProcesliste, spawn, nu: Date.now(),
     logg: (m) => process.stderr.write(`[MCP] ${m}\n`) }).startet;
 }

@@ -18,11 +18,12 @@ test('manifestet beder ikke om activeTab, og den korte beskrivelse lover kun det
   assert.ok(m.permissions.includes('debugger'));
   assert.ok(m.description.length <= 132, `beskrivelsen er ${m.description.length} tegn (loft 132)`);
   assert.doesNotMatch(m.description, /asks you/, 'det er agenten der kan spoerge - ikke et loefte');
-  assert.match(m.description, /can ask you/);
+  assert.match(m.description, /can stop and ask you/);   // 1.37 (9.5b, C4): «can ask you on the page» said what 1.36 does; README's own words say what 1.37 does
   assert.doesNotMatch(m.description, /any client/, 'kun MCP-klienter der kan koere en lokal server');
   assert.match(m.description, /Needs a local MCP server\./, 'siger at der skal en lokal server til');
-  // Plan-del 5.6 (Q6b, Godkend 13/12 19.43): butiksteksten i 1.36, ordret.
-  assert.equal(m.description, 'Your AI agent works in your signed-in Chrome and can ask you on the page for a 2FA code or a decision. Needs a local MCP server.');
+  // Plan-del 5.6 (Q6b, Godkend 13/12 19.43): butiksteksten i 1.36, ordret. 1.37 (9.5b, tillaeg punkt 12): «can ask you on the page for» er blevet til «can stop and ask you for»,
+  // ellers uaendret (125 tegn). ⚠️ Gustav har godkendt den gamle ordlyd, ikke denne.
+  assert.equal(m.description, 'Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code or a decision. Needs a local MCP server.');
 });
 
 test('ingen side, README eller sidekilde naevner activeTab som tilladelse', async () => {

@@ -195,6 +195,9 @@ async function maal() {
   console.log(`  rullet til ${b.rullet} · svaret: ${kort(b.svar)}`);
   const k2e = await klikTal();
   dom('2 klikket', svarOk(b.svar) && k2e === k2 + 1, `svaret ${svarOk(b.svar) ? 'ok' : 'FEJL'} · siden fik ${k2e - k2} klik (skal vaere 1)`);
+  // Klikket maaler elementet igen efter pausen (#106 P1) og ruller det tilbage til midten: saet rulningen, som den var, da billedet med
+  // fremhaevningen blev taget, ellers sammenlignes to forskellige rulninger.
+  if (b.rulletMed) { await iSiden(`window.scrollTo(0, ${Number(b.rullet)})`); await vent(300); }
   const base2 = png(await skaerm());   // nu uden fremhaevning, samme rulning
   const sand2 = magenta(base2);
   if (!b.rulletMed) dom('2 rulning', false, 'fremhaevningen blev ikke set, foer siden skulle rulles (tidsfejl i instrumentet)');

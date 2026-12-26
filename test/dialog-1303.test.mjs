@@ -12,7 +12,8 @@
  * Hver proeve hedder efter trinnet i designets tabel (T0-T10) eller tilstanden i prototypen (S1-S15, proto69-r107.mjs),
  * og Astras tre modbeviser (A1-A3). Alle var roede paa main (cca888f).
  */
-import { test, after } from 'node:test';
+import { test as nodeTest, after } from 'node:test';
+import { deadlines } from './hjaelp/frister.mjs';
 import { tomtHjem } from './hjaelp/tomt-hjem.mjs';   // 1.35 (#188): serveren faar et tomt hjem, ikke brugerens
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,14 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { indlaesUdvidelse } from './hjaelp/udvidelses-sele.mjs';
 import { ledigtSpaend } from './hjaelp/ledigt-spaend.mjs';
 
-const sov = (ms) => new Promise((r) => setTimeout(r, ms));
+const test = deadlines.test(nodeTest);
+const clock = deadlines.clock;
+const sov = (ms) => new Promise((r) => clock.setTimeout(r, ms));
 const GAMMEL = 'https://kladde.example/';
 const NY = 'https://ny.example/';
-// Korte frister i proeverne; forholdet mellem dem er designets (port < loft, luk < loft).
-const FRISTER = { port: 250, luk: 300, loft: 900 };
-// R110 (Opus, maalt under belastning ~3,9): tidsgraenserne i proeverne har 250 ms margen over loftet, og de forsinkelser,
-// en mutant ville vente paa, er sat langt nok ud over margenen til, at mutanten stadig bliver roed.
-const MARGEN = 250;
+// Logical deadlines and model delays share one load-scaled clock.
+const FRISTER = deadlines.navigation;
+const MARGEN = deadlines.margin;
 
 // ── Chrome-modellen ─────────────────────────────────────────────────────────────
 function model(opt = {}) {
@@ -60,7 +61,8 @@ function model(opt = {}) {
     // Et fragment paa samme side: ingen 'loading', kun den nye adresse (som Chrome).
     if (url.split('#')[0] === t.url.split('#')[0] && url.includes('#')) { t.url = url; status('complete'); return; }
     t.url = (t.omdiriger && t.omdiriger[url]) || url; t.title = t.url; t.beskyt = false; t.loaderNr++;
-    status('loading'); setTimeout(() => status('complete'), 30);
+    status('loading'); clock.setTimeout(() => status('complete'), 30);
+    if (t.fejlside) u.fyr('webNavigation.onErrorOccurred', { tabId: 1, frameId: 0, url: t.url, error: t.fejlside });
   };
   const aabnBoks = (url) => {
     t.boks = { navs: [url], set: t.pageOn, type: t.boksType };
@@ -70,8 +72,8 @@ function model(opt = {}) {
   const forlad = (url) => {
     if (t.boks) return new Promise((r) => t.boks.navs.push([url, r]));
     const kor = () => { if (t.boks) t.boks.navs.push(url); else if (t.beskyt) aabnBoks(url); else begaa(url); };
-    const nu = Date.now();
-    setTimeout(kor, t.travlTil > nu ? t.travlTil - nu : t.navMs);
+    const nu = clock.now();
+    clock.setTimeout(kor, t.travlTil > nu ? t.travlTil - nu : t.navMs);
     return Promise.resolve({ ...snap(), pendingUrl: url });
   };
   const luk = (accept) => {
@@ -81,7 +83,7 @@ function model(opt = {}) {
     for (const n of b.navs) if (Array.isArray(n)) n[1](snap());
     if (accept && b.type === 'beforeunload') begaa(url);
   };
-  u = indlaesUdvidelse({ svar: {
+  u = indlaesUdvidelse({ ur: clock.now, svar: {
     'debugger.attach': () => { if (t.attachFejl) throw new Error(t.attachFejl); },
     'debugger.detach': () => { if (t.boks) { t.boks = null; } t.pageOn = false; },   // boksen lukkes uden Closed (R108 Astra 4)
     'debugger.getTargets': () => {
@@ -111,6 +113,8 @@ function model(opt = {}) {
       return t.getMs ? sov(t.getMs).then(() => r) : r;
     },
     'tabs.query': () => [snap()],
+    // a-4: Chrome's error page - the tab is 'complete' on the address, and only the top frame says it did not load.
+    'webNavigation.getFrame': ({ tabId }) => ({ errorOccurred: !!t.fejlside && (tabId !== 1 || t.url !== GAMMEL) }),
     // R111: en oprettet fane faar sit eget id og indlaeses (createMs: Chrome svarer langsomt paa oprettelsen; groupMs:
     // grupperingen er langsom).
     'tabs.create': ({ url }) => {
@@ -122,10 +126,10 @@ function model(opt = {}) {
       // i headless Chrome: url ''). omdirigerNy: serveren omdirigerer (302) til en anden adresse; som i aegte Chrome (maalt
       // 15/10 paa 9ded780) ses intet 'loading' i den oprettede fane, foer lytteren sidder - kun at den ender 'complete' paa maalet.
       if (url && !t.haengNav) {
-        setTimeout(() => {
+        clock.setTimeout(() => {
           if (t.svar204) { ny.url = ''; ny.status = 'complete'; u.fyr('tabs.onUpdated', id, { status: 'complete' }, { ...ny }); return; }
           if (t.omdirigerNy) ny.url = t.omdirigerNy;
-          setTimeout(() => { ny.status = 'complete'; u.fyr('tabs.onUpdated', id, { status: 'complete' }, { ...ny }); }, 10);
+          clock.setTimeout(() => { ny.status = 'complete'; u.fyr('tabs.onUpdated', id, { status: 'complete' }, { ...ny }); }, 10);
         }, 20);
       }
       return t.createMs ? sov(t.createMs).then(() => ({ ...ny })) : { ...ny };
@@ -135,7 +139,7 @@ function model(opt = {}) {
       if (!p || !p.url) return snap();
       log.push(['tabs.update', p.url]);
       if (t.updFejl) throw new Error(t.updFejl);
-      if (t.gammelComplete) { const g = t.gammelComplete; setTimeout(() => { if (g.getMs) t.getMs = g.getMs;
+      if (t.gammelComplete) { const g = t.gammelComplete; clock.setTimeout(() => { if (g.getMs) t.getMs = g.getMs;
         u.fyr('tabs.onUpdated', 1, { status: 'complete' }, { ...snap(), url: g.url ?? t.url }); }, g.efter ?? 10); }
       if (t.updAfvisMs) { if (!t.beskyt) t.haengNav = true; return sov(t.updAfvisMs).then(() => { throw new Error('Navigation was rejected'); }); }
       if (t.updForsinkelse) return sov(t.updForsinkelse).then(() => forlad(p.url));
@@ -149,11 +153,12 @@ function model(opt = {}) {
         if (t.boks) return new Promise(() => {});                       // haenger bag en aaben boks (F4)
         // getMsEfterEnable (R109): faneopslag bliver langsomme, efter at porten har svaret.
         const r = () => { t.pageOn = true; if (t.getMsEfterEnable) t.getMs = t.getMsEfterEnable; return {}; };
-        const vent = Math.max(t.travlTil - Date.now(), t.enableForsinkelse);
+        const vent = Math.max(t.travlTil - clock.now(), t.enableForsinkelse);
         return vent > 0 ? sov(vent).then(r) : r();
       }
       if (metode === 'Page.handleJavaScriptDialog') {
         if (!t.boks || !t.boks.set) throw new Error('No dialog is showing');   // ogsaa for en uset boks (F7)
+        if (t.svarHaenger) return new Promise(() => {});   // Chrome svarer aldrig paa selve kommandoen
         if (t.lukkerAldrig) return {};
         if (t.svarMs) {
           return sov(t.svarMs).then(() => {
@@ -164,11 +169,11 @@ function model(opt = {}) {
         const b = t.boks;
         // kvitterFoerst: kvitteringen kommer foer lukningen (Chrome giver den 0-1 ms efter Closed, F2 - her omvendt, saa en
         // proeve kan se, hvilken af de to svaret bygger paa).
-        if (t.kvitterFoerst) { setTimeout(() => { if (t.boks === b) luk(t.lukResultat ?? p.accept); }, t.lukMs); return {}; }
+        if (t.kvitterFoerst) { clock.setTimeout(() => { if (t.boks === b) luk(t.lukResultat ?? p.accept); }, t.lukMs); return {}; }
         return sov(t.lukMs).then(() => { if (t.boks === b) luk(p.accept); return {}; });
       }
       if (metode === 'Page.getFrameTree' && !t.boks) {
-        const r = () => ({ frameTree: { frame: { id: t.rammeId, ...(t.traeUdenId ? {} : { loaderId: 'L' + t.loaderNr }) },
+        const r = () => ({ frameTree: { frame: { id: t.rammeId, ...(t.traeUdenId ? {} : { loaderId: 'L' + t.loaderNr }), ...(t.fejlside && !t.afbrudt ? { unreachableUrl: t.url } : {}) },
           childFrames: t.boern.map((id) => ({ frame: { id, parentId: t.rammeId, loaderId: 'B' + t.barnLoaderNr } })) } });
         const ms = t.traeKoe && t.traeKoe.length ? t.traeKoe.shift() : t.traeMs;   // traeKoe: ventetid pr. kald, i raekkefoelge
         return ms ? sov(ms).then(r) : r();
@@ -179,6 +184,7 @@ function model(opt = {}) {
       return t.boks ? new Promise(() => {}) : {};
     },
   } });
+  u.ctx.setTimeout = clock.setTimeout;
   u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 'Claude 1', color: 'blue' });
   const nf = u.hent('NAV_FRISTER');
   if (nf) Object.assign(nf, FRISTER);
@@ -201,7 +207,7 @@ function model(opt = {}) {
 const fang = (p) => {
   let ur;
   return Promise.race([p.then((r) => r, (e) => ({ kastet: String(e?.message || e) })),
-    new Promise((r) => { ur = setTimeout(() => r({ haengte: true }), 12000); })]).finally(() => clearTimeout(ur));
+    new Promise((r) => { ur = clock.setTimeout(() => r({ haengte: true }), deadlines.modelCall); })]).finally(() => clearTimeout(ur));
 };
 const vis = (r) => JSON.stringify(r);
 
@@ -267,9 +273,9 @@ test('S5 + T0: et andet navigate, mens det foerste venter paa boksen, faar navig
   const m = model({ lukMs: 250 });
   const a = fang(m.nav());
   await sov(20);
-  const t0 = Date.now();
+  const t0 = clock.now();
   const b = await fang(m.nav({ url: 'https://b.example/', leave_page: true }));
-  assert.ok(Date.now() - t0 < 150, 'B skal svare straks, ikke vente paa A');
+  assert.ok(clock.now() - t0 < 150, 'B skal svare straks, ikke vente paa A');
   assert.equal(b.ok, false, vis(b));
   assert.equal(b.error, 'navigation-in-progress', vis(b));
   assert.equal(b.sent, false);
@@ -301,7 +307,7 @@ test('S6 + T4: Page.enable kaster en anden fejl - navigation-failed, intet sendt
 
 test('S7 + T4: en side, der er travl laengere end porten, faar tab-not-responding - intet sendt, ingen sen boks', async () => {
   const m = model();
-  m.t.travlTil = Date.now() + 700;
+  m.t.travlTil = clock.now() + 700;
   const r = await fang(m.nav());
   assert.equal(r.error, 'tab-not-responding', vis(r));
   assert.equal(r.sent, false);
@@ -313,7 +319,7 @@ test('S7 + T4: en side, der er travl laengere end porten, faar tab-not-respondin
 
 test('S8: en side, der er travl kortere end porten, navigeres - ok:true med den nye adresse', async () => {
   const m = model({ beskyt: false });
-  m.t.travlTil = Date.now() + 120;
+  m.t.travlTil = clock.now() + 120;
   const r = await fang(m.nav());
   assert.equal(r.ok, true, vis(r));
   assert.equal(r.url, NY);
@@ -398,7 +404,7 @@ test('S13: siden aabner selv en boks i samme oejeblik som adressen - aerligt Sta
 test('S14 + T10: siden bliver travl lige efter porten, boksen kommer efter loftet - navigation-unconfirmed, aldrig ok:true', async () => {
   const m = model();
   const orig = m.u.ctx.chrome.tabs.update;
-  m.u.ctx.chrome.tabs.update = (id, p) => { m.t.travlTil = Date.now() + FRISTER.loft + 300; return orig(id, p); };
+  m.u.ctx.chrome.tabs.update = (id, p) => { m.t.travlTil = clock.now() + FRISTER.loft + 300; return orig(id, p); };
   const r = await fang(m.nav());
   assert.equal(r.ok, false, `#69's symptom: ${vis(r)}`);
   assert.equal(r.error, 'navigation-unconfirmed', vis(r));
@@ -417,13 +423,13 @@ test('S14 + T10: siden bliver travl lige efter porten, boksen kommer efter lofte
 
 test('S15 + T6 (Astra A3): et afvist tabs.update afventes - navigation-failed, intet sendt, ikke ok:true', async () => {
   const m = model({ beskyt: false, updFejl: 'Invalid url' });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav({ url: 'ugyldig:adresse' }));
   assert.equal(r.ok, false, vis(r));
   assert.equal(r.error, 'navigation-failed', vis(r));
   assert.equal(r.sent, false);
   assert.match(String(r.detail), /Invalid url/);
-  assert.ok(Date.now() - t0 < FRISTER.loft, 'afvisningen skal ikke vente paa loftet');
+  assert.ok(clock.now() - t0 < FRISTER.loft, 'afvisningen skal ikke vente paa loftet');
 });
 
 // ── Trinene, der ikke er en S-tilstand ──────────────────────────────────────────
@@ -475,7 +481,7 @@ test('T7: en udloebet armering forbruges ikke - udloebet tjekkes i samme tur, so
   const m = model();
   await m.enable();
   // En armering, hvis udloeb er passeret, men hvis ur endnu ikke har ryddet den.
-  m.u.hent('armeredeDialoger').set(1, { timer: null, action: 'accept', accept: true, text: '', udloeb: Date.now() - 1, opfyld: () => {} });
+  m.u.hent('armeredeDialoger').set(1, { timer: null, action: 'accept', accept: true, text: '', udloeb: clock.now() - 1, opfyld: () => {} });
   const r = await fang(m.nav());
   assert.equal(r.error, 'beforeunload-blocked', vis(r));
   assert.equal(r.answered_by, 'navigate');
@@ -486,8 +492,13 @@ test('T7: en armering brugt paa en tidligere alert gaelder ikke for «Leave site
   const m = model({ boksType: 'alert' });
   await m.dialog({ action: 'accept' });
   m.sidenNavigerer('https://alert.example/');
-  await sov(60);
+  // Vent, til Chrome-modellen har bekraeftet svaret paa alerten (boksen er lukket, og intet svar er udestaaende), i stedet
+  // for en fast pause: 60 ms havde kun ca. 27 ms margen over navMs 3 + lukMs 30 og blev overhalet under last (137C
+  // forsoeg 2, load 19,4: navigate ramte det udestaaende svar og fik navigation-in-progress, som er kodens tilsigtede svar, R108).
+  const t0 = Date.now();
+  while ((m.svar().length < 1 || m.t.boks || m.u.hent('dialogFane')(1).udestaaende.size) && Date.now() - t0 < FRISTER.loft + MARGEN) await sov(5);
   assert.equal(m.svar().length, 1, 'armeringen tog alerten');
+  assert.equal(m.u.hent('dialogFane')(1).udestaaende.size, 0, 'svaret paa alerten er bekraeftet, foer navigate kaldes');
   m.t.boksType = 'beforeunload';
   m.t.beskyt = true;
   const r = await fang(m.nav());
@@ -499,11 +510,11 @@ test('T8 + T9: Closed(true) venter paa bevist indlaesning med mains regler - sam
   for (const [url, forventet, ekstra] of [[GAMMEL, GAMMEL, {}], [GAMMEL + '#afsnit', GAMMEL + '#afsnit', {}],
     ['https://example.com/kort', 'https://example.com/lang', { omdiriger: { 'https://example.com/kort': 'https://example.com/lang' } }]]) {
     const m = model({ beskyt: false, ...ekstra });
-    const t0 = Date.now();
+    const t0 = clock.now();
     const r = await fang(m.nav({ url }));
     assert.equal(r.ok, true, `${url}: ${vis(r)}`);
     assert.equal(r.url, forventet, url);
-    assert.ok(Date.now() - t0 < FRISTER.loft, `${url}: ventede paa loftet`);
+    assert.ok(clock.now() - t0 < FRISTER.loft, `${url}: ventede paa loftet`);
   }
   const m = model();
   const r = await fang(m.nav({ leave_page: true }));
@@ -565,6 +576,13 @@ test('A1: sen navigation + nyt kald efter loftet - B overtager ikke A\'s ventend
   assert.equal(b.sent, false);
   assert.equal(b.pending_url, NY);
   await sov(400);
+  // A's sene boks venter paa modellens tabs.update (loft + 250 ms) og navMs. Under last kom den efter den faste pause (137C
+  // forsoeg 1 og maaling 18/12 kl. 17.14: roed efter 1494 og 1887 ms): vent afgraenset paa den, og giv saa B lige saa lang
+  // tid som foer til et forkert svar, foer svar() taelles.
+  const frist = Date.now() + 2 * (FRISTER.loft + MARGEN);
+  let ventede = false;
+  while (!m.t.boks && Date.now() < frist) { ventede = true; await sov(5); }
+  if (ventede) await sov(100);
   assert.ok(m.t.boks, 'A\'s boks kom sent');
   assert.equal(m.svar().length, 0, 'B\'s Leave maa ikke svare paa A\'s sene boks');
   const c = await fang(m.nav());
@@ -715,9 +733,9 @@ test('R108-A3a: loftet er samlet - en boks lige foer loftet forlaenger ikke kald
   // Boksen kommer foer loftet, og dialogfristen (600 ms) raekker ud over det: kun loftet maa afgoere, hvornaar kaldet svarer.
   const m = model({ lukkerAldrig: true, navMs: FRISTER.loft - 250 });
   m.u.hent('NAV_FRISTER').luk = 800;
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
-  const brugt = Date.now() - t0;
+  const brugt = clock.now() - t0;
   assert.equal(r.ok, false, vis(r));
   assert.ok(brugt < FRISTER.loft + MARGEN, `loftet ${FRISTER.loft} ms holdt ikke: ${brugt} ms (${vis(r)})`);
 });
@@ -743,12 +761,12 @@ test('R108-A3b: CAPTCHA-kontrollen ligger inden for loftet; springes den over, s
     const [naviger, detect, vente] = [ctx.navigerSomEjer, ctx.detectCaptcha, ctx.venteMedFrist];
     let start = null, captchaLoefte = null;
     const captchaFrister = [];
-    ctx.navigerSomEjer = (...a) => { if (start === null) start = Date.now(); return naviger(...a); };
+    ctx.navigerSomEjer = (...a) => { if (start === null) start = clock.now(); return naviger(...a); };
     ctx.detectCaptcha = (...a) => (captchaLoefte = detect(...a));
-    ctx.venteMedFrist = (loefte, ms) => { if (loefte && loefte === captchaLoefte) captchaFrister.push(Date.now() + ms); return vente(loefte, ms); };
-    const t0 = Date.now();
+    ctx.venteMedFrist = (loefte, ms) => { if (loefte && loefte === captchaLoefte) captchaFrister.push(clock.now() + ms); return vente(loefte, ms); };
+    const t0 = clock.now();
     const r = await fang(m.nav());
-    const brugt = Date.now() - t0;
+    const brugt = clock.now() - t0;
     assert.equal(r.ok, true, vis(r));
     assert.ok(start !== null, 'navigationen gik ikke gennem navigerSomEjer - proeven maaler en anden vej');
     assert.equal(captchaFrister.length, 1, `CAPTCHA-kontrollen kom ikke under én frist: ${captchaFrister.length}`);
@@ -766,7 +784,15 @@ test('R108-A4: reattach_debugger glemmer en boks, den ikke kan se laengere - nae
   await m.enable();
   m.sidenNavigerer('https://siden-selv.example/');
   await sov(20);
-  assert.ok(m.u.hent('dialogFaner').get(1).boks, 'koordinatoren kender boksen');
+  const boks = m.u.hent('dialogFaner').get(1).boks;
+  assert.ok(boks, 'koordinatoren kender boksen');
+  // c-F1 (24/12): en boks, der stadig kan besvares, tabes ikke. Er et svar foerst sendt uden at blive bekraeftet, er
+  // reattach vejen ud, saa en foraeldet boks aldrig laaser fanen for altid.
+  assert.equal((await m.u.hent('dispatch')(9876, 'reattach_debugger', {})).error, 'dialog-open');
+  assert.equal(m.u.hent('dialogFaner').get(1).boks, boks, 'afvisningen glemte boksen');
+  m.t.lukkerAldrig = true;   // Chrome bekraefter aldrig svaret
+  assert.equal((await m.u.hent('dispatch')(9876, 'handle_dialog', { action: 'dismiss' })).ok, false);
+  m.t.lukkerAldrig = false;
   const re = await m.u.hent('dispatch')(9876, 'reattach_debugger', {});
   assert.equal(re.reattached, true);
   m.t.beskyt = false;
@@ -780,13 +806,13 @@ test('R108-A4: reattach_debugger glemmer en boks, den ikke kan se laengere - nae
 test('R108-A5a: handle_dialog ser en boks, der blev kendt under tilknytningen, og besvarer den', async () => {
   const m = model({ attachMs: 40 });
   await m.enable();
-  const t0 = Date.now();
+  const t0 = clock.now();
   const p = fang(m.dialog({ action: 'dismiss' }));
   await sov(10);
   m.sidenNavigerer('https://siden-selv.example/');
   const h = await p;
   assert.equal(h.ok, true, `kendt boks oversprunget: ${vis(h)}`);
-  assert.ok(Date.now() - t0 < FRISTER.port, 'boksen skal besvares straks efter tilknytningen, ikke efter portens frist');
+  assert.ok(clock.now() - t0 < FRISTER.port, 'boksen skal besvares straks efter tilknytningen, ikke efter portens frist');
   assert.equal(h.action, 'dismiss');
   assert.equal(m.svar().length, 1);
 });
@@ -796,10 +822,10 @@ test('R108: en kendt boks besvares uden at vente paa debuggerens tilknytning (de
   await m.enable();
   m.sidenNavigerer('https://siden-selv.example/');
   await sov(20);
-  const t0 = Date.now();
+  const t0 = clock.now();
   const h = await fang(m.dialog({ action: 'dismiss' }));
   assert.equal(h.ok, true, vis(h));
-  assert.ok(Date.now() - t0 < 600, `ventede paa tilknytningen: ${Date.now() - t0} ms`);
+  assert.ok(clock.now() - t0 < 600, `ventede paa tilknytningen: ${clock.now() - t0} ms`);
 });
 
 test('R108-A5b: handle_dialog, hvis port loeber ud, mens en boks blev kendt, besvarer boksen', async () => {
@@ -859,7 +885,7 @@ test('R108-O3: en alert, der lukker, annullerer ikke den ventende adresse - kun 
 test('R108-O1: onDetach target_closed paa en fane, der lever (chrome://, Chrome-butikken), er ikke tab-closed', async () => {
   const m = model({ beskyt: false, navMs: 20 });
   const orig = m.u.ctx.chrome.tabs.update;
-  m.u.ctx.chrome.tabs.update = (id, p) => { setTimeout(() => m.u.fyr('debugger.onDetach', { tabId: 1 }, 'target_closed'), 2); return orig(id, p); };
+  m.u.ctx.chrome.tabs.update = (id, p) => { clock.setTimeout(() => m.u.fyr('debugger.onDetach', { tabId: 1 }, 'target_closed'), 2); return orig(id, p); };
   const r = await fang(m.nav({ url: 'chrome://version/' }));
   assert.notEqual(r.error, 'tab-closed', `fanen lever: ${vis(r)}`);
   assert.equal(r.ok, true, vis(r));
@@ -906,27 +932,27 @@ test('R109-A1: et dialogsvar, der opstaar under navigationens klargoering, holde
 
 test('R109-A2a: langsomme faneopslag efter porten - loftet holder, og succes afgoeres aldrig efter fristen', async () => {
   const m = model({ beskyt: false, navMs: FRISTER.loft + 150, getMsEfterEnable: FRISTER.loft + 800 });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
-  const brugt = Date.now() - t0;
+  const brugt = clock.now() - t0;
   assert.notEqual(r.ok, true, `succes efter fristen: ${vis(r)} efter ${brugt} ms`);
   assert.ok(brugt < FRISTER.loft + MARGEN, `loftet ${FRISTER.loft} ms holdt ikke: ${brugt} ms`);
 });
 
 test('R109-A2b: et langsomt bevisopslag, der svarer efter loftet, giver ikke ok:true', async () => {
   const m = model({ beskyt: false, navMs: FRISTER.loft - 200, gammelComplete: { efter: 5, getMs: 900 } });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
-  const brugt = Date.now() - t0;
+  const brugt = clock.now() - t0;
   assert.ok(brugt < FRISTER.loft + MARGEN, `loftet holdt ikke: ${brugt} ms (${vis(r)})`);
   if (r.ok === true) assert.ok(brugt <= FRISTER.loft, 'succes skal vaere afgjort inden for loftet');
 });
 
 test('R109-A2c: en tilknytning, der ikke bliver faerdig, holdes inden for loftet - intet sendt', async () => {
   const m = model({ attachMs: FRISTER.loft + 800 });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
-  const brugt = Date.now() - t0;
+  const brugt = clock.now() - t0;
   assert.ok(brugt < FRISTER.loft + MARGEN, `loftet holdt ikke: ${brugt} ms (${vis(r)})`);
   assert.equal(r.error, 'tab-not-responding', vis(r));
   assert.equal(r.sent, false);
@@ -935,11 +961,11 @@ test('R109-A2c: en tilknytning, der ikke bliver faerdig, holdes inden for loftet
 
 test('R109-A2d: efter beviset bruges fanen, som beviset saa den - intet nyt, ubegraenset opslag', async () => {
   const m = model({ beskyt: false, langsomEfterNy: FRISTER.loft + 400 });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
   assert.equal(r.ok, true, vis(r));
   assert.equal(r.url, NY);
-  assert.ok(Date.now() - t0 < FRISTER.loft, `svaret ventede paa et opslag efter beviset: ${Date.now() - t0} ms`);
+  assert.ok(clock.now() - t0 < FRISTER.loft, `svaret ventede paa et opslag efter beviset: ${clock.now() - t0} ms`);
 });
 
 test('R109-A3: et Stay fra FOER adressen blev sendt tilskrives ikke den nye navigation', async () => {
@@ -970,11 +996,17 @@ test('R109-O-C: reattach_debugger med et udestaaende dialogsvar frigiver fanen',
   assert.equal(r.ok, true, `fanen er stadig laast efter reattach: ${vis(r)}`);
 });
 
-test('R109-O-2e: reattach_debugger med en aaben, kendt boks advarer om, at den ikke kan besvares bagefter', async () => {
+test('R109-O-2e: reattach_debugger afvises, mens en kendt boks kan besvares; er svaret aldrig bekraeftet, advarer den', async () => {
   const m = model();
   await m.enable();
   m.sidenNavigerer('https://siden-selv.example/');
   await sov(20);
+  const nej = await m.u.hent('dispatch')(9876, 'reattach_debugger', {});
+  assert.equal(nej.ok, false, vis(nej));
+  assert.equal(nej.sent, false, vis(nej));
+  assert.match(String(nej.note || ''), /browser_handle_dialog/, `afvisningen siger ikke, hvad der goeres nu: ${vis(nej)}`);
+  m.t.lukkerAldrig = true;
+  assert.equal((await m.u.hent('dispatch')(9876, 'handle_dialog', { action: 'dismiss' })).ok, false);
   const re = await m.u.hent('dispatch')(9876, 'reattach_debugger', {});
   assert.equal(re.reattached, true);
   assert.match(String(re.warning || ''), /dialog/i, `ingen advarsel: ${vis(re)}`);
@@ -982,6 +1014,18 @@ test('R109-O-2e: reattach_debugger med en aaben, kendt boks advarer om, at den i
   const ren = model();
   const re2 = await ren.u.hent('dispatch')(9876, 'reattach_debugger', {});
   assert.equal(re2.warning, undefined, 'ingen boks, ingen advarsel');
+});
+
+test('c-F1: mens et tidligere svar aldrig er bekraeftet, kan en ny boks ikke besvares - saa slipper reattach fanen', async () => {
+  const m = model({ svarHaenger: true, boksType: 'confirm' });
+  await m.enable();
+  m.sidenNavigerer('https://siden-selv.example/');
+  await sov(20);
+  assert.equal((await m.u.hent('dispatch')(9876, 'handle_dialog', { action: 'dismiss' })).ok, false);
+  await m.u.fyr('debugger.onEvent', { tabId: 1 }, 'Page.javascriptDialogOpening', { type: 'confirm', message: 'Nr. 2', frameId: 'top' });
+  assert.equal((await m.u.hent('dispatch')(9876, 'handle_dialog', { action: 'accept' })).error, 'dialog-being-answered', 'proeven rammer ikke det tilfaelde, den er til');
+  const re = await m.u.hent('dispatch')(9876, 'reattach_debugger', {});
+  assert.equal(re.reattached, true, `begge veje ud af fanen er lukket: ${vis(re)}`);
 });
 
 // ── R110 (Astra): fristen starter foer sessionsopslaget; kendte bokse ved de nye timeout-returer ──────
@@ -1001,9 +1045,9 @@ test('R110-1a: et langsomt foerste sessionsopslag giver aldrig succes efter loft
 
 test('R110-1b: tid brugt paa sessionsopslaget traekkes fra loftet', async () => {
   const m = model({ beskyt: false, haengNav: true, foersteGetMs: 500 });
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
-  const brugt = Date.now() - t0;
+  const brugt = clock.now() - t0;
   assert.equal(r.error, 'navigation-unconfirmed', vis(r));
   assert.ok(brugt < FRISTER.loft + MARGEN, `loftet startede foerst efter sessionsopslaget: ${brugt} ms`);
 });
@@ -1097,20 +1141,20 @@ test('R112-OP1: en ny sessions foerste navigate, hvis gruppering bruger fristen,
 test('R112-OP2: efter beviset bruges den oprettede fane, som beviset saa den - intet langsomt opslag efter fristen', async () => {
   const m = model({ nyGetMs: FRISTER.loft + 800 });
   tomSession(m);
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
   assert.equal(r.ok, true, vis(r));
   assert.equal(r.url, NY);
-  assert.ok(Date.now() - t0 < FRISTER.loft, `svaret ventede paa et opslag efter beviset: ${Date.now() - t0} ms`);
+  assert.ok(clock.now() - t0 < FRISTER.loft, `svaret ventede paa et opslag efter beviset: ${clock.now() - t0} ms`);
 });
 
 test('R112-M7: en oprettet fane, der aldrig indlaeses, svarer ved loftet', async () => {
   const m = model({ haengNav: true });
   tomSession(m);
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
   assert.equal(r.error, 'navigation-unconfirmed', vis(r));
-  assert.ok(Date.now() - t0 < FRISTER.loft + MARGEN, `ventede ud over loftet: ${Date.now() - t0} ms`);
+  assert.ok(clock.now() - t0 < FRISTER.loft + MARGEN, `ventede ud over loftet: ${clock.now() - t0} ms`);
 });
 
 test('R112-M4/OP3: en oprettet fane, der forsvinder under indlaesningen - unconfirmed, sent:true, ingen undtagelse, ingen rest', async () => {
@@ -1132,11 +1176,11 @@ test('R112-M4/OP3: en oprettet fane, der forsvinder under indlaesningen - unconf
 test('R112-M8: CAPTCHA-kontrollen for en oprettet fane ligger inden for loftet', async () => {
   const m = model({ captchaMs: 3000 });
   tomSession(m);
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r = await fang(m.nav());
   assert.equal(r.ok, true, vis(r));
   assert.equal(r.captcha_checked, false, vis(r));
-  assert.ok(Date.now() - t0 < FRISTER.loft + MARGEN, `CAPTCHA-kontrollen gik ud over loftet: ${Date.now() - t0} ms`);
+  assert.ok(clock.now() - t0 < FRISTER.loft + MARGEN, `CAPTCHA-kontrollen gik ud over loftet: ${clock.now() - t0} ms`);
 });
 
 test('R112: en ny sessions foerste navigate til about:blank er stadig ok:true (intet at vente paa)', async () => {
@@ -1206,7 +1250,7 @@ test('R111-N3: svaret efter et langsomt sessionsopslag foreslaar ikke new_tab, n
 
 // Et andet kald giver sessionen en ny aktiv fane (50), mens det foerste opslag af fane 1 haenger.
 function nyAktivFaneImens(m) {
-  setTimeout(() => { const sess = m.u.hent('sessions').get(9876); sess.tabIds.add(50); sess.activeTabId = 50; }, 40);
+  clock.setTimeout(() => { const sess = m.u.hent('sessions').get(9876); sess.tabIds.add(50); sess.activeTabId = 50; }, 40);
 }
 
 test('R113-Q1b: navigate, hvis opslag af den gamle fane lykkes sent, sender intet og svarer session-changed', async () => {
@@ -1261,64 +1305,95 @@ test('kun dialog-koordinatoren sender Page.handleJavaScriptDialog - og der er é
 
 const SRV = fileURLToPath(new URL('../mcp-server/index.js', import.meta.url));
 const { WebSocket } = createRequire(new URL('../mcp-server/package.json', import.meta.url))('ws');
-const BASE = await ledigtSpaend(5), MAX = BASE + 4;
-const boern = [], sokler = [];
-after(() => {
-  for (const x of sokler) try { x.terminate(); } catch {}
-  for (const b of boern) try { b.kill('SIGKILL'); } catch {}
+const boern = [], sokler = new Set(), retryTimers = new Set();
+let server, extensionResult;
+const requests = new Map();
+after(async () => {
+  for (const timer of retryTimers) clearTimeout(timer);
+  for (const socket of sokler) socket.terminate();
+  for (const request of requests.values()) request.reject(new Error('Dialog fixture closed'));
+  await Promise.all(boern.map((child) => new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    const timer = setTimeout(resolve, deadlines.exit);
+    child.once('close', () => { clearTimeout(timer); resolve(); });
+    child.kill('SIGKILL');
+  })));
 });
 
-function falskUdvidelse(result) {
-  let stop = false;
-  const forbundet = new Set();
-  const proev = () => {
-    if (stop) return;
-    for (let p = BASE; p <= MAX; p++) {
-      if (forbundet.has(p)) continue;
-      forbundet.add(p);
-      const ws = new WebSocket(`ws://127.0.0.1:${p}`, { origin: 'chrome-extension://' + 'a'.repeat(32) });
-      ws.on('error', () => {});
-      ws.on('close', () => forbundet.delete(p));
-      ws.on('open', () => {
-        sokler.push(ws);
-        ws.send(JSON.stringify({ type: 'hello', extensionId: 'a'.repeat(32), version: '1.30.2', name: 'fake' }));
+async function startServer() {
+  const BASE = await ledigtSpaend(5), MAX = BASE + 4;
+  const child = spawn(process.execPath, [SRV], { stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
+  boern.push(child);
+  child.stderr.on('data', () => {});
+  let buffer = '', nextId = 0, closed = false, connected = false;
+  const fail = (error) => {
+    closed = true;
+    for (const request of requests.values()) request.reject(error);
+  };
+  child.on('error', fail);
+  child.on('close', () => fail(new Error('Dialog server exited before replying')));
+  child.stdin.on('error', fail);
+  child.stdout.on('data', (data) => {
+    buffer += data;
+    let newline;
+    while ((newline = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1);
+      let message; try { message = JSON.parse(line); } catch { continue; }
+      const request = requests.get(message.id);
+      if (request) {
+        if (message.error) request.reject(new Error(JSON.stringify(message.error)));
+        else request.resolve(message.result);
+      }
+    }
+  });
+  const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  const request = (method, params) => new Promise((resolve, reject) => {
+    if (closed) return reject(new Error('Dialog server is closed'));
+    const id = ++nextId;
+    const finish = (callback, value) => { clearTimeout(timer); requests.delete(id); callback(value); };
+    const onError = (error) => finish(reject, error);
+    const timer = setTimeout(() => onError(new Error(`Dialog request timed out: ${method}`)), deadlines.call);
+    requests.set(id, { resolve: (value) => finish(resolve, value), reject: onError });
+    send({ id, method, params });
+  });
+  const connecting = new Set();
+  const connect = () => {
+    if (closed || connected) return;
+    for (let port = BASE; port <= MAX; port++) {
+      if (connecting.has(port)) continue;
+      connecting.add(port);
+      const socket = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'chrome-extension://' + 'a'.repeat(32) });
+      sokler.add(socket);
+      socket.on('error', () => {});
+      socket.on('close', () => { connecting.delete(port); sokler.delete(socket); });
+      socket.on('open', () => {
+        connected = true;
+        socket.send(JSON.stringify({ type: 'hello', extensionId: 'a'.repeat(32), version: '1.30.2', name: 'fake' }));
       });
-      ws.on('message', (d) => {
-        let m; try { m = JSON.parse(d); } catch { return; }
-        if (m.id === undefined) return;
-        ws.send(JSON.stringify({ id: m.id, result }));
+      socket.on('message', (data) => {
+        let message; try { message = JSON.parse(data); } catch { return; }
+        if (message.id === undefined) return;
+        socket.send(JSON.stringify({ id: message.id, result: extensionResult }));
       });
     }
-    setTimeout(proev, 400);
+    const timer = setTimeout(() => { retryTimers.delete(timer); connect(); }, deadlines.retry);
+    retryTimers.add(timer);
   };
-  proev();
-  return () => { stop = true; };
+  connect();
+  await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  send({ method: 'notifications/initialized' });
+  return request;
 }
 
-function kald(navn, result) {
-  const p = spawn(process.execPath, [SRV], { stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, ...tomtHjem(), BROWSER_MCP_BASE_PORT: String(BASE), BROWSER_MCP_MAX_PORT: String(MAX) } });
-  boern.push(p); p.stderr.on('data', () => {});
-  const stopUdvidelse = falskUdvidelse(result);
-  let buf = '';
-  return new Promise((res) => {
-    const ur = setTimeout(() => { stopUdvidelse(); p.kill('SIGKILL'); res(null); }, 40000);
-    p.stdout.on('data', (d) => {
-      buf += d;
-      for (const l of buf.split('\n')) {
-        let m; try { m = JSON.parse(l); } catch { continue; }
-        if (m.id === 2) { clearTimeout(ur); stopUdvidelse(); p.kill('SIGKILL'); res(m.result); }
-      }
-    });
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize',
-      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call',
-      params: { name: navn, arguments: navn === 'browser_navigate' ? { url: NY } : {} } }) + '\n');
-  });
+async function kald(navn, result) {
+  server ??= startServer();
+  const request = await server;
+  extensionResult = result;
+  return request('tools/call', { name: navn, arguments: navn === 'browser_navigate' ? { url: NY } : {} });
 }
 
-test('serveren: navigate- og dialogfejl er isError:true, et bevist ok:true er det ikke', { timeout: 90000 }, async () => {
+test('serveren: navigate- og dialogfejl er isError:true, et bevist ok:true er det ikke', { timeout: deadlines.serverTest }, async () => {
   const blokeret = await kald('browser_navigate', { ok: false, error: 'beforeunload-blocked', sent: true, url: GAMMEL });
   assert.ok(blokeret, 'intet svar fra serveren');
   assert.equal(blokeret.isError, true, `en agent laeser ellers fejlen som et gennemfoert kald: ${vis(blokeret)}`);
@@ -1402,7 +1477,7 @@ test('4.2 / R173: armeringen varer 30 s som standard og hoejst 30 s; en kortere 
   assert.equal(lang.expires_in_ms, 30000, vis(lang));
   assert.equal(lang.timeout_capped_from, 120000);
   const a = m.u.hent('armeredeDialoger').get(1);
-  assert.ok(a.udloeb - Date.now() <= 30000, 'udloebet skal foelge loftet, ikke det oenskede');
+  assert.ok(a.udloeb - clock.now() <= 30000, 'udloebet skal foelge loftet, ikke det oenskede');
   clearTimeout(a.timer);
 });
 
@@ -1497,7 +1572,7 @@ test('R173: skifter adressen, mens armeringen bliver sat, armeres der ikke - pag
 test('R173: en udloebet armering svarer heller ikke en alert', async () => {
   const m = model({ boksType: 'alert' });
   await m.enable();
-  m.u.hent('armeredeDialoger').set(1, { timer: null, action: 'accept', accept: true, text: '', udloeb: Date.now() - 1, opfyld: () => {} });
+  m.u.hent('armeredeDialoger').set(1, { timer: null, action: 'accept', accept: true, text: '', udloeb: clock.now() - 1, opfyld: () => {} });
   m.sidenNavigerer('https://alert.example/');
   await sov(80);
   assert.equal(m.svar().length, 0, 'en udloebet armering svarede alerten');
@@ -1710,10 +1785,10 @@ test('R176: en armering, der forbruges eller afloeses mens Chrome svarer, roeres
   m.t.traeKoe = [200];                                        // Chromes svar paa det gamle tjek kommer sent ...
   m.u.fyr('tabs.onUpdated', 1, { status: 'loading' }, { id: 1, url: GAMMEL + 'spa', status: 'loading' });
   m.t.loaderNr++;                                             // ... siden skifter imens ...
-  const t0 = Date.now();
+  const t0 = clock.now();
   const r1 = await m.dialog({ action: 'dismiss' });           // ... og en ny armering saettes paa det nye dokument
   assert.equal(r1.armed, true, vis(r1));
-  assert.ok(Date.now() - t0 < 150, 'den nye armering skal staa, foer det gamle svar kommer');
+  assert.ok(clock.now() - t0 < 150, 'den nye armering skal staa, foer det gamle svar kommer');
   const ny = m.u.hent('armeredeDialoger').get(1);
   await sov(300);
   assert.equal(m.u.hent('armeredeDialoger').get(1), ny, 'det gamle tjek afvaebnede den nye armering');
@@ -1784,4 +1859,45 @@ test('R177 (Opus N6): uden aktiv fane er opslagets eget fanevalg ikke et skift u
   const r = await m.dialog({ action: 'accept' });
   assert.notEqual(r.error, 'session-changed', vis(r));
   assert.equal(r.armed, true, vis(r));
+});
+
+test('a-4: a navigation that ends on Chrome\'s error page is ok:false with Chrome\'s code', async () => {
+  const m = model({ beskyt: false, fejlside: 'net::ERR_UNSAFE_PORT' });
+  const r = await fang(m.nav());
+  assert.equal(r.ok, false, vis(r));
+  assert.equal(r.error, 'page-not-loaded', vis(r));
+  assert.equal(r.chrome_error, 'net::ERR_UNSAFE_PORT', vis(r));
+  assert.equal(r.sent, true);
+  assert.match(r.note, /navigate again/i);
+});
+
+test('a-4: a page whose body was cut off is shown, and is not called an error page', async () => {
+  const m = model({ beskyt: false, fejlside: 'net::ERR_INCOMPLETE_CHUNKED_ENCODING', afbrudt: true });
+  const r = await fang(m.nav());
+  assert.notEqual(r.error, 'page-not-loaded', vis(r));
+  assert.notEqual(r.ok, false, vis(r));
+});
+
+test('a-4: the same for a new tab', async () => {
+  const m = model({ fejlside: 'net::ERR_NAME_NOT_RESOLVED' });
+  const r = await fang(m.nav({ new_tab: true }));
+  assert.equal(r.ok, false, vis(r));
+  assert.equal(r.error, 'page-not-loaded', vis(r));
+});
+
+test('a-4: a call on the error page says the page did not load and what to do', async () => {
+  const m = model({ beskyt: false });
+  const raw = () => { throw new Error('Frame with ID 0 is showing error page'); };
+  m.u.ctx.chrome.scripting.executeScript = raw;
+  m.u.ctx.chrome.debugger.sendCommand = async () => raw();
+  const r = await fang(m.u.hent('dispatch')(9876, 'get_page_content', {}));
+  const tekst = String(r.kastet || r.error);
+  assert.match(tekst, /did not load/i, vis(r));
+  assert.match(tekst, /browser_navigate/, vis(r));
+});
+
+test('server fixture is reused across dialog calls', async () => {
+  await kald('browser_navigate', { ok: true, url: NY, tab_id: 1 });
+  await kald('browser_handle_dialog', { ok: false, error: 'dialog-being-answered' });
+  assert.equal(boern.length, 1, 'all protocol cases must share one server');
 });

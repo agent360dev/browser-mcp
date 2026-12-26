@@ -1,26 +1,53 @@
 # Browser MCP - AI-assisted install guide
 
 This file is written for an AI assistant (e.g. Cline) setting up **Browser MCP by Agent360**.
-Follow it top to bottom. There are **two steps only a human can do** - loading the Chrome
-extension, and from 1.35 pasting a one-time pairing code into it - and both are called out
-clearly. Do not claim the setup is finished until both are confirmed.
+Follow it top to bottom. **One step always needs a human** - loading the Chrome extension - and it is
+called out clearly (so is installing Node.js, if it is missing). Only if the two halves cannot pair by themselves does the user also paste a one-time
+code (Step 4). Do not claim the setup is finished until Step 4 succeeds.
 
 ## What this server needs to work
 
-Browser MCP has **two parts** that must both be present:
+Browser MCP needs Node.js 20 or newer, and it has **two parts** that must both be present:
 
 1. **The MCP server** (`@agent360/browser-mcp`, npm, stdio) - you can configure this.
 2. **A Chrome extension** - this is what actually drives the user's real, logged-in Chrome.
    Chrome does not allow an extension to install itself from npm, so **a human loads it once.**
 
-The server will start and list its 47 tools without the extension, but the tools only *do*
+The server will start and list its 51 tools without the extension, but the tools only *do*
 anything once the extension is loaded **and Chrome is running**. Tell the user this plainly.
 
-## Step 1 - register the MCP server with the client
+## Step 1 - check Node.js
+
+The server runs through `npx`, which comes with Node.js 20 or newer. Run `node -v` and `npx -v`. If either
+fails or `node -v` prints a version below v20, tell the user to install Node.js 20 or newer from
+https://nodejs.org/, then to quit and restart this client so it sees the new `PATH`, and wait for them. A client
+that cannot find `npx` reports `spawn npx ENOENT` (https://browsermcp.dev/docs/troubleshooting/).
+
+## Step 2 - the Chrome extension (HUMAN action required)
+
+Start with Option A, the Chrome Web Store, and offer Option B only if the user cannot use the store.
+See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for delivery and activation conditions.
+
+**Option A - Chrome Web Store (recommended, closest to one-click):**
+1. Install from the Chrome Web Store:
+   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
+2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. Older installed versions must first reach 1.34; a reload or Chrome restart can activate an already downloaded update.
+
+**Option B - load unpacked (no Chrome Web Store):**
+1. Run `npx @agent360/browser-mcp install` to copy the extension files to
+   `~/.browser-mcp/extension/`. It also registers the server, so Step 3 may already be done; running it
+   again is harmless.
+2. Open `chrome://extensions`, toggle **Developer mode** ON (top right).
+3. Click **Load unpacked** and select `~/.browser-mcp/extension/`. On server startup, a newer npm package refreshes this folder and requests a reload on a usable connection. Chrome must be loading this folder; for a manual zip or another folder, extract the new files there and reload the extension.
+
+You (the AI) **cannot** perform Step 2 - it requires the user to act in their browser. Ask the
+user to confirm they have completed it before proceeding.
+
+## Step 3 - register the MCP server with the client
 
 Either use the client's own MCP-registration command below, or run
-`npx @agent360/browser-mcp install`, which registers with Claude Code, Codex and VS Code through their own commands and with
-Cursor through its config file (from 1.36 also the ChatGPT desktop app and Claude Desktop), and leaves clients you do not have alone.
+`npx @agent360/browser-mcp install --skip-extension`, which registers with Claude Code, Codex and VS Code through their own commands and with
+Cursor through its config file (from 1.37 also the ChatGPT desktop app and Claude Desktop), and leaves clients you do not have alone.
 
 Claude Code:
 
@@ -35,9 +62,21 @@ codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
 The ChatGPT desktop app reads the same `~/.codex/config.toml` as Codex, so that command covers it too. Without the
-`codex` command, `npx @agent360/browser-mcp install` (from 1.36) writes the same `[mcp_servers.browser-mcp]` entry into that file
+`codex` command, `npx @agent360/browser-mcp install` (from 1.37) writes the same `[mcp_servers.browser-mcp]` entry into that file
 when the folder exists; or the user adds it in the app: Settings → MCP servers → Add server, STDIO, Command to launch
 `npx`, argument `@agent360/browser-mcp@latest`.
+
+Neither `codex mcp add` nor the installer sets timeouts, so add the last two lines below to the `[mcp_servers.browser-mcp]` entry in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.browser-mcp]
+command = "npx"
+args = ["@agent360/browser-mcp@latest"]
+tool_timeout_sec = 180
+startup_timeout_sec = 60
+```
+
+Unless you set these, Codex waits 60 seconds for a tool call. For a server to start it waits 10 seconds by its documentation, and Codex CLI 0.179.0 waited 30. But `browser_ask_user` can wait up to 125 seconds for the user's answer, and the first `npx` start can take longer than that.
 
 **VS Code** - hand the user this link instead of editing a file; VS Code opens and asks them to confirm:
 
@@ -82,47 +121,30 @@ follow it:
 | Trae | https://browsermcp.dev/docs/install-trae/ |
 | Claude Code | https://browsermcp.dev/docs/install-claude-code/ |
 
-If you cannot open URLs at all, run `npx @agent360/browser-mcp install` instead: it registers with
+If you cannot open URLs at all, run `npx @agent360/browser-mcp install --skip-extension` instead: it registers with
 Claude Code, Codex and VS Code through their own commands and with Cursor through its
-config file (from 1.36 also the ChatGPT desktop app and Claude Desktop), and leaves the rest alone.
+config file (from 1.37 also the ChatGPT desktop app and Claude Desktop), and leaves the rest alone. It does not touch the extension, which still comes from the store in Step 2.
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 
-**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing (from 1.35) needs no setting:
-see Step 3.
+**Do not set `BROWSER_MCP_TOKEN`.** The server ignores it. Pairing needs no setting:
+see Step 4.
 
-## Step 2 - the Chrome extension (HUMAN action required)
+## Step 4 - verify
 
-Present **both** options to the user and let them choose. Option A uses the store update path; recommend it.
-See [Keeping it updated](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated) for delivery and activation conditions.
-
-**Option A - Chrome Web Store (recommended, closest to one-click):**
-1. Install from the Chrome Web Store:
-   https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
-2. No Developer mode needed. Chrome downloads approved updates; a running version 1.34 or newer activates them when idle. Older installed versions must first reach 1.34; a reload or Chrome restart can activate an already downloaded update.
-
-**Option B - load unpacked (no Chrome Web Store):**
-1. Run `npx @agent360/browser-mcp install` to copy the extension files to
-   `~/.browser-mcp/extension/`. It also registers the server; if Step 1 already did that, the
-   second registration is harmless.
-2. Open `chrome://extensions`, toggle **Developer mode** ON (top right).
-3. Click **Load unpacked** and select `~/.browser-mcp/extension/`. On server startup, a newer npm package refreshes this folder and requests a reload on a usable connection. Chrome must be loading this folder; for a manual zip or another folder, extract the new files there and reload the extension.
-
-You (the AI) **cannot** perform Step 2 - it requires the user to act in their browser. Ask the
-user to confirm they have completed it before proceeding.
-
-## Step 3 - verify
-
+If the browser tools are not there yet, restart or reload the client: that is what starts the server.
 Ask the user to make sure **Chrome is open**, then call `browser_list_tabs`. A successful
-response (even with an empty tab list) means the server and extension are connected.
+response (even with an empty tab list) means the server and extension are connected. From 1.35.1 they
+pair by themselves on the same computer; there is nothing for the user to do.
 
-**Pairing (HUMAN action required, with extension 1.35 or newer, once per Chrome profile).** The first call answers
-`pairing-needed` with a one-time `code`. Tell the user to open the Browser MCP extension (its icon
-in the Chrome toolbar), paste the code and press **Pair**. The code works once, for 10 minutes, and
-asking again before then gives the same code. When the user has pasted it, call `browser_list_tabs`
-again. If the answer instead carries a notice that the extension is older than this server, the calls still work:
-Chrome activates a store update when it restarts (restarting Chrome, or Reload at chrome://extensions,
-applies one it has already downloaded), and the code comes on the first call after that.
+**Fallback code (only if the answer is `pairing-needed`).** This happens when the two cannot pair by
+themselves, for example with WSL, a container or a browser in a folder the server does not know. The
+answer carries a one-time `code`. If it also has `retries_by_itself_in_seconds`, wait that long and call
+again before you ask the user for anything. If the answer is still `pairing-needed`, give the code to the
+user, ask them to open the Browser MCP extension (its icon in the Chrome toolbar), paste it and press **Pair**. If they cannot see the icon, Chrome keeps new extensions behind the puzzle-piece button in its toolbar: they open it and pin the icon. The code works once, for 10 minutes, and
+asking again before then gives the same code. When they have pasted it, call `browser_list_tabs`
+again. If the answer instead carries a warning that the extension is older than this server and cannot
+pair yet, that call still went through: Chrome updates a store install by itself, and activates the update when it restarts.
 
 If it errors with "extension not connected", the extension is not loaded or Chrome is not running -
 return to Step 2.

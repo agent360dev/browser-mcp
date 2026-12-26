@@ -68,12 +68,20 @@ test('J1: hver genereret formular paa browsermcp.dev baerer samme ordlyd, og ing
   else assert.equal(formularer, 0, `${formularer} formularer paa siderne, men FOLLOW_FORM_ENABLED er slaaet fra`);
 });
 
-test('JP1: privatlivssiden har afsnittet «Email sign-up» med id sign-up og den godkendte tekst ordret', () => {
+// 20/12-2026: JP1 staar kun paa privatlivssiden, naar formularen er slaaet til. Planen (IMPL linje 735, godkendt 17/12): «Ingen ny
+// jura-tekst uden formular. Naar den kommer paa, faar privatlivssiden JP1 og SendGrid-saetningen ordret». Gustav trykkede Godkend paa
+// kortet BMCP-137-PRIVATLIV-EMAIL 20/12 kl. 19.30 (fjern afsnittet fra 1.37). Konstanten JP1 er stadig den godkendte ordlyd.
+test('JP1: privatlivssiden har «Email sign-up» ordret, naar formularen er slaaet til, og ellers slet ikke', () => {
   const side = laes('docs/privacy.html');
+  const slaaetTil = /^FOLLOW_FORM_ENABLED\s*=\s*True\b/m.test(laes('scripts/generate-docs.py'));
   const m = side.match(/<h2 id="sign-up">Email sign-up<\/h2>\s*<p>([\s\S]*?)<\/p>/);
-  assert.ok(m, 'afsnittet <h2 id="sign-up">Email sign-up</h2> med et afsnit efter findes ikke');
-  assert.equal(tekst(m[1]), JP1);
-  assert.match(m[1], /<a href="mailto:kontakt@agent360\.dk">kontakt@agent360\.dk<\/a>/, 'kontaktadressen er ikke et mailto-link');
+  if (slaaetTil) {
+    assert.ok(m, 'formularen er slaaet til, men afsnittet <h2 id="sign-up">Email sign-up</h2> med et afsnit efter findes ikke');
+    assert.equal(tekst(m[1]), JP1);
+    assert.match(m[1], /<a href="mailto:kontakt@agent360\.dk">kontakt@agent360\.dk<\/a>/, 'kontaktadressen er ikke et mailto-link');
+  } else {
+    assert.doesNotMatch(side, /id="sign-up"|Email sign-up|If you sign up on this website/, 'formularen er slaaet fra, men privatlivssiden beskriver stadig en tilmelding');
+  }
   assert.equal(laes('content/follow-form.html').includes('href="/privacy.html#sign-up"'), true, 'formularens Privacy-link peger ikke paa #sign-up');
 });
 
