@@ -269,3 +269,57 @@ test('copies: extension/ and mcp-server/extension/ have the same background.js',
   const laes = (sti) => readFileSync(new URL(`../${sti}/background.js`, import.meta.url));
   assert.ok(laes('extension').equals(laes('mcp-server/extension')), 'only one of the two copies was changed');
 });
+
+// Independent round-2 review: failed observation must not be reported as applied.
+test('DOM2: group query fails after Vivaldi accepted a nonexistent group', async () => {
+  const b = browser();
+  b.sigerJa = true;
+  await b.aabn(A, 'https://a.example/');
+  b.u.ctx.chrome.tabGroups.query = async () => { throw new Error('Temporary query failure'); };
+  const r = await navn(b);
+  console.log('DOM2_GROUP', JSON.stringify({groups: [...b.grupper], answer: r}));
+  assert.equal(r.applied, false, 'no group exists and observation failed');
+});
+
+test('DOM2: tab query fails with an owned Opera tab still open', async () => {
+  const b = browser();
+  await b.aabn(A, 'https://a.example/');
+  b.u.ctx.chrome.tabs.query = async () => { throw new Error('Temporary query failure'); };
+  const r = await navn(b);
+  console.log('DOM2_TABS', JSON.stringify({tabs: [...b.faner.keys()], answer: r}));
+  assert.doesNotMatch(r.note, /open a tab first/, 'an unsuccessful measurement cannot mean zero tabs');
+});
+
+test('DOM2: a failed lookup forgets neither the group nor the name - the next call names the same group', async () => {
+  for (const lookup of ['tabGroups', 'tabs']) {
+    const b = browser({ ua: CHROME, mindst: 1 });
+    await b.aabn(A, 'https://a.example/');
+    const session = b.u.hent('sessions').get(A), group = session.groupId;
+    assert.ok(b.grupper.has(group), 'the model made no group');
+    const { query } = b.u.ctx.chrome[lookup];
+    b.laast = true;   // the browser also refuses the name, so the name must come from the next call
+    b.u.ctx.chrome[lookup].query = async () => { throw new Error('Temporary query failure'); };
+    const first = await navn(b);
+    assert.equal(first.applied, false, `${lookup}: ${JSON.stringify(first)}`);
+    assert.equal(session.groupId, group, `${lookup}: the failed lookup dropped the group`);
+    assert.equal(session.label, 'Invoices', `${lookup}: the failed lookup dropped the name`);
+    b.laast = false;
+    b.u.ctx.chrome[lookup].query = query;
+    const next = await navn(b);
+    assert.equal(next.applied, true, `${lookup}: ${JSON.stringify(next)}`);
+    assert.deepEqual([...b.grupper].map(([id, g]) => [id, g.title]), [[group, 'Invoices']], `${lookup}: the name is not on the same group`);
+  }
+});
+
+test('DOM2: an answer that is not a list confirms nothing, and the call does not throw', async () => {
+  for (const lookup of ['tabGroups', 'tabs']) {
+    const b = browser({ ua: CHROME, mindst: 1 });
+    await b.aabn(A, 'https://a.example/');
+    b.laast = lookup === 'tabs';   // the tabs are only asked when the name was not applied
+    b.u.ctx.chrome[lookup].query = async () => undefined;
+    const r = await navn(b).catch((e) => ({ thrown: e.message }));
+    assert.equal(r.thrown, undefined, `${lookup}: the call threw: ${r.thrown}`);
+    assert.equal(r.applied, false, `${lookup}: ${JSON.stringify(r)}`);
+    assert.match(r.note, /^The browser did not confirm /, lookup);
+  }
+});

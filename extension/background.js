@@ -14595,13 +14595,24 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         catch { /* gruppen er vaek; naeste gruppe tegnes med navnet */ }
         // MEASURED 26/12: Vivaldi says yes to naming a group that does not exist, so the list of groups decides.
         const grupper = await chrome.tabGroups.query({}).catch(() => null);
-        if (grupper && !grupper.some((g) => g.id === session.groupId)) { session.groupId = null; anvendt = false; }
+        if (!Array.isArray(grupper)) {
+          persistSessions();
+          return { ok: true, label: session.label, color: session.color, applied: false,
+            note: 'The browser did not confirm the tab group name. The name is kept; try again in a moment.' };
+        }
+        if (!grupper.some((g) => g.id === session.groupId)) { session.groupId = null; anvendt = false; }
       }
       let note = null;
       if (!anvendt) {
         // Asked of the tabs NOW, never of the browser's name or a kept mark. MEASURED 26/12: Opera and Vivaldi make no group for one tab,
         // make one at two and dissolve it again at one; in every browser the person can dissolve the group.
-        const aabne = (await chrome.tabs.query({}).catch(() => [])).filter((t) => session.tabIds.has(t.id));   // not tabs.get: in Vivaldi it always says -1
+        const faner = await chrome.tabs.query({}).catch(() => null);
+        if (!Array.isArray(faner)) {
+          persistSessions();
+          return { ok: true, label: session.label, color: session.color, applied: false,
+            note: 'The browser did not confirm which tabs are open. The name is kept; try again in a moment.' };
+        }
+        const aabne = faner.filter((t) => session.tabIds.has(t.id));   // not tabs.get: in Vivaldi it always says -1
         note = !aabne.length ? 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
             '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.'
           : session.groupId == null && aabne.some((t) => t.groupId === -1) ? 'Your tab is open, but it is not in a tab group, so the name is not shown. ' +
