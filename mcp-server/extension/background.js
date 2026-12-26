@@ -4175,9 +4175,14 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
     const dpr = emuDpr || (m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
       : (png ? png.width / css.clientWidth : 0));
     if (!dpr) return undefined;
+    // Mobile pages without a viewport meta tag are scaled down by Chrome (e.g. 980 CSS pixels into 390).
+    // Mobile scrollbars overlay the page: its CSS visual viewport is the whole picture. Read that size directly,
+    // rounding up like innerWidth/innerHeight; rounded image pixels lose subpixel layout precision at fractional DPR.
+    // The page scale changes the image-to-CSS conversion, not window.devicePixelRatio.
+    const scaledMobile = emuDpr && emu.mobile === true && css.scale > 0 && css.scale !== 1;
     return {
-      css_width: Math.round(png ? png.width / dpr : css.clientWidth),
-      css_height: Math.round(png ? png.height / dpr : css.clientHeight),
+      css_width: scaledMobile ? Math.ceil(css.clientWidth) : Math.round(png ? png.width / dpr : css.clientWidth),
+      css_height: scaledMobile ? Math.ceil(css.clientHeight) : Math.round(png ? png.height / dpr : css.clientHeight),
       device_pixel_ratio: Math.round(dpr * 1000) / 1000,
       ...(png ? { image_width: png.width, image_height: png.height } : {}),
     };
