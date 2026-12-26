@@ -149,10 +149,11 @@ async function underPausen(vaelger, base, { rul = 0, vaerktoej = 'browser_click'
   let faerdig = false;
   const t0 = Date.now();
   const klik = kald(vaerktoej, { selector: vaelger, ...ekstra }, 30000).then((r) => { faerdig = true; return r; });
-  let med = null, tMed = null;
+  let med = null, tMed = null, tUden = null;   // tUden: saa sent begyndte det sidste billede UDEN fremhaevning, mens klikket endnu koerte
   for (let i = 0; i < 80 && !med && !faerdig; i++) {
+    const tBillede = Date.now() - t0;
     const b = await skaerm();
-    if (b !== base) { med = b; tMed = Date.now() - t0; }
+    if (b !== base) { med = b; tMed = Date.now() - t0; } else if (!faerdig) tUden = tBillede;
   }
   let rullet = null, rulletMed = null;
   if (med && rul) {
@@ -161,7 +162,7 @@ async function underPausen(vaelger, base, { rul = 0, vaerktoej = 'browser_click'
     rulletMed = await skaerm();
   }
   const svar = await klik;
-  return { med, tMed, rullet, rulletMed, svar, varighed: Date.now() - t0 };
+  return { med, tMed, tUden, rullet, rulletMed, svar, varighed: Date.now() - t0 };
 }
 
 async function maal() {
@@ -187,17 +188,20 @@ async function maal() {
     const k1 = await klikTal();
     const a = await underPausen('#mal', base1b64);
     console.log(`  svaret: ${kort(a.svar)} · ${a.varighed} ms, fremhaevningen set efter ${a.tMed} ms`);
-    if (!a.med) throw new Kalibrering('instrumentet saa ingen fremhaevning under pausen (billedet aendrede sig aldrig): enten tegnes den ikke, eller maalingen kan ikke se den');
-    placeringer.push(placering(sand1, forskel(png(a.med), base1)));
+    // Et sent omrids fjernes, saa snart det er tegnet, og kan ligge mellem to billeder. Viser et billede taget efter TEGN_MS, at det
+    // manglede dér, kom det for sent; uden det bevis er proeven roed som foer.
+    const forSent = a.med ? a.tMed > TEGN_MS : a.varighed < PAUSE_MS && a.tUden > TEGN_MS;
+    if (!a.med && !forSent) throw new Kalibrering('instrumentet saa ingen fremhaevning under pausen (billedet aendrede sig aldrig): enten tegnes den ikke, eller maalingen kan ikke se den');
+    if (a.med) placeringer.push(placering(sand1, forskel(png(a.med), base1)));
     const k1e = await klikTal();
     klikkene.push({ ok: svarOk(a.svar) && k1e === k1 + 1, tekst: `svaret ${svarOk(a.svar) ? 'ok' : 'FEJL'} · siden fik ${k1e - k1} klik (skal vaere 1)` });
-    tider.push(`${a.varighed} ms (omridset set efter ${a.tMed} ms)`);
+    tider.push(`${a.varighed} ms (${a.med ? `omridset set efter ${a.tMed} ms` : `omridset manglede endnu efter ${a.tUden} ms og blev ikke set`})`);
     if (a.varighed >= PAUSE_MS) pausen = { ok: true, tekst: `klikket tog ${tider.join(', ')} med pausen ${PAUSE_MS} ms` };
-    else if (a.tMed <= TEGN_MS) pausen = { ok: false, tekst: `omridset kom i tide, men pausen paa ${PAUSE_MS} ms mangler: ${tider.join(', ')}` };
+    else if (!forSent) pausen = { ok: false, tekst: `omridset kom i tide, men pausen paa ${PAUSE_MS} ms mangler: ${tider.join(', ')}` };
     else if (nr === FORSOEG) pausen = { ok: false, tekst: `alle ${FORSOEG} omrids kom senere end ${TEGN_MS} ms, saa pausen er ikke maalt: ${tider.join(', ')}` };
   }
   const samlet = (forsoeg) => forsoeg.find((x) => !x.ok) || forsoeg.at(-1);   // hvert forsoeg skal staa
-  domP('1 placering', samlet(placeringer));
+  domP('1 placering', samlet(placeringer) || { ok: false, tekst: `ingen fremhaevning set i ${FORSOEG} forsoeg` });
   domP('1 klikket', samlet(klikkene));
   domP('1 pausen', pausen);
 
