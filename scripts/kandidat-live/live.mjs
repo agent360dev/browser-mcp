@@ -365,6 +365,16 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     }
 
     async function pair({ proc, call }) {
+      // From 1.35.1 the extension and the server pair by themselves on the same computer. The candidate must do so in a fresh profile:
+      // no code is asked for, and the popup lists the server it paired with. Only the 1.35.0 base still needs the code from the popup.
+      if (!base) {
+        const own = await flow.parrerSelv({ raaKald: call, sele: selector });
+        if (own?.syn.antalFjern !== 1 || !/^Connected/.test(own.syn.label)) {
+          throw new Error('Parring: kandidaten parrede ikke selv, eller popuppen viser ikke præcis én forbundet server');
+        }
+        record('parring', { before: 'self-paired', popup: 'Connected' });
+        return;
+      }
       const offer = await poll(proc, 70, 'Parring: pairing-needed', async () => {
         const result = await call('browser_list_tabs', {}, 7000).catch(() => null);
         if (!result) return null;
@@ -385,7 +395,7 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
       return page && await evalAt(page, "document.querySelector('h1')?.textContent === 'Kandidat 5.2'");
     }, signal);
     record('foerste-kald', { tool: 'browser_navigate', ok: true, fixtureDocument: true });
-    if (!base) return { complete: true, detail: 'Velkomst, ægte popup og første kald mod syntetisk side' };
+    if (!base) return { complete: true, detail: 'Velkomst, parring uden kode og første kald mod syntetisk side' };
 
     const readStorage = () => evalAt(worker, `chrome.storage.local.get(['bmcpProfil','sessions']).then(x => ({
       name: x.bmcpProfil, sessions: x.sessions ?? {}

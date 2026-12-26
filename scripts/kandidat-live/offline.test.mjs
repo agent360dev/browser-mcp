@@ -320,12 +320,14 @@ test('planprøven binder faktiske producentforsøg, trin og artefakter i en delv
       'CLI-anden-session-foer': session, 'CLI-anden-session': lost,
     },
   };
-  function log(scenario, mode = 'live', after = lost) {
+  const byCode = { before: 'pairing-needed', popup: 'Paired.' };
+  const bySelf = { before: 'self-paired', popup: 'Connected' };
+  function log(scenario, mode = 'live', after = lost, paired = scenario === 'frisk' ? bySelf : byCode) {
     const row = (step, value) => JSON.stringify({ step, scenario, mode, ciRun: run, candidateSha256: digest, ...value });
     const data = [
       row('start', { source }), row('zipbinding', { proof }),
       row('indlæs', { build: 'Chrome/134.0.0.1', method: 'Extensions.loadUnpacked' }),
-      row('parring', { before: 'pairing-needed', popup: 'Paired.' }),
+      row('parring', paired),
       row('foerste-kald', { ok: true, fixtureDocument: true }),
       row('server', { entry: 'index.js', version: scenario === 'cli' ? '1.35.0' : version, port, pid }),
       ...Object.entries(rows[scenario]).map(([step, value]) => row(step, step === 'CLI-anden-session' ? after : value)),
@@ -351,7 +353,12 @@ test('planprøven binder faktiske producentforsøg, trin og artefakter i en delv
   }
   log('frisk', 'fixture');
   denied(/syntetiske data/);
+  log('frisk', 'live', lost, byCode);   // a candidate that still asks for a code is not the release
+  denied(/frisk: parring eller første kald er umålt/);
   log('frisk');
+  log('reload', 'live', lost, bySelf);   // the 1.35.0 base cannot pair by itself: then something else was measured
+  denied(/reload: parring eller første kald er umålt/);
+  log('reload');
   writeFileSync(join(root, 'workflow.yml'), workflow.replace('run: bash kontrol/scripts/kandidat-live/ci.sh', 'run: echo notice'));
   denied(/obligatoriske browserdrivertrin/);
   writeFileSync(join(root, 'workflow.yml'), workflow.replace(

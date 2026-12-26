@@ -149,7 +149,8 @@ jobs:
           (cd mcp-server && npm pack --ignore-scripts --pack-destination "$smoke")
           tar -xzf "$smoke"/agent360-browser-mcp-*.tgz -C "$smoke"
           cp mcp-server/package-lock.json "$smoke/package/"
-          npm ci --prefix "$smoke/package" --ignore-scripts --no-audit --no-fund
+          # Inde i mappen, som udgivelsesscriptet gør: med --prefix finder npm ikke låsefilen, når stien går gennem macOS' genvej /var.
+          (cd "$smoke/package" && npm ci --ignore-scripts --no-audit --no-fund)
           node scripts/pakke-roegtest.mjs "$smoke/package"
 
       # The builder installs dependencies and runs npx, so keep it outside the privileged job.

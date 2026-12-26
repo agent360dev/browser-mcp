@@ -74,7 +74,9 @@ def observations(directory, sha, digest, artifact, run, version)
     load = read.call('indlæs')
     check(load['build'].match?(/\AChrome\/\d+(?:\.\d+){3}\z/) &&
       load['method'] == 'Extensions.loadUnpacked', "#{scenario}: installeret Chrome og automatisk indlæsning er umålt")
-    check(read.call('parring').values_at('before', 'popup') == ['pairing-needed', 'Paired.'] &&
+    # The candidate pairs by itself in the fresh profile; the 1.35.0 base in the two upgrade scenarios is paired with the code.
+    paired = scenario == 'frisk' ? ['self-paired', 'Connected'] : ['pairing-needed', 'Paired.']
+    check(read.call('parring').values_at('before', 'popup') == paired &&
       read.call('foerste-kald').values_at('ok', 'fixtureDocument') == [true, true],
       "#{scenario}: parring eller første kald er umålt")
     if scenario == 'frisk'

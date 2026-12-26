@@ -437,7 +437,7 @@ export async function parSomBruger({ raaKald, sele, log = () => {} }) {
  * Har udvidelsen og serveren parret selv? Svarer null, hvis det foerste kald beder om en kode, eller popuppen ikke viser en parret server
  * (en aeldre udvidelse eller server); ellers popuppens syn. Trykker paa intet.
  */
-async function parrerSelv({ raaKald, sele }) {
+export async function parrerSelv({ raaKald, sele }) {
   let sidste = null;
   for (const frist = Date.now() + 90000; Date.now() < frist;) {
     sidste = await raaKald('browser_list_tabs', {}, 70000);
