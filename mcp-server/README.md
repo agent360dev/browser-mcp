@@ -142,10 +142,10 @@ not in front, and the tools say so instead of reporting success. What the test c
 ### Known limitation: working in a tab you are not looking at
 
 In a tab you are not looking at, the agent can navigate, read, screenshot, run scripts, click,
-and fill a field it finds by CSS selector. Chrome does not deliver mouse and keyboard events to a
-tab that is not the visible one in its window, so key presses, hover, double-click, right-click,
-coordinate clicks, combobox typing, and filling a field found by its *text* all fail with an error
-that says so. The agent can then call `browser_switch_tab`, which makes that tab the active one in
+fill a field it finds by CSS selector and, from 1.38, choose in a combobox it finds the same way.
+Chrome does not deliver mouse and keyboard events to a tab that is not the visible one in its
+window, so key presses, hover, double-click, right-click, coordinate clicks, and filling a field
+found by its *text* all fail with an error that says so. The agent can then call `browser_switch_tab`, which makes that tab the active one in
 its window, but since 1.30.2 it does not bring Chrome in front of you. Input that needs Chrome in
 front can then still fail, and the
 agent asks you first: only with `bring_to_front: true` does Chrome come forward. A screenshot of a

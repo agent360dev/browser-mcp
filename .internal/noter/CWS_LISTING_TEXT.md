@@ -230,9 +230,9 @@ happened.
 ═══ WHAT IT CANNOT DO ═══
 
 In a tab you are not looking at, the agent can navigate, read, screenshot,
-run scripts, click, and fill a field it finds by CSS selector. It cannot press
-keys, hover, double-click, right-click, click by coordinate, type into a
-combobox, or fill a field found by its visible text - Chrome does not deliver
+run scripts, click, fill a field and choose in a combobox it finds by CSS
+selector. It cannot press keys, hover, double-click, right-click, click by
+coordinate, or fill a field found by its visible text - Chrome does not deliver
 mouse and keyboard events to a tab that is not the visible one in its window.
 When one of those is needed, the tool says so instead of failing silently,
 and, after asking you, the agent can bring the tab and Chrome in front of you with browser_switch_tab
@@ -246,9 +246,9 @@ MIT licensed, source at https://github.com/agent360dev/browser-mcp
 
 ### Known limitation to keep in the listing
 
-In a tab you are not looking at, the agent can navigate, read, screenshot, run scripts, click
-and fill a field it finds by CSS selector. Chrome does not deliver mouse and keyboard events to a tab that is not the visible one in
-its window, so key presses, hover, double-click, right-click, coordinate clicks, combobox typing and filling a field found by its text fail with an
+In a tab you are not looking at, the agent can navigate, read, screenshot, run scripts, click,
+fill a field and choose in a combobox it finds by CSS selector. Chrome does not deliver mouse and keyboard events to a tab that is not the visible one in
+its window, so key presses, hover, double-click, right-click, coordinate clicks and filling a field found by its text fail with an
 error that says so, and the agent can then bring that tab in front of you with browser_switch_tab. ~~Fully hands-off background work is the goal for 1.30.~~ **Trukket tilbage 20/9:** 1.30 er ude og
 leverede det ikke. Chrome leverer ikke input til en tab der ikke er den synlige i sit vindue - det er
 maalt, ikke antaget, og det er ikke noget vi kan rette. Formuleringen ovenfor staar nu i selve
