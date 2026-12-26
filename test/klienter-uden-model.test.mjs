@@ -1,3 +1,4 @@
+import './kopier-1014.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,13 +11,13 @@ const workflowPath = process.env.BROWSER_MCP_CLIENTS_WORKFLOW ?? join(root, '.gi
 // JSON is a YAML 1.2 subset accepted by Actions and actionlint. Keeping this
 // workflow in that subset lets the regression test parse it without extra npm dependencies.
 const workflow = () => JSON.parse(readFileSync(workflowPath, 'utf8'));
-// Implementation plan 2.1, headless list, including its conditional Cursor entry.
+// Supported headless clients, including the conditional Cursor entry.
 const clients = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen',
   copilot: 'Copilot CLI', cline: 'Cline CLI', opencode: 'OpenCode', goose: 'Goose', cursor: 'Cursor-CLI',
 };
 
-test('workflow: one uden-model matrix job for every headless program in plan 2.1', () => {
+test('workflow: one uden-model matrix job for every supported headless program', () => {
   const job = workflow().jobs['uden-model'];
   assert.ok(job, 'Missing uden-model job');
   assert.equal(job.name, 'uden-model / ${{ matrix.client.name }}');

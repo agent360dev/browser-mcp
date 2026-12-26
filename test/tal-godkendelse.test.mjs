@@ -14,7 +14,7 @@ const script = block.replace(/^          /gm, '') + '\ngodkend_egne\ngodkend_egn
 const skip = process.platform === 'win32' && 'tal.yml runs bash and jq on Linux';
 const repo = 'fixture/repo', sha = 'a'.repeat(40), branch = 'stats/fixture';
 const waiting = { head_sha: sha, event: 'pull_request', status: 'completed', conclusion: 'action_required',
-  head_branch: branch, head_repository: { full_name: repo }, name: 'tests' };
+  head_branch: branch, head_repository: { full_name: repo }, name: 'tests', run_attempt: 1, pull_requests: [{ number: 7, base: { ref: 'main' } }] };   // 10.14: PR number, base and attempt
 const runs = [
   { ...waiting, id: 101 },
   { ...waiting, id: 102, status: 'action_required', conclusion: null },
@@ -26,6 +26,8 @@ const runs = [
   { ...waiting, id: 206, head_branch: 'stats/another' },
   { ...waiting, id: 207, event: 'workflow_dispatch' },
   { ...waiting, id: 208, conclusion: null, status: 'in_progress' },
+  { ...waiting, id: 209, pull_requests: [{ number: 8, base: { ref: 'main' } }] },
+  { ...waiting, id: 210, pull_requests: [{ number: 7, base: { ref: 'other' } }] },
 ];
 // gh transport is replaced, but --jq is interpreted by real jq, never prefiltered data.
 const gh = String.raw`
@@ -39,6 +41,13 @@ if (args[0] === 'api' && args[1].startsWith('repos/fixture/repo/actions/runs?'))
   if (!args.includes('--jq')) throw Error('missing real filter');
   const r = spawnSync('jq', ['-r', query], { input: fs.readFileSync(dir + '/runs.json'), encoding: 'utf8' });
   if (r.error) throw r.error;
+  process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exit(r.status);
+}
+// 10.14: after a refused approval the workflow reads that one run again; here it still waits, so the refusal stands.
+const one = /^repos\/fixture\/repo\/actions\/runs\/(\d+)$/.exec(args[1] || '');
+if (args[0] === 'api' && one && args.includes('--jq')) {
+  const run = JSON.parse(fs.readFileSync(dir + '/runs.json', 'utf8')).workflow_runs.find(r => r.id === Number(one[1]));
+  const r = spawnSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input: JSON.stringify(run), encoding: 'utf8' });
   process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exit(r.status);
 }
 const match = /^repos\/fixture\/repo\/actions\/runs\/(\d+)\/approve$/.exec(args[3] || '');
@@ -58,7 +67,7 @@ function run(env = {}) {
     writeFileSync(join(root, 'bin/gh'), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(join(root, 'gh.cjs'))} "$@"\n`, { mode: 0o755 });
     const result = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', timeout: 30000,
       env: { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH,
-        FIXTURE: root, REPO: repo, sha, gren: branch, ...env },
+        FIXTURE: root, REPO: repo, sha, gren: branch, pr: '7', ...env },
     });
     assert.ifError(result.error);
     const approved = readFileSync(join(root, 'approved.txt'), 'utf8').trim().split('\n').filter(Boolean).map(Number);

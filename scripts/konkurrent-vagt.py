@@ -38,7 +38,7 @@ PIN = os.path.join(ROOT, 'data', 'konkurrent-pin.json')
 KILDER = {
     'playwright-mcp': ('https://raw.githubusercontent.com/microsoft/playwright-mcp/main/README.md', True),
     'playwright-udvidelse': ('https://raw.githubusercontent.com/microsoft/playwright/main/packages/extension/README.md', False),
-    'chrome-devtools-mcp': ('https://raw.githubusercontent.com/ChromeDevTools/chrome-devtools-mcp/main/docs/tool-reference.md', True),
+    'chrome-devtools-mcp': ('https://registry.npmjs.org/chrome-devtools-mcp/latest', True),
 }
 
 # Hver linje er en paastand VI goer offentligt. Falder citatet vaek, er vores side forkert.
@@ -77,6 +77,13 @@ def vaerktoejer(tekst):
 def maal(pinner=False):
     stand = {}
     for navn, (url, skal_have) in KILDER.items():
+        if navn == 'chrome-devtools-mcp':
+            # npm's latest er den udgivne pakke. main kan indeholde kommende vaerktoejer.
+            version = json.loads(hent(url)).get('version')
+            if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?', version):
+                raise SystemExit('CALIBRATION FAILED: chrome-devtools-mcp has no valid published version')
+            url = ('https://raw.githubusercontent.com/ChromeDevTools/chrome-devtools-mcp/'
+                   'v%s/docs/tool-reference.md' % version)
         t = hent(url)
         v = vaerktoejer(t)
         if skal_have and not v:

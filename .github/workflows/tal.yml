@@ -28,8 +28,8 @@ on:
 
 # 29/11: main kraever PR og 6 tjek, saa et direkte skub blev afvist hver dag (GH006, run 46153804696).
 # Jobbet laegger nu tallene paa en gren, aabner en PR med GITHUB_TOKEN og starter selv de paakraevede tjek
-# med workflow_dispatch. GitHub opretter samtidig 3 pull_request-koersler (tests, docs-gate, spaerre) paa PR'ens
-# commit; de staar paa action_required og holder PR'en BLOCKED, saa jobbet godkender dem selv, men KUN egne: samme
+# med workflow_dispatch. GitHub kan ogsaa oprette pull_request-koersler paa PR'ens commit; de kan staa paa
+# action_required og holde PR'en BLOCKED, saa jobbet godkender dem selv, men KUN egne: samme
 # commit, event pull_request, samme tal/-gren og samme repo (aldrig ukendt eller eksternt PR-indhold). Bliver et af de
 # to tjek paa GitHubs macOS-maskiner (andre-platforme (macos-latest) og spaerre) annulleret, startes det igen, hoejst 3 gange
 # pr. tjek; annulleres det efter sidste genstart, bliver jobbet roedt. Et roedt tjek eller et annulleret Linux-tjek startes aldrig igen.
@@ -114,32 +114,41 @@ jobs:
           if [ -n "$(git status --porcelain -- docs/)" ]; then echo "regen-diff efter commit:"; git status --porcelain -- docs/; exit 1; fi
           sha=$(git rev-parse HEAD)
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$gren"
-          gh pr create --repo "$REPO" --base main --head "$gren" \
+          pr_url=$(gh pr create --repo "$REPO" --base main --head "$gren" \
             --title "stats: stars, npm and Chrome Web Store $(date -u +%Y-%m-%d)" \
-            --body "Automated by tal.yml (run ${{ github.run_id }}). Only docs/index.html and docs/sitemap.xml. The job merges it when the 6 required checks are green."
+            --body "Automated by tal.yml (run ${{ github.run_id }}). Only docs/index.html and docs/sitemap.xml. The job merges it when the 6 required checks are green.")
+          pr=${pr_url##*/}
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "::error::Could not read the PR number"; exit 1; }
           for wf in tests.yml docs-gate.yml spaerre.yml; do gh workflow run "$wf" --repo "$REPO" --ref "$gren"; done
-          # GitHub opretter 3 pull_request-koersler paa PR'ens commit, og de staar paa action_required. Jobbet godkender
+          # GitHub kan oprette pull_request-koersler paa PR'ens commit med action_required. Jobbet godkender
           # KUN sine egne: samme commit ($sha), event pull_request, action_required, jobbets egen gren ($gren) og
-          # repoet selv ($REPO). Alt andet godkendes aldrig. Afvises godkendelsen (fx 403), bliver jobbet roedt.
+          # repoet selv ($REPO), PR-nummeret og main som base. Genkoersler kan kraeve ny godkendelse.
           godkendt=" "
           godkend_egne() {
-            local egne id navn q
+            local egne id navn forsoeg_nr q efter
             q=".workflow_runs[] | select(.head_sha == \"$sha\" and .event == \"pull_request\""
             q="$q and (.conclusion == \"action_required\" or .status == \"action_required\")"
-            q="$q and .head_branch == \"$gren\" and .head_repository.full_name == \"$REPO\")"
-            q="$q | \"\(.id)\t\(.name)\""
+            q="$q and .head_branch == \"$gren\" and .head_repository.full_name == \"$REPO\""
+            q="$q and any(.pull_requests[]?; .number == $pr and .base.ref == \"main\"))"
+            q="$q | \"\(.id)\t\(.name)\t\(.run_attempt)\""
             egne=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" --jq "$q") || { echo "koerslerne kunne ikke laeses, proever igen"; return 0; }
-            while IFS=$'\t' read -r id navn; do
+            while IFS=$'\t' read -r id navn forsoeg_nr; do
               [ -n "$id" ] || continue
-              case "$godkendt" in *" $id "*) continue ;; esac
+              [[ "$forsoeg_nr" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Run $id has no valid attempt number"; exit 1; }
+              case "$godkendt" in *" $id:$forsoeg_nr "*) continue ;; esac
               echo "godkender egen koersel $id ($navn)"
               if ! gh api -X POST "repos/$REPO/actions/runs/$id/approve" > /dev/null; then
-                echo "::error::godkendelsen af koersel $id ($navn) fejlede (maa GITHUB_TOKEN godkende?) - PR'en $gren staar aaben"
-                exit 1
+                # En anden godkendelse kan vaere kommet efter listen. Kun et nyt svar kan bekraefte det.
+                efter=$(gh api "repos/$REPO/actions/runs/$id" --jq ".id == $id and .run_attempt == $forsoeg_nr and .head_sha == \"$sha\" and .event == \"pull_request\" and .head_branch == \"$gren\" and .head_repository.full_name == \"$REPO\" and any(.pull_requests[]?; .number == $pr and .base.ref == \"main\") and (.status == \"queued\" or .status == \"in_progress\" or .status == \"completed\") and .conclusion != \"action_required\"") || efter=false
+                if [ "$efter" != true ]; then
+                  echo "::error::godkendelsen af koersel $id ($navn) fejlede (maa GITHUB_TOKEN godkende?) - PR'en $gren staar aaben"
+                  exit 1
+                fi
               fi
-              godkendt="$godkendt$id "
+              godkendt="$godkendt$id:$forsoeg_nr "
             done <<< "$egne"
           }
+          # The bot PR skips spaerre; only the dispatched run executes it. Ignore that skipped placeholder.
           # De paakraevede tjek paa main (grenbeskyttelsen). Alle skal vaere success paa praecis denne commit;
           # koeres et tjek igen, gaelder det nyeste (hoejeste id). To af tjekkene koerer paa GitHubs macOS-maskiner. Udleverer
           # GitHub ingen maskine, annulleres jobbet efter 15 min i koe; bliver det nyeste af dem annulleret, startes det igen,
@@ -154,7 +163,7 @@ jobs:
           for i in $(seq 1 180); do
             sleep 30
             godkend_egne
-            status=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | "\(.id)\t\(.name)\t\(.status)\t\(.conclusion)"' || true)
+            status=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | select(.name != "spaerre" or .conclusion != "skipped") | "\(.id)\t\(.name)\t\(.status)\t\(.conclusion)"' || true)
             mangler=0; fejl=0; annulleret=""
             IFS='|' read -ra navne <<< "$krav"
             for n in "${navne[@]}"; do
@@ -180,8 +189,21 @@ jobs:
                 echo "::error::$n blev annulleret igen efter $max_omstart genstarter - PR'en $gren staar aaben"
                 exit 1
               fi
+              # Check-id og job-id er forskellige. Checkets egen URL binder jobbet til koerslen.
+              job_url=$(gh api "repos/$REPO/check-runs/$id" --jq '.details_url') || exit 1
+              if [[ ! "$job_url" =~ ^https://github[.]com/$REPO/actions/runs/([0-9]+)/job/([0-9]+)$ ]]; then
+                echo "::error::Check $id has no job URL in this repository - PR $gren remains open"
+                exit 1
+              fi
+              run_id=${BASH_REMATCH[1]}; job_id=${BASH_REMATCH[2]}
+              run_status=$(gh api "repos/$REPO/actions/runs/$run_id" --jq "if .head_sha == \"$sha\" and .head_branch == \"$gren\" and .head_repository.full_name == \"$REPO\" and (.event == \"workflow_dispatch\" or (.event == \"pull_request\" and any(.pull_requests[]?; .number == $pr and .base.ref == \"main\"))) then .status else \"foreign\" end") || exit 1
+              case "$run_status" in
+                completed) ;;
+                queued|in_progress|waiting|pending|requested) continue ;;
+                *) echo "::error::Run $run_id cannot be restarted safely - PR $gren remains open"; exit 1 ;;
+              esac
               echo "$n blev annulleret (tjek $id), startes igen (genstart $((forsoeg + 1)) af $max_omstart)"
-              if ! gh api -X POST "repos/$REPO/actions/jobs/$id/rerun" > /dev/null; then
+              if ! gh api -X POST "repos/$REPO/actions/jobs/$job_id/rerun" > /dev/null; then
                 echo "::error::$n kunne ikke startes igen - PR'en $gren staar aaben"
                 exit 1
               fi

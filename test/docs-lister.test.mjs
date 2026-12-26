@@ -1,6 +1,6 @@
+import './kopier-1014.mjs';
 /**
- * De fire installationssider og sidernes faelles CSS maa holde det, Gustavs review af 0.14 fandt (18/12-2026, ordret:
- * «review først, jeg kan se den der er lokalt har stadig ui problemer»).
+ * Installationssiderne og deres faelles CSS skal bevare korrekte lister og et layout uden overlap.
  *
  * - «Unpacked install» har fire trin. Mac/Windows/Linux staar indrykket under trin 4 i kilden, men generatoren fladede
  *   listen ud, saa de tre stod paa siden som trin 5-7 (scripts/generate-docs.py: _liste bygger nu underlisten).
@@ -95,7 +95,7 @@ for (const p of SIDER) {
 
 // 0.14-S2: ingen side maa have et «Step N - Load the extension»-trin, naar butikken er trin 2 og «Developer mode» er et
 // alternativ (mutant m6: «### Step 2 - Load the extension in Chrome (Developer mode)» sat tilbage i kilden til claude-code).
-// Samme udtryk og samme tekstudtraek som fund/0.14-proeve-lokal.sh: tags fjernes, blanktegn samles.
+// Tags fjernes og blanktegn samles, saa synlig tekst sammenlignes ens paa alle sider.
 for (const p of SIDER) {
   test(`install-${p}: intet trin hedder «Step N - Load the extension»`, () => {
     const tekst = side(p).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');

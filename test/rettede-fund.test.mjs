@@ -1,4 +1,4 @@
-import './hjaelp/ens-extension.mjs';
+import { copyExtensionCheck } from './hjaelp/ens-extension.mjs';
 // Evidence only: no change is proposed for already-fixed 014-S1/S2 or the port lock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +19,8 @@ function probe(page, mutation) {
     for (const file of ['test/docs-lister.test.mjs', 'scripts/generate-docs.py', 'docs/assets/docs.css']) {
       copyFileSync(new URL('../' + file, import.meta.url), join(root, file));
     }
+    copyExtensionCheck(root);
+    copyFileSync(new URL('./kopier-1014.mjs', import.meta.url), join(root, 'test/kopier-1014.mjs'));   // 10.14's tests import it
     for (const p of pages) writeFileSync(join(root, `docs/docs/install-${p}/index.html`), p === page ? mutation(html[p]) : html[p]);
     const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=Unpacked install|praecis eet|intet trin hedder', join(root, 'test/docs-lister.test.mjs')], {
       encoding: 'utf8', env, timeout: 30000,

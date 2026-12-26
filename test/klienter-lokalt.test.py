@@ -101,6 +101,12 @@ else:
 
 class ClientFixture(unittest.TestCase):
     def setUp(self):
+        checkout = Path(__file__).resolve().parents[1]
+        left, right = checkout / "extension", checkout / "mcp-server/extension"
+        files = lambda root: sorted(p.relative_to(root) for p in root.rglob('*') if p.is_file())
+        self.assertEqual(files(left), files(right))
+        for path in files(left):
+            self.assertEqual((left / path).read_bytes(), (right / path).read_bytes(), str(path))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)

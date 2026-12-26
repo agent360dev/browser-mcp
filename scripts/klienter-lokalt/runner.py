@@ -115,24 +115,33 @@ def run_process(argv, cwd, timeout):
     try:
         child = subprocess.Popen(
             argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, start_new_session=True,
+            stderr=subprocess.PIPE, start_new_session=True,
         )
     except OSError:
         return None, "launch-unavailable", ""
     deadline = monotonic() + timeout
     chunks = bytearray()
+    total_bytes = 0
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(child.stdout, selectors.EVENT_READ)
+            selector.register(child.stderr, selectors.EVENT_READ)
             while selector.get_map():
                 remaining = deadline - monotonic()
-                if remaining <= 0 or not selector.select(remaining):
+                if remaining <= 0:
                     return None, "timeout", ""
-                chunk = os.read(child.stdout.fileno(), 8192)
-                if not chunk:
-                    break
-                chunks.extend(chunk)
-                if len(chunks) > OUTPUT_LIMIT:
+                ready = selector.select(remaining)
+                if not ready:
+                    return None, "timeout", ""
+                for key, _ in ready:
+                    chunk = os.read(key.fd, 8192)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    total_bytes += len(chunk)
+                    if key.fileobj is child.stdout:
+                        chunks.extend(chunk)
+                if total_bytes > OUTPUT_LIMIT:
                     return None, "output-limit", ""
         exit_code = child.wait(timeout=max(0, deadline - monotonic()))
         return exit_code, None, chunks.decode("utf-8", errors="replace")
@@ -149,8 +158,14 @@ def stop_process(child):
         pass
     child.wait()
     child.stdout.close()
+    if child.stderr:
+        child.stderr.close()
     if child.stdin:
-        child.stdin.close()
+        try:
+            child.stdin.close()
+        except BrokenPipeError:
+            # A failed ACP flush can leave bytes buffered after the child exits.
+            pass
 
 
 def cline_prompt(argv, cwd, timeout, text):
@@ -283,7 +298,7 @@ def check_and_run(args, result, cwd):
                 output, re.I,
             ))
         if args.scenario == "pairing-needed":
-            result["signals"]["pairing_needed_mentioned"] = bool(re.search(r"\bpairing-needed\b", output, re.I))
+            result["signals"]["pairing_needed_mentioned"] = bool(re.search(r"(?<![\w-])pairing-needed(?![\w-])", output, re.I))
     return "not-yet", "needs-reviewed-e5-evidence"
 
 

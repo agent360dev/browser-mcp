@@ -53,6 +53,8 @@ permissions:
 
 jobs:
   spaerre:
+    # tal.yml starts this job with workflow_dispatch for its own bot PR.
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || !startsWith(github.event.pull_request.head.ref, 'tal/') || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'main'
     runs-on: macos-latest
     timeout-minutes: 30
     outputs:

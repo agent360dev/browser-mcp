@@ -1,3 +1,4 @@
+import './kopier-1014.mjs';
 /**
  * 0.14-S18 (gennemgang 2 af 0.14, 18/12): kopiknappen (.copy) maa aldrig daekke kodetekst - hverken ved scrollLeft 0 eller rullet
  * til enden. Det gjorde den to steder:
@@ -8,8 +9,8 @@
  *      hen under knappen. En knap, der skifter tekst til «Select & copy» (docs.js), er desuden bredere end 4.8rem.
  * Retten er strukturel: over 40rem er knappen en flex-soesken til pre (pre faar resten af bredden, knappens egen bredde afgoer
  * hvor meget), under 40rem ligger den i en stribe oeverst i pre, der er hoejere end knappen. Dette er en statisk proeve af
- * reglerne i docs/assets/docs.css; den maalte (Range.getClientRects mod knappens rektangel, 8 bredder x 4 sider x rul 0/maks)
- * ligger i byg/0.14-s15/kode-overlap.mjs og kan ikke koeres uden en browser.
+ * reglerne i docs/assets/docs.css. Geometrien kan desuden maales i en browser med Range.getClientRects
+ * mod knappens rektangel ved forskellige bredder og ved baade rul 0 og maksimum.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

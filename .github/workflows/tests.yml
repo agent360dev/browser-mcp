@@ -44,6 +44,8 @@ jobs:
   # Andre platforme MAALES, men blokerer ikke endnu: Windows er aldrig koert, og testene bruger
   # symlinks og hardlinks. Naar jobbet er groent, flyttes det ind i matrixen ovenfor.
   andre-platforme:
+    # tal.yml starts this job with workflow_dispatch for its own bot PR.
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || !startsWith(github.event.pull_request.head.ref, 'tal/') || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'main'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     continue-on-error: true

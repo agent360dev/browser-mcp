@@ -61,8 +61,8 @@ const UDVIDELSENS_NAVN = 'Agent360 Browser MCP';
 // BMCP_ISOLERET_DSF=2: browseren koerer med devicePixelRatio 2 (--force-device-scale-factor), som en Retina-Mac eller en Windows-skaerm paa
 // 150 %. Uden variablen aendres intet. Findes, fordi en placering, der kun ses ved et andet tal end 1, ellers aldrig bliver proevet (#106, B1).
 const DSF_TEKST = process.env.BMCP_ISOLERET_DSF;
-if (DSF_TEKST !== undefined && !/^[1-4](\.[0-9]+)?$/.test(DSF_TEKST)) {
-  console.error(`⛔ BMCP_ISOLERET_DSF skal vaere et tal fra 1 til 4 (fx 2), ikke «${DSF_TEKST}».`);
+if (DSF_TEKST !== undefined && (!/^[1-4](\.[0-9]+)?$/.test(DSF_TEKST) || Number(DSF_TEKST) > 4)) {
+  console.error(`⛔ BMCP_ISOLERET_DSF must be a number from 1 to 4 (for example 2), not «${DSF_TEKST}».`);
   process.exit(2);
 }
 

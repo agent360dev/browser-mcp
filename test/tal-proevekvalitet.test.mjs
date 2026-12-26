@@ -25,6 +25,7 @@ for (const [name, guard] of mutants) {
       const files = ['tal-mac-genstart.test.mjs', 'tal-godkendelse.test.mjs'].filter(file => existsSync(new URL(file, import.meta.url)));
       for (const file of files) copyFileSync(new URL(file, import.meta.url), join(root, 'test', file));
       copyExtensionCheck(root);
+      copyFileSync(new URL('./kopier-1014.mjs', import.meta.url), join(root, 'test/kopier-1014.mjs'));   // 10.14's tests import it
       const env = { ...process.env };
       delete env.NODE_TEST_CONTEXT;
       const result = spawnSync(process.execPath, ['--test', '--test-name-pattern=tal: alle seks groenne|tal approval:', ...files.map(file => join(root, 'test', file))], {

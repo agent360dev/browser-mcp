@@ -1,3 +1,4 @@
+import './kopier-1014.mjs';
 /**
  * tal.yml skal blive groen, selv naar GitHub ikke udleverer en macOS-maskine.
  *
@@ -50,6 +51,7 @@ assert.doesNotMatch(script, /\$\{\{/, 'trinnet bruger et GitHub-udtryk, som proe
 // adskilt af tabulator), saa trinnets awk/sort/case er det, der dømmer. Et tjek, der startes igen, faar et nyt, hoejere id.
 const GH = `
 const fs = require('fs');
+const cp = require('child_process');
 const dir = process.env.ATTRAP_DIR;
 const t = JSON.parse(fs.readFileSync(dir + '/tilstand.json', 'utf8'));
 const args = process.argv.slice(2);
@@ -59,16 +61,31 @@ const gem = () => fs.writeFileSync(dir + '/tilstand.json', JSON.stringify(t));
 let m;
 if (args[0] === 'api' && /\\/commits\\/[^ /]+\\/check-runs/.test(tekst)) {
   t.poll += 1;
-  const linjer = t.koersler.filter((k) => k.synlig <= t.poll).map((k) => [k.id, k.navn, k.status, k.konklusion].join('\\t'));
+  const checks = t.koersler.filter((k) => k.synlig <= t.poll).map(k => ({ id: k.id, name: k.navn, status: k.status, conclusion: k.konklusion }));
+  if (t.skippedAt && t.poll >= t.skippedAt) checks.push({ id: 99999, name: 'spaerre', status: 'completed', conclusion: 'skipped' });
   gem();
-  process.stdout.write(linjer.length ? linjer.join('\\n') + '\\n' : '');
+  const r = cp.spawnSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input: JSON.stringify({ check_runs: checks }), encoding: 'utf8' });
+  process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exit(r.status);
+} else if (args[0] === 'api' && (m = /repos\\/[^ ]+\\/check-runs\\/(\\d+)$/.exec(tekst.replace(/ --jq .*/, '')))) {
+  const k = t.koersler.find(x => x.id === Number(m[1]));
+  if (!k) process.exit(1);
+  process.stdout.write((t.jobUrl || 'https://github.com/agent360dev/browser-mcp/actions/runs/' + k.runId + '/job/' + k.jobId) + '\\n');
+} else if (args[0] === 'api' && (m = /repos\\/[^ ]+\\/actions\\/runs\\/(\\d+)$/.exec(tekst.replace(/ --jq .*/, '')))) {
+  const payload = {
+    head_sha: '${SHA}', head_branch: 'tal/' + new Date().toISOString().slice(0, 10) + '-4242',
+    head_repository: { full_name: 'agent360dev/browser-mcp' }, event: 'pull_request',
+    pull_requests: [{ number: 999, base: { ref: 'main' } }],
+    status: t.poll <= t.runsBusyUntil ? 'in_progress' : 'completed', ...t.runChanges,
+  };
+  const r = cp.spawnSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input: JSON.stringify(payload), encoding: 'utf8' });
+  process.stdout.write(r.stdout); process.stderr.write(r.stderr); process.exit(r.status);
 } else if (args[0] === 'api' && (m = /-X POST repos\\/[^ ]+\\/actions\\/jobs\\/(\\d+)\\/rerun$/.exec(tekst))) {
-  if (t.rerunAfvises) process.exit(1);
-  const k = t.koersler.find((x) => x.id === Number(m[1]));
+  if (t.rerunAfvises || t.poll <= t.runsBusyUntil) process.exit(1);
+  const k = t.koersler.find((x) => x.jobId === Number(m[1]));
   if (!k) process.exit(1);
   const raekke = t.udfald[k.navn];
   t.koersler.push({
-    id: t.naesteId++, navn: k.navn, status: 'completed', forsoeg: k.forsoeg + 1,
+    id: t.naesteId++, jobId: t.naesteId + 10000, runId: k.runId, navn: k.navn, status: 'completed', forsoeg: k.forsoeg + 1,
     konklusion: raekke[Math.min(k.forsoeg + 1, raekke.length - 1)], synlig: t.poll + 1 + t.forsinkelse,
   });
   gem();
@@ -82,14 +99,14 @@ if (args[0] === 'api' && /\\/commits\\/[^ /]+\\/check-runs/.test(tekst)) {
  * Ikke nævnte tjek er groenne. forsinkelse: antal tjek-polls, foer et genstartet tjek dukker op (det gamle annullerede
  * tjek er det nyeste, til det nye kommer).
  */
-function koer(udfald = {}, { forsinkelse = 0, rerunAfvises = false } = {}) {
+function koer(udfald = {}, { forsinkelse = 0, rerunAfvises = false, runsBusyUntil = 0, runChanges = {}, jobUrl = null, skippedAt = 0, missingSpaerre = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tal-mac-'));
   try {
     const udf = Object.fromEntries(KRAV.map((n) => [n, udfald[n] || ['success']]));
-    const koersler = KRAV.map((navn, i) => ({
-      id: 1000 + i, navn, status: 'completed', forsoeg: 0, konklusion: udf[navn][0], synlig: 0,
+    const koersler = KRAV.filter(n => !missingSpaerre || n !== SPAERRE).map((navn, i) => ({
+      id: 1000 + i, jobId: 11000 + i, runId: 9000 + i, navn, status: 'completed', forsoeg: 0, konklusion: udf[navn][0], synlig: 0,
     }));
-    writeFileSync(join(dir, 'tilstand.json'), JSON.stringify({ poll: 0, naesteId: 2000, forsinkelse, rerunAfvises, udfald: udf, koersler }));
+    writeFileSync(join(dir, 'tilstand.json'), JSON.stringify({ poll: 0, naesteId: 2000, runsBusyUntil, runChanges, jobUrl, skippedAt, forsinkelse, rerunAfvises, udfald: udf, koersler }));
     writeFileSync(join(dir, 'gh.cjs'), GH);
     writeFileSync(join(dir, 'kald.log'), '');
     const bin = join(dir, 'bin');
@@ -107,7 +124,7 @@ function koer(udfald = {}, { forsinkelse = 0, rerunAfvises = false } = {}) {
     });
     const kald = readFileSync(join(dir, 'kald.log'), 'utf8').split('\n').filter(Boolean);
     const tilstand = JSON.parse(readFileSync(join(dir, 'tilstand.json'), 'utf8'));
-    const navnFor = (id) => tilstand.koersler.find((k) => k.id === id)?.navn;
+    const navnFor = (id) => tilstand.koersler.find((k) => k.jobId === id)?.navn;
     const genstarter = kald.map((l) => /-X POST repos\/\S+\/actions\/jobs\/(\d+)\/rerun$/.exec(l)).filter(Boolean).map((m) => navnFor(Number(m[1])));
     const flettet = kald.filter((l) => l.startsWith('pr merge'));
     return { status: r.status, ut: `${r.stdout}${r.stderr}`, genstarter, flettet, polls: tilstand.poll };
@@ -207,5 +224,65 @@ test('tal: afviser GitHub genstarten, bliver jobbet roedt og intet flettes', { s
   const r = koer({ [MAC]: ['cancelled', 'success'] }, { rerunAfvises: true });
   assert.equal(r.status, 1, r.ut);
   assert.match(r.ut, /kunne ikke startes igen/);
+  assert.equal(r.polls, 1, 'a rejected restart must stop the job at once, not after 90 minutes');
+  assert.deepEqual(r.genstarter, [MAC], 'a rejected restart is not retried');
   assert.equal(r.flettet.length, 0);
+});
+
+
+test('F2/S2: a cancelled Mac job waits until the enclosing workflow run completes', { skip: POSIX }, () => {
+  const r = koer({ [MAC]: ['cancelled', 'success'] }, { runsBusyUntil: 3 });
+  assert.equal(r.status, 0, r.ut);
+  assert.ok(r.polls >= 5, 'must wait for the other jobs and then observe the rerun');
+  assert.deepEqual(r.genstarter, [MAC]);
+  assert.equal(r.flettet.length, 1);
+});
+
+test('F2/S2: a workflow which never completes is not rerun and never merged', { skip: POSIX }, () => {
+  const r = koer({ [MAC]: ['cancelled', 'success'] }, { runsBusyUntil: 999 });
+  assert.equal(r.status, 1, r.ut);
+  assert.deepEqual(r.genstarter, []);
+  assert.equal(r.flettet.length, 0);
+  assert.match(r.ut, /ikke faerdige paa 90 min/);
+});
+
+
+test('F2/S2: a job from another repo, branch, commit or PR is never restarted', { skip: POSIX }, () => {
+  for (const runChanges of [
+    { head_sha: 'other' }, { head_branch: 'other' }, { head_repository: null },
+    { head_repository: { full_name: 'fork/browser-mcp' } }, { event: 'pull_request_target' },
+    { pull_requests: [] }, { pull_requests: [{ number: 998, base: { ref: 'main' } }] },
+    { pull_requests: [{ number: 999, base: { ref: 'release' } }] },
+  ]) {
+    const r = koer({ [MAC]: ['cancelled', 'success'] }, { runChanges });
+    assert.equal(r.status, 1, r.ut);
+    assert.deepEqual(r.genstarter, []);
+    assert.equal(r.polls, 1, 'an unsafe job must stop at once');
+    assert.equal(r.flettet.length, 0);
+  }
+  for (const jobUrl of ['https://github.com/fork/browser-mcp/actions/runs/9003/job/11003', 'https://evil.invalid/actions/runs/9003/job/11003', 'null']) {
+    const r = koer({ [MAC]: ['cancelled', 'success'] }, { jobUrl });
+    assert.equal(r.status, 1, r.ut);
+    assert.deepEqual(r.genstarter, []);
+    assert.equal(r.polls, 1, 'an unsafe job must stop at once');
+    assert.equal(r.flettet.length, 0);
+  }
+});
+
+for (const skippedAt of [1, 3]) {
+  test(`F2/S6: skipped PR check arriving at poll ${skippedAt} cannot replace the dispatched Mac job`, { skip: POSIX }, () => {
+    const r = koer({ [SPAERRE]: ['cancelled', 'success'] }, { skippedAt, runsBusyUntil: 3, forsinkelse: 2 });
+    assert.equal(r.status, 0, r.ut);
+    assert.deepEqual(r.genstarter, [SPAERRE]);
+    assert.ok(r.polls >= 6);
+    assert.equal(r.flettet.length, 1);
+  });
+}
+
+test('F2/S6: a skipped PR placeholder without a dispatched check never permits a merge', { skip: POSIX }, () => {
+  const r = koer({}, { skippedAt: 1, missingSpaerre: true });
+  assert.equal(r.status, 1, r.ut);
+  assert.deepEqual(r.flettet, []);
+  assert.deepEqual(r.genstarter, []);
+  assert.match(r.ut, /ikke faerdige paa 90 min/);
 });

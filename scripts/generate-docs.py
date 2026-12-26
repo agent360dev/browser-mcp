@@ -279,9 +279,9 @@ _LI=re.compile(r'^(\s*)([-*]|\d+\.)\s+(.*)$')
 def _liste(lines, i):
     """En liste fra linje i, med underlister efter en indrykningsstak.
 
-    18/12-2026 (Gustavs review af 0.14): Mac/Windows/Linux stod indrykket under trin 4 i «Unpacked install», men
+    Mac/Windows/Linux stod indrykket under trin 4 i «Unpacked install», men
     listen blev fladet ud, saa de tre stod paa siden som trin 5-7. En liste uden indrykning giver samme HTML som foer.
-    Senere-punkt 014-S5 (samme dag): den foerste udgave fulgte den raa indrykning og gik galt i tre tilfaelde, som
+    Den foerste udgave fulgte den raa indrykning og gik galt i tre tilfaelde, som
     stakken nu daekker. Hvert aabent niveau er [indrykning, ordnet, punkter]:
       - et punkt rykket mere ind end det aabne niveau er en underliste under punktet foer det;
       - et punkt ikke mere ind end det aabne niveau lukker de niveauer, der ligger dybere end punktet, og er
