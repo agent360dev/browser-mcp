@@ -44,7 +44,7 @@ test('T3: the follow card in the popup does not promise "to hear what we build n
 test('T5: docs/llms.txt names browser_download', () => {
   const t = enLinje(les('docs/llms.txt'));
   assert.match(t, /browser_download/);
-  assert.match(t, /From 1\.37, `browser_download` saves a file into the working directory/);
+  assert.match(t, /From 1\.38, `browser_download` saves a file into the working directory/);
   assert.match(t, /up to 100 MB/);
   assert.match(t, /`path` must stay inside the working directory/);
 });
@@ -56,7 +56,7 @@ test('T6: the front page does not say the second group is called "Claude 2"', ()
 });
 
 test('T7: both READMEs say which programs install registers the server with, in the same words', () => {
-  const SAETNING = '`install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with Claude Desktop and the ChatGPT desktop app. The app reads Codex\'s `config.toml`: when `codex` is not on the PATH, `install` writes the entry into that file itself, in `$CODEX_HOME` (or `~/.codex` when it is not set), only if that folder exists; with `codex` on the PATH, `codex mcp add` writes the same file.';
+  const SAETNING = '`install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.38 also with Claude Desktop and the ChatGPT desktop app. The app reads Codex\'s `config.toml`: when `codex` is not on the PATH, `install` writes the entry into that file itself, in `$CODEX_HOME` (or `~/.codex` when it is not set), only if that folder exists; with `codex` on the PATH, `codex mcp add` writes the same file.';
   for (const fil of ['README.md', 'mcp-server/README.md']) {
     assert.ok(enLinje(les(fil)).includes(SAETNING), `${fil}: the install sentence, word for word`);
   }

@@ -55,7 +55,7 @@ Agent: [browser_fill_secret] The login needs the 2FA code. Type it in the Browse
 
 ## When Browser MCP by Agent360 is the better fit
 
-- **The task hits a step only you can do.** `browser_ask_user` stops on your screen for a CAPTCHA or a choice, and `browser_fill_secret` (from 1.37) has you type a 2FA code or a password in the extension's popup without the agent seeing it; then it carries on in the same signed-in tab.
+- **The task hits a step only you can do.** `browser_ask_user` stops on your screen for a CAPTCHA or a choice, and `browser_fill_secret` (from 1.38) has you type a 2FA code or a password in the extension's popup without the agent seeing it; then it carries on in the same signed-in tab.
 - **You want separately named tools** that a client can allow or deny one by one, and that a model can pick from their descriptions.
 - **No telemetry, no account.** What a tool reads goes only to the MCP client you configured.
 - **MIT license.**

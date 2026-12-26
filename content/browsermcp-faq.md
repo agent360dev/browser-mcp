@@ -41,7 +41,7 @@ No. They are two different, unaffiliated projects with similar names. This one i
 
 ## Can several agents share one Chrome? {#shared-chrome}
 
-Yes. Up to 20 at once, on ports 9876-9895, each in its own colour-coded tab group, and a session only acts on its own tabs. From 1.35 the popup button Stop all agents makes every agent's browser call in this Chrome profile answer `paused-by-user`, and nothing new is sent to the browser, until you click Resume agents. A session's tabs close when its connection ends. `BROWSER_MCP_KEEP_TABS=1` keeps them so the same client can pick them up on its next start (off by default). On Windows through npx the client cannot be found, so `1` stays off for that server and it says so; from 1.37 a name of your choice (`BROWSER_MCP_KEEP_TABS=lmstudio`) keeps the tabs under that name, on every system and also through npx on Windows.
+Yes. Up to 20 at once, on ports 9876-9895, each in its own colour-coded tab group, and a session only acts on its own tabs. From 1.35 the popup button Stop all agents makes every agent's browser call in this Chrome profile answer `paused-by-user`, and nothing new is sent to the browser, until you click Resume agents. A session's tabs close when its connection ends. `BROWSER_MCP_KEEP_TABS=1` keeps them so the same client can pick them up on its next start (off by default). On Windows through npx the client cannot be found, so `1` stays off for that server and it says so; from 1.38 a name of your choice (`BROWSER_MCP_KEEP_TABS=lmstudio`) keeps the tabs under that name, on every system and also through npx on Windows.
 
 ## Does it work in Cursor, VS Code, Codex or Windsurf? {#clients}
 

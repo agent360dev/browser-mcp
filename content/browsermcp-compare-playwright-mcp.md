@@ -58,7 +58,7 @@ Honestly, in most cases.
 
 ## When Browser MCP is the better fit
 
-- **The task hits a step only you can do.** A CAPTCHA, "which of these three accounts did you mean?". `browser_ask_user` stops, asks you on your own screen and continues in the same signed-in tab, so the run doesn't fail or need a restart. A 2FA code is `browser_fill_secret` (from 1.37): you type it in the extension's popup, and the agent never sees it.
+- **The task hits a step only you can do.** A CAPTCHA, "which of these three accounts did you mean?". `browser_ask_user` stops, asks you on your own screen and continues in the same signed-in tab, so the run doesn't fail or need a restart. A 2FA code is `browser_fill_secret` (from 1.38): you type it in the extension's popup, and the agent never sees it.
 - **You only ever want your own Chrome.** There is no launched-browser mode to switch out of, and no per-connection approval page or token to set up for each client.
 - **Several agents and several Chrome profiles at once.** Up to 20 sessions by default, each in its own tab group, and each client can be pointed at a named Chrome profile.
 - **No account, no telemetry.** There is no server of ours between you and the page. What a tool reads goes only to the MCP client you configured ([privacy](https://browsermcp.dev/privacy?utm_source=browsermcp.dev&utm_medium=compare-playwright-mcp&utm_campaign=growth)).

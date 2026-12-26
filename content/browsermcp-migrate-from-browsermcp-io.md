@@ -50,7 +50,7 @@ browser access"*, the client is still holding the old server - restart it. If a 
 
 `browser_click` · `browser_hover` · `browser_navigate` · `browser_press_key` · `browser_screenshot` · `browser_select_option` · `browser_snapshot` · `browser_wait`
 
-The names match, but four of the eight take different arguments: our `browser_click`, `browser_hover` and `browser_select_option` take a CSS `selector` (and `option` rather than `values`) instead of a snapshot `ref`, and our `browser_wait` waits for a selector rather than a number of seconds, so a call like `{"time": 1}` fails here. And our `browser_snapshot` (from 1.37) answers with a CSS `selector` for each element where theirs answers with a `ref`, so a prompt that passes a `ref` on has to pass the selector instead. Check each call before you switch.
+The names match, but four of the eight take different arguments: our `browser_click`, `browser_hover` and `browser_select_option` take a CSS `selector` (and `option` rather than `values`) instead of a snapshot `ref`, and our `browser_wait` waits for a selector rather than a number of seconds, so a call like `{"time": 1}` fails here. And our `browser_snapshot` (from 1.38) answers with a CSS `selector` for each element where theirs answers with a `ref`, so a prompt that passes a `ref` on has to pass the selector instead. Check each call before you switch.
 
 ## Two have a different name
 

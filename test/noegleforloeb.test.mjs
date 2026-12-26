@@ -551,10 +551,10 @@ test('(k) the tagline says what 1.37 does: the agent stops and asks for a code (
 
 // ── the tab guard needs 1.37 (C6), CHANGELOG (C7, B1, B8), llms.txt, the batch list, first/last 4 ────────────────────────────
 
-test('(l) README and CHANGELOG say that the tab guard and browser_snapshot need extension 1.37', () => {
+test('(l) README says that the tab guard and browser_snapshot need extension 1.38 (the first published version that has them), and CHANGELOG 1.37.0 that the tab guard needs 1.37', () => {
   const r = laest(laes('README.md'));
-  assert.match(r, /\| browser_snapshot \| From 1\.37: /, 'the snapshot row of README has no «From 1.37:»');
-  assert.match(r, /From 1\.37, with extension 1\.37 or newer: a tab of your session that uses more than 4 GB/, 'the tab guard paragraph of README does not say it needs 1.37');
+  assert.match(r, /\| browser_snapshot \| From 1\.38: /, 'the snapshot row of README has no «From 1.38:»');
+  assert.match(r, /From 1\.38, with extension 1\.38 or newer: a tab of your session that uses more than 4 GB/, 'the tab guard paragraph of README does not say it needs 1.38');
   const c = laest(laes('CHANGELOG.md'));
   const vagt = c.slice(c.indexOf('A tab that grows out of hand is closed'), c.indexOf('ships the new module fane-loft.js'));
   assert.ok(vagt.length > 500, 'the tab guard paragraph is not found');
@@ -580,10 +580,10 @@ test('(n) llms.txt names the new things of 1.37 (browser_snapshot, browser_fill_
   for (const ord of ['browser_snapshot', 'browser_fill_secret', 'browser_secret_to_keychain', '4 GB']) assert.ok(t.includes(ord), `llms.txt does not name ${ord}`);
   const linjer = laes('docs/llms.txt').split('\n');
   const punkt = (re, hvad) => assert.ok(linjer.some((l) => l.startsWith('- ') && re.test(l)), `llms.txt has no bullet for ${hvad}`);
-  punkt(/^- From 1\.37, `browser_snapshot` maps the page.*`sensitive: true`, never its text/, 'browser_snapshot (an element that shows a key is listed with sensitive: true and never its text)');
-  punkt(/^- From 1\.37, `browser_secret_to_keychain` \(macOS only\)/, 'browser_secret_to_keychain');
+  punkt(/^- From 1\.38, `browser_snapshot` maps the page.*`sensitive: true`, never its text/, 'browser_snapshot (an element that shows a key is listed with sensitive: true and never its text)');
+  punkt(/^- From 1\.38, `browser_secret_to_keychain` \(macOS only\)/, 'browser_secret_to_keychain');
   punkt(/^- The agent is told to ask you.*use browser_fill_secret for passwords and codes/, 'browser_fill_secret');
-  punkt(/^- From 1\.37, with extension 1\.37 or newer, a tab .*4 GB/, 'the tab guard');
+  punkt(/^- From 1\.38, with extension 1\.38 or newer, a tab .*4 GB/, 'the tab guard');
   const batch = TOOLS.find((x) => x.name === 'browser_batch').description;
   assert.match(batch, /only reading steps run \([^)]*browser_snapshot/, 'the batch list of reading steps does not name browser_snapshot');
   assert.match(laest(laes('mcp-server/batch.js')), /'browser_snapshot'/, 'batch.js does not count browser_snapshot as a reading step any more');
@@ -695,7 +695,7 @@ test('(p2) a word with the shape of a key becomes [hidden] inside a sentence; th
   assert.equal(svar.elements[4].name, 'Download [hidden] now', 'NAME=value: a NAME the reader does not know hides its value if the value has the shape of a key');
   assert.equal(svar.elements[5].name, 'SECRET_KEY=REDACTED', 'a sensitive assignment uses the same REDACTED marker as the network reader');
   for (const f of ['README.md', 'mcp-server/README.md', 'content/browsermcp-docs-tools.md', 'docs/docs/tools/index.html']) {
-    const rk = laest(laes(f)).split('browser_snapshot')[1] ? laest(laes(f)).slice(laest(laes(f)).indexOf('From 1.37: a map of what the page offers')) : '';
+    const rk = laest(laes(f)).split('browser_snapshot')[1] ? laest(laes(f)).slice(laest(laes(f)).indexOf('From 1.38: a map of what the page offers')) : '';
     assert.match(rk.slice(0, 1800), /any other word with the shape of a key[^.]*is shown as \[hidden\]/, `${f}: the snapshot row does not say that a word with the shape of a key is [hidden]`);
   }
 });

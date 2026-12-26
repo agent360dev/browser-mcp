@@ -3004,10 +3004,10 @@
    "changed": true
   },
   {
-   "key": "b292f413740f9dd24f9785f5e9ac88934b700af8383707d9067b69dd15f28522",
+   "key": "f9ab51de77629292cd97dbe88c3a7f78e9e23964ba8713a258e19c5f67c9c8a0",
    "route": "/compare/browser-automation-mcp-servers",
    "section": "What about the two projects both called \"Browser MCP\"?",
-   "text": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.37, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
+   "text": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.38, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
    "kind": "claims",
    "bucket": "A",
    "sources": [
@@ -3048,14 +3048,14 @@
     },
     {
      "source": "README.md:194",
-     "quote": "From 1.37:",
+     "quote": "From 1.38:",
      "read": "2026-12-26"
     }
    ],
    "claims": [
     {
      "product": "browsermcp.io",
-     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.37, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
+     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.38, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
      "partial": true,
      "refs": [
       {
@@ -3066,7 +3066,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.37, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
+     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.38, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
      "partial": true,
      "refs": [
       {
@@ -3077,7 +3077,7 @@
     },
     {
      "product": "browsermcp.io",
-     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.37, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
+     "claim": "An accident of naming: browsermcp.io (@browsermcp/mcp) and this project (@agent360/browser-mcp) are unaffiliated but solve the same problem the same way - a Chrome extension plus a local stdio MCP server. Both have published releases since 26 October 2026. browsermcp.io's public GitHub repo had no commits from 2025-04-24 to 2026-10-27 (its own changelog lists extension releases 1.3.4 on 2025-05-07 and 1.4.0 on 2026-10-18 in that period), and it has shipped six npm versions since, 2.0.0 (2026-10-26) to 2.5.0 (2026-11-12), still with no GitHub release (checked 22 December 2026). Latest release 2.5.0 on 2026-11-12 (npm latest and the changelog, measured 22 December 2026). The practical difference is shape: since 2.0.0 theirs exposes a single browser tool that takes command lines, and it is far larger (100,000 Chrome Web Store users to our 3,000, measured 22 December 2026); this project exposes 51 tools in version 1.38, each separately named. We keep a dated, sourced side-by-side on the dedicated comparison page.",
      "partial": true,
      "refs": [
       {
@@ -6488,10 +6488,10 @@
    "reason": "Tabelhoved, spørgsmål, kildevejviser eller redaktionel navigation uden ekstern produktpåstand."
   },
   {
-   "key": "a0a4b668820450dd10c8cf2e484849da28965e2075e42a0408fa81a25a425cc9",
+   "key": "bedec2652f359c5f9d69d259e043b39c8e61589455c1728f39cebc2d4e33a563",
    "route": "/compare/browsermcp-io",
    "section": "When Browser MCP by Agent360 is the better fit",
-   "text": "The task hits a step only you can do. browser_ask_user stops on your screen for a CAPTCHA or a choice, and browser_fill_secret (from 1.37) has you type a 2FA code or a password in the extension's popup without the agent seeing it; then it carries on in the same signed-in tab.",
+   "text": "The task hits a step only you can do. browser_ask_user stops on your screen for a CAPTCHA or a choice, and browser_fill_secret (from 1.38) has you type a 2FA code or a password in the extension's popup without the agent seeing it; then it carries on in the same signed-in tab.",
    "kind": "own",
    "reason": "Kun eget produkt/egen målehistorik; ingen egenskab ved en konkurrent."
   },
@@ -6608,10 +6608,10 @@
    "reason": "Tabelhoved, spørgsmål, kildevejviser eller redaktionel navigation uden ekstern produktpåstand."
   },
   {
-   "key": "1cbf0f19b958d5d061a05e100420c6f72d3576d3ede3cdf02c7c15e77ffbaead",
+   "key": "e11ddf0e53027069cf9aadb16c40355958be87ab748ebe0a4f6c10c4a2ac2206",
    "route": "/compare/playwright-mcp",
    "section": "When Browser MCP is the better fit",
-   "text": "The task hits a step only you can do. A CAPTCHA, \"which of these three accounts did you mean?\". browser_ask_user stops, asks you on your own screen and continues in the same signed-in tab, so the run doesn't fail or need a restart. A 2FA code is browser_fill_secret (from 1.37): you type it in the extension's popup, and the agent never sees it.",
+   "text": "The task hits a step only you can do. A CAPTCHA, \"which of these three accounts did you mean?\". browser_ask_user stops, asks you on your own screen and continues in the same signed-in tab, so the run doesn't fail or need a restart. A 2FA code is browser_fill_secret (from 1.38): you type it in the extension's popup, and the agent never sees it.",
    "kind": "own",
    "reason": "Kun eget produkt/egen målehistorik; ingen egenskab ved en konkurrent."
   },

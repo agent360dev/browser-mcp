@@ -47,7 +47,7 @@ user to confirm they have completed it before proceeding.
 
 Either use the client's own MCP-registration command below, or run
 `npx @agent360/browser-mcp install --skip-extension`, which registers with Claude Code, Codex and VS Code through their own commands and with
-Cursor through its config file (from 1.37 also the ChatGPT desktop app and Claude Desktop), and leaves clients you do not have alone.
+Cursor through its config file (from 1.38 also the ChatGPT desktop app and Claude Desktop), and leaves clients you do not have alone.
 
 Claude Code:
 
@@ -62,7 +62,7 @@ codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
 The ChatGPT desktop app reads the same `~/.codex/config.toml` as Codex, so that command covers it too. Without the
-`codex` command, `npx @agent360/browser-mcp install` (from 1.37) writes the same `[mcp_servers.browser-mcp]` entry into that file
+`codex` command, `npx @agent360/browser-mcp install` (from 1.38) writes the same `[mcp_servers.browser-mcp]` entry into that file
 when the folder exists; or the user adds it in the app: Settings → MCP servers → Add server, STDIO, Command to launch
 `npx`, argument `@agent360/browser-mcp@latest`.
 
@@ -123,7 +123,7 @@ follow it:
 
 If you cannot open URLs at all, run `npx @agent360/browser-mcp install --skip-extension` instead: it registers with
 Claude Code, Codex and VS Code through their own commands and with Cursor through its
-config file (from 1.37 also the ChatGPT desktop app and Claude Desktop), and leaves the rest alone. It does not touch the extension, which still comes from the store in Step 2.
+config file (from 1.38 also the ChatGPT desktop app and Claude Desktop), and leaves the rest alone. It does not touch the extension, which still comes from the store in Step 2.
 
 Keep the `@latest`: it is what makes the server self-update on each run.
 

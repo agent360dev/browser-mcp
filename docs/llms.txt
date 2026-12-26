@@ -11,7 +11,7 @@
   An answer that names only one half leaves the user stuck on "Not connected".
 - Install the server (~60 seconds) - Claude Code: `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` ·
   Codex and the ChatGPT desktop app (both read `~/.codex/config.toml`): `codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest`,
-  or, from 1.37, without the `codex` command `npx @agent360/browser-mcp install`, which writes the same entry when `$CODEX_HOME` (or `~/.codex`) exists ·
+  or, from 1.38, without the `codex` command `npx @agent360/browser-mcp install`, which writes the same entry when `$CODEX_HOME` (or `~/.codex`) exists ·
   Cursor/other: add `{"command": "npx", "args": ["@agent360/browser-mcp@latest"]}` under `mcpServers` in that client's config. VS Code: the same block under the root key `servers` in `mcp.json`.
 - Install the extension: https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
 - 51 tools · MIT licensed · runs on your machine (no cloud relay, no API key, nothing sent to Agent360)
@@ -27,10 +27,10 @@
 - CAPTCHA assistance on sites you are authorised to use: the agent can try the reCAPTCHA checkbox and click reCAPTCHA grid cells it chooses, and hands anything left to you with browser_ask_user. No solve-rate figure is published (not rigorously benchmarked) and no third-party solving service is used.
 - Multi-session, color-coded tab groups, so several agents can work in one signed-in Chrome without touching each other's tabs. They share the same logins.
 - The agent is told to ask you (browser_ask_user) for decisions, and to use browser_fill_secret for passwords and codes: you type the value into a card in the extension's popup and the agent never gets it, though the page holds it until you leave and other programs on your machine can read the page. For everything else the server does not enforce an approval step. It works at human pace on real, authenticated sites.
-- From 1.37, `browser_snapshot` maps the page: every element you can act on has a role, a name and a CSS selector that `browser_click` resolves to that element; an element that shows a key is listed with its selector and `sensitive: true`, never its text, so the key can be found without reading it.
-- From 1.37, `browser_secret_to_keychain` (macOS only) keeps a key a page shows in your keychain after you press Save in the extension's popup. browser_secret_to_keychain never puts the value in its answer or its logs. browser_snapshot hides what looks like a key, so an agent that finds the element with it does not see the value; a key it does not recognize (for example one under 20 characters in a field, or one in the address or title of the page itself) can still stand there. An agent that reads the page with browser_get_page_content or a screenshot sees the key.
-- From 1.37, with extension 1.37 or newer, a tab of the session that uses more than 4 GB of memory is closed by Browser MCP and the agent is told which tab and why.
-- From 1.37, `browser_download` saves a file into the working directory: it clicks an element or takes an http(s) address, up to 100 MB, and `path` must stay inside the working directory.
+- From 1.38, `browser_snapshot` maps the page: every element you can act on has a role, a name and a CSS selector that `browser_click` resolves to that element; an element that shows a key is listed with its selector and `sensitive: true`, never its text, so the key can be found without reading it.
+- From 1.38, `browser_secret_to_keychain` (macOS only) keeps a key a page shows in your keychain after you press Save in the extension's popup. browser_secret_to_keychain never puts the value in its answer or its logs. browser_snapshot hides what looks like a key, so an agent that finds the element with it does not see the value; a key it does not recognize (for example one under 20 characters in a field, or one in the address or title of the page itself) can still stand there. An agent that reads the page with browser_get_page_content or a screenshot sees the key.
+- From 1.38, with extension 1.38 or newer, a tab of the session that uses more than 4 GB of memory is closed by Browser MCP and the agent is told which tab and why.
+- From 1.38, `browser_download` saves a file into the working directory: it clicks an element or takes an http(s) address, up to 100 MB, and `path` must stay inside the working directory.
 
 ## Typical uses
 

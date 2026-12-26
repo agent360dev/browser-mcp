@@ -143,6 +143,27 @@ test('CHANGELOG.md has one "## 1.37.0" and no "## 1.36.0"', () => {
   assert.doesNotMatch(c, /removed in 1\.36\b/);
 });
 
+// 1.37.0 was never published: 1.38.0 follows 1.35.1. Its section has no date, and exactly this line says why. Every other version has a date or the
+// mark "(not released yet)". The rule is run on the real file and on wrong copies of it, so a missing or changed line is seen to be red.
+const LINJE_137 = '1.37.0 was not published on its own. Everything in it ships in 1.38.0.';
+function udenDato(c) {
+  const l = c.split('\n');
+  return l.flatMap((h, i) => {
+    if (!/^## v?\d+\.\d+/.test(h) || /^## v?[\d.]+ \((?:\d{4}-\d{2}-\d{2}|not released yet)\)$/.test(h)) return [];
+    return h === '## 1.37.0' && l[i + 1] === '' && l[i + 2] === LINJE_137 && l[i + 3] === '' ? [] : [`${i + 1}: ${h}`];
+  });
+}
+test('every version in CHANGELOG.md has a date or a mark; 1.37.0 has exactly the line that says it ships in 1.38.0', () => {
+  const c = laes('CHANGELOG.md');
+  assert.deepEqual(udenDato(c), []);
+  assert.equal(c.split('\n').filter((x) => x === LINJE_137).length, 1, 'the line stands once');
+  assert.match(c, /^## 1\.37\.0$/m, '1.37.0 has no date');
+  for (const [hvad, forkert] of [['missing', c.replace(LINJE_137 + '\n', '')], ['changed', c.replace(LINJE_137, LINJE_137.replace('1.38.0', '1.39.0'))],
+    ['longer', c.replace(LINJE_137, LINJE_137 + ' Soon.')], ['under another version', c.replace(/^## 1\.35\.1 \(.*\)$/m, '## 1.35.1\n\n' + LINJE_137)]]) {
+    assert.notEqual(forkert, c, hvad);
+    assert.equal(udenDato(forkert).length, 1, `the line is ${hvad}, and the rule did not see it`);
+  }
+});
 
 test('the CHANGELOG section "## 1.37.0" does not say 1.36 about a release', () => {
   const linjer = laes('CHANGELOG.md').split('\n');

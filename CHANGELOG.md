@@ -23,7 +23,9 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,995 characters, and answers are 18 percent shorter on our own test pages.
 
 
-## 1.37.0 (2026-12-26)
+## 1.37.0
+
+1.37.0 was not published on its own. Everything in it ships in 1.38.0.
 
 **`browser_fill_secret`: the person types a password or a one-time code, and the agent never gets it.** The agent names a CSS selector and a
 short reason. A card in the extension's popup (the toolbar button shows KEY; Browser MCP never opens the popup for you) shows the page's origin, the

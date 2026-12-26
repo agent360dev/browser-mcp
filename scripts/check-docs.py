@@ -349,12 +349,24 @@ def _ver(t):
     while len(d) < 3: d.append(0)
     return tuple(d)
 
+# Every version in CHANGELOG.md has its date or "(not released yet)". Only 1.37.0 has neither, and then exactly this line stands under its heading.
+LINJE_137 = '1.37.0 was not published on its own. Everything in it ships in 1.38.0.'
+_log = open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read().split('\n')
+for nr, linje in enumerate(_log):
+    if not re.match(r'## v?\d+\.\d+', linje) or re.fullmatch(r'## v?[\d.]+ \((?:\d{4}-\d{2}-\d{2}|not released yet)\)', linje):
+        continue
+    if linje != '## 1.37.0' or _log[nr + 1:nr + 4] != ['', LINJE_137, '']:
+        fail('CHANGELOG.md:%d has neither a date nor the line that explains why: "%s"' % (nr + 1, linje[:60]))
+
 for doc in ['WISHLIST.md', 'README.md', 'CHANGELOG.md', 'llms-install.md',
             os.path.join('noter', 'CWS_LISTING_TEXT.md')]:
     sti = os.path.join(ROOT, doc)
     if not os.path.exists(sti):
         continue
     for nr, linje in enumerate(open(sti, encoding='utf-8'), 1):
+        # The one line that explains a version without a date: 1.37.0 went out inside 1.38.0. Exactly this line, nothing like it.
+        if doc == 'CHANGELOG.md' and linje == LINJE_137 + '\n':
+            continue
         if 'Rettet' in linje or 'foraeldet' in linje or 'forældet' in linje:
             continue  # en linje der selv siger den er foraeldet, er ikke en paastand
         m = VENTE_ORD.search(linje)

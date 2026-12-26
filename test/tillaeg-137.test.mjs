@@ -34,14 +34,14 @@ const faqData = (html) => [...html.matchAll(/<script type="application\/ld\+json
 // ── T1 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const NAVNEREGEL = 'a letter first, then letters, digits, dot, dash or underscore, up to 64 characters';
 
-test('T1: README.md and mcp-server/README.md: BROWSER_MCP_KEEP_TABS takes a name from 1.37, and a name works through npx on Windows', () => {
+test('T1: README.md and mcp-server/README.md: BROWSER_MCP_KEEP_TABS takes a name from 1.38, and a name works through npx on Windows', () => {
   for (const fil of ['README.md', 'mcp-server/README.md']) {
     const raekke = les(fil).split('\n').find((l) => l.startsWith('| `BROWSER_MCP_KEEP_TABS'));
     assert.ok(raekke, `${fil}: the BROWSER_MCP_KEEP_TABS row is found`);
     const r = enLinje(raekke);
     assert.ok(r.startsWith('| `BROWSER_MCP_KEEP_TABS=1` or `BROWSER_MCP_KEEP_TABS=<name>` |'), `${fil}: the row names both forms`);
     assert.ok(r.includes('Accepts `1`, `true`, `yes` or `on` (and `0`, `false`, `no`, `off`, `none` or `disabled`); anything else that is not a name is refused with a line on stderr'), `${fil}: what is accepted`);
-    assert.ok(r.includes(`**From 1.37, a name** (${NAVNEREGEL}; capital letters do not matter, so \`LMStudio\` and \`lmstudio\` are one name)`), `${fil}: the name and its rule`);
+    assert.ok(r.includes(`**From 1.38, a name** (${NAVNEREGEL}; capital letters do not matter, so \`LMStudio\` and \`lmstudio\` are one name)`), `${fil}: the name and its rule`);
     assert.ok(r.includes('ties the tabs to the name instead of to the client: every server started with the same name picks the same tabs back up, on every system and also through `npx` on Windows, and a client with another name does not take them.'), `${fil}: what a name does`);
     assert.ok(r.includes('Servers with the same name share the kept tabs on purpose; give each client its own name to keep theirs apart.'), `${fil}: the same name shares`);
     assert.ok(r.includes('On Windows through `npx` the client cannot be found, so `1` is off for that server (it says so on stderr).'), `${fil}: the "off" is for 1 only`);
@@ -53,8 +53,8 @@ test('T1: the troubleshooting page (source and generated html) says a name works
   const kilde = enLinje(les('content/browsermcp-docs-troubleshooting.md'));
   const side = synligt(les('docs/docs/troubleshooting/index.html'));
   for (const [navn, t] of [['content/browsermcp-docs-troubleshooting.md', kilde.replace(/`/g, '').replace(/\*\*/g, '')], ['docs/docs/troubleshooting/index.html', side]]) {
-    assert.ok(t.includes('Status: a switch in 1.35, and from 1.37 it takes a name.'), `${navn}: the status line`);
-    assert.ok(t.includes(`from 1.37 you can set BROWSER_MCP_KEEP_TABS to a name of your choice instead of 1, for example lmstudio (${NAVNEREGEL}; capital letters do not matter).`), `${navn}: the name and its rule`);
+    assert.ok(t.includes('Status: a switch in 1.35, and from 1.38 it takes a name.'), `${navn}: the status line`);
+    assert.ok(t.includes(`from 1.38 you can set BROWSER_MCP_KEEP_TABS to a name of your choice instead of 1, for example lmstudio (${NAVNEREGEL}; capital letters do not matter).`), `${navn}: the name and its rule`);
     assert.ok(t.includes('The tabs are then tied to the name instead of to the client, so the next server started with the same name picks them up, on every system and also through npx on Windows.'), `${navn}: what a name does`);
     assert.ok(t.includes('with 1 on Windows through npx the client cannot be found, so the switch is off for that server and it says so'), `${navn}: the "off" is for 1 only`);
     assert.ok(!t.includes('(on macOS and Linux; on Windows through npx the client cannot be found, so the switch is off for that server and it says so)'), `${navn}: the old unconditional sentence is gone`);
@@ -62,7 +62,7 @@ test('T1: the troubleshooting page (source and generated html) says a name works
 });
 
 test('T1: the FAQ (source, page and FAQPage data) says a name keeps the tabs through npx on Windows', () => {
-  const NY = 'On Windows through npx the client cannot be found, so 1 stays off for that server and it says so; from 1.37 a name of your choice (BROWSER_MCP_KEEP_TABS=lmstudio) keeps the tabs under that name, on every system and also through npx on Windows.';
+  const NY = 'On Windows through npx the client cannot be found, so 1 stays off for that server and it says so; from 1.38 a name of your choice (BROWSER_MCP_KEEP_TABS=lmstudio) keeps the tabs under that name, on every system and also through npx on Windows.';
   const GAMMEL = 'so the switch stays off for that server and it says so.';
   const kilde = enLinje(les('content/browsermcp-faq.md')).replace(/`/g, '');
   assert.ok(kilde.includes(NY), 'content/browsermcp-faq.md');
@@ -94,7 +94,7 @@ test('T2: CHANGELOG 1.37.0 says that install puts APPDATA into the Claude Deskto
 });
 
 // ── T4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const CHATGPT_SAETNING = '`install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.37 also with Claude Desktop and the ChatGPT desktop app. The app reads Codex\'s `config.toml`: when `codex` is not on the PATH, `install` writes the entry into that file itself, in `$CODEX_HOME` (or `~/.codex` when it is not set), only if that folder exists; with `codex` on the PATH, `codex mcp add` writes the same file.';
+const CHATGPT_SAETNING = '`install` registers the server with Claude Code, Codex, VS Code and Cursor if it finds them, and from 1.38 also with Claude Desktop and the ChatGPT desktop app. The app reads Codex\'s `config.toml`: when `codex` is not on the PATH, `install` writes the entry into that file itself, in `$CODEX_HOME` (or `~/.codex` when it is not set), only if that folder exists; with `codex` on the PATH, `codex mcp add` writes the same file.';
 
 function tekstfiler(mappe, ud = []) {
   for (const n of readdirSync(join(rod, mappe))) {

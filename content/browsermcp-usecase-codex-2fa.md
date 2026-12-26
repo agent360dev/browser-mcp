@@ -25,7 +25,7 @@ Codex:  [continues in the same tab, exports the file]
         Done - invoices-2026-08.csv is in your Downloads.
 ```
 
-The tool behind that pause is `browser_fill_secret`, new in 1.37 (it needs extension 1.37 or newer). The agent names the field and gives a short reason. A card in the extension's popup shows the page's address, the field's name and the agent's reason, marked as the agent's own words. You type the code there and press Fill, and the extension writes it into that one field and carries on in the session's tab, in the Chrome you're signed into. The agent gets `filled: true` and never the code. The code is never sent to us.
+The tool behind that pause is `browser_fill_secret`, new in 1.38 (it needs extension 1.38 or newer). The agent names the field and gives a short reason. A card in the extension's popup shows the page's address, the field's name and the agent's reason, marked as the agent's own words. You type the code there and press Fill, and the extension writes it into that one field and carries on in the session's tab, in the Chrome you're signed into. The agent gets `filled: true` and never the code. The code is never sent to us.
 
 It keeps the code out of the conversation and out of Browser MCP's answers and logs. It does not stop an agent that wants the code, because the page holds it until you leave the page, and tools outside Browser MCP can read the page.
 
