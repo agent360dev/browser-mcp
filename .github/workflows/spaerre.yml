@@ -90,6 +90,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: cache Chrome for Testing
+        if: ${{ steps.cft.outputs.version != 'ukendt' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: chrome
