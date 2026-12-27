@@ -82,18 +82,26 @@ test('the bundle smoke test waits for a slow server instead of judging after a f
   try {
     mkdirSync(join(byg, 'server'));
     writeFileSync(join(byg, 'server', 'package.json'), '{"type":"module"}');
-    const antal = readFileSync(join(SERVER, 'tools.js'), 'utf8').match(/name: *['"]browser_[a-z_]+['"]/g).length;
-    writeFileSync(join(byg, 'server', 'index.js'), `
+    const navne = [...readFileSync(join(SERVER, 'tools.js'), 'utf8').matchAll(/name: *['"](browser_[a-z_]+)['"]/g)].map((m) => m[1]);
+    const { version } = JSON.parse(readFileSync(join(SERVER, 'package.json'), 'utf8'));
+    const bundt = (info, tools, ms = 0) => {
+      writeFileSync(join(byg, 'server', 'index.js'), `
 let ind = '';
 process.stdin.on('data', (d) => { ind += d; });
 setTimeout(() => {
   const svar = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-  svar({ jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 'slow', version: '0' } } });
-  svar({ jsonrpc: '2.0', id: 2, result: { tools: Array.from({ length: ${antal} }, (_, i) => ({ name: 'browser_' + i })) } });
-}, 4000);
+  svar({ jsonrpc: '2.0', id: 1, result: { serverInfo: ${JSON.stringify(info)} } });
+  svar({ jsonrpc: '2.0', id: 2, result: { tools: ${JSON.stringify(tools.map((name) => ({ name })))} } });
+}, ${ms});
 `);
-    const r = spawnSync(process.execPath, [join(ROD, 'scripts', 'mcpb-roegtest.mjs'), byg], { encoding: 'utf8', timeout: 150000 });
+      return spawnSync(process.execPath, [join(ROD, 'scripts', 'mcpb-roegtest.mjs'), byg], { encoding: 'utf8', timeout: 150000 });
+    };
+    const r = bundt({ name: 'agent360-browser', version }, navne, 4000);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(existsSync(join(byg, 'payload.json')));
+    // The right number of tools is not enough: another server, another version or other tools must be refused.
+    for (const [info, tools] of [[{ name: 'slow', version }, navne], [{ name: 'agent360-browser', version: '0' }, navne], [{ name: 'agent360-browser', version }, navne.map((_, i) => 'browser_' + i)]]) {
+      assert.equal(bundt(info, tools).status, 1, `accepted ${JSON.stringify(info)} with ${tools[0]}`);
+    }
   } finally { rmSync(byg, { recursive: true, force: true }); }
 });
