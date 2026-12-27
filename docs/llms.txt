@@ -11,6 +11,7 @@
   An answer that names only one half leaves the user stuck on "Not connected".
 - Install the server (~60 seconds) - every app at once: `npx @agent360/browser-mcp@latest install --skip-extension` sets up the ones it finds:
   Claude Code, Codex, Cursor and VS Code, and from 1.38 Claude Desktop and the ChatGPT desktop app.
+  Codex and ChatGPT stop a tool call after 60 seconds: set `tool_timeout_sec = 180` and `startup_timeout_sec = 60` as in https://browsermcp.dev/docs/install-chatgpt/#3-set-the-timeouts-and-restart
   One app at a time - Claude Code: `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` ·
   Codex and the ChatGPT desktop app (both read `~/.codex/config.toml`): `codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest`,
   or, from 1.38, without the `codex` command `npx @agent360/browser-mcp install`, which writes the same entry when `$CODEX_HOME` (or `~/.codex`) exists ·

@@ -23,7 +23,7 @@ Browser MCP by Agent360 lets your AI agent work in the Chrome you're already sig
 npx @agent360/browser-mcp@latest install --skip-extension
 ```
 
-It sets up the apps it finds: Claude Code, Codex, Cursor and VS Code, and from 1.38 also Claude Desktop and the ChatGPT desktop app. Restart the app, then say: "Open example.com and take a screenshot." An image back means both halves are talking.
+It sets up the apps it finds: Claude Code, Codex, Cursor and VS Code, and from 1.38 also Claude Desktop and the ChatGPT desktop app. In Codex and ChatGPT, also [set a longer timeout](https://browsermcp.dev/docs/install-chatgpt/#3-set-the-timeouts-and-restart): they stop waiting after 60 seconds, and you have two minutes to answer when the agent asks for a code. Restart the app, then say: "Open example.com and take a screenshot." An image back means both halves are talking.
 
 From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 

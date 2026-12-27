@@ -26,6 +26,7 @@ footer .fb{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1rem;f
 <header class="subhero"><p class="crumb">Welcome</p><h1>One more step: add the server</h1><p>The extension needs a server in your AI app. Run this in a terminal. It sets up the apps it finds: Claude Code, Codex, Cursor, VS Code, Claude Desktop and the ChatGPT desktop app.</p></header>
 <div class="code"><pre tabindex="0" translate="no">npx @agent360/browser-mcp install --skip-extension</pre><button type="button" class="copy">Copy</button></div>
 <p>Needs Node.js 20 or newer</p>
+<p>In Codex and ChatGPT, also <a href="/docs/install-chatgpt/#3-set-the-timeouts-and-restart">set a longer timeout</a>, so you have two minutes to answer when the agent asks for a code.</p>
 <p>Restart your AI app, then ask it: <strong>Open example.com and take a screenshot.</strong></p>
 <p>Pin the Browser MCP extension icon in Chrome so it is easy to find. The extension and the server connect by themselves when they run on the same computer. If they do not, see <a href="/docs/troubleshooting/">troubleshooting</a>.</p>
 <p>Using another app, or want to do it by hand? See the <a href="/docs/install-claude-code/">installation guides</a>.</p>
