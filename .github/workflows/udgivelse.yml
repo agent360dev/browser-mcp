@@ -81,7 +81,8 @@ jobs:
   kandidat:
     needs: spaerre
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Målt 27/12: prøverne alene tog 27 min 40 s på GitHubs Mac, og pakken skal bygges og prøves bagefter.
+    timeout-minutes: 45
     permissions:
       contents: read
     outputs:

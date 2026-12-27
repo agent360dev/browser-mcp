@@ -47,7 +47,8 @@ jobs:
     # tal.yml starts this job with workflow_dispatch for its own bot PR.
     if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || !startsWith(github.event.pull_request.head.ref, 'tal/') || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'main'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Målt 27/12: op til 27 min 50 s på GitHubs Mac.
+    timeout-minutes: 45
     continue-on-error: true
     strategy:
       fail-fast: false
