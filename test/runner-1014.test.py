@@ -76,12 +76,7 @@ class RunnerTests(unittest.TestCase):
                         os.close(fd)
                 self.assertTrue(child.stdout.closed)
             finally:
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                child.wait()
-                child.stdout.close()
+                runner.stop_process(child)
 
     def test_147_already_exited_process_is_cleaned_without_exception(self):
         child = subprocess.Popen([sys.executable, '-c', 'pass'], stdout=subprocess.PIPE,
@@ -98,7 +93,9 @@ class RunnerTests(unittest.TestCase):
         while 'Z' not in subprocess.run(['ps', '-o', 'stat=', '-p', str(child.pid)], capture_output=True, text=True).stdout:
             self.assertLess(time.monotonic(), deadline, 'the child never ended')
         self.assertIsNone(child.returncode)
-        runner.stop_process(child)
+        with patch.object(runner.os, 'killpg', wraps=os.killpg) as kill:
+            runner.stop_process(child)
+        self.assertEqual(kill.call_count, 1, 'no signal is sent once the child has been reaped')
         self.assertEqual(child.returncode, 0)
 
     def test_147_a_refusal_that_stays_is_raised(self):

@@ -143,7 +143,9 @@ describe('driveren stopper kun sine egne programmer', { ...posix, timeout: 45000
     const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(proc.pid)], { encoding: 'utf8' });
     for (const end = Date.now() + 20000; !state().includes('Z');) assert(Date.now() < end, 'programmet sluttede ikke');
     assert.equal(proc.exitCode, null);
-    await stop(proc);
+    let signals = 0;
+    await stop(proc, { kill: (pid, name) => { signals += 1; process.kill(pid, name); } });
+    assert.equal(signals, 1, 'intet signal, når programmet er hentet');
     assert.equal(proc.exitCode, 0);
   });
 

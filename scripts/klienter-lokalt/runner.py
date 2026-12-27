@@ -155,8 +155,9 @@ def run_process(argv, cwd, timeout):
 
 
 def stop_process(child, seconds=2):
-    # macOS answers EPERM, not ESRCH, while the group's last process has ended but is not reaped yet. poll() reaps our own
-    # child, so the signal is sent again for a moment. A refusal that stays is real and is raised.
+    # macOS answers EPERM, not ESRCH, when every process in the group has ended but is not reaped yet. poll() reaps our child;
+    # once it has ended there is nothing left to stop, and its number may be reused, so no more signals. A refusal while it
+    # still runs is real and is raised.
     deadline = monotonic() + seconds
     while True:
         try:
@@ -165,9 +166,10 @@ def stop_process(child, seconds=2):
         except ProcessLookupError:
             break
         except PermissionError:
+            if child.poll() is not None:
+                break
             if monotonic() >= deadline:
                 raise
-            child.poll()
             sleep(0.02)
     child.wait()
     child.stdout.close()

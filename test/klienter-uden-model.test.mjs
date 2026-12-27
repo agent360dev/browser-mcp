@@ -235,7 +235,9 @@ test('stopping a client that has just ended does not fail the check, and a real 
   // Synchronous on purpose: Node cannot reap the child meanwhile, so it is ended and unreaped (Z) when the signal is sent.
   const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(ended.pid)], { encoding: 'utf8' });
   for (const end = Date.now() + 20_000; !state().includes('Z');) assert.ok(Date.now() < end, 'the child never ended');
-  await stopClient(ended);
+  let signals = 0;
+  await stopClient(ended, { kill: (pid) => { signals += 1; process.kill(pid, 'SIGKILL'); } });
+  assert.equal(signals, 1, 'no signal is sent once the client has been reaped');
   let calls = 0;
   const refuse = () => { calls += 1; throw Object.assign(new Error('refused'), { code: 'EPERM' }); };
   await assert.rejects(stopClient({ pid: 1 }, { kill: refuse, seconds: 0.2 }), { code: 'EPERM' });
