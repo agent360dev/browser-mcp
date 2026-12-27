@@ -113,7 +113,7 @@ async function startServer() {
   });
   const skriv = (o) => p.stdin.write(JSON.stringify(o) + '\n');
   skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'proeve', version: '0' } } });
-  for (let i = 0; i < 100 && !ud.find((m) => m.id === 1); i++) await new Promise((ok) => setTimeout(ok, 50));
+  for (let i = 0; i < 800 && !ud.find((m) => m.id === 1); i++) await new Promise((ok) => setTimeout(ok, 50));
   skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
   // Porten bindes foerst naar browseren bruges: et vaerktoejskald (svaret ventes ikke).
   skriv({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_list_tabs', arguments: {} } });

@@ -687,7 +687,7 @@ async function aegteServer(env) {
   srv.stdout.on('data', (d) => { rest += d; let i; while ((i = rest.indexOf('\n')) > -1) { const l = rest.slice(0, i); rest = rest.slice(i + 1); try { const o = JSON.parse(l); if (o.id != null && !modtaget.has(o.id)) modtaget.set(o.id, Date.now()); ud.push(o); } catch {} } });
   const skriv = (o) => srv.stdin.write(JSON.stringify(o) + '\n');
   skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p', version: '0' } } });
-  assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 15000));   // R161 (Opus): 5 s var for lidt under fuld belastning (D19)
+  assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 40000), 'the server did not answer initialize');   // 15 s was too little: node and the SDK alone took 13 s with cold files
   skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
   let n = 10;
   const send = (name, args = {}) => { const id = ++n; skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }); return id; };
