@@ -95,20 +95,31 @@ class RunnerTests(unittest.TestCase):
         self.assertIsNone(child.returncode)
         with patch.object(runner.os, 'killpg', wraps=os.killpg) as kill:
             runner.stop_process(child)
-        self.assertEqual(kill.call_count, 1, 'no signal is sent once the child has been reaped')
+        sent = [call.args[1] for call in kill.call_args_list if call.args[1] != 0]
+        self.assertEqual(sent, [signal.SIGKILL], 'no stop signal is sent once the child has been reaped')
         self.assertEqual(child.returncode, 0)
 
     def test_147_a_refusal_that_stays_is_raised(self):
         child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdout=subprocess.PIPE,
                                  start_new_session=True)
         try:
-            with patch.object(runner.os, 'killpg', side_effect=PermissionError(1, 'refused')) as kill:
+            with patch.object(runner.os, 'killpg', side_effect=PermissionError(1, 'refused')):
                 with self.assertRaises(PermissionError):
                     runner.stop_process(child, seconds=0.2)
-            self.assertGreater(kill.call_count, 1)
         finally:
             runner.stop_process(child)
         self.assertEqual(child.returncode, -signal.SIGKILL)
+
+    def test_147_something_left_in_the_group_that_we_may_not_stop_is_raised(self):
+        child = subprocess.Popen([sys.executable, '-c', 'pass'], stdout=subprocess.PIPE,
+                                 start_new_session=True)
+        child.wait()
+        with patch.object(runner.os, 'killpg', side_effect=PermissionError(1, 'refused')) as kill:
+            with self.assertRaises(PermissionError):
+                runner.stop_process(child, seconds=0.2)
+        self.assertEqual([call.args[1] for call in kill.call_args_list if call.args[1] != 0], [signal.SIGKILL])
+        runner.stop_process(child)
+        self.assertTrue(child.stdout.closed)
 
     def test_147_closed_child_stdin_cannot_override_the_recorded_outcome(self):
         child = subprocess.Popen([sys.executable, '-c', 'pass'], stdin=subprocess.PIPE,

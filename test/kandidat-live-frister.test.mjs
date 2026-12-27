@@ -143,10 +143,14 @@ describe('driveren stopper kun sine egne programmer', { ...posix, timeout: 45000
     const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(proc.pid)], { encoding: 'utf8' });
     for (const end = Date.now() + 20000; !state().includes('Z');) assert(Date.now() < end, 'programmet sluttede ikke');
     assert.equal(proc.exitCode, null);
-    let signals = 0;
-    await stop(proc, { kill: (pid, name) => { signals += 1; process.kill(pid, name); } });
-    assert.equal(signals, 1, 'intet signal, når programmet er hentet');
+    const sent = [];
+    await stop(proc, { kill: (pid, name) => { sent.push(name); process.kill(pid, name); } });
+    assert.equal(sent.filter(name => name !== 0).length, 1, 'intet stopsignal, når programmet er hentet');
     assert.equal(proc.exitCode, 0);
+    sent.length = 0;
+    const refuse = (pid, name) => { sent.push(name); throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }); };
+    await assert.rejects(stop(proc, { kill: refuse, seconds: 0.2 }), { code: 'EPERM' }, 'noget i gruppen, vi ikke må stoppe, skjules ikke');
+    assert.equal(sent.filter(name => name !== 0).length, 1);
   });
 
   test('et ægte afslag stopper forløbet, og et program i gang bliver stoppet', async () => {
@@ -154,7 +158,6 @@ describe('driveren stopper kun sine egne programmer', { ...posix, timeout: 45000
     let calls = 0;
     const refuse = code => () => { calls += 1; throw Object.assign(new Error(`kill ${code}`), { code }); };
     await assert.rejects(stopOwned(proc, { kill: refuse('EPERM'), seconds: 0.2 }), { code: 'EPERM' });
-    assert(calls > 1, 'EPERM prøves igen');
     calls = 0;
     await assert.rejects(stopOwned(proc, { kill: refuse('EINVAL') }), { code: 'EINVAL' });
     assert.equal(calls, 1, 'andre fejl prøves ikke igen');

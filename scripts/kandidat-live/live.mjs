@@ -80,20 +80,21 @@ async function portsFree() {
   }
 }
 
-// macOS svarer EPERM og ikke ESRCH, når alle gruppens processer er afsluttet, men endnu ikke hentet. Har Node hentet programmet,
-// er der intet at stoppe, og nummeret kan bruges igen, så der sendes ikke flere signaler. Et afslag, mens det kører, er ægte.
-export async function stopOwned(proc, { kill = (pid, name) => process.kill(pid, name), seconds = 2 } = {}) {
+// macOS svarer EPERM og ikke ESRCH, når alle gruppens processer er afsluttet, men endnu ikke hentet. Har Node hentet programmet, kan
+// nummeret bruges igen, så derefter spørges der kun, om gruppen er væk (signal 0 stopper intet). Et afslag, der bliver ved, er ægte.
+export async function stopOwned(proc, { kill = (pid, name) => process.kill(pid, name), seconds = 10 } = {}) {
   if (!proc.pid) return;
   const exit = proc.exitCode === null && !proc.signalCode ? once(proc, 'exit') : Promise.resolve();
+  let name = 'SIGKILL';
   for (const end = Date.now() + seconds * 1000; ;) {
-    try { kill(-proc.pid, 'SIGKILL'); break; }
+    try { kill(-proc.pid, name); break; }
     catch (error) {
       if (error.code === 'ESRCH') break;
       if (error.code !== 'EPERM' || Date.now() >= end) throw error;
     }
     await wait(50);
     await new Promise(setImmediate);   // en hel runde, så Node har hentet det, der er afsluttet, også når maskinen er travl
-    if (proc.exitCode !== null || proc.signalCode) break;
+    if (proc.exitCode !== null || proc.signalCode) name = 0;
   }
   await exit;
 }

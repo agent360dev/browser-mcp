@@ -157,20 +157,21 @@ export function configureClient(id, state, entry, evidence) {
   }
 }
 
-// macOS answers EPERM, not ESRCH, when every process in the group has ended but is not reaped yet. Once Node has reaped the client
-// there is nothing left to stop, and its number may be reused, so no more signals. A refusal while it still runs is real and is thrown.
-export async function stopClient(child, { seconds = 2, kill = (pid) => process.kill(pid, 'SIGKILL') } = {}) {
+// macOS answers EPERM, not ESRCH, when every process in the group has ended but is not reaped yet. Once Node has reaped the client its
+// number may be reused, so we only ask whether the group is gone (signal 0 stops nothing). A refusal that stays is real and is thrown.
+export async function stopClient(child, { seconds = 10, kill = (pid, name) => process.kill(pid, name) } = {}) {
   if (!child.pid) return;
   if (process.platform === 'win32') { child.kill('SIGKILL'); return; }
+  let name = 'SIGKILL';
   for (const end = Date.now() + seconds * 1000; ;) {
-    try { kill(-child.pid); return; }
+    try { kill(-child.pid, name); return; }
     catch (error) {
       if (error.code === 'ESRCH') return;
       if (error.code !== 'EPERM' || Date.now() >= end) throw error;
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
     await new Promise(setImmediate);   // one full turn, so Node has reaped what has ended, also on a busy machine
-    if (child.exitCode != null || child.signalCode) return;
+    if (child.exitCode != null || child.signalCode) name = 0;
   }
 }
 
