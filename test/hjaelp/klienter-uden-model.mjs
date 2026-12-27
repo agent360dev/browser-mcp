@@ -157,6 +157,21 @@ export function configureClient(id, state, entry, evidence) {
   }
 }
 
+// macOS answers EPERM, not ESRCH, while the group's last process has ended but is not reaped yet, so the signal is sent again for a
+// moment. A refusal that stays is real and is thrown.
+export async function stopClient(child, { seconds = 2, kill = (pid) => process.kill(pid, 'SIGKILL') } = {}) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') { child.kill('SIGKILL'); return; }
+  for (const end = Date.now() + seconds * 1000; ;) {
+    try { kill(-child.pid); return; }
+    catch (error) {
+      if (error.code === 'ESRCH') return;
+      if (error.code !== 'EPERM' || Date.now() >= end) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 export async function runClient({ id, executable, prefix = [], entry = join(repository, 'mcp-server/index.js'),
   base = join(repository, '.sv-client-runs'), timeout = 60_000 }) {
   mkdirSync(base, { recursive: true });
@@ -167,13 +182,6 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
     cwd: state, env: { ...isolatedEnvironment(state), ...plan.env }, stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });
-  const stop = () => {
-    if (!child.pid) return;
-    try {
-      if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
-      else child.kill('SIGKILL');
-    } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  };
   let output = '', stderr = '', nextId = 0;
   const pending = new Map();
   child.stdout.on('data', (data) => { output += data; });
@@ -247,7 +255,7 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
     return await Promise.race([work(), new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`${id}: no connection within ${timeout} ms\n${stderr}`)), timeout);
     })]);
-  } finally { finished = true; clearTimeout(timer); stop(); }
+  } finally { finished = true; clearTimeout(timer); await stopClient(child); }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === self) {

@@ -1,10 +1,11 @@
 import './kopier-1014.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectionEvidence, isolatedEnvironment, runClient } from './hjaelp/klienter-uden-model.mjs';
+import { connectionEvidence, isolatedEnvironment, runClient, stopClient } from './hjaelp/klienter-uden-model.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflowPath = process.env.BROWSER_MCP_CLIENTS_WORKFLOW ?? join(root, '.github/workflows/klienter.yml');
@@ -227,6 +228,18 @@ test('an unacknowledged initialize response cannot count as connected', (t) => {
   const evidence = join(options.base, 'partial.jsonl');
   writeFileSync(evidence, JSON.stringify({ server: { name: 'agent360-browser', version: '1' } }));
   assert.throws(() => connectionEvidence(evidence), /initialization was not acknowledged/);
+});
+
+test('stopping a client that has just ended does not fail the check, and a real refusal does', { skip: process.platform === 'win32' }, async () => {
+  const ended = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  // Synchronous on purpose: Node cannot reap the child meanwhile, so it is ended and unreaped (Z) when the signal is sent.
+  const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(ended.pid)], { encoding: 'utf8' });
+  for (const end = Date.now() + 20_000; !state().includes('Z');) assert.ok(Date.now() < end, 'the child never ended');
+  await stopClient(ended);
+  let calls = 0;
+  const refuse = () => { calls += 1; throw Object.assign(new Error('refused'), { code: 'EPERM' }); };
+  await assert.rejects(stopClient({ pid: 1 }, { kill: refuse, seconds: 0.2 }), { code: 'EPERM' });
+  assert.ok(calls > 1, 'a refusal is tried again before it counts');
 });
 
 // Opt in only with explicit executable paths. These diagnostics create isolated

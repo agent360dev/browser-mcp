@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Thread
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import parse_qs
 
 # The flag/command must occur in the selected version's own help before launch.
@@ -154,11 +154,21 @@ def run_process(argv, cwd, timeout):
         stop_process(child)
 
 
-def stop_process(child):
-    try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+def stop_process(child, seconds=2):
+    # macOS answers EPERM, not ESRCH, while the group's last process has ended but is not reaped yet. poll() reaps our own
+    # child, so the signal is sent again for a moment. A refusal that stays is real and is raised.
+    deadline = monotonic() + seconds
+    while True:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+            break
+        except ProcessLookupError:
+            break
+        except PermissionError:
+            if monotonic() >= deadline:
+                raise
+            child.poll()
+            sleep(0.02)
     child.wait()
     child.stdout.close()
     if child.stderr:
