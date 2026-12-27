@@ -10460,7 +10460,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
                 'Check the page before moving on.' });
       }
     } catch (e) {
-      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, e.midt), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(e.midt ? {} : { sent: false }) }] };
+      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, e.midt || results.length > 0), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(e.midt ? {} : { sent: false }) }] };
       results.push({ value: val, ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
         note: 'The combobox operation could not finish. A click or text may already have reached the page. Read the field and list before trying again.' });
     } finally {
@@ -12979,7 +12979,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // fejl - mens den maskerede vej allerede havde skrevet i feltet. Fejlen er nu et svar, der siger hvad feltet indeholder.
         let r;
         try { r = await setDatePicker(tab.id, params.selector, iso); } catch (e) {
-          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, false);   // only PageUp/PageDown was held back; no text
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, e.midt || tried.some((t) => !t.skipped));   // an earlier way may have written in the field
           r = { ok: false, error: e.message };
         }
         await new Promise(r2 => setTimeout(r2, 200));

@@ -264,6 +264,24 @@ test('Chrome: a tab that was in front and then left still gets the text', async 
   assert.equal((await b.kald('fill', { selector: '#f', value: HEM })).ok, true); assert.equal(b.felt, HEM);
 });
 
+// The two ways that write in several steps: a stop halfway is not sent: false, for an earlier step may have written (Codex, 27/12).
+for (const kalender of [false, true]) {
+  for (const midt of [false, true]) {
+    test(`${kalender ? 'set_date, calendar keys' : 'set_combobox, two values'}: the keys stop ${midt ? 'halfway' : 'before the first one'}, and the answer says so`, async () => {
+      const b = browser({ fokusI: midt ? 'maal' : 'anden', aktiv: midt });
+      b.kunKalender = kalender;
+      let skiftet = false;
+      b.vedTast = () => { if (!skiftet && b.maal.length >= (kalender ? 2 : 1)) { skiftet = true; b.forlad(150); } };
+      const s = kalender
+        ? await b.kald('set_date', { selector: '#f', date: '2020-03-01' })
+        : await b.kald('set_combobox', { selector: '#f', values: ['Aarhus', 'Odense'], wait_ms: 100 });
+      assert.equal(s.error, 'tab-gets-no-keys');
+      if (midt) { assert.ok(b.maal.length > 0); assert.equal(s.maybe_landed, true); assert.notEqual(s.sent, false); }
+      else { assert.equal(b.maal.length, 0); assert.equal(s.sent, false); }
+    });
+  }
+}
+
 // MEASURED 27/12 in Chrome: with a page busy for 1.8 s the key landed before the check came (3 of 3), and was refused after (3 of 3).
 test('Chrome: a page that is busy for 2 seconds still gets the key', async () => {
   const b = browser({ rute: 'egen', aktiv: true }); const send = b.u.chrome.debugger.sendCommand; let fri = 0;
