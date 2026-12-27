@@ -8,10 +8,13 @@ import { lavLokalLaeser } from '../mcp-server/lokal-hemmelighed.js';
 
 const home = mkdtempSync(join(tmpdir(), 'del-10-12-reader-'));
 test.after(() => rmSync(home, { recursive: true, force: true }));
+// Windows has no user ids, so there the limits are tried the way the server runs on Windows, with Chrome's folder there.
+const POSIX = typeof process.getuid === 'function';
+const CHROME = POSIX ? ['.config', 'google-chrome'] : ['AppData', 'Local', 'Google', 'Chrome', 'User Data'];
 const request = (instans, extra = {}) => ({
   extensionId: 'jdehgalffmffhfhmmhaokfbfnafnmgcl', port: 22110,
   instans, nonce: 'A'.repeat(22) + '.' + 'B'.repeat(22),
-  hjem: home, platform: 'linux', procesListe: async () => [], ...extra,
+  hjem: home, platform: POSIX ? 'linux' : 'win32', procesListe: async () => [], ...extra,
 });
 const A = '0000000000000001', B = '0000000000000002';
 
@@ -36,7 +39,7 @@ test('10.12 a: many different instances still meet the shared limit', async () =
 
 test('10.12 a: the other profile can actually read its valid record after repeated connections', async () => {
   const home2 = mkdtempSync(join(home, 'profile-'));
-  const dir = join(home2, '.config', 'google-chrome', 'Default', 'Local Extension Settings', 'jdehgalffmffhfhmmhaokfbfnafnmgcl');
+  const dir = join(home2, ...CHROME, 'Default', 'Local Extension Settings', 'jdehgalffmffhfhmmhaokfbfnafnmgcl');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const post = { instans: B, port: 22110, nonce: request(B).nonce, hemmelighed: 'A'.repeat(43), tid: Date.now() };
   const piece = (text) => {

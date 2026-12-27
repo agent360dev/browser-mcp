@@ -115,8 +115,20 @@ test('server: en mappe med indhold afvises, og intet i den aendres; en tom mappe
 test('server: byttes mappen ud med et link efter start, skrives intet udenfor', async () => {
   const r = rod();
   const ude = rod();
-  const { o, start } = lav();
+  const { o, kvit, start } = lav();
   const reg = start(r);
+  // frames.jsonl is open for the whole recording, and Windows does not rename a folder with an open file in it: there the swap
+  // itself is refused, and the picture must land in the real folder.
+  if (process.platform === 'win32') {
+    assert.throws(() => fs.renameSync(join(r, 'billeder'), join(r, 'flyttet')), (e) => ['EPERM', 'EBUSY', 'EACCES'].includes(e.code));
+    reg.giv();
+    await venteTil(() => kvit.length === 1, 'a receipt for the picture');
+    reg.slutMed('stop');
+    await reg.afsluttet;
+    assert.deepEqual(fs.readdirSync(join(r, 'billeder')).sort(), ['000001.jpg', 'frames.jsonl']);
+    assert.deepEqual(fs.readdirSync(ude), []);
+    return;
+  }
   fs.renameSync(join(r, 'billeder'), join(r, 'flyttet'));
   fs.symlinkSync(ude, join(r, 'billeder'));
   reg.giv();

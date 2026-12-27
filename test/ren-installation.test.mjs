@@ -180,10 +180,12 @@ test('the driver fills a field in a background tab once, and reads both fields i
 test('the extension lies where the server pairs by itself, and the profile where Chrome has it', async () => {
   const { installPaths } = await importFromRoot(LIB);
   const { erTilladtUdvidelse, idForMappe } = await importFromRoot('mcp-server/lokal-hemmelighed.js');
-  for (const platform of ['linux', 'darwin']) {
-    const { extensionDir } = installPaths(platform, '/h/hjem');
-    assert.equal(await erTilladtUdvidelse(idForMappe(extensionDir, platform), { hjem: '/h/hjem', platform }), true);
-    assert.equal(await erTilladtUdvidelse(idForMappe('/h/ext', platform), { hjem: '/h/hjem', platform }), false, 'another folder needs a code');
+  // The server joins paths the way its own machine does, so Windows' folder is held up against it on Windows, the others elsewhere.
+  const machines = process.platform === 'win32' ? [['win32', 'C:\\h\\hjem', 'C:\\h\\ext']] : [['linux', '/h/hjem', '/h/ext'], ['darwin', '/h/hjem', '/h/ext']];
+  for (const [platform, hjem, other] of machines) {
+    const { extensionDir } = installPaths(platform, hjem);
+    assert.equal(await erTilladtUdvidelse(idForMappe(extensionDir, platform), { hjem, platform }), true);
+    assert.equal(await erTilladtUdvidelse(idForMappe(other, platform), { hjem, platform }), false, 'another folder needs a code');
   }
   assert.equal(installPaths('linux', '/h').profileDir, '/h/.config/google-chrome');
   assert.equal(installPaths('darwin', '/h').profileDir, '/h/Library/Application Support/Google/Chrome');
