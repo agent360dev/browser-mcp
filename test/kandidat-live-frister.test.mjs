@@ -58,9 +58,7 @@ new WebSocketServer({ server }).on('connection', socket => socket.on('message', 
 server.listen(0, '127.0.0.1', () => { port = server.address().port; fs.writeFileSync(path.join(profile, 'DevToolsActivePort'), port + '\\n/x'); });
 `;
 
-describe('prove() mod en langsom Chrome', { ...whole, concurrency: true, timeout: 45000 }, () => {
-  if (whole.skip) return;
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kf-')));
+function prepare(root) {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   cpSync(join(repo, 'scripts'), join(root, 'scripts'), { recursive: true });
   cpSync(join(repo, 'test/flow'), join(root, 'test/flow'), { recursive: true });
@@ -74,6 +72,14 @@ describe('prove() mod en langsom Chrome', { ...whole, concurrency: true, timeout
     Object.defineProperty(process, 'platform', platform);
     rmSync(root, { recursive: true, force: true });
   });
+  return driver;
+}
+
+// Mangler Node 22, springes hver prøve over ved navn. Springes hele gruppen over, ser det ud, som om de otte prøver er fjernet.
+describe('prove() mod en langsom Chrome', { concurrency: true, timeout: 45000 }, () => {
+  const proev = (name, run) => test(name, whole, run);
+  const root = whole.skip ? null : realpathSync(mkdtempSync(join(tmpdir(), 'kf-')));
+  const driver = whole.skip ? null : prepare(root);
 
   let number = 0;
   async function run(plan) {
@@ -103,23 +109,23 @@ describe('prove() mod en langsom Chrome', { ...whole, concurrency: true, timeout
     assert.deepEqual(steps, ['indlæs', 'indlæst', 'velkomst']);
   };
 
-  test('registreringens første svar kommer efter 3 s', () => passes({ register: ['sent', 'ok'] }));
-  test('registreringens første svar fejler', () => passes({ register: ['fejl', 'ok'] }));
-  test('mållisten fejler én gang, mens den indlæste worker findes', () => passes({ liste: ['fejl', 'ok'] }));
-  test('kildestien kontrolleres efter indlæsning: første svar fejler', () => passes({ register: ['ok', 'fejl', 'ok'] }));
-  test('worker og velkomst svarer efter 3 s', () => passes({ worker: ['sent'], side: ['sent'] }));
+  proev('registreringens første svar kommer efter 3 s', () => passes({ register: ['sent', 'ok'] }));
+  proev('registreringens første svar fejler', () => passes({ register: ['fejl', 'ok'] }));
+  proev('mållisten fejler én gang, mens den indlæste worker findes', () => passes({ liste: ['fejl', 'ok'] }));
+  proev('kildestien kontrolleres efter indlæsning: første svar fejler', () => passes({ register: ['ok', 'fejl', 'ok'] }));
+  proev('worker og velkomst svarer efter 3 s', () => passes({ worker: ['sent'], side: ['sent'] }));
 
-  test('registeret svarer aldrig: stopper inden for trinnet med trin og årsag', async () => {
+  proev('registeret svarer aldrig: stopper inden for trinnet med trin og årsag', async () => {
     const { error, steps, ms } = await run({ register: ['aldrig'] });
     assert.match(error.message, /^Chrome: registrering fra præcis kildesti: timeout efter 15s · Runtime\.evaluate: ingen svar/);
     assert.deepEqual(steps, ['indlæs']);
     assert(ms < 25000, `stoppede først efter ${ms} ms`);
   });
-  test('registeret fejler hver gang: Chromes egen fejl står i beskeden', async () => {
+  proev('registeret fejler hver gang: Chromes egen fejl står i beskeden', async () => {
     const { error } = await run({ register: ['fejl'] });
     assert.match(error.message, /registrering fra præcis kildesti: .*Target closed \(attrap\)/);
   });
-  test('to udvidelser fra samme kildesti er et svar og stopper straks', async () => {
+  proev('to udvidelser fra samme kildesti er et svar og stopper straks', async () => {
     const { error, ms } = await run({ register: ['dobbelt', 'ok'] });
     assert.match(error.message, /tvetydigt/);
     assert(ms < 10000, `stoppede først efter ${ms} ms`);

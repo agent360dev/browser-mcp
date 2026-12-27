@@ -110,7 +110,8 @@ test('CLI måler den samme levende 1.35-proces og port gennem opdatering; forker
 });
 
 test('CLI-starttimeout skjuler hverken opgraderingen eller det første kald derefter', async () => {
-  const startup = Promise.withResolvers();
+  const startup = {}; // Promise.withResolvers findes først i Node 22, og prøvesættet kører også på Node 20.
+  startup.promise = new Promise((resolve, reject) => Object.assign(startup, { resolve, reject }));
   let calls = 0;
   const records = [];
   const worker = { version: '1.36.0' };
