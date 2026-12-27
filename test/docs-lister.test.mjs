@@ -79,6 +79,8 @@ test('ingen side nummererer Mac/Windows/Linux som egne trin', () => {
   for (const f of filer) {
     const html = readFileSync(f, 'utf8');
     for (const li of nummereredePunkter(html)) if (OS.test(li)) fejl.push(`${f.slice(rod.length)}: ${li}`);
+    // Samme gennemloeb: stjernerne i `*.pem`, `*.key` blev laest som kursiv, og siden viste «.pem» uden stjerne.
+    for (const m of html.matchAll(/<code translate="no">[^<]*<\/?[ib]>/g)) fejl.push(`${f.slice(rod.length)}: ${m[0]}`);
   }
   assert.deepEqual(fejl, []);
 });

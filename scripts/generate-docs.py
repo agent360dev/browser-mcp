@@ -230,8 +230,11 @@ def _husets(adr):
     return any(vaert == d or vaert.endswith('.' + d) for d in HUSETS_DOMAENER)
 def inline(t):
     t=html.escape(t,quote=False)
+    # Kode tages ud foerst og saettes ind til sidst: stjernerne i `*.pem`, `*.key` blev ellers laest som kursiv og forsvandt.
+    koder=[]
+    def _kode(m): koder.append(m.group(1)); return '\x00%d\x00' % (len(koder)-1)
+    t=re.sub(r'`([^`]+)`',_kode,t)
     # Enkelt-stjerner inde i fed skrift (fx «**Chrome *and* Playwright**») maa ikke efterlade stjernerne.
-    t=re.sub(r'`([^`]+)`',r'<code translate="no">\1</code>',t)
     t=re.sub(r'\*\*((?:[^*]|\*(?!\*))+?)\*\*',r'<b>\1</b>',t)
     t=re.sub(r'(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)',r'<i>\1</i>',t)
     # Sitet serverer hver side paa en adresse der ender paa skraastreg; uden den svarer
@@ -245,7 +248,8 @@ def inline(t):
             if not sti.endswith('/'):
                 adr = sti + '/' + (('#' + anker) if anker else '')
         return '<a href="%s"%s>%s</a>' % (adr, ' rel="nofollow"' if _husets(adr) else '', tekst)
-    t=re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _sti, t); return t
+    t=re.sub(r'\[([^\]]+)\]\(([^)]+)\)', _sti, t)
+    return re.sub('\x00(\\d+)\x00', lambda m: '<code translate="no">%s</code>' % koder[int(m.group(1))], t)
 def strip_md(t):
     # {#anker} paa en overskrift er sidens stabile id. Det maa ikke med i synlig tekst eller i FAQPage.
     t=re.sub(r'\s*\{#[a-z0-9-]+\}\s*$','',t)

@@ -590,12 +590,14 @@ try {
     //
     // Vi retter ikke paa en antagelse. Vi MAALER den her, hver gang spaerren koerer.
     await kald('browser_hover', { selector: '#hover' });
-    const svar = await rpc('tools/call', { name: 'browser_hover', arguments: { selector: '#hover' } });
-    const t = svar?.result?.content?.[0]?.text || '';   // rpc giver hele JSON-RPC-svaret; foer blev teksten altid tom
-    skalVaere(t && !/hover-not-delivered/.test(t),
-      'Fables antagelse holder: anden hover paa SAMME element svarer "ikke leveret", fordi Blink ' +
-      'kun fyrer mouseover naar elementet under markoeren skifter. Beviset skal lytte paa ' +
-      `mousemove ogsaa. Svar: ${t.slice(0, 200)}`);
+    // Gennem kald, ikke rpc: kald afviser ogsaa isError og ok:false, saa fx paused-by-user ikke kan se groent ud.
+    const t = await kald('browser_hover', { selector: '#hover' }).then((s) => s.tekst, (e) => {
+      if (!/hover-not-delivered/.test(e.message)) throw e;
+      throw new Error('Fables antagelse holder: anden hover paa SAMME element svarer "ikke leveret", fordi Blink ' +
+        'kun fyrer mouseover naar elementet under markoeren skifter. Beviset skal lytte paa ' +
+        `mousemove ogsaa. Svar: ${e.message.slice(0, 200)}`);
+    });
+    skalVaere(t, 'anden hover paa samme element gav et tomt svar');
   });
   await proev('browser_fill', 'skriver i et tekstfelt', async () => {
     await kald('browser_fill', { selector: '#tekstfelt', value: 'flowtest' });

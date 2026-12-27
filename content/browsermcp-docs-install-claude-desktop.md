@@ -33,7 +33,7 @@ For Claude Desktop it adds `browser-mcp` to `mcpServers` in `claude_desktop_conf
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Linux | `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json`, or `~/.config/Claude/claude_desktop_config.json` when that variable is not set |
 
-The installer preserves other settings and leaves an existing `browser-mcp` entry as it is, with one exception: on Windows it adds the `APPDATA` variable to an entry it wrote itself when that is missing. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.
+The installer preserves other settings and leaves an existing `browser-mcp` entry as it is, with one exception: on Windows it adds the `APPDATA` variable to an entry with the same command and arguments when that is missing. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.
 
 ## 3. Quit and reopen Claude Desktop
 
