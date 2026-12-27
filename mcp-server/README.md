@@ -20,15 +20,17 @@ Browser MCP by Agent360 lets your AI agent work in the Chrome you're already sig
 2. Register the server. The extension does nothing on its own:
 
 ```bash
-claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest
+npx @agent360/browser-mcp@latest install --skip-extension
 ```
 
-Restart Claude Code, then say: "Open example.com and take a screenshot." An image back means both halves are talking.
+It sets up the apps it finds: Claude Code, Codex, Cursor and VS Code, and from 1.38 also Claude Desktop and the ChatGPT desktop app. Restart the app, then say: "Open example.com and take a screenshot." An image back means both halves are talking.
 
 From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 <details>
-<summary>Cursor, VS Code, Codex, and other clients</summary>
+<summary>One app at a time, and other clients</summary>
+
+Claude Code only: `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest`
 
 For MCP clients that run local stdio servers. Setup guides: Claude Code, Codex, Cursor and VS Code.
 
@@ -117,7 +119,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | **Network monitoring** | `browser_network` lists a tab's last 500 requests, redacted; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
 | **CSP-strict sites** | Chrome Debugger API throughout | Works | Chrome Debugger API, via Playwright over CDP |
 | **Custom dropdowns** | Angular Material, React Select support | Works | Not measured |
-| **Install** | `claude mcp add` + extension from the Chrome Web Store | `npx @playwright/mcp` | `npx @browsermcp/mcp` + Chrome Web Store |
+| **Install** | `npx @agent360/browser-mcp@latest install` + extension from the Chrome Web Store | `npx @playwright/mcp` | `npx @browsermcp/mcp` + Chrome Web Store |
 
 ### The pages that defeat everything else
 

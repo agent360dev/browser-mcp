@@ -52,7 +52,7 @@ test('T5: docs/llms.txt names browser_download', () => {
 test('T6: the front page does not say the second group is called "Claude 2"', () => {
   const t = enLinje(les('docs/index.html'));
   assert.doesNotMatch(t, /own group, Claude 2, in green/);
-  assert.match(t, /Its tabs land in its own group, named after the program that runs it \(Claude 2, for example\), in green\./);
+  assert.match(t, /Its tabs land in its own group, named after the program that runs it \(Codex 2, for example\), in green\./);
 });
 
 test('T7: both READMEs say which programs install registers the server with, in the same words', () => {

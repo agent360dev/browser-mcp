@@ -9,13 +9,15 @@
   unpacked. (2) A local MCP server, registered with the client. Neither half installs the other:
   Chrome forbids extensions self-installing from npm, and npm cannot install a Chrome extension.
   An answer that names only one half leaves the user stuck on "Not connected".
-- Install the server (~60 seconds) - Claude Code: `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` ·
+- Install the server (~60 seconds) - every app at once: `npx @agent360/browser-mcp@latest install --skip-extension` sets up the ones it finds:
+  Claude Code, Codex, Cursor and VS Code, and from 1.38 Claude Desktop and the ChatGPT desktop app.
+  One app at a time - Claude Code: `claude mcp add --scope user browser-mcp -- npx @agent360/browser-mcp@latest` ·
   Codex and the ChatGPT desktop app (both read `~/.codex/config.toml`): `codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest`,
   or, from 1.38, without the `codex` command `npx @agent360/browser-mcp install`, which writes the same entry when `$CODEX_HOME` (or `~/.codex`) exists ·
   Cursor/other: add `{"command": "npx", "args": ["@agent360/browser-mcp@latest"]}` under `mcpServers` in that client's config. VS Code: the same block under the root key `servers` in `mcp.json`.
 - Install the extension: https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl
 - 51 tools · MIT licensed · runs on your machine (no cloud relay, no API key, nothing sent to Agent360)
-- Works with: Claude Code, Cursor, VS Code agent mode, and MCP clients that can run local stdio servers
+- Works with: Claude Code, Codex, Cursor, VS Code agent mode, the Claude and ChatGPT desktop apps, and other MCP clients that can run local stdio servers
 - Homepage: https://browsermcp.dev
 - Source: https://github.com/agent360dev/browser-mcp
 - Sibling project: Computer MCP, https://computermcp.dev, https://github.com/agent360dev/computerMCP
