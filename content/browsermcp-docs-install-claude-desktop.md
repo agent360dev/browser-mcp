@@ -9,6 +9,8 @@ meta_description: Register Browser MCP with Claude Desktop using one terminal co
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus Claude Desktop opened at least once so its configuration folder already exists. These instructions use the CLI registration included from Browser MCP 1.38.
 
+Last run: not yet
+
 ## 1. Install the Chrome extension
 
 Install [Agent360 Browser MCP from the Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) and enable it in Chrome.

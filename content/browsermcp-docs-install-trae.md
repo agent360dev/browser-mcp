@@ -10,6 +10,8 @@
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
+Last run: not yet
+
 ## One click
 
 Paste this into your browser's address bar and press Enter. Trae opens, shows you the configuration, and you confirm:

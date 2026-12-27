@@ -10,6 +10,8 @@
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
+Last run: opencode 1.19.6 on Linux, server and screenshot, no model, 2026-12-27
+
 ## The whole thing, in four steps
 
 **1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl).

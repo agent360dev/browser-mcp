@@ -7,6 +7,8 @@
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version) and the `claude` command (Claude Code itself).
 
+Last run: Claude Code 2.1.358 on Linux, 2026-12-27
+
 ## The whole thing, in four steps
 
 **1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl); [Updates follow store approval, Chrome download and idle activation](https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated). No store? The unpacked install is further down.

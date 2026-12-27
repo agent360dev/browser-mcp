@@ -8,6 +8,8 @@
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
+Last run: not yet
+
 ## One click
 
 Paste this into VS Code's Quick Open (`Cmd/Ctrl+P`) or your browser's address bar:

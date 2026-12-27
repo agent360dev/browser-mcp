@@ -9,6 +9,8 @@ meta_description: Register Browser MCP for a Codex or Work thread in the ChatGPT
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version), plus the desktop app with MCP server settings. Open the app and start a Codex or Work thread before installing. The automatic registration described here is included from Browser MCP 1.38.
 
+Last run: not yet
+
 ## 1. Install the Chrome extension
 
 Install [Agent360 Browser MCP from the Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl) and enable it in Chrome.
