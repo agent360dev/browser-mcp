@@ -19,6 +19,7 @@ test('homepage uses the approved title, badge and heading and removes the X foot
   assert.ok(html.includes('<title>Browser MCP by Agent360 - Chrome automation that can ask you</title>'));
   assert.ok(html.includes('Free and open source</b> · MIT · by Agent360, not browsermcp.io'));
   assert.ok(html.includes('<h1>When your agent hits a 2FA code, it can ask you and carry on.</h1>'));
-  assert.ok(html.includes('<p class="lede">A free, open-source Chrome extension and MCP server for Claude Code, Cursor, Codex and VS Code.'));
+  assert.ok(html.includes('<p class="lede">A free, open-source Chrome extension and MCP server for Claude Code, Codex, Cursor, VS Code and other AI apps.'));
+  assert.ok(html.indexOf('<label for="kl2">All apps</label>') > 0 && html.indexOf('<label for="kl2">All apps</label>') < html.indexOf('<label for="kl1">Claude Code only</label>'), 'the command for every app comes before the one for Claude Code');
   assert.doesNotMatch(html.match(/<footer[\s\S]*?<\/footer>/)[0], /x\.com\//);
 });
