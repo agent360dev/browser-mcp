@@ -60,6 +60,10 @@ flow_daekning_ok() {
     echo "$sprunget vaerktoejer blev sprunget over. Nul fejl er ikke det samme som daekket."
     return 1
   fi
+  if [[ "$total" -eq 0 ]]; then
+    echo "koerslen kendte ingen vaerktoejer ($linje) - nul af nul er ikke daekket"
+    return 1
+  fi
   if [[ "$beroert" -ne "$total" ]]; then
     echo "kun $beroert af $total vaerktoejer blev roert$(grep -m1 '^UDAEKKET:' "$ud" 2>/dev/null | sed 's/^UDAEKKET:/ - udaekket:/')"
     return 1

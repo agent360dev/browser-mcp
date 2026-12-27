@@ -16,8 +16,8 @@ import { join } from 'node:path';
 const byg = process.argv[2];
 if (!byg) { console.error('brug: node scripts/mcpb-roegtest.mjs <byggemappe>'); process.exit(2); }
 
-const forventet = (readFileSync(new URL('../mcp-server/tools.js', import.meta.url), 'utf8')
-  .match(/name: *['"]browser_[a-z_]+['"]/g) ?? []).length;
+const forventet = [...readFileSync(new URL('../mcp-server/tools.js', import.meta.url), 'utf8').matchAll(/name: *['"](browser_[a-z_]+)['"]/g)].map((m) => m[1]).sort();
+const udgave = JSON.parse(readFileSync(new URL('../mcp-server/package.json', import.meta.url), 'utf8')).version;
 
 const p = spawn('node', [join(byg, 'server', 'index.js')], { stdio: ['pipe', 'pipe', 'ignore'] });
 let ud = '';
@@ -47,8 +47,13 @@ function doem() {
   }
   if (!info) { console.error('✗ serveren i bundtet svarede ikke paa initialize'); process.exit(1); }
   if (!tools) { console.error('✗ serveren i bundtet listede ingen vaerktoejer'); process.exit(1); }
-  if (tools.length !== forventet) {
-    console.error(`✗ bundtet lister ${tools.length} vaerktoejer, tools.js eksporterer ${forventet}`);
+  if (info.name !== 'agent360-browser' || info.version !== udgave) {
+    console.error(`✗ bundtet svarer som ${info.name} v${info.version}, ikke agent360-browser v${udgave}`);
+    process.exit(1);
+  }
+  const navne = tools.map((t) => t.name).sort();
+  if (!forventet.length || navne.join() !== forventet.join()) {
+    console.error(`✗ bundtet lister ${navne.length} vaerktoejer, tools.js eksporterer ${forventet.length}, eller navnene er forskellige`);
     process.exit(1);
   }
   writeFileSync(join(byg, 'payload.json'), JSON.stringify({

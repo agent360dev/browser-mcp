@@ -591,8 +591,8 @@ try {
     // Vi retter ikke paa en antagelse. Vi MAALER den her, hver gang spaerren koerer.
     await kald('browser_hover', { selector: '#hover' });
     const svar = await rpc('tools/call', { name: 'browser_hover', arguments: { selector: '#hover' } });
-    const t = svar?.content?.[0]?.text || '';
-    skalVaere(!/hover-not-delivered/.test(t),
+    const t = svar?.result?.content?.[0]?.text || '';   // rpc giver hele JSON-RPC-svaret; foer blev teksten altid tom
+    skalVaere(t && !/hover-not-delivered/.test(t),
       'Fables antagelse holder: anden hover paa SAMME element svarer "ikke leveret", fordi Blink ' +
       'kun fyrer mouseover naar elementet under markoeren skifter. Beviset skal lytte paa ' +
       `mousemove ogsaa. Svar: ${t.slice(0, 200)}`);

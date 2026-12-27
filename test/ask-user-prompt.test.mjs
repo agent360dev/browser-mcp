@@ -109,9 +109,9 @@ test('en side der fjerner prompten hver gang: hoejst 20 gange, og baggrunden faa
 });
 
 test('sidens egen frist fjerner prompten, og en udloebet frist tegner intet', async () => {
-  const a = tegn(spec({ deadline: Date.now() + 30 }));
+  const a = tegn(spec({ deadline: Date.now() + 1000 }));
   assert.equal(a.vaert.isConnected, true);
-  await vent(60);
+  for (let i = 0; i < 100 && a.vaert.isConnected; i++) await vent(50);
   assert.equal(a.vaert.isConnected, false, 'en foraeldreloes prompt blev staaende efter fristen');
   const b = tegn(spec({ deadline: Date.now() - 1 }));
   assert.equal(b.vaert, undefined, 'en prompt med udloebet frist blev tegnet');
