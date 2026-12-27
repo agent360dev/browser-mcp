@@ -59,7 +59,8 @@ const FIRST = "Browser MCP by Agent360 lets your AI agent work in the Chrome you
 const SKIP = new Set(['.git', 'node_modules', 'test', 'CHANGELOG.md', 'chrome']);
 function* files(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP.has(e.name) || e.isSymbolicLink()) continue;
+    // .sv-*: other tests' short-lived copies of the repo (follow-formular, udgivelse-isolation). They can vanish while this one reads.
+    if (SKIP.has(e.name) || e.name.startsWith('.sv-') || e.isSymbolicLink()) continue;
     const path = join(dir, e.name);
     if (e.isDirectory()) yield* files(path);
     else if (/\.(md|html|txt|json|xml|js|mjs|py|ya?ml)$/.test(e.name)) yield path;
