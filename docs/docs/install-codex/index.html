@@ -27,6 +27,9 @@
 <p><b>1 - Install the Chrome extension.</b> One click from the <a href="https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl">Chrome Web Store</a>; <a href="https://github.com/agent360dev/browser-mcp/blob/main/README.md#keeping-it-updated">Updates follow store approval, Chrome download and idle activation</a>. No store? The unpacked install is further down.</p>
 <p><b>2 - Add the MCP server to Codex.</b> Paste this in a terminal. Required - the extension does nothing on its own:</p>
 <div class="code"><pre tabindex="0" translate="no">codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest</pre><button class="copy">Copy</button></div>
+<p>Then add these two lines under <code translate="no">[mcp_servers.browser-mcp]</code> in <code translate="no">~/.codex/config.toml</code>. Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to answer when the agent asks you for a code:</p>
+<div class="code"><pre tabindex="0" translate="no">tool_timeout_sec = 180
+startup_timeout_sec = 60</pre><button class="copy">Copy</button></div>
 <p><b>3 - Restart your Codex session.</b> That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)</p>
 <p><b>4 - Say this, to check it worked.</b> Paste it to Codex:</p>
 <blockquote>Open example.com and take a screenshot.</blockquote>

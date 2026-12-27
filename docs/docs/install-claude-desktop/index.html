@@ -37,7 +37,7 @@
 <p>The <code translate="no">--skip-extension</code> flag skips copying unpacked extension files because you installed the store extension. The installer registers Browser MCP with every supported client it finds, including Claude Desktop.</p>
 <p>For Claude Desktop it adds <code translate="no">browser-mcp</code> to <code translate="no">mcpServers</code> in <code translate="no">claude_desktop_config.json</code>:</p>
 <div class="scroll" tabindex="0" role="group" aria-label="Table, scrolls sideways on small screens"><table><tr><th scope="col">System</th><th scope="col">Configuration file</th></tr><tr><td>macOS</td><td data-label="Configuration file"><code translate="no">~/Library/Application Support/Claude/claude_desktop_config.json</code></td></tr><tr><td>Windows</td><td data-label="Configuration file"><code translate="no">%APPDATA%\Claude\claude_desktop_config.json</code></td></tr><tr><td>Linux</td><td data-label="Configuration file"><code translate="no">$XDG_CONFIG_HOME/Claude/claude_desktop_config.json</code>, or <code translate="no">~/.config/Claude/claude_desktop_config.json</code> when that variable is not set</td></tr></table></div>
-<p>The installer preserves other settings and leaves an existing <code translate="no">browser-mcp</code> entry as it is. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.</p>
+<p>The installer preserves other settings and leaves an existing <code translate="no">browser-mcp</code> entry as it is, with one exception: on Windows it adds the <code translate="no">APPDATA</code> variable to an entry it wrote itself when that is missing. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.</p>
 <h2 id="3-quit-and-reopen-claude-desktop">3. Quit and reopen Claude Desktop</h2>
 <p>Fully quit the app and reopen it so it reads the updated configuration. The server entry launches <code translate="no">npx</code> with the argument <code translate="no">@agent360/browser-mcp@latest</code>.</p>
 <p>If Claude reports that it cannot find <code translate="no">npx</code>, make sure Node.js is installed and available to the desktop app. You can also use the full path to <code translate="no">npx</code> as the entry's <code translate="no">command</code> in Claude's configuration, keeping the same argument:</p>
@@ -55,6 +55,18 @@
 <blockquote>Open example.com and take a screenshot.</blockquote>
 <p>From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): click the extension icon, paste the code within 10 minutes and press <b>Pair</b>, then ask again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). If there is a code, the icon shows <b>PAIR</b> until you pair; a green badge appears when an agent uses the browser. No badge before the first browser call is normal.</p>
 <p>You get an image back once the two are paired. If the connection fails, use <a href="/docs/troubleshooting/">Troubleshooting</a>.</p>
+<h2 id="saving-and-uploading-files-on-a-mac">Saving and uploading files on a Mac</h2>
+<p>Claude Desktop on macOS starts servers in <code translate="no">/</code>, the root of the disk. Browser MCP uses files only inside the folder it is started in, and a root limits nothing, so from 1.38 uploads, downloads, PDFs, recordings and screenshots saved to a file are refused there. Everything else works, also the screenshots Claude shows you.</p>
+<p>To use files, give the server a folder of its own. Replace the <code translate="no">browser-mcp</code> entry in <code translate="no">claude_desktop_config.json</code> with this one:</p>
+<div class="code"><pre tabindex="0" translate="no">{
+  &quot;mcpServers&quot;: {
+    &quot;browser-mcp&quot;: {
+      &quot;command&quot;: &quot;/bin/sh&quot;,
+      &quot;args&quot;: [&quot;-c&quot;, &quot;mkdir -p \&quot;$HOME/browser-mcp-files\&quot; &amp;&amp; cd \&quot;$HOME/browser-mcp-files\&quot; &amp;&amp; exec npx @agent360/browser-mcp@latest&quot;]
+    }
+  }
+}</pre><button class="copy">Copy</button></div>
+<p>Quit Claude Desktop and open it again. Saved files land in the folder <code translate="no">browser-mcp-files</code> in your home folder, and a file you want uploaded goes there first.</p>
 <h2 id="without-the-chrome-web-store">Without the Chrome Web Store</h2>
 <p>Run the installer without the flag:</p>
 <div class="code"><pre tabindex="0" translate="no">npx @agent360/browser-mcp install</pre><button class="copy">Copy</button></div>

@@ -17,6 +17,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **New tabs:** in Edge, a login popup now reaches the agent.
 - **Opera:** when the browser puts a tab in no tab group, the answer says so instead of asking for another tab.
 - **Downloads:** the answer says only what was measured on disk.
+- **Files, before you upgrade:** uploads, downloads, PDFs, recordings and screenshots with a `path` are refused when the server runs in the root of the file system (`/` or `C:\`), because a root limits nothing. Claude Desktop on macOS starts servers in `/`; [its page](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac) shows how to give the server a folder of its own. Uploads also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
 - **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
 - **Keychain:** Replace answers `keychain-write-unverified`, because the new value cannot be confirmed without reading it.
 - **Recording as single pictures:** `browser_recording` with `mode: "frames"` saves numbered JPEG files and `frames.jsonl` with Chrome's own timestamps in an empty or new folder. Chrome sends the next pictures only when a file is written. A tab that is not the active tab in its window gives none, and the answer says so. It needs extension 1.38.

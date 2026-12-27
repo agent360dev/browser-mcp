@@ -253,6 +253,12 @@ From 1.38, with extension 1.38 or newer: a tab of your session that uses more th
 | `browser_emulate` | From 1.35: show the tab the way another device sees it (Chrome's DevTools emulation): `preset` `phone`, `tablet` or `desktop`, or your own `width` and `height`, plus pixel density, mobile mode, touch, user agent and light/dark colour scheme. One call replaces the tab's whole emulation, `reset: true` clears it, and it ends with the tab, with the chat's connection, or when the user stops all agents |
 | `browser_extract_token` | Open a known provider's API page and get instructions for finding or creating the token there (9 providers, below); it reads nothing itself: the agent finds the element that shows the key with `browser_snapshot` (never `browser_get_page_content` or a screenshot, which show it the key) and keeps it with `browser_secret_to_keychain` on macOS |
 
+### Files and the working directory
+
+Browser MCP reads and writes files only inside the folder your AI client starts the server in. If that folder is the root of the file system (`/` or `C:\`), it limits nothing, so from 1.38 uploads, downloads, PDFs, recordings and screenshots with a `path` are refused there. Claude Desktop on macOS starts servers in `/`: [give the server a folder of its own](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac). A screenshot without a `path` works everywhere.
+
+From 1.38 `browser_upload_file` and `browser_drop_file` also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
+
 ### browser_download
 
 `browser_download` saves a file that the page offers. Give exactly one of `selector` (an element to click, found as in `browser_click`) or `url` (an http(s) address loaded in the session's tab, saved the way «Save link as» saves it), a `path` inside the working directory (also through links) and, to replace a file that is already there, `overwrite: true`. `timeout_ms` is how long to wait: 30000 by default, 120000 at most. It needs the extension from 1.38 and asks Chrome for no new permission.
@@ -304,7 +310,7 @@ Not measured: a connection that ends early in a real Chrome, several downloads i
 | `browser_get_local_storage` | Read localStorage from page |
 | `browser_set_local_storage` | Write localStorage values |
 | `browser_console_logs` | Capture console.log/warn/error messages from page |
-| `browser_upload_file` | Upload files to `<input type="file">` via Chrome Debugger API (no dialog). Needs "Allow access to file URLs" for the Agent360 Browser MCP extension, which is off by default for Chrome Web Store installs and also lets the extension open any local file as a page, so turning it on is your call; otherwise attach the file yourself. A "Not allowed" error from the handoff is reported as `file-access-off` unless Chrome confirms that file access is on |
+| `browser_upload_file` | Upload files to `<input type="file">` via Chrome Debugger API (no dialog). Needs "Allow access to file URLs" for the Agent360 Browser MCP extension, which is off by default for Chrome Web Store installs and also lets the extension open any local file as a page, so turning it on is your call; otherwise attach the file yourself. A "Not allowed" error from the handoff is reported as `file-access-off` unless Chrome confirms that file access is on. From 1.38 a key or credentials file is refused by its name (see [Files and the working directory](#files-and-the-working-directory)) |
 | `browser_drop_file` | Upload via drop-zones: uses the target if it is a file input, then a hidden `<input type="file">` inside it; with none it clicks the target and intercepts the native file chooser. Other file inputs on the page do not get the file. The answer describes the input used, and says `cleared_by_page` when the page emptied the field after its change handler saw the file. Use when `browser_upload_file` fails because the zone has no visible input. Needs the same switch |
 
 ### Diagnostics & feedback
@@ -411,7 +417,7 @@ Type=simple
 ExecStart=/bin/sh -c '/usr/bin/autossh -M 0 -N \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
   -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
-  $(for p in $(seq 9876 9895); do printf " -L %s:127.0.0.1:%s" "$p" "$p"; done) \
+  $(for p in $(seq 9876 9895); do printf " -L %%s:127.0.0.1:%%s" "$p" "$p"; done) \
   server-name'
 Restart=on-failure
 RestartSec=5
@@ -425,7 +431,8 @@ Replace `server-name`, then `systemctl --user enable --now browser-mcp-tunnel.se
 
 > The original recipe listed ports 9876-9885 by hand - the range was ten back then. It is
 > twenty now, so the loop above generates them instead of hard-coding a list that goes
-> stale the next time the range changes.
+> stale the next time the range changes. The doubled `%%s` is intended: systemd replaces a single
+> `%s` with your shell before the command runs.
 
 ## Built-in Provider Integrations
 

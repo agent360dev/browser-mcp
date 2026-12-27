@@ -20,6 +20,13 @@ Last run: Codex CLI 0.164.0 on Linux, 2026-12-27, with `required = true`
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
+Then add these two lines under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml`. Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to answer when the agent asks you for a code:
+
+```toml
+tool_timeout_sec = 180
+startup_timeout_sec = 60
+```
+
 **3 - Restart your Codex session.** That is what starts the server. The extension shows no badge until step 4 - the server only takes a port the first time your agent actually uses the browser. A green badge with the number of connected agents appears then (if your agent gives you a one-time code, it shows PAIR until you have pasted it and pressed Pair); nothing on the icon before that is normal. (The icon itself never changes colour - it is the badge that turns green.)
 
 **4 - Say this, to check it worked.** Paste it to Codex:

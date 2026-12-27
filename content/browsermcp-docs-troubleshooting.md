@@ -124,6 +124,14 @@ Still `spawn npx ENOENT` although `node -v` works in a terminal? Then the client
 
 **What you can do:** attach the file yourself. The switch also lets the extension open any local file as a page, so turning it on is your call. From 1.30.2 a "Not allowed" error from the handoff is reported as `file-access-off` unless Chrome confirms that file access is on, and the answer says the same.
 
+## "The working directory is the file system root" (1.38)
+
+**Symptom:** an upload, a download, a PDF, a recording or a screenshot with a `path` is refused with that sentence, and nothing was sent to Chrome.
+
+**Cause:** files are used only inside the folder your AI client starts the server in. Some desktop apps start it in `/`; Claude Desktop on macOS does. A root limits nothing, so file tools are refused there.
+
+**Fix:** give the server a folder of its own, then restart the client. For Claude Desktop, use [this entry](/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac). For Codex and the ChatGPT desktop app, add `cwd = "/path/to/your/folder"` under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml`.
+
 ## "Chrome extension not connected after 5 retries"
 
 **Symptom:** every tool call fails with this error even though Chrome is open and the extension is installed.

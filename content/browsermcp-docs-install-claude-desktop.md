@@ -33,7 +33,7 @@ For Claude Desktop it adds `browser-mcp` to `mcpServers` in `claude_desktop_conf
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Linux | `$XDG_CONFIG_HOME/Claude/claude_desktop_config.json`, or `~/.config/Claude/claude_desktop_config.json` when that variable is not set |
 
-The installer preserves other settings and leaves an existing `browser-mcp` entry as it is. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.
+The installer preserves other settings and leaves an existing `browser-mcp` entry as it is, with one exception: on Windows it adds the `APPDATA` variable to an entry it wrote itself when that is missing. If Claude's configuration folder does not exist, it skips registration. Open Claude Desktop once and run the command again. If it reports an unreadable configuration, correct that file before retrying.
 
 ## 3. Quit and reopen Claude Desktop
 
@@ -63,6 +63,25 @@ Ask Claude Desktop:
 From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): click the extension icon, paste the code within 10 minutes and press **Pair**, then ask again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). If there is a code, the icon shows **PAIR** until you pair; a green badge appears when an agent uses the browser. No badge before the first browser call is normal.
 
 You get an image back once the two are paired. If the connection fails, use [Troubleshooting](/docs/troubleshooting/).
+
+## Saving and uploading files on a Mac
+
+Claude Desktop on macOS starts servers in `/`, the root of the disk. Browser MCP uses files only inside the folder it is started in, and a root limits nothing, so from 1.38 uploads, downloads, PDFs, recordings and screenshots saved to a file are refused there. Everything else works, also the screenshots Claude shows you.
+
+To use files, give the server a folder of its own. Replace the `browser-mcp` entry in `claude_desktop_config.json` with this one:
+
+```json
+{
+  "mcpServers": {
+    "browser-mcp": {
+      "command": "/bin/sh",
+      "args": ["-c", "mkdir -p \"$HOME/browser-mcp-files\" && cd \"$HOME/browser-mcp-files\" && exec npx @agent360/browser-mcp@latest"]
+    }
+  }
+}
+```
+
+Quit Claude Desktop and open it again. Saved files land in the folder `browser-mcp-files` in your home folder, and a file you want uploaded goes there first.
 
 ## Without the Chrome Web Store
 
