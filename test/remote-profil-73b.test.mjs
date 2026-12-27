@@ -207,6 +207,10 @@ async function tabOgGenkomst(env) {
     await foerste.catch(() => null);
     const r1 = await s.kald('browser_list_tabs');
     e1.luk();
+    // Kald 2 prøver, hvad der sker EFTER tabet. Når det frem, før serveren har set lukningen, er det sendt til en død forbindelse, og så
+    // svarer serveren rigtigt nok noget andet (GitHubs Mac 27/12). Derfor ventes der på serverens egen linje om lukningen.
+    for (let i = 0; i < 750 && !s.log().includes('Chrome extension disconnected'); i++) await vent(40);
+    assert.match(s.log(), /Chrome extension disconnected/, 'serveren opdagede aldrig, at udvidelsen lukkede');
     const r2 = await s.kald('browser_list_tabs');   // genforsøgene løber ud, så låsen erklæres mistet
     const e2 = await bevistUdvidelse({ port, noegler, instans: INSTANS, profil: PROFIL, svar: FIXTUR });
     await vent(300);
