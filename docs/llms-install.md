@@ -78,6 +78,8 @@ startup_timeout_sec = 60
 
 Unless you set these, Codex waits 60 seconds for a tool call. For a server to start it waits 10 seconds by its documentation, and Codex CLI 0.179.0 waited 30. But `browser_ask_user` can wait up to 125 seconds for the user's answer, and the first `npx` start can take longer than that.
 
+For `codex exec`, also add `required = true` to that entry: otherwise Codex can start without the browser tools.
+
 **VS Code** - hand the user this link instead of editing a file; VS Code opens and asks them to confirm:
 
 ```

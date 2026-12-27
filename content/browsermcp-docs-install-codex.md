@@ -85,6 +85,8 @@ Restart your Codex CLI session (or the ChatGPT desktop app) so it picks up the n
 
 **No tools listed?** The first start downloads the package with `npx`, and that can take longer than Codex waits for a server to start (Codex CLI 0.179.0 waited 30 seconds by default). Raise `startup_timeout_sec` under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml` and restart Codex.
 
+**Codex says it has no browser tools when you give it a prompt right at the start?** For a server whose tool list it has not saved yet, Codex waits about one second by its documentation (`mcp_optional_startup_grace_ms`), and starting the server with `npx` can take longer than that. Add `required = true` under `[mcp_servers.browser-mcp]`: Codex then waits for the server, up to `startup_timeout_sec`, and does not start if the server isn't ready by then. This matters most for `codex exec`.
+
 ### Now what - things to actually say
 
 Nothing happens until you ask, and the hardest part of a new tool is knowing what to ask for. Start here:
