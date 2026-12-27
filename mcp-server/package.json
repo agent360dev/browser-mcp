@@ -71,7 +71,7 @@
     "url": "https://github.com/agent360dev/browser-mcp/issues"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "ws": "^8.23.3"
   },
   "overrides": {
