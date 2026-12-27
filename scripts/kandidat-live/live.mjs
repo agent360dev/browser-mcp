@@ -80,12 +80,20 @@ async function portsFree() {
   }
 }
 
-function stopOwned(proc) {
-  if (!proc.pid) return Promise.resolve();
+// macOS svarer EPERM og ikke ESRCH, når gruppens sidste proces er afsluttet, men endnu ikke hentet af Node. Det går over, så
+// snart den er hentet, så signalet sendes igen et øjeblik. Et afslag, der ikke går over, er ægte og stopper forløbet.
+export async function stopOwned(proc, { kill = (pid, name) => process.kill(pid, name), seconds = 2 } = {}) {
+  if (!proc.pid) return;
   const exit = proc.exitCode === null && !proc.signalCode ? once(proc, 'exit') : Promise.resolve();
-  try { process.kill(-proc.pid, 'SIGKILL'); }
-  catch (error) { if (error.code !== 'ESRCH') throw error; }
-  return exit;
+  for (const end = Date.now() + seconds * 1000; ;) {
+    try { kill(-proc.pid, 'SIGKILL'); break; }
+    catch (error) {
+      if (error.code === 'ESRCH') break;
+      if (error.code !== 'EPERM' || Date.now() >= end) throw error;
+    }
+    await wait(50);
+  }
+  await exit;
 }
 
 export async function initialize(proc, version) {
@@ -522,6 +530,6 @@ export async function prove({ ctx, dir, env, proof, candidate, base, record, fil
     welcomeObserver?.close();
     local.close();
     local.closeAllConnections();
-    await Promise.all([...children].map(stopOwned));
+    await Promise.all([...children].map(proc => stopOwned(proc)));
   }
 }

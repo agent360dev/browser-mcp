@@ -3,7 +3,7 @@ import './hjaelp/ens-extension.mjs';
 // der aldrig kommer, skal stadig stoppe det med den rigtige besked. prove() køres uændret mod en attrap af Chrome (HTTP og
 // WebSocket på 127.0.0.1). Kun opslaget efter den installerede Chrome er byttet ud, i en midlertidig kopi. Ingen browser startes.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -129,6 +129,36 @@ describe('prove() mod en langsom Chrome', { concurrency: true, timeout: 45000 },
     const { error, ms } = await run({ register: ['dobbelt', 'ok'] });
     assert.match(error.message, /tvetydigt/);
     assert(ms < 10000, `stoppede først efter ${ms} ms`);
+  });
+});
+
+describe('driveren stopper kun sine egne programmer', { ...posix, timeout: 45000 }, () => {
+  if (posix.skip) return;
+  const stopOwned = async (...args) => (await import('../scripts/kandidat-live/live.mjs')).stopOwned(...args);
+
+  test('et program, der lige er afsluttet og endnu ikke hentet, vælter ikke forløbet', async () => {
+    const { stopOwned: stop } = await import('../scripts/kandidat-live/live.mjs');
+    const proc = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+    // Alt her er synkront, så Node kan ikke hente processen imens: den står som afsluttet (Z), når signalet sendes.
+    const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(proc.pid)], { encoding: 'utf8' });
+    for (const end = Date.now() + 20000; !state().includes('Z');) assert(Date.now() < end, 'programmet sluttede ikke');
+    assert.equal(proc.exitCode, null);
+    await stop(proc);
+    assert.equal(proc.exitCode, 0);
+  });
+
+  test('et ægte afslag stopper forløbet, og et program i gang bliver stoppet', async () => {
+    const proc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    let calls = 0;
+    const refuse = code => () => { calls += 1; throw Object.assign(new Error(`kill ${code}`), { code }); };
+    await assert.rejects(stopOwned(proc, { kill: refuse('EPERM'), seconds: 0.2 }), { code: 'EPERM' });
+    assert(calls > 1, 'EPERM prøves igen');
+    calls = 0;
+    await assert.rejects(stopOwned(proc, { kill: refuse('EINVAL') }), { code: 'EINVAL' });
+    assert.equal(calls, 1, 'andre fejl prøves ikke igen');
+    assert.equal(proc.signalCode, null);
+    await stopOwned(proc);
+    assert.equal(proc.signalCode, 'SIGKILL');
   });
 });
 
