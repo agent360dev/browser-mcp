@@ -617,7 +617,9 @@ test('A2: handle_dialog, mens en boks aabner bag porten - besvares, ikke armed:t
 test('handle_dialog: en boks, navigate er ved at besvare, giver dialog-being-answered - intet andet svar', async () => {
   const m = model({ lukMs: 200 });
   const p = fang(m.nav());
-  await sov(40);
+  // Vent, til boksen staar aaben: en fast pause paa 40 ms var for kort paa en travl maskine (27/12), og saa var der intet at besvare.
+  for (const slut = clock.now() + 5000; !m.t.boks && clock.now() < slut;) await sov(5);
+  assert.ok(m.t.boks, 'navigate aabnede aldrig sin boks');
   const h = await fang(m.dialog({ action: 'accept' }));
   assert.equal(h.error, 'dialog-being-answered', vis(h));
   assert.equal(h.answered_by, 'navigate');
