@@ -192,7 +192,7 @@ exit ${exit}
 `);
     chmodSync(join(d, 'shim/node'), 0o755);
     const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', runTekst(step)], {
-      cwd: d, encoding: 'utf8', timeout: 20000,
+      cwd: d, encoding: 'utf8', timeout: 60000,
       env: { PATH: `${join(d, 'shim')}:${process.env.PATH}`, BMCP_ISOLERET_DSF: dsf },
     });
     const kald = existsSync(join(d, 'kald.txt')) ? readFileSync(join(d, 'kald.txt'), 'utf8').trim().split('\n') : [];

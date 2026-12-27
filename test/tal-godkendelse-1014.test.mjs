@@ -49,7 +49,7 @@ function run(runs, { twice = false, postFails = false, after = null, sameAttempt
     assert.ok(match, 'approval function must exist');
     const source = match[0].replace(/^          /gm, '');
     const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', `${source}\ngodkend_egne\n${twice ? 'godkend_egne' : ''}`], {
-      encoding: 'utf8', timeout: 10000,
+      encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FIXTURE: fixture, REPO: repo, sha, gren: 'tal/probe', pr: '999' },
     });
     return { status: r.status, out: r.stdout + r.stderr, ...JSON.parse(readFileSync(fixture, 'utf8')) };

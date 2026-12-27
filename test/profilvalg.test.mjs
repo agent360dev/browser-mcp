@@ -57,6 +57,26 @@ async function installation(p, navn, { instance = null, profile = null, version 
 }
 const hilst = (m, antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal);
 
+/**
+ * A second installation that says hello while the first choice is still waiting. A fixed window made this red on a busy machine, because B's hello came
+ * after it. Here the call waits in a window of 60 s, B says hello, and only then does the window end. The length is measured: a call that does not wait,
+ * or waits only part of the window, makes the test red.
+ */
+async function senInstallation(m, p, navn, felter) {
+  const hilste = (antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal, 20000);
+  assert.ok(await hilste(1), 'the first installation has said hello');
+  m.k('globalThis.__ventet = null; { const aegte = ventPaaBane; ventPaaBane = (bane, ms) => { globalThis.__ventet ??= ms; return aegte(bane, ms); }; }');
+  m.k('FOERSTE_VALG_MS = Date.now() - standardBane.portBundetTid + 60000');
+  const svar = kald(m);
+  assert.ok(await venteTil(() => m.k('standardBane.vaekkere.size') === 1, 20000), 'the call does not wait before the first choice');
+  assert.ok(m.k('__ventet') > 45000, `the call waits only ${m.k('__ventet')} ms of the 60000 ms window`);
+  const ny = await installation(p, navn, felter);
+  assert.ok(await hilste(2), 'both installations have said hello');
+  assert.equal(m.k('standardBane.vaekkere.size'), 1, 'the call stopped waiting before the window ended');
+  m.k('for (const v of [...standardBane.vaekkere]) v()');
+  return { ny, r: await svar };
+}
+
 // 1.35 (#188, del 2a): en gammel udvidelse (en falsk, der hilser uden `pairing`) faar sin egen advarsel i HVERT svar. Proeverne her
 // handler om valget af installation, ikke om parringen: de ser noterne uden den.
 const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/Notice, not an error: your Browser MCP extension is older than this server/.test(c.text));
@@ -338,14 +358,11 @@ test('#58: to navngivne installationer uden vaelger - kaldet afvises med navnene
 });
 
 test('#58: en sen anden navngiven installation inden foerste valg ses ogsaa - og kaldet afvises (ingen stille valg)', async () => {
-  const m = await bro({}, { foersteValgMs: 600 });
+  const m = await bro({});
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
-    const svar = kald(m);
-    await vent(350);
-    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
-    const r = await svar;
+    const { ny: b, r } = await senInstallation(m, p, 'B', { instance: I2, profile: 'hjem' });
     assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
     assert.equal(a.kom.length + b.kom.length, 0);
   } finally { m.luk(); }
@@ -536,14 +553,11 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
 // ── R115: modforloeb fra Astra og Opus (5cfc6f6 IKKE GODKENDT) ───────────────
 
 test('R115 Opus 1: en anden profil med samme navn, der forbinder lidt efter porten aabnede, giver profile-ambiguous - ikke et stille valg', async () => {
-  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' }, { foersteValgMs: 600 });
+  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' });
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
-    const svar = kald(m);
-    await vent(350);                          // B skanner senere end A, men inden for ét skanningsinterval
-    const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
-    const r = await svar;
+    const { ny: b, r } = await senInstallation(m, p, 'B', { instance: I2, profile: 'arbejde' });   // B skanner senere end A, men inden for vinduet
     assert.equal(r.svar?.error, 'profile-ambiguous', `kaldet laaste sig stille til den foerste profil: ${JSON.stringify(r)}`);
     assert.deepEqual([a.kom.length, b.kom.length], [0, 0]);
   } finally { m.luk(); }

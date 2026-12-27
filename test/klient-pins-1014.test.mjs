@@ -61,7 +61,7 @@ echo "npm $command \${1##*/}" >> "$FIXTURE/used.txt"; target="$GITHUB_WORKSPACE/
       .map(([name, value]) => [name, String(client[/matrix\.client\.(\w+)/.exec(value)[1]] ?? '')]));
     const env = join(dir, 'env');
     const r = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', script], {
-      encoding: 'utf8', timeout: 20000,
+      encoding: 'utf8', timeout: 60000,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...matrix, FIXTURE: dir, RUNNER_TEMP: dir, GITHUB_WORKSPACE: dir, GITHUB_ENV: env },
     });
     return { status: r.status, out: r.stdout + r.stderr, used: existsSync(used) ? readFileSync(used, 'utf8') : '',

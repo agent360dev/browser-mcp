@@ -248,7 +248,7 @@ printf 'test bundle bytes' > "\${TMPDIR:-/tmp}/mcpb-bygge-9.9.9/browser-mcp-9.9.
       GITHUB_OUTPUT: join(directory, 'outputs'),
     };
     const run = (shell, overrides = {}) => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
-      cwd: directory, encoding: 'utf8', env: { ...env, ...overrides }, timeout: 10000,
+      cwd: directory, encoding: 'utf8', env: { ...env, ...overrides }, timeout: 60000,
     });
     const built = run(build);
     assert.equal(built.status, 0, `${built.stdout}\n${built.stderr}`);

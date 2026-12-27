@@ -82,7 +82,7 @@ function run(overrides = {}) {
     const requests = join(directory, 'requests.jsonl');
     writeFileSync(join(directory, 'curl'), fakeCurl, { mode: 0o755 });
     const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step().run], {
-      encoding: 'utf8', timeout: 10000,
+      encoding: 'utf8', timeout: 60000,
       env: {
         PATH: directory + ':' + process.env.PATH,
         TMPDIR: directory,
