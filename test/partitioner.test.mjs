@@ -497,6 +497,7 @@ test('close: fanerne lukkes gennem partitionens forbindelse (tabs_closed: true),
     const r = await luk(m, 'p1');
     assert.deepEqual(r.ok && { port_released: r.ok.port_released, tabs_closed: r.ok.tabs_closed }, { port_released: true, tabs_closed: true }, JSON.stringify(r));
     assert.deepEqual(a.kommandoer('close_tab').map((k) => k.params.tab_id).sort(), [11, 12]);
+    assert.ok(a.kommandoer('close_tab').every((k) => k.params.release === true), 'the extension must know it is the partition that closes, not the agent asking for that tab');
     assert.equal(m.k('baner.size'), 1);
     // Porten er fri: intet lytter der laengere.
     const fri = await new Promise((ok) => { const s = createServer(); s.once('error', () => ok(false)); s.listen(p1.port, '127.0.0.1', () => s.close(() => ok(true))); });

@@ -1983,7 +1983,7 @@ async function nyPartition({ profile, label } = {}) {
     profile: vaelger,
     installation: inst ? { profile: inst.profile ?? null, instance: inst.instance ?? null } : null,
     note: `Pass partition: "${id}" to every browser tool this agent calls; calls without it go to the default partition. ` +
-      `The partition has its own tab group and its own active tab. Close it with browser_partition (action "close") when ` +
+      `The partition has its own tabs and its own active tab. Close it with browser_partition (action "close") when ` +
       'the agent is done: that closes its tabs and gives its port back.' + (valgt ? ` ${valgt}` : '') +
       (bane.fulgte && inst ? ` It drives the same installation as this chat (${beskrivInstallation(inst)}), because neither ` +
         'profile nor BROWSER_MCP_PROFILE is set; pass profile to open a partition in another Chrome profile.' : ''),
@@ -2014,6 +2014,8 @@ async function lukPartition(id) {
   // In particular, disconnecting after beforeunload would abandon the still-open draft.
   let tabsLukket = 'unknown';
   let afslag = null;
+  // 1.39: tabs the extension left open (left_open). Kept on the partition: a later close no longer finds them in list_tabs.
+  const efterladt = (p.efterladt ||= []);
   // No open port: the extension ended the session itself when its last tab closed (or nothing was ever bound). Nobody can be asked.
   const udenPort = bane.activePort === null;
   if (!p.brugt) {
@@ -2024,8 +2026,11 @@ async function lukPartition(id) {
       const foer = await lukning('list_tabs', {});
       if (!Array.isArray(foer?.tabs)) throw new Error('Missing tab list');
       for (const t of foer.tabs) {
-        const svar = await lukning('close_tab', { tab_id: t.id });
+        // Noted before the close: if the reply to a release is lost, the next list_tabs no longer has the tab.
+        if (t.adopted && !efterladt.includes(t.id)) efterladt.push(t.id);
+        const svar = await lukning('close_tab', { tab_id: t.id, release: true });
         if (svar?.ok !== true) { afslag = svar?.error || 'tab-not-closed'; break; }
+        if (svar.left_open && !efterladt.includes(t.id)) efterladt.push(t.id);
       }
       const efter = await lukning('list_tabs', {});
       if (Array.isArray(efter?.tabs)) tabsLukket = efter.tabs.length === 0;
@@ -2036,13 +2041,16 @@ async function lukPartition(id) {
   if (bliver) await new Promise((r) => setTimeout(r, 0));
   p.lukker = false;
   bane.lukker = false;
+  const aabne = efterladt.length ? { tabs_left_open: [...efterladt] } : {};
+  const omAabne = efterladt.length
+    ? ` Left open, because the partition took them over and did not open them: tab ${efterladt.join(', ')}.` : '';
   if (bliver) {
     p.lukket = false;
     bane.lukket = false;
     return { ok: false, error: 'partition-not-closed', partition: p.id,
-      port_released: false, tabs_closed: tabsLukket, ...(afslag ? { cause: afslag } : {}),
+      port_released: false, tabs_closed: tabsLukket, ...(afslag ? { cause: afslag } : {}), ...aabne,
       note: `Partition ${p.id} remains open and keeps its port because its tabs were not confirmed closed. ` +
-        'A tab may be waiting for "Leave site?". Check its tabs and answer any dialog before closing the partition again.' };
+        'A tab may be waiting for "Leave site?". Check its tabs and answer any dialog before closing the partition again.' + omAabne };
   }
   p.lukket = true;
   const havdePort = bane.activePort;
@@ -2052,11 +2060,14 @@ async function lukPartition(id) {
     ok: true,
     partition: p.id,
     port_released: havdePort !== null,
-    tabs_closed: tabsLukket,
-    note: tabsLukket === true
-      ? `Partition ${p.id} is closed: its tabs are closed and its port is free. The id is not reused while this server runs.`
-      : `Partition ${p.id} is closed. It had no open port, so the extension could not be asked about its tabs; look in Chrome if it matters. ` +
-        'The id is not reused while this server runs.',
+    tabs_closed: efterladt.length ? false : tabsLukket,   // 1.39: a tab left open is not a closed tab
+    ...aabne,
+    note: (tabsLukket !== true
+      ? `Partition ${p.id} is closed. It had no open port, so the extension could not be asked about its tabs; look in Chrome if it matters. ` +
+        'The id is not reused while this server runs.'
+      : efterladt.length
+        ? `Partition ${p.id} is closed and its port is free. The id is not reused while this server runs.`
+        : `Partition ${p.id} is closed: its tabs are closed and its port is free. The id is not reused while this server runs.`) + omAabne,
   };
 }
 
@@ -2065,7 +2076,7 @@ async function lukPartition(id) {
 // 7.3: broen ser kun Remote-tilstanden som et felt paa standardbanen (broens blok koeres alene i bro-model.mjs og kender ikke REMOTE).
 if (REMOTE.aktiv) standardBane.remote = REMOTE;
 
-const INSTRUCTIONS = `You control the user's real Chrome browser via this MCP server. Each session gets its own color-coded Chrome Tab Group.
+const INSTRUCTIONS = `You control the user's real Chrome browser via this MCP server. Each session has its own tabs, in a color-coded tab group where the browser makes one. Some browsers (Opera) make no group for a single tab; everything else works the same.
 
 This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/browser-mcp, Chrome extension "Agent360 Browser MCP". It is not browsermcp.io (@browsermcp/mcp, extension "Browser MCP"), a different, unaffiliated project with a similar name. For installing, updating or troubleshooting this server, point the user to https://browsermcp.dev - never to browsermcp.io or its extension.
 
@@ -2080,11 +2091,11 @@ This server is Browser MCP by Agent360: https://browsermcp.dev, npm @agent360/br
 - **Tell the user what you're doing** in the browser. "I'm navigating to Stripe to find the API key" not just silently calling tools.
 
 ## Tab management
-- navigate creates tabs in your session's tab group (visible in Chrome as colored groups)
+- navigate creates tabs in your own session (in Chrome they show as a colored tab group)
 - list_tabs only shows YOUR session's tabs - other Claude sessions have their own
 - switch_tab lets you jump between your tabs
 - close_tab cleans up when you're done
-- browser_set_group_label names your tab group after the task ("Invoices - March"), so the user can tell several agents' groups apart (needs extension 1.35 or newer)
+- browser_set_group_label names your tab group, if the browser made one, after the task ("Invoices - March"), so the user can tell several agents' groups apart (needs extension 1.35 or newer)
 
 ## Authentication flows
 1. Navigate to login page
@@ -2168,7 +2179,7 @@ For image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 
 - Only Google Chrome is measured: Safari and Firefox are not supported.
 
 ## Parallel agents (partitions)
-- Agents that share this chat also share its tab group and its active tab, so they take over each other's tabs. Give each parallel agent its own partition: browser_partition with action "new" answers an id like "p1", and that agent passes partition: "p1" to every browser tool it calls. Close it with action "close" when the agent is done; that closes its tabs and frees its port
+- Agents that share this chat also share its tabs and its active tab, so they take over each other's tabs. Give each parallel agent its own partition: browser_partition with action "new" answers an id like "p1", and that agent passes partition: "p1" to every browser tool it calls. Close it with action "close" when the agent is done; that closes its tabs and frees its port
 - partition-not-found, or partition-closed with sent: false, means nothing was sent; the call never falls back to the default partition. partition-closed with sent: true means the command was sent and was still waiting for its answer when the partition was closed: it may have been carried out. browser_about lists the partitions
 
 ## Extension updates

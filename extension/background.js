@@ -54,6 +54,7 @@ function restoreSessions() {
           tabIds: validTabIds,
           activeTabId,
           egneVinduer,
+          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : []),   // 1.39
           groupId: data.groupId || null,
           nummer,
           // MAALT 22/8: her stod `data.color || …` og `data.label || …`. Bumpede
@@ -140,6 +141,7 @@ function getSession(port, pid, gen = null, keepTabs = undefined, klient = undefi
       tabIds: new Set(),
       activeTabId: null,
       egneVinduer: new Set(),   // 1.37 (row 8.1, round 2b): the windows this session opened itself with browser_navigate eget_vindue
+      overtagne: new Set(),   // 1.39: tabs the session took over and did not open; only the agent's own close_tab may close them
       groupId: null,
       nummer,
       color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
@@ -164,6 +166,7 @@ function getSession(port, pid, gen = null, keepTabs = undefined, klient = undefi
   if (typeof gen === 'string' && s.gen !== gen) s.gen = gen;
   if (!s.faneGen) s.faneGen = new Map();
   if (!s.egneVinduer) s.egneVinduer = new Set();
+  if (!s.overtagne) s.overtagne = new Set();
   // 1.36: en session, der blev oprettet eller gendannet uden programmets navn, faar det med foerste kommando, der baerer det.
   // Kun et standardnavn skiftes; et navn agenten selv har sat (#91), roeres ikke.
   if (typeof klient === 'string' && klient && klientNavn(klient) !== (s.klient || 'Claude')) {
@@ -287,9 +290,11 @@ async function evictOldestTabs(session, justAddedTabId) {
     }
   }
   // Evict oldest indtil ≤ cap. Skip activeTabId og just-added tab.
-  const ordered = [...session.tabIds];
+  // 1.39: a tab the session took over is neither counted nor closed here.
+  const ordered = [...session.tabIds].filter((id) => !session.overtagne?.has(id));
+  let antal = ordered.length;
   for (const oldId of ordered) {
-    if (session.tabIds.size <= MAX_TABS_PER_SESSION) break;
+    if (antal <= MAX_TABS_PER_SESSION) break;
     if (oldId === session.activeTabId) continue;
     if (oldId === justAddedTabId) continue;
     try {
@@ -298,16 +303,19 @@ async function evictOldestTabs(session, justAddedTabId) {
       try { await chrome.tabs.get(oldId); continue; } catch {} // already closed
     }
     session.tabIds.delete(oldId);
+    antal--;
   }
 }
 
-async function addTabToSession(port, tabId, { gruppe = true } = {}) {
+// egen: false = a tab the session took over (a popup, get_new_tab) and did not open itself; see udenGruppe.
+async function addTabToSession(port, tabId, { gruppe = true, egen = true } = {}) {
   const session = getSession(port);
+  if (!egen && !session.tabIds.has(tabId)) session.overtagne.add(tabId);
   session.tabIds.add(tabId);
-  // Sessionen lever igen — aflys en eventuel port-frigivelse (se tabs.onRemoved).
+  // Sessionen lever igen: ingen port-frigivelse (se tabs.onRemoved).
   chrome.alarms.clear(`frigiv-${port}`).catch(() => {});
 
-  // LRU eviction: når sessionen overstiger cap, luk de ældste tabs.
+  // LRU eviction over loftet.
   if (session.tabIds.size > MAX_TABS_PER_SESSION) {
     await evictOldestTabs(session, tabId);
   }
@@ -318,10 +326,22 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   // (navigate eget_vindue) betoed det, at fanen blev flyttet tilbage til sessionens foerste vindue, og det nye vindue
   // forsvandt. En saadan fane grupperes ikke, og en ny gruppe samler kun faner fra samme vindue.
   if (!gruppe) { persistSessions(); return; }
+  // 1.39: one tab at a time. Two first tabs at once went into one group together, and it was never seen that Opera makes none for one tab.
+  const venter = (session.venterGruppe ||= new Set());
+  venter.add(tabId);
+  const tur = (session.grupperer || Promise.resolve()).then(() => { venter.delete(tabId); return grupperFane(session, tabId, egen); });
+  session.grupperer = tur.catch(() => {});
+  await tur;
+  persistSessions();
+}
+
+async function grupperFane(session, tabId, egen) {
+  let grupperet = false;
   try {
     if (session.groupId !== null) {
       try {
         await chrome.tabs.group({ tabIds: [tabId], groupId: session.groupId });
+        grupperet = true;
       } catch {
         // Group no longer valid — will create new one below
         session.groupId = null;
@@ -332,11 +352,13 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
       const vindue = (await chrome.tabs.get(tabId).catch(() => null))?.windowId;
       const samme = [];
       for (const id of session.tabIds) {
+        if (session.venterGruppe.has(id)) continue;   // its own turn comes
         const t = id === tabId ? { windowId: vindue } : await chrome.tabs.get(id).catch(() => null);
         if (t && t.windowId === vindue) samme.push(id);
       }
       const groupId = await chrome.tabs.group({ tabIds: samme.length ? samme : [tabId] });
       session.groupId = groupId;
+      grupperet = true;
       await chrome.tabGroups.update(groupId, {
         title: gruppeTitel(session),   // #133 (S8): med optagelsens maerke, hvis sessionen optager
         color: session.color,
@@ -346,8 +368,7 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   } catch (e) {
     console.warn('[MCP] Tab group error:', e.message);
   }
-
-  persistSessions();
+  if (egen) await noterUdenGruppe(session, tabId, grupperet);
 }
 
 // #95 review (30/11): en beholdt session paa porten gives aldrig til en anden klient. Den flyttes til en negativ noegle (ingen
@@ -382,7 +403,7 @@ async function releaseSession(port, gen = null) {
     if (frivilligtFrigivet.get(port) === bestiltFor) { frivilligtFrigivet.delete(port); return; }
     if (behold) return;
     for (const tabId of [...session.tabIds]) {
-      if (session.faneGen.get(tabId) !== bestiltFor) continue;
+      if (session.faneGen.get(tabId) !== bestiltFor || session.overtagne?.has(tabId)) continue;
       try { if (!await frigivFane(tabId)) continue; } catch {
         try { await chrome.tabs.get(tabId); continue; } catch {}   // findes den stadig, beholdes den (#13)
       }
@@ -446,6 +467,8 @@ async function releaseSession(port, gen = null) {
   sessions.delete(port);
   const stadigAabne = new Set();
   for (const tabId of [...session.tabIds]) {
+    // 1.39: not opened by the session, so it stays open; only the debugger lets go of it.
+    if (session.overtagne?.has(tabId)) { debuggerForceDetach(tabId); session.tabIds.delete(tabId); continue; }
     try {
       if (!await frigivFane(tabId)) { stadigAabne.add(tabId); continue; }
       session.tabIds.delete(tabId);
@@ -483,6 +506,7 @@ function persistSessions() {
       tabIds: [...session.tabIds],
       activeTabId: session.activeTabId,
       egneVinduer: [...(session.egneVinduer || [])],   // 1.37 (row 8.1, round 2b): without it the tab guard forgets own-window tabs after a restart of the service worker
+      overtagne: [...(session.overtagne || [])].filter((id) => session.tabIds.has(id)),   // 1.39
       groupId: session.groupId,
       color: session.color,
       label: session.label,
@@ -750,6 +774,36 @@ const annulleretKlar = Promise.resolve().then(() => chrome.storage.session.get({
 }).catch(() => {});
 function annulleretGem() {
   try { Promise.resolve(chrome.storage.session.set({ bmcpAnnulleret: [...annulleretAfBrugeren] })).catch(() => {}); } catch { /* no storage in tests */ }
+}
+// 1.39 (OPERA-1): tabs a session opened itself and the browser put in NO tab group (tab id -> window id). Opera answers chrome.tabs.group with
+// an id for one tab, makes the group at two and dissolves it again at one (enlig: seen here, so every later tab is noted too). Kept in
+// storage.session: a browser restart clears it, and with it every id that could since have become one of the person's own tabs.
+const udenGruppe = new Map();
+let enligUdenGruppe = false;
+const udenGruppeKlar = Promise.resolve().then(() => chrome.storage.session.get({ bmcpUdenGruppe: null })).then((d) => {
+  const g = d?.bmcpUdenGruppe;
+  if (g?.enlig === true) enligUdenGruppe = true;
+  for (const [id, vindue] of (Array.isArray(g?.faner) ? g.faner : [])) if (!udenGruppe.has(id)) udenGruppe.set(id, vindue);
+}).catch(() => {});
+async function noterUdenGruppe(session, tabId, grupperet) {
+  await udenGruppeKlar;
+  const faner = await chrome.tabs.query({}).catch(() => null);   // not tabs.get: in Vivaldi it always says -1
+  const fane = Array.isArray(faner) ? faner.find((t) => t.id === tabId) : null;
+  if (!fane) return;
+  if (grupperet && fane.groupId === -1) enligUdenGruppe = true;
+  if (fane.groupId === -1 || enligUdenGruppe) udenGruppe.set(tabId, fane.windowId);
+  // Where a group holds one tab, a tab that got its group after all is judged by the group again.
+  if (!enligUdenGruppe) for (const t of faner) if (session.tabIds.has(t.id) && t.groupId !== -1) udenGruppe.delete(t.id);
+  try { await chrome.storage.session.set({ bmcpUdenGruppe: { enlig: enligUdenGruppe, faner: [...udenGruppe] } }); } catch { /* no storage in tests */ }
+}
+// Asked of the browser NOW: still in no group and in the same window, and the session has no living group it could have been dragged out of.
+async function faneUdenGruppe(session, tabId) {
+  await udenGruppeKlar;
+  if (!session.tabIds.has(tabId) || !udenGruppe.has(tabId)) return false;
+  const faner = await chrome.tabs.query({}).catch(() => null);
+  const fane = Array.isArray(faner) ? faner.find((t) => t.id === tabId) : null;
+  return !!fane && fane.groupId === -1 && fane.windowId === udenGruppe.get(tabId)
+    && !(session.groupId != null && faner.some((t) => t.groupId === session.groupId));
 }
 function annulleretRyd(tabId) { if (annulleretAfBrugeren.delete(tabId)) annulleretGem(); }
 
@@ -3585,6 +3639,7 @@ async function hydrerSessionerRaat() {
       tabIds: new Set(d.tabIds || []),
       activeTabId: d.activeTabId ?? null,
       egneVinduer: new Set((Array.isArray(d.egneVinduer) ? d.egneVinduer : []).filter(Number.isInteger)),   // 1.37 (row 8.1, round 2b): same trap as egetNavn
+      overtagne: new Set(Array.isArray(d.overtagne) ? d.overtagne : []),   // 1.39: same trap
       groupId: d.groupId ?? null,
       color: d.color,
       label: d.label,
@@ -3600,7 +3655,7 @@ async function hydrerSessionerRaat() {
 }
 
 chrome.tabs.onRemoved.addListener((tabId, info) => {
-  sideLytter.delete(tabId); sideSpurgt.delete(tabId);
+  sideLytter.delete(tabId); sideSpurgt.delete(tabId); udenGruppe.delete(tabId);
   hentFanelukninger().then(() => {
     if (fanerUnderLukning.delete(tabId)) return gemFanelukninger();
   }).catch(() => {});
@@ -9449,7 +9504,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     if (isOAuth) {
       for (const [port, session] of sessions) {
         if (tab.openerTabId && session.tabIds.has(tab.openerTabId)) {
-          await addTabToSession(port, tab.id);
+          await addTabToSession(port, tab.id, { egen: false });
           skiftAktiv(session, tab.id);
           // R173 (Opus, MAALT i modellen): skiftet til popuppen er udvidelsens eget. Lukker popuppen sig selv (et vellykket
           // login), gaar sessionen tilbage til aabneren - se onRemoved. Uden det stod agenten uden aktiv fane (no-active-tab).
@@ -11172,7 +11227,7 @@ async function findFrameKontekst(tabId, frames, valgt, slut = null) {
 // opened ITSELF (browser_navigate with eget_vindue; such a tab is in no group, see addTabToSession) counts too, as long as the session lists
 // it and Chrome still shows it in that window (faneErSessionens); a tab the person has dragged out to another window does not. A session
 // with neither a group nor a window of its own is not looked at, and neither is a tab where the person has cancelled the debugger bar
-// (annulleretAfBrugeren).
+// (annulleretAfBrugeren). 1.39: where the browser made no group, a tab the session opened itself counts as well (faneUdenGruppe).
 // Per tab: ProcessTime (CPU seconds of its renderer process, which the server matches to Chrome's process list) and JSHeapUsedSize, both
 // from Performance.getMetrics through chrome.debugger. No new permission. MEASURED 14/12: Runtime.getHeapUsage is refused for an
 // extension, and getMetrics sees the JavaScript heap only (not pictures, canvas or video), which is why the server reads the renderer's
@@ -11182,18 +11237,21 @@ const FANE_MAAL_MAKS = 30;
 // Is this tab the session's own, as Chrome shows it NOW? In the session's tab group, or (a tab in a window the session opened itself) listed
 // by the session and in one of those windows. Used by the guard's question AND by its close (require_group), so both agree.
 function faneErSessionens(session, tabId, fane) {
+  if (session.overtagne?.has(tabId)) return false;   // 1.39: taken over, not opened by the session
   if (session.groupId != null && fane.groupId === session.groupId) return true;
   return session.tabIds.has(tabId) && !!session.egneVinduer && session.egneVinduer.has(fane.windowId);
 }
 async function faneMaal(port) {
   const session = getSession(port);
   const tabs = [];
-  if (session.groupId == null && !session.egneVinduer.size) return { ok: true, tabs };
+  await udenGruppeKlar;
+  if (session.groupId == null && !session.egneVinduer.size && ![...session.tabIds].some((id) => udenGruppe.has(id))) return { ok: true, tabs };
   await annulleretKlar;
-  await Promise.all([...session.tabIds].slice(0, FANE_MAAL_MAKS).map(async (tabId) => {
+  const egne = [...session.tabIds].filter((id) => !session.overtagne?.has(id));   // 1.39: a tab taken over is never measured and takes no place
+  await Promise.all(egne.slice(0, FANE_MAAL_MAKS).map(async (tabId) => {
     let fane;
     try { fane = await chrome.tabs.get(tabId); } catch { return; }   // gone: list_tabs is the one that forgets it
-    if (!faneErSessionens(session, tabId, fane)) return;   // not in the session's own group or window: not ours to read, whatever the list says
+    if (!faneErSessionens(session, tabId, fane) && !await faneUdenGruppe(session, tabId)) return;   // not in the session's own group or window: not ours to read, whatever the list says
     if (annulleretAfBrugeren.has(tabId) && !debuggerAttached.has(tabId)) return;   // the person said no to the debugger bar
     const post = { tab_id: tabId, title: String(fane.title || '').slice(0, 200), url: String(fane.url || '').slice(0, 500) };
     try {
@@ -14369,7 +14427,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         try {
           const tab = await chrome.tabs.get(tabId);
           const emu = emuUd(emulering.get(tab.id));   // #132: saa agenten kan se, at fanen stadig vises som en telefon
-          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(emu ? { emulating: emu } : {}) });
+          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(session.overtagne?.has(tabId) ? { adopted: true } : {}), ...(emu ? { emulating: emu } : {}) });
         } catch {
           session.tabIds.delete(tabId);
         }
@@ -14857,7 +14915,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       const giv = async (id) => {
         let tab;
         try { tab = await chrome.tabs.get(id); } catch { nyeFaner.delete(id); return null; }
-        await addTabToSession(port, id);
+        await addTabToSession(port, id, { egen: false });
         nyeFaner.delete(id);
         return { id: tab.id, url: tab.url, title: tab.title };
       };
@@ -15041,6 +15099,14 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       if (!session.tabIds.has(tabId)) {
         throw new Error(`Tab ${tabId} does not belong to this session (${session.label})`);
       }
+      // 1.39: release = the server closes a whole partition, the agent did not ask for this tab. One the session took over stays open.
+      if (params.release === true && session.overtagne?.has(tabId)) {
+        debuggerForceDetach(tabId);
+        session.tabIds.delete(tabId);
+        if (session.activeTabId === tabId) session.activeTabId = null;
+        persistSessions();
+        return { ok: true, left_open: true, remaining: session.tabIds.size };
+      }
       // Maerk lukningen som agentens egen. Ellers laeser onRemoved den tomme session som
       // "brugeren er faerdig" og lukker serveren ned midt i samtalen (MAALT 22/8).
       // 1.33 (privat rapport 3.1, MAALT paa 1.30.1): var fanen den sidste i Chromes sidste vindue, lukkede vinduet - og paa
@@ -15060,7 +15126,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // 1.37 (row 8.1): the tab guard of the server asks for the close with require_group. Looked at HERE, right before the tab is removed
         // (and after the closes that were queued before it): only a tab that sits in this session's own tab group, or in a window the
         // session opened itself (round 2b), is closed.
-        if (params.require_group === true && !faneErSessionens(session, tabId, fane)) return { udenforGruppen: true };
+        if (params.require_group === true && !faneErSessionens(session, tabId, fane) && !await faneUdenGruppe(session, tabId)) return { udenforGruppen: true };
         // R173 (Opus, MAALT i rigtig Chrome): et popup- eller app-vindue holder ogsaa Chrome i live, ikke kun et normalt.
         const vinduer = await chrome.windows.getAll({ populate: true, windowTypes: ['normal', 'popup', 'app'] });
         const andre = (w) => (w.tabs || []).some((t) => t.id !== tabId && !fanerUnderLukning.has(t.id));
@@ -15083,7 +15149,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       if (udfald.afvist) return udfald.afvist;
       if (udfald.udenforGruppen) {
         return { ok: false, error: 'tab-not-in-group', tab_id: tabId,
-          note: 'The tab is not in this session\'s own tab group or in a window this session opened itself (it may have been dragged out), so it was not closed.' };
+          note: 'The tab is no longer where this session keeps its own tabs (it may have been dragged out), so it was not closed.' };
       }
       const { holdtAaben, fjern } = udfald;
       if (await afventFanelukning(tabId, fjern, Math.max(0, slut - Date.now())) === FRIST_UDLOEB) {

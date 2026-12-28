@@ -221,7 +221,7 @@ function describe(post) {
     : `about ${gb(post.bytes, post.limit)} GB of JavaScript heap (this system cannot report the tab's whole memory)`;
   const over = `over the ${gb(post.limit)} GB limit for one tab`;
   if (post.state === 'closing') return `⚠️ Browser MCP is closing ${what}: it used ${how}, ${over}.`;
-  if (post.state === 'left') return `Browser MCP did not close ${what}: the tab is not in this session's tab group any more.`;
+  if (post.state === 'left') return `Browser MCP did not close ${what}: it is no longer among this session's own tabs (it may have been dragged out).`;
   if (post.state === 'stayed') {
     return `⚠️ ${what[0].toUpperCase()}${what.slice(1)} uses ${how}, ${over}. Browser MCP tried to close it and Chrome did not ` +
       '(the page may be asking "Leave site?"). Ask the user to look at it (browser_ask_user).';

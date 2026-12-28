@@ -626,7 +626,7 @@ export const TOOLS = [
   {
     name: 'browser_set_group_label',
     annotations: { title: 'Name the tab group', readOnlyHint: false, destructiveHint: false },
-    description: 'Name your session\'s tab group so the user can tell agents apart. Call it once a tab is open. A default name belonging to another session, such as "Claude 2", gives reserved-label. Needs extension 1.35 or newer.',
+    description: 'Name your session\'s tab group, if the browser made one, so the user can tell agents apart. Open a tab first. Another session\'s default name ("Claude 2") gives reserved-label. Needs extension 1.35 or newer.',
     inputSchema: {
       type: 'object',
       properties: {
