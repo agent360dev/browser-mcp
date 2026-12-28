@@ -70,6 +70,17 @@ test('alle versionsfelter oplyser det samme tal', () => {
   assert.match(unikke[0], /^\d+\.\d+\.\d+$/);
 });
 
+// The mirror test accepts two equal copies, also with the same mistake in both, so a field Chrome shows people (version_name) is looked at here.
+test('the manifests have no version field nobody checks: an unknown one, or a version_name that is not the version, is refused', () => {
+  const wrong = (m) => Object.keys(m).filter((k) => /version/i.test(k) && !['manifest_version', 'version', 'minimum_chrome_version'].includes(k)
+    && !(k === 'version_name' && m[k] === m.version));
+  for (const p of ['extension/manifest.json', 'mcp-server/extension/manifest.json']) assert.deepEqual(wrong(json(p)), [], p);
+  const m = json('extension/manifest.json');
+  assert.deepEqual(wrong({ ...m, version_name: '9.9.9' }), ['version_name'], 'a wrong version_name is seen');
+  assert.deepEqual(wrong({ ...m, build_version: m.version }), ['build_version'], 'an unknown version field is seen');
+  assert.deepEqual(wrong({ ...m, version_name: m.version }), [], 'the same version is fine');
+});
+
   test('npm-pakken bundter HVER fil serveren faktisk importerer', () => {
     // MAALT 23/8 - og det er praecis den fejl den her test fandtes for at fange:
     // `vagt.js` blev oprettet, importeret af index.js, og glemt i `files`. Pakken var
