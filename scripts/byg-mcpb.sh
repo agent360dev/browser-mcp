@@ -27,6 +27,7 @@ rm -rf "$BYG"; mkdir -p "$BYG/server/bin"
 # (ERR_MODULE_NOT_FOUND). test/byg-mcpb.test.mjs foelger import-kaeden fra index.js og er roed, hvis et modul ikke kopieres.
 cp "$ROD"/mcp-server/*.js "$BYG/server/"
 cp "$ROD/mcp-server/bin/cli.js" "$BYG/server/bin/"
+cp "$ROD/scripts/mcpb-start.mjs" "$BYG/server/"
 cp -R "$ROD/mcp-server/extension" "$BYG/server/"
 cp "$ROD/extension/icons/icon-128.png" "$BYG/icon.png"
 
