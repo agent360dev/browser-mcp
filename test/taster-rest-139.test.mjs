@@ -217,6 +217,17 @@ test('the user leaves and comes back while the tab in front is being asked: the 
   assert.equal(answer.sent, false);
 });
 
+// Vivaldi: the tab that was just left still says yes for a moment, while the keys already land in the visible one.
+test('the user looks into the tab and leaves again while it is being asked from behind: its old yes is not used', async () => {
+  const b = browser();
+  b.vedFokus = () => { b.vedFokus = null; b.frem(); b.forlad(600); };
+  const answer = await b.kald('press_key', {key:'q'});
+  assert.equal(b.vedFokus, null, 'the premise: the tab was asked');
+  assert.deepEqual(b.fremmed, []);
+  assert.equal(answer.error, FEJL, JSON.stringify(answer));
+  assert.equal(answer.sent, false);
+});
+
 for (const allowed of [true, false]) test(`three keys in a row, ${allowed ? 'sent' : 'refused'}: nothing is left waiting afterwards`, async () => {
   const b = browser(allowed ? {fokusI:'maal', aktiv:true} : {});
   for (let n = 0; n < 3; n++) {

@@ -16,14 +16,14 @@ const rene = (x) => JSON.parse(JSON.stringify(x));
 
 /** mindst: how many tabs a group needs (Opera 2, Chrome 1, Infinity: never). afviser: tabs.group throws. */
 function browser({ mindst = 2, afviser = false } = {}) {
-  const b = { mindst, afviser, lokal: {}, session: {}, faner: new Map(), grupper: new Set(), naeste: 1, heap: {} };
+  const b = { mindst, afviser, lokal: {}, session: {}, faner: new Map(), grupper: new Set(), naeste: 1, heap: {}, tavs: null };   // tavs: a tab the browser never says anything about
   const fane = (id) => { const t = b.faner.get(id); if (!t) throw new Error(`No tab with id: ${id}.`); return t; };
   b.ny = (id, url) => { b.faner.set(id, { id, url, title: url, windowId: 1, active: false, status: 'complete', groupId: -1 }); return id; };
   b.ny(BRUGERENS, 'https://bank.example/');
   b.opryd = () => { for (const g of [...b.grupper]) { const i = [...b.faner.values()].filter((t) => t.groupId === g); if (i.length < Math.max(1, b.mindst)) { b.grupper.delete(g); for (const t of i) t.groupId = -1; } } b.meld(); };
   // Chrome tells the extension about every tab whose group changed (tabs.onUpdated).
   const kendt = new Map();
-  b.meld = () => { for (const t of b.faner.values()) { const foer = kendt.get(t.id) ?? -1; kendt.set(t.id, t.groupId); if (foer !== t.groupId) b.u.fyr('tabs.onUpdated', t.id, { groupId: t.groupId }, { ...t }); } };
+  b.meld = () => { for (const t of b.faner.values()) { if (t.id === b.tavs) continue; const foer = kendt.get(t.id) ?? -1; kendt.set(t.id, t.groupId); if (foer !== t.groupId) b.u.fyr('tabs.onUpdated', t.id, { groupId: t.groupId }, { ...t }); } };
   const laes = (lager) => (arg) => Object.fromEntries(Object.entries(arg || {}).map(([k, v]) => [k, k in lager ? rene(lager[k]) : v]));
   b.genstart = () => {   // a new service worker: only what is stored is left
     b.u = indlaesUdvidelse({ svar: {
@@ -276,6 +276,19 @@ test('Opera: a tab dragged out is also remembered when the browser says nothing 
   assert.deepEqual(await b.spurgt(), [en, to]);
   await b.kald('close_tab', { tab_id: en }); await ro();
   assert.ok(!(await b.spurgt()).includes(tre));
+});
+
+test('Opera: a tab dragged out, which the browser never says anything about, stays the person\'s when the group of the others dissolves', async () => {
+  const b = browser();
+  const [en, to, tre] = [await b.aabn(), await b.aabn(), await b.aabn()];
+  b.tavs = tre; b.faner.get(tre).groupId = -1;
+  assert.deepEqual(await b.spurgt(), [en, to], 'the guard sees that it is gone from the group');
+  await b.kald('close_tab', { tab_id: en }); await ro();
+  assert.equal(b.faner.get(to).groupId, -1, 'the premise: dissolved');
+  assert.deepEqual(await b.spurgt(), [to], 'only the one the session still has');
+  b.heap[tre] = 9 * GB;
+  await b.vagt();
+  assert.ok(b.faner.has(tre), 'the tab the person took out was closed');
 });
 
 // 1.35.1 did not store which tabs a session had taken over. After the update nobody knows, so none of them is closed for the agent.
