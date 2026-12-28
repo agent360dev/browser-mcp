@@ -144,3 +144,63 @@ test('a failed lookup keeps the tab on the list', async () => {
   assert.deepEqual(done.tabs_left_open, [600], JSON.stringify(done));
   assert.ok(b.faner.has(600));
 });
+
+test('only the closed popup leaves the list when another adopted tab stays open', async () => {
+  const b = browser({ mindst: 1 });
+  const own = await b.aabn();
+  await overtag(b, own);
+  b.ny(601, ''); b.faner.get(601).openerTabId = own;
+  await b.u.fyr('tabs.onCreated', { ...b.faner.get(601) });
+  b.faner.get(601).url = 'https://popup.example/';
+  assert.equal((await b.kald('get_new_tab', { tab_id: 601, wait_ms: 0 })).id, 601);
+  await b.aabn();
+  let close = true;
+  const luk = server(b, (method, params) => {
+    if (close && method === 'close_tab' && params.tab_id === 601) {
+      close = false;
+      return (async () => {
+        b.faner.delete(601);
+        await b.u.fyr('tabs.onRemoved', 601, { windowId: 1, isWindowClosing: false });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return b.kald(method, params);
+      })();
+    }
+    return null;
+  });
+  const first = await luk();
+  assert.deepEqual(first.tabs_left_open, [600], JSON.stringify(first));
+  const again = await luk();
+  assert.equal(again.ok, true, JSON.stringify(again));
+  assert.deepEqual(again.tabs_left_open, [600], JSON.stringify(again));
+  assert.ok(b.faner.has(600) && !b.faner.has(601));
+});
+
+for (const [when, restart] of [['', false], [' and the service worker has restarted', true]]) {
+  test(`a released tab the browser gave a new id${when} is named as open, by its new id`, async () => {
+    const b = browser({ mindst: 1 });
+    await overtag(b, await b.aabn());
+    const replace = async (from, to) => {
+      const old = b.faner.get(from);
+      b.faner.delete(from);
+      b.faner.set(to, { ...old, id: to });
+      await b.u.fyr('tabs.onReplaced', to, from);
+    };
+    let replaced = false;
+    const luk = server(b, (method, params) => {
+      if (replaced || method !== 'close_tab' || params.tab_id !== 600) return null;
+      return (async () => {
+        const answer = await b.kald(method, params);
+        assert.equal(answer.left_open, true);
+        await replace(600, 602); await replace(602, 603);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        if (restart) b.genstart();
+        replaced = true;
+        return answer;
+      })();
+    });
+    const done = await luk();
+    assert.ok(replaced && b.faner.has(603));
+    assert.equal(done.tabs_closed, false, JSON.stringify(done));
+    assert.deepEqual(done.tabs_left_open, [603], JSON.stringify(done));
+  });
+}

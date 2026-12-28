@@ -117,7 +117,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       get: kald('tabs.get'), update: kald('tabs.update'), create: kald('tabs.create'),
       remove: kald('tabs.remove'), query: kald('tabs.query'), group: kald('tabs.group'),
       captureVisibleTab: kald('tabs.captureVisibleTab'), sendMessage: kald('tabs.sendMessage'),
-      onRemoved: haendelse('tabs.onRemoved'), onCreated: haendelse('tabs.onCreated'),
+      onRemoved: haendelse('tabs.onRemoved'), onReplaced: haendelse('tabs.onReplaced'), onCreated: haendelse('tabs.onCreated'),
       onUpdated: haendelse('tabs.onUpdated'), onActivated: haendelse('tabs.onActivated'),
     },
     tabGroups: { update: kald('tabGroups.update'), query: kald('tabGroups.query') },

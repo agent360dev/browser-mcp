@@ -2014,7 +2014,7 @@ async function lukPartition(id) {
   // In particular, disconnecting after beforeunload would abandon the still-open draft.
   let tabsLukket = 'unknown';
   let afslag = null;
-  // 1.39: tabs the extension left open (left_open). Kept on the partition: a later close no longer finds them in list_tabs.
+  // 1.38: tabs the extension left open (left_open). Kept on the partition: a later close no longer finds them in list_tabs.
   const efterladt = (p.efterladt ||= []);
   // No open port: the extension ended the session itself when its last tab closed (or nothing was ever bound). Nobody can be asked.
   const udenPort = bane.activePort === null;
@@ -2041,6 +2041,7 @@ async function lukPartition(id) {
       if (Array.isArray(status?.closed_tabs)) {
         for (let i = efterladt.length - 1; i >= 0; i--) {
           if (status.closed_tabs.includes(efterladt[i])) efterladt.splice(i, 1);
+          else efterladt[i] = status.replaced_tabs?.find((t) => t.from === efterladt[i])?.to ?? efterladt[i];
         }
       }
     } catch {}
@@ -2069,7 +2070,7 @@ async function lukPartition(id) {
     ok: true,
     partition: p.id,
     port_released: havdePort !== null,
-    tabs_closed: efterladt.length ? false : tabsLukket,   // 1.39: a tab left open is not a closed tab
+    tabs_closed: efterladt.length ? false : tabsLukket,   // 1.38: a tab left open is not a closed tab
     ...aabne,
     note: (tabsLukket !== true
       ? `Partition ${p.id} is closed. It had no open port, so the extension could not be asked about its tabs; look in Chrome if it matters. ` +
