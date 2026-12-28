@@ -39,7 +39,20 @@ jobs:
       - name: install
         run: npm install --prefix mcp-server --no-audit --no-fund
       - name: node --test
+        if: matrix.node != '22'
         run: npm --prefix mcp-server test
+      # The same tests as `npm test`. On Node 22 the whole log is also kept as a file: a release is only sent when every required test is in it, by name.
+      - name: node --test, with the log kept
+        if: matrix.node == '22'
+        working-directory: mcp-server
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/suite-node22.tap" ../test/*.test.mjs
+      - name: keep the log
+        if: ${{ !cancelled() && matrix.node == '22' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-tap-node22
+          path: ${{ runner.temp }}/suite-node22.tap
+          if-no-files-found: error
 
   # Andre platforme MAALES, men blokerer ikke endnu: Windows er aldrig koert, og testene bruger
   # symlinks og hardlinks. Naar jobbet er groent, flyttes det ind i matrixen ovenfor.
