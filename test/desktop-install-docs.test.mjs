@@ -63,7 +63,8 @@ test('ChatGPT documents desktop scope, shared config and a timeout longer than a
   assert.match(text, /CODEX_HOME/);
   assert.match(text, /60 seconds/);
   assert.match(text, /125 seconds/);
-  assert.match(text, /does not (?:add|set).*timeout/i);
+  assert.match(text, /From 1\.38, the installer sets both timeouts in a new entry/);
+  assert.match(text, /leaves an older entry as it is/);
   assert.match(text, /\[mcp_servers\.browser-mcp\]\s+command = "npx"\s+args = \["@agent360\/browser-mcp@latest"\]\s+tool_timeout_sec = 180/);
   assert.match(cli, /if \(registerWithCodex\(\) === null\) registerWithChatGPTDesktop\(\)/);
 });
