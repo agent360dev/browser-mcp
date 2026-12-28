@@ -204,7 +204,7 @@ test('#124: en Claude Desktop-fil der ikke kan laeses, overskrives ikke, og der 
 
 // ChatGPT-desktopappen laeser Codex' config.toml (~/.codex eller $CODEX_HOME). Uden `codex` paa PATH skriver installeren selv den
 // tabel, `codex mcp add` ville have skrevet - kun naar mappen findes, kun ved at tilfoeje, og aldrig i en fil den ikke kan laese.
-const CODEX_TABEL = '[mcp_servers.browser-mcp]\ncommand = "npx"\nargs = ["@agent360/browser-mcp@latest"]\n';
+const CODEX_TABEL = '[mcp_servers.browser-mcp]\ncommand = "npx"\nargs = ["@agent360/browser-mcp@latest"]\ntool_timeout_sec = 180\nstartup_timeout_sec = 60\n';
 const WIN = process.platform === 'win32';
 const ROD = !WIN && process.getuid && process.getuid() === 0;   // root skriver ogsaa i en skrivebeskyttet mappe
 

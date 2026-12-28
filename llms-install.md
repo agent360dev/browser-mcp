@@ -66,7 +66,7 @@ The ChatGPT desktop app reads the same `~/.codex/config.toml` as Codex, so that 
 when the folder exists; or the user adds it in the app: Settings → MCP servers → Add server, STDIO, Command to launch
 `npx`, argument `@agent360/browser-mcp@latest`.
 
-Neither `codex mcp add` nor the installer sets timeouts, so add the last two lines below to the `[mcp_servers.browser-mcp]` entry in `~/.codex/config.toml`:
+From 1.38, `npx @agent360/browser-mcp install` sets the timeouts itself in a new entry. `codex mcp add` on its own does not, and `install` leaves an older entry as it is: in both cases add the last two lines below to the `[mcp_servers.browser-mcp]` entry in `~/.codex/config.toml` by hand. The entry should look like this:
 
 ```toml
 [mcp_servers.browser-mcp]

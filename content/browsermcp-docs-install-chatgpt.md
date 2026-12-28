@@ -33,7 +33,7 @@ If automatic registration was skipped, open **Settings → MCP servers → Add s
 
 ## 3. Set the timeouts and restart
 
-The installer does not set timeouts. Open `~/.codex/config.toml` (or `config.toml` in `CODEX_HOME`) and add `tool_timeout_sec = 180` and `startup_timeout_sec = 60` inside the existing `[mcp_servers.browser-mcp]` table. Do not create a second table with that name. With the default command and argument, the completed table looks like this:
+From 1.38, the installer sets both timeouts in a new entry. `codex mcp add` on its own does not, and the installer leaves an older entry as it is. In those cases, open `~/.codex/config.toml` (or `config.toml` in `CODEX_HOME`) and add `tool_timeout_sec = 180` and `startup_timeout_sec = 60` inside the existing `[mcp_servers.browser-mcp]` table. Do not create a second table with that name. With the default command and argument, the completed table looks like this:
 
 ```toml
 [mcp_servers.browser-mcp]

@@ -31,9 +31,13 @@ const SERVER_ARGS = ['@agent360/browser-mcp@latest'];
 // Claude Desktop paa Mac starter serveren i «/», og en rod begraenser intet, saa filkald afvises. Dér gaar opsaetningen selv
 // ind i en mappe (samme linje som i vejledningen til Claude Desktop).
 const MAC_DESKTOP_ARGS = ['-c', `mkdir -p "$HOME/browser-mcp-files" && cd "$HOME/browser-mcp-files" && exec npx ${SERVER_ARGS[0]}`];
+// De to ventetider: et spoergsmaal til brugeren maa ikke doe efter Codex' 60 sekunder, og npx maa faa tid til at hente.
+const CODEX_TIDER = 'tool_timeout_sec = 180\nstartup_timeout_sec = 60\n';
 // Den tabel, `codex mcp add` skriver i Codex' config.toml - ChatGPT-desktopappen laeser samme fil.
-const CODEX_TABEL = `[mcp_servers.${SERVER_NAVN}]\ncommand = ${JSON.stringify(SERVER_KOMMANDO)}\n`
+const CODEX_UDEN_TIDER = `[mcp_servers.${SERVER_NAVN}]\ncommand = ${JSON.stringify(SERVER_KOMMANDO)}\n`
   + `args = [${SERVER_ARGS.map((a) => JSON.stringify(a)).join(', ')}]\n`;
+// Den tabel, installeren selv skriver og viser.
+const CODEX_TABEL = CODEX_UDEN_TIDER + CODEX_TIDER;
 
 if (command === '--version' || command === '-v') {
   // MAALT 13/9: `--version` faldt igennem til hjaelpeteksten. Det er det foerste en bruger
@@ -167,9 +171,27 @@ function registerWithClaudeCode() {
 // (SERVER_NAVN, SERVER_KOMMANDO og SERVER_ARGS staar oeverst: install() koeres foer filens nederste linjer er naaet.)
 
 function registerWithCodex() {
+  // MAALT 28/12 (codex-cli 0.164.0): `codex mcp add` ERSTATTER en post, der findes - ventetider, enabled, env og kommentarer
+  // forsvinder. Derfor laeses filen foerst, og kommandoen kaldes kun, naar der sikkert ikke staar en post i forvejen.
+  const fil = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml');
+  const fund = {};
+  let status = null;
+  try { status = codexTomlStatus(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fil)), fund); } catch (err) {
+    if (err && err.code === 'ENOENT') status = 'tilfoej';
+  }
   try {
+    if (status !== 'tilfoej') {
+      // er Codex her slet ikke, er det ChatGPT-desktopappens vej
+      try { koerKlient('codex', ['--version'], { stdio: 'pipe' }); } catch (err) { if (err && err.code === 'ENOENT') return null; }
+      if (status === 'findes') { meldFindes(fil, fund); return true; }
+      console.log(`⚠️  ${fil} could not be read safely, so codex mcp add was not run (it replaces an existing entry).`);
+      console.log('   Make sure the file has these lines:');
+      for (const linje of CODEX_TABEL.trimEnd().split('\n')) console.log(`     ${linje}`);
+      return false;
+    }
     koerKlient('codex', ['mcp', 'add', SERVER_NAVN, '--', SERVER_KOMMANDO, ...SERVER_ARGS], { stdio: 'pipe' });
     console.log('✅ Registered with Codex (codex mcp add)');
+    saetVentetider(fil);
     return true;
   } catch (err) {
     if (err && err.code === 'ENOENT') return null;   // Codex er ikke installeret
@@ -293,6 +315,20 @@ function registerWithClaudeDesktop() {
   return fletMcpFil('Claude Desktop', mappe, join(mappe, 'claude_desktop_config.json'));
 }
 
+// En post, der findes, roeres aldrig. Kun stien er set, ikke om posten virker (fx enabled = false), saa der staar ikke «registered».
+function meldFindes(fil, fund) {
+  console.log(`✅ browser-mcp is already in ${fil} - left as it is`);
+  if (fund.frist) return;
+  if (fund.hoved === undefined) {
+    // inline-tabel eller punktnoegler: en [tabel] oven i dem ville goere filen ugyldig
+    console.log(`   It sets no tool_timeout_sec. Add these where the entry is written (inside { } they are separated by commas);`);
+    console.log(`   do not add a [mcp_servers.${SERVER_NAVN}] table: ${CODEX_TIDER.trimEnd().replace(/\n/g, ', ')}`);
+    return;
+  }
+  console.log(`   It sets no tool_timeout_sec. Add these two lines in its [mcp_servers.${SERVER_NAVN}] table:`);
+  for (const linje of CODEX_TIDER.trimEnd().split('\n')) console.log(`     ${linje}`);
+}
+
 // ChatGPT-desktopappen, Codex CLI og Codex' IDE-udvidelse deler én fil: config.toml i Codex-mappen, ~/.codex eller $CODEX_HOME
 // (OpenAI, learn.chatgpt.com/docs/extend/mcp og /docs/config-file/environment-variables, laest 4/12). Uden `codex` paa PATH
 // skrives den tabel, `codex mcp add` ville have skrevet (command + args, codex-rs document_helpers.rs), direkte i filen:
@@ -310,7 +346,8 @@ function registerWithClaudeDesktop() {
 // 'findes' (browser-mcp staar der i en eller anden form), 'tilfoej' (en ny tabel til sidst er gyldig og aendrer intet andet)
 // eller null (filen kan ikke laeses sikkert). Laeser tabeloverskrifter og noegler, og springer vaerdier over - strenge, ogsaa
 // flerlinjede, arrays og inline-tabeller - saa en overskrift i en streng eller en kommentar ikke tages for en rigtig.
-function codexTomlStatus(t) {
+// fund.frist saettes, naar vores post har sin egen tool_timeout_sec.
+function codexTomlStatus(t, fund = {}) {
   // Kontroltegn (undtagen tab og linjeskift) er ugyldige overalt i TOML, ogsaa i strenge og kommentarer.
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(t)) return null;
   let i = t.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -406,6 +443,14 @@ function codexTomlStatus(t) {
     }
     return false;
   };
+  // en noegle direkte i en inline-tabel; i flyttes ikke, saa loekken i vaerdi() laeser den selv bagefter
+  let iVores = false;
+  const inlineNoegle = () => {
+    const start = i;
+    const n = noegle();
+    if (iVores && n && n.length === 1 && n[0] === 'tool_timeout_sec') fund.frist = true;
+    i = start;
+  };
   const vaerdi = () => {
     if (t[i] === '"' || t[i] === "'") return streng();
     if (t[i] === '[' || t[i] === '{') {
@@ -413,7 +458,8 @@ function codexTomlStatus(t) {
       while (i < t.length) {
         const c = t[i];
         if (c === '"' || c === "'") { if (!streng()) return false; continue; }
-        if (c === '[' || c === '{') { stak.push(c === '[' ? ']' : '}'); i++; continue; }
+        if (c === '[' || c === '{') { stak.push(c === '[' ? ']' : '}'); i++; if (c === '{' && stak.length === 1) inlineNoegle(); continue; }
+        if (c === ',' && stak.length === 1 && stak[0] === '}') { i++; inlineNoegle(); continue; }
         if (c === ']' || c === '}') { if (stak.pop() !== c) return false; i++; if (!stak.length) return true; continue; }
         if (c === '#') { while (i < t.length && t[i] !== '\n') i++; continue; }
         i++;
@@ -428,6 +474,7 @@ function codexTomlStatus(t) {
   while (i < t.length) {
     if (linjeslut()) continue;   // tom linje eller kun en kommentar
     if (t[i] === '[') {
+      const hoved = i;
       const liste = t[i + 1] === '[';
       i += liste ? 2 : 1;
       const sti = noegle();
@@ -437,7 +484,11 @@ function codexTomlStatus(t) {
       i += liste ? 2 : 1;
       if (!linjeslut()) return null;
       if (sti[0] === 'mcp_servers' && liste) return null;   // [[mcp_servers]] er ikke Codex' form
-      if (sti[0] === 'mcp_servers' && sti[1] === SERVER_NAVN) findes = true;
+      if (sti[0] === 'mcp_servers' && sti[1] === SERVER_NAVN) {
+        findes = true;
+        if (sti.length === 2) fund.hoved = hoved;   // hvor vores tabels egen overskrift staar
+        else fund.undertabel = true;
+      }
       const navn = JSON.stringify(sti);
       if (liste) {
         // et nyt element i [[liste]]: dens under-tabeller maa staa igen
@@ -455,11 +506,15 @@ function codexTomlStatus(t) {
     if (t[i] !== '=') return null;
     i++;
     ws();
-    if (!vaerdi() || !linjeslut()) return null;
     const fuld = [...tabel, ...n];
+    iVores = fuld.length === 2 && fuld[0] === 'mcp_servers' && fuld[1] === SERVER_NAVN;
+    if (!vaerdi() || !linjeslut()) return null;
     // mcp_servers = { ... } er lukket: en ny [mcp_servers.browser-mcp] efter den ville goere filen ugyldig
     if (fuld[0] === 'mcp_servers' && fuld.length === 1) return null;
-    if (fuld[0] === 'mcp_servers' && fuld[1] === SERVER_NAVN) findes = true;
+    if (fuld[0] === 'mcp_servers' && fuld[1] === SERVER_NAVN) {
+      findes = true;
+      if (fuld.length === 3 && fuld[2] === 'tool_timeout_sec') fund.frist = true;
+    }
   }
   return findes ? 'findes' : 'tilfoej';
 }
@@ -469,6 +524,94 @@ function codexTomlStatus(t) {
 function chatgptAppFindes() {
   return process.platform === 'darwin'
     && [join('/Applications', 'ChatGPT.app'), join(homedir(), 'Applications', 'ChatGPT.app')].some((a) => existsSync(a));
+}
+
+// Filens indhold og mode, eller hvorfor den ikke maa roeres. En fil, der ikke findes, giver foer = null.
+function laesSikkert(fil) {
+  try {
+    const st = lstatSync(fil);
+    if (!st.isFile()) return { hvorfor: `${fil} is not a plain file (a link or a folder), so it was left untouched.` };
+    if (st.nlink > 1) return { hvorfor: `${fil} has other hard links, so it was left untouched.` };
+    if (!(st.mode & 0o200)) return { hvorfor: `${fil} is read-only, so it was left untouched.` };
+    return { foer: readFileSync(fil), mode: st.mode & 0o777 };
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') return { hvorfor: `${fil} could not be read, so it was left untouched.` };
+    return { foer: null, mode: 0o600 };
+  }
+}
+
+// Atomisk udskiftning af fil (foer = det, der blev laest). Svarer null, eller hvorfor filen ikke blev roert.
+function skrivSikkert(mappe, fil, foer, ny, mode) {
+  const aendret = `${fil} changed while it was being read, so it was left untouched.`;
+  const tmp = join(mappe, `.config.toml.browser-mcp-${process.pid}.tmp`);
+  // aaben, saa snart den midlertidige fil er oprettet: ogsaa en skrivning, der fejler halvvejs (fuld disk), ryddes op
+  let aaben = false;
+  const vaek = () => { if (aaben) try { unlinkSync(tmp); } catch {} };
+  try {
+    const fd = openSync(tmp, 'wx', mode);
+    aaben = true;
+    try {
+      for (let n = 0; n < ny.length;) n += writeSync(fd, ny, n, ny.length - n);
+      fsyncSync(fd);   // dataene ligger paa disken, foer navnet peger paa dem; ellers kan et nedbrud efterlade en tom config.toml
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, mode);   // openSync's mode er filtreret af umask
+    // Laest igen lige foer udskiftningen: har appen eller brugeren aendret filen imens, er det deres udgave, der staar.
+    const nu = existsSync(fil) ? readFileSync(fil) : null;
+    if (nu === null ? foer !== null : (foer === null || !nu.equals(foer))) {
+      vaek();
+      return aendret;
+    }
+    if (foer === null) {
+      linkSync(tmp, fil);   // fejler (EEXIST), hvis appen har oprettet filen siden genlaesningen; rename ville overskrive den
+      vaek();
+    } else {
+      renameSync(tmp, fil);
+    }
+    // ogsaa mappens nye indgang paa disken; Windows kan ikke aabne en mappe, og dér springes det over
+    try { const d = openSync(mappe, 'r'); try { fsyncSync(d); } finally { closeSync(d); } } catch {}
+  } catch (err) {
+    const kapl = aaben && err && err.code === 'EEXIST';
+    vaek();
+    return kapl ? aendret : `${fil} could not be written, so it was left untouched.`;
+  }
+  return null;
+}
+
+// De to ventetider i den post, `codex mcp add` lige har skrevet. Kun naar tabellen staar praecis saadan og kun én gang; ellers
+// roeres filen ikke, og linjerne skrives ud.
+function saetVentetider(fil) {
+  const selv = (hvorfor) => {
+    console.log(`⚠️  ${hvorfor}`);
+    console.log(`   Add these two lines in the [mcp_servers.${SERVER_NAVN}] table in ${fil}:`);
+    for (const linje of CODEX_TIDER.trimEnd().split('\n')) console.log(`     ${linje}`);
+  };
+  const { foer, mode, hvorfor } = laesSikkert(fil);
+  if (hvorfor) return selv(hvorfor);
+  let tekst = '';
+  try { if (foer) tekst = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(foer); } catch {}
+  const [hoved, ...resten] = CODEX_UDEN_TIDER.trimEnd().split('\n');
+  const linjer = tekst.split('\n').map((l) => l.replace(/\r$/, ''));
+  const i = linjer.indexOf(hoved);
+  const naeste = linjer.slice(i + 1 + resten.length).find((l) => l.trim() && !l.trim().startsWith('#'));
+  // linjen skal vaere den overskrift, parseren fandt, ikke en linje i en flerlinjet streng
+  const fund = {};
+  const plads = tekst.split('\n').slice(0, i).reduce((sum, l) => sum + l.length + 1, 0);
+  if (codexTomlStatus(tekst, fund) !== 'findes' || fund.hoved !== plads || fund.undertabel || i < 0 || linjer.lastIndexOf(hoved) !== i
+    || resten.some((l, n) => linjer[i + 1 + n] !== l) || (naeste !== undefined && !naeste.trimStart().startsWith('['))) {
+    return selv(`The waiting times were not added: ${fil} does not hold the entry as codex mcp add writes it.`);
+  }
+  // tegnpositionen lige efter tabellens sidste linje, foer dens linjeskift
+  const sidste = i + resten.length;
+  const raa = tekst.split('\n');
+  const crlf = tekst.includes('\r\n');
+  const slut = raa.slice(0, sidste).reduce((sum, l) => sum + l.length + 1, 0) + linjer[sidste].length;
+  const nl = crlf ? '\r\n' : '\n';
+  const ny = tekst.slice(0, slut) + nl + CODEX_TIDER.trimEnd().replace(/\n/g, nl) + tekst.slice(slut);
+  const fejl = skrivSikkert(dirname(fil), fil, foer, Buffer.from(ny, 'utf8'), mode);
+  if (fejl) return selv(fejl);
+  console.log(`   Set tool_timeout_sec and startup_timeout_sec in ${fil}`);
 }
 
 function registerWithChatGPTDesktop() {
@@ -492,67 +635,25 @@ function registerWithChatGPTDesktop() {
     if (chatgptAppFindes()) return selv(`ChatGPT desktop app found, but ${mappe} does not exist, so nothing was written.`);
     return null;   // hverken appen eller Codex findes
   }
-  let foer = null;
-  let mode = 0o600;
-  try {
-    const st = lstatSync(fil);
-    if (!st.isFile()) return selv(`${fil} is not a plain file (a link or a folder), so it was left untouched.`);
-    if (st.nlink > 1) return selv(`${fil} has other hard links, so it was left untouched.`);
-    if (!(st.mode & 0o200)) return selv(`${fil} is read-only, so it was left untouched.`);
-    mode = st.mode & 0o777;
-    foer = readFileSync(fil);
-  } catch (err) {
-    if (!err || err.code !== 'ENOENT') return selv(`${fil} could not be read, so it was left untouched.`);
-  }
+  const { foer, mode, hvorfor } = laesSikkert(fil);
+  if (hvorfor) return selv(hvorfor);
   let tekst = '';
   try { if (foer) tekst = new TextDecoder('utf-8', { fatal: true }).decode(foer); } catch {
     return selv(`${fil} is not UTF-8 text, so it was left untouched.`);
   }
-  const status = codexTomlStatus(tekst);
+  const fund = {};
+  const status = codexTomlStatus(tekst, fund);
   if (status === null) return selv(`${fil} could not be read safely, so it was left untouched.`);
   const hvem = fraVariabel ? 'Codex' : 'the ChatGPT desktop app and Codex';
   if (status === 'findes') {
-    // Kun stien er set, ikke om posten virker (fx enabled = false), saa der staar ikke «registered»
-    console.log(`✅ browser-mcp is already in ${fil} - left as it is`);
+    meldFindes(fil, fund);
     return true;
   }
   const nl = tekst.includes('\r\n') ? '\r\n' : '\n';
   const tillaeg = (tekst && !tekst.endsWith('\n') ? nl : '') + (tekst.trim() ? nl : '') + CODEX_TABEL.replace(/\n/g, nl);
   const ny = Buffer.concat([foer || Buffer.alloc(0), Buffer.from(tillaeg, 'utf8')]);
-  const tmp = join(mappe, `.config.toml.browser-mcp-${process.pid}.tmp`);
-  // aaben, saa snart den midlertidige fil er oprettet: ogsaa en skrivning, der fejler halvvejs (fuld disk), ryddes op
-  let aaben = false;
-  const vaek = () => { if (aaben) try { unlinkSync(tmp); } catch {} };
-  try {
-    const fd = openSync(tmp, 'wx', mode);
-    aaben = true;
-    try {
-      for (let n = 0; n < ny.length;) n += writeSync(fd, ny, n, ny.length - n);
-      fsyncSync(fd);   // dataene ligger paa disken, foer navnet peger paa dem; ellers kan et nedbrud efterlade en tom config.toml
-    } finally {
-      closeSync(fd);
-    }
-    chmodSync(tmp, mode);   // openSync's mode er filtreret af umask
-    // Laest igen lige foer udskiftningen: har appen eller brugeren aendret filen imens, er det deres udgave, der staar.
-    const nu = existsSync(fil) ? readFileSync(fil) : null;
-    if (nu === null ? foer !== null : (foer === null || !nu.equals(foer))) {
-      vaek();
-      return selv(`${fil} changed while it was being read, so it was left untouched.`);
-    }
-    if (foer === null) {
-      linkSync(tmp, fil);   // fejler (EEXIST), hvis appen har oprettet filen siden genlaesningen; rename ville overskrive den
-      vaek();
-    } else {
-      renameSync(tmp, fil);
-    }
-    // ogsaa mappens nye indgang paa disken; Windows kan ikke aabne en mappe, og dér springes det over
-    try { const d = openSync(mappe, 'r'); try { fsyncSync(d); } finally { closeSync(d); } } catch {}
-  } catch (err) {
-    const kapl = aaben && err && err.code === 'EEXIST';
-    vaek();
-    return selv(kapl ? `${fil} changed while it was being read, so it was left untouched.`
-      : `${fil} could not be written, so it was left untouched.`);
-  }
+  const fejl = skrivSikkert(mappe, fil, foer, ny, mode);
+  if (fejl) return selv(fejl);
   console.log(`✅ Registered with ${hvem} (${fil})`);
   return true;
 }

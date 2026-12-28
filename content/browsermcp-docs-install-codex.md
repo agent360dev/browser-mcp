@@ -20,7 +20,7 @@ Last run: Codex CLI 0.164.0 on Linux, 2026-12-27, with `required = true`
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-Then add these two lines under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml`. Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to answer when the agent asks you for a code:
+Then add these two lines under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml` (`codex mcp add` does not set them; from 1.38, `npx @agent360/browser-mcp install` does in a new entry). Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to answer when the agent asks you for a code:
 
 ```toml
 tool_timeout_sec = 180
@@ -66,7 +66,7 @@ With the manual zip route, Chrome does not fetch store updates. Download a new z
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-This writes a `[mcp_servers.browser-mcp]` entry to `~/.codex/config.toml` (Codex's own config command does the writing). That command sets no timeouts, so add the last two lines below to the entry, or write the whole entry yourself:
+This writes a `[mcp_servers.browser-mcp]` entry to `~/.codex/config.toml` (Codex's own config command does the writing). That command sets no timeouts, and running it again replaces the whole entry, your own lines included. From 1.38, `npx @agent360/browser-mcp install` sets the two timeouts itself in a new entry. After `codex mcp add` alone, or in an older entry, add the last two lines below by hand, or write the whole entry yourself:
 
 ```toml
 [mcp_servers.browser-mcp]
