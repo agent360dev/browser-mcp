@@ -47,14 +47,16 @@ function restoreSessions() {
         // Samme kollisionsfejl som i getSession, og derfor samme rettelse: `size + 1`
         // genbruger et nummer der allerede er i brug. Her betyder det at to gendannede
         // sessioner kan komme op med samme navn efter en genstart af service-workeren.
-        const brugte = new Set([...sessions.values()].map((x) => x.nummer).filter((n) => typeof n === 'number'));
+        // 1.38: not its own number either, when hydrerSessionerRaat has put this very session in the map already.
+        const brugte = new Set([...sessions].filter(([p]) => p !== Number(port)).map(([, x]) => x.nummer).filter((n) => typeof n === 'number'));
         let nummer = typeof data.nummer === 'number' ? data.nummer : 1;
         while (brugte.has(nummer)) nummer++;
+        // 1.38: a session stored by an older version does not say which tabs it took over: nobody knows, so none of them is closed for the agent.
         sessions.set(Number(port), {
           tabIds: validTabIds,
           activeTabId,
           egneVinduer,
-          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : validTabIds),   // 1.38: stored by an older version = nobody knows, so none is closed
+          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : validTabIds),
           groupId: data.groupId || null,
           nummer,
           // MAALT 22/8: her stod `data.color || …` og `data.label || …`. Bumpede

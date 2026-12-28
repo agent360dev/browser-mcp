@@ -180,6 +180,21 @@ test('sessionens eget «Claude N» gemmes som standardnavn - ellers hedder to gr
   assert.notEqual(a.label.replace(/\s+/g, '').toLowerCase(), b.label.replace(/\s+/g, '').toLowerCase(), `${a.label}/${a.color} og ${b.label}/${b.color}`);
 });
 
+// The raw hydration put the session in the map first, and restoreSessions then counted the session's own number as taken by somebody else.
+for (const [navn, fyr] of [['closes a tab', (v) => v.fyr('tabs.onRemoved', 2)], ['drags a tab out in Opera', (v) => v.fyr('tabs.onUpdated', 2, { groupId: -1 }, { id: 2 })]]) {
+  test(`the person ${navn} while the worker sleeps: the session keeps its number, name and colour`, async () => {
+    const gemt = { tabIds: [1, 2, 3], activeTabId: 1, groupId: 5, color: 'blue', label: 'Claude 1', egetNavn: false, nummer: 1, pid: 111 };
+    const lager = { sessions: { 9876: gemt, 9877: { ...gemt, tabIds: [4], activeTabId: 4, groupId: 6, color: 'green', label: 'Claude 2', nummer: 2, pid: 222 } },
+      bmcpUdenGruppe: { enlig: true, faner: [[1, 1], [2, 1], [3, 1]] } };
+    const v = indlaesUdvidelse({ svar: { ...husk(lager), 'storage.session.get': husk(lager)['storage.local.get'], 'storage.session.set': husk(lager)['storage.local.set'] } });
+    await fyr(v);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(v.hent('sessions').has(9876), 'the premise: hydrated before the restore');
+    await v.hent('restoreSessions')();
+    assert.deepEqual([9876, 9877].map((p) => { const s = v.hent('sessions').get(p); return [s.label, s.nummer, s.color]; }), [['Claude 1', 1, 'blue'], ['Claude 2', 2, 'green']]);
+  });
+}
+
 test('et ensomt surrogat i selve navnet sendes ikke til Chrome', async () => {
   const r = await saet(sele(), { label: 'Faktura \ud83d' });
   assert.ok(r.label.isWellFormed(), JSON.stringify(r.label));
