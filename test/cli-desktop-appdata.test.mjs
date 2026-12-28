@@ -126,5 +126,8 @@ test('Windows: an env that is not an object is left alone, not turned into one',
 
 test('not Windows: no env is written, even when APPDATA happens to be set', { skip: process.platform === 'win32' }, () => {
   const { efter } = kor({ win32: false });
-  assert.deepEqual(efter?.mcpServers?.['browser-mcp'], SERVER);
+  // On a Mac the entry is the one that gives the server a folder (cli-desktop-mac.test.mjs); it has no env either.
+  if (process.platform === 'darwin') assert.deepEqual(efter?.mcpServers?.['browser-mcp'], { command: '/bin/sh',
+    args: ['-c', 'mkdir -p "$HOME/browser-mcp-files" && cd "$HOME/browser-mcp-files" && exec npx @agent360/browser-mcp@latest'] });
+  else assert.deepEqual(efter?.mcpServers?.['browser-mcp'], SERVER);
 });

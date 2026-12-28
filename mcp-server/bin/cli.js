@@ -28,6 +28,9 @@ const skipExtension = process.argv.includes('--skip-extension');
 const SERVER_NAVN = 'browser-mcp';
 const SERVER_KOMMANDO = 'npx';
 const SERVER_ARGS = ['@agent360/browser-mcp@latest'];
+// Claude Desktop paa Mac starter serveren i «/», og en rod begraenser intet, saa filkald afvises. Dér gaar opsaetningen selv
+// ind i en mappe (samme linje som i vejledningen til Claude Desktop).
+const MAC_DESKTOP_ARGS = ['-c', `mkdir -p "$HOME/browser-mcp-files" && cd "$HOME/browser-mcp-files" && exec npx ${SERVER_ARGS[0]}`];
 // Den tabel, `codex mcp add` skriver i Codex' config.toml - ChatGPT-desktopappen laeser samme fil.
 const CODEX_TABEL = `[mcp_servers.${SERVER_NAVN}]\ncommand = ${JSON.stringify(SERVER_KOMMANDO)}\n`
   + `args = [${SERVER_ARGS.map((a) => JSON.stringify(a)).join(', ')}]\n`;
@@ -219,9 +222,16 @@ function fletMcpFil(klient, mappe, fil) {
   cfg.mcpServers = cfg.mcpServers || {};
   const entry = serverEntry(klient);
   const existing = cfg.mcpServers[SERVER_NAVN];
+  // On a Mac, Claude Desktop: a key that is there but holds null, false, 0 or "" is still an entry. It is not replaced.
+  if (klient === 'Claude Desktop' && process.platform === 'darwin' && Object.hasOwn(cfg.mcpServers, SERVER_NAVN) && !existing) {
+    console.log(`⚠️  ${klient} found, but the browser-mcp entry in ${fil} is not a server definition, so it was left untouched. Fix or remove it, then run install again.`);
+    return false;
+  }
   if (existing) {
     if (!needsAppdata(existing, entry)) {
-      console.log(`✅ Already registered with ${klient} - nothing to do`);
+      console.log(lacksMacFolder(existing, entry)
+        ? `✅ Already registered with ${klient}. On a Mac, saving and uploading files needs a folder: https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac`
+        : `✅ Already registered with ${klient} - nothing to do`);
       return true;
     }
     // Our own entry from an earlier install, still without the APPDATA it needs on Windows: add that one key, keep the rest.
@@ -240,9 +250,17 @@ function fletMcpFil(klient, mappe, fil) {
 // the MCP docs (modelcontextprotocol.io, connect-local-servers) tell the user to add the expanded %APPDATA% to the server's `env`.
 // So that entry carries env.APPDATA, only on win32 and only when APPDATA is set. Other clients and platforms get no env.
 function serverEntry(klient) {
+  if (klient === 'Claude Desktop' && process.platform === 'darwin') return { command: '/bin/sh', args: MAC_DESKTOP_ARGS };
   const entry = { command: SERVER_KOMMANDO, args: SERVER_ARGS };
   if (klient === 'Claude Desktop' && process.platform === 'win32' && process.env.APPDATA) entry.env = { APPDATA: process.env.APPDATA };
   return entry;
+}
+
+// True when `entry` is the Mac one and the entry in the file is the plain npx one, which names no folder. It is not rewritten:
+// nothing in the file says who wrote it. install only says what is missing.
+function lacksMacFolder(existing, entry) {
+  return entry.command === '/bin/sh' && existing.command === SERVER_KOMMANDO
+    && JSON.stringify(existing.args) === JSON.stringify(SERVER_ARGS) && existing.cwd === undefined;
 }
 
 // True when an entry that is already in the file is exactly ours (same command and args) and lacks the env.APPDATA `entry` has.

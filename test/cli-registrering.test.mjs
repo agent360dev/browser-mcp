@@ -153,6 +153,10 @@ test('en Cursor-fil der ikke kan laeses, overskrives ikke', () => {
 
 // #124: Claude Desktop har ingen kommando; dens claude_desktop_config.json flettes som Cursors fil.
 const SERVEREN = { command: 'npx', args: ['@agent360/browser-mcp@latest'] };
+// Claude Desktop paa en Mac faar en opsaetning, der giver serveren en mappe (cli-desktop-mac.test.mjs).
+const PAA_DESKTOP = process.platform === 'darwin'
+  ? { command: '/bin/sh', args: ['-c', 'mkdir -p "$HOME/browser-mcp-files" && cd "$HOME/browser-mcp-files" && exec npx @agent360/browser-mcp@latest'] }
+  : SERVEREN;
 // On Windows the Claude Desktop entry also carries env.APPDATA (the installer's environment sets it; test/cli-desktop-appdata.test.mjs
 // holds that key). These tests compare the rest of the entry.
 const udenAppdata = (post) => {
@@ -170,7 +174,7 @@ test('#124: install fletter serveren ind i Claude Desktops fil og bevarer appens
   const d = JSON.parse(desktopEfter);
   assert.deepEqual(d.preferences, foer.preferences, 'appens egne indstillinger blev aendret');
   assert.deepEqual(d.mcpServers.anden, foer.mcpServers.anden, 'en eksisterende server blev fjernet');
-  assert.deepEqual(udenAppdata(d.mcpServers['browser-mcp']), SERVEREN);
+  assert.deepEqual(udenAppdata(d.mcpServers['browser-mcp']), PAA_DESKTOP);
   assert.match(ud, /^✅ Registered with Claude Desktop \(.*claude_desktop_config\.json\)$/m);
 });
 
@@ -186,7 +190,7 @@ test('#124: findes Claude Desktops mappe men ingen fil, oprettes en gyldig fil m
   const fil = JSON.parse(desktopEfter || '{}');
   assert.deepEqual(Object.keys(fil), ['mcpServers']);
   assert.deepEqual(Object.keys(fil.mcpServers), ['browser-mcp']);
-  assert.deepEqual(udenAppdata(fil.mcpServers['browser-mcp']), SERVEREN);
+  assert.deepEqual(udenAppdata(fil.mcpServers['browser-mcp']), PAA_DESKTOP);
 });
 
 test('#124: en Claude Desktop-fil der ikke kan laeses, overskrives ikke, og der siges ikke «Registered»', () => {

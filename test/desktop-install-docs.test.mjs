@@ -77,3 +77,13 @@ test('the page guard rejects either placeholder, a missing command and an invent
   assert.throws(() => validatePage('Install the package.'), /complete installer command/);
   assert.throws(() => validatePage(`${valid} --client`), /must be parsed by cli.js/);
 });
+
+// Nothing in the file says who wrote an entry, so install rewrites none of them. The page must say that, and what to do instead.
+test('Claude Desktop page: an existing entry is never rewritten, and the plain npx entry gets a pointer to this section', () => {
+  const text = readPage('claude-desktop');
+  assert.doesNotMatch(text, /updates an entry/);
+  assert.match(text, /never rewrites a `browser-mcp` entry that is already there, not even one that is exactly `"command": "npx"` with `"args": \["@agent360\/browser-mcp@latest"\]`/);
+  assert.match(text, /says that it is registered, that files need a folder, and links to this section/);
+  assert.match(text, /^## Saving and uploading files on a Mac$/m);
+  assert.match(cli, /install-claude-desktop\/#saving-and-uploading-files-on-a-mac/);
+});
