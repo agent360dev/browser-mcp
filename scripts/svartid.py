@@ -46,6 +46,17 @@ def er_bot(forfatter):
     return bool(f.get('is_bot')) or login.endswith('[bot]') or login.startswith('app/')
 
 
+def find_vedligeholdere(traade):
+    # ⛔ Vedligeholder-saettet udledes af DATA, ikke af en navneliste i koden: enhver der
+    # nogensinde har skrevet som MEMBER/OWNER/COLLABORATOR. En haardkodet liste ville blive
+    # forkert den dag nogen kommer til eller gaar, og ingen ville opdage det.
+    return {
+        (k.get('author') or {}).get('login')
+        for t in traade for k in t.get('comments', [])
+        if k.get('authorAssociation') in MEDLEM
+    } - {None}
+
+
 def maal(traad, vedligeholdere):
     """(timer, tilstand) for én traad. Tilstand: 'svaret' | 'venter' | 'vores egen' | 'bot'."""
     aabnet = tid(traad['createdAt'])
@@ -114,14 +125,7 @@ def main():
     traade = (gh(['issue', 'list', '--repo', a.repo, '--state', 'open', '--limit', '100', '--json', felter])
               + gh(['pr', 'list', '--repo', a.repo, '--state', 'open', '--limit', '100', '--json', felter]))
 
-    # ⛔ Vedligeholder-saettet udledes af DATA, ikke af en navneliste i koden: enhver der
-    # nogensinde har skrevet som MEMBER/OWNER/COLLABORATOR. En haardkodet liste ville blive
-    # forkert den dag nogen kommer til eller gaar, og ingen ville opdage det.
-    vedligeholdere = {
-        (k.get('author') or {}).get('login')
-        for t in traade for k in t.get('comments', [])
-        if k.get('authorAssociation') in MEDLEM
-    } - {None}
+    vedligeholdere = find_vedligeholdere(traade)
     if not vedligeholdere:
         print('UMAALT: kunne ikke udlede hvem der er vedligeholder - ingen kommentar bar MEMBER/OWNER/COLLABORATOR',
               file=sys.stderr)
