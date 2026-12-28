@@ -2720,6 +2720,7 @@ function iTastKoe(tabId, opgave) {
 // MEASURED 27/12 in Chrome: a page that was busy for 1.8 s got the key before this check came, so the question waits as long as a slow page needs.
 // A page behind a dialog answers nothing until the dialog is answered: there the wait ends at once, and nothing is sent.
 const TAST_SVAR_MS = 10000;
+const TAST_DIALOG = 'The page has an open dialog and did not answer whether it gets keys';
 // MEASURED 27/12 in Chrome 159: the page keeps the moments it was shown and hidden, also those of a tab opened in the background. null: shown now, or no answer.
 const TAST_SKJULT = `(() => { const l = performance.getEntriesByType('visibility-state'), e = l[l.findLastIndex((x) => x.name === 'visible') + 1];
   return e ? performance.now() - e.startTime : null; })()`;
@@ -2727,7 +2728,7 @@ const TAST_SKJULT = `(() => { const l = performance.getEntriesByType('visibility
 async function fanenHarFokus(tabId, skjult = null) {
   const kald = async (metode, p) => {
     const svar = cdpMedFrist(tabId, metode, p, null, TAST_SVAR_MS);
-    if (await ellerDialog(tabId, svar)) throw cdpFristFejl('The page has an open dialog and did not answer whether it gets keys');
+    if (await ellerDialog(tabId, svar)) throw cdpFristFejl(TAST_DIALOG);
     return svar;
   };
   for (let forsoeg = 0; ; forsoeg++) {
@@ -2785,7 +2786,9 @@ async function spoergFanen(tabId, aktiv, s) {
   if (!aktiv && s.skiftet) return false;
   if (!aktiv) tastBagved.add(tabId);
   if (ja) return true;
-  await cdpMedFrist(tabId, 'Input.dispatchKeyEvent', TAST_PROEVE, null, CDP_FRIST_INPUT_MS);
+  // The event can give the page focus, and an alert() in a focus handler then holds the answer back: the wait ends with the dialog, or a clean-up stands in line.
+  const stille = cdpMedFrist(tabId, 'Input.dispatchKeyEvent', TAST_PROEVE, null, CDP_FRIST_INPUT_MS);
+  if (await ellerDialog(tabId, stille)) throw cdpFristFejl(TAST_DIALOG);
   for (const ms of [0, 20, 60]) {   // a yes comes at once; only a no waits
     if (ms) await new Promise((r) => setTimeout(r, ms));
     if (await fanenHarFokus(tabId)) return true;

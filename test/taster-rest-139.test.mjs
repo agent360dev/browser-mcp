@@ -255,3 +255,24 @@ for (const [kind, result, nothing] of [['cleared the field', {ok:true}, false], 
     assert.equal(answer.maybe_landed, nothing ? undefined : true);
   });
 }
+
+// MEASURED 28/12 in Chrome 159: an alert() in the field's focus handler held the silent key back for its whole 1.5 s, the clean-up waited in line behind it, and
+// the answer came after 3.1 s instead of 1.6.
+for (const [method, params] of [['fill', {selector:'#f', value:HEM}], ['press_key', {key:'q'}]]) {
+  test(`the page opens a dialog when the tab gets focus, ${method}: nothing waits for the silent key`, async (t) => {
+    const b = browser({rute:'egen'}), send = b.u.chrome.debugger.sendCommand;
+    let opened = 0, released = 0;
+    Object.defineProperty(b.u.chrome.debugger, 'sendCommand', { configurable: true, value: (m, name, p = {}) => {
+      if (opened) { if (name === 'Emulation.setFocusEmulationEnabled') released ||= Date.now(); return new Promise(() => {}); }
+      if (name !== 'Input.dispatchKeyEvent') return send(m, name, p);
+      opened = Date.now();
+      b.u.fyr('debugger.onEvent', {tabId:1}, 'Page.javascriptDialogOpening', {type:'alert', message:'focus'});
+      return new Promise(() => {});
+    } });
+    const answer = await b.kald(method, params), ms = (method === 'fill' ? released : Date.now()) - opened;
+    t.diagnostic(JSON.stringify({ms, answer}));
+    assert.match(answer.error, method === 'fill' ? /^dialog-open$/ : /has an open dialog/, JSON.stringify(answer));
+    assert.equal(answer.sent, false);
+    assert.ok(opened > 0 && ms >= 0 && ms < 700, `${ms} ms after the dialog opened`);
+  });
+}
