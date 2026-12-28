@@ -2035,6 +2035,15 @@ async function lukPartition(id) {
       const efter = await lukning('list_tabs', {});
       if (Array.isArray(efter?.tabs)) tabsLukket = efter.tabs.length === 0;
     } catch {}
+    // Even a refused release may mean the popup closed itself. Verify remembered ids separately.
+    if (efterladt.length) try {
+      const status = await sendTilBane(bane, 'list_tabs', { check_closed: [...efterladt] }, 5000, 5, false, null, null, true);
+      if (Array.isArray(status?.closed_tabs)) {
+        for (let i = efterladt.length - 1; i >= 0; i--) {
+          if (status.closed_tabs.includes(efterladt[i])) efterladt.splice(i, 1);
+        }
+      }
+    } catch {}
   }
   const bliver = !udenPort && (tabsLukket !== true || afslag);
   // The calls woken above must see the closing before the partition opens again: without a connection we get here at once, and they would wait on.

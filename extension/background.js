@@ -14432,7 +14432,13 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           session.tabIds.delete(tabId);
         }
       }
-      return { tabs, session: session.label, color: session.color };
+      // During partition close, confirm which remembered tabs no longer exist.
+      let closed_tabs;
+      if (Array.isArray(params.check_closed)) {
+        const open = new Set((await chrome.tabs.query({})).map(t => t.id));
+        closed_tabs = params.check_closed.filter(id => Number.isInteger(id) && !open.has(id));
+      }
+      return { tabs, session: session.label, color: session.color, ...(closed_tabs ? { closed_tabs } : {}) };
     }
 
     case 'tab_metrics':
