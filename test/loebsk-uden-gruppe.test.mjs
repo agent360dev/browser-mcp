@@ -1,6 +1,6 @@
 import './del-10-1-mirrors.mjs';
 /**
- * 1.39 (OPERA-1, OPERA-2): the tab guard where the browser makes no tab group. Opera answers chrome.tabs.group with an id for one tab, but
+ * 1.38 (OPERA-1, OPERA-2): the tab guard where the browser makes no tab group. Opera answers chrome.tabs.group with an id for one tab, but
  * no group exists (measured 26/12, see test/fane-og-gruppe.test.mjs). A runaway tab the session opened itself is closed there as well;
  * the person's own tab never is. The texts the agent reads do not promise a group. Real background.js, stand-in browser.
  */

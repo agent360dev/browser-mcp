@@ -193,7 +193,7 @@ test('close: without groups a session closes its own tab only, also when the tab
       assert.ok(b.faner.has(id), `session ${port} closed tab ${id}`);
     }
   }
-  // 1.39 (OPERA-1): with no group the guard sees the tab the session opened itself, and only that one (test/loebsk-uden-gruppe.test.mjs).
+  // 1.38 (OPERA-1): with no group the guard sees the tab the session opened itself, and only that one (test/loebsk-uden-gruppe.test.mjs).
   assert.deepEqual((await b.kald(A, 'tab_metrics')).tabs.map((t) => t.tab_id), [a]);
   assert.equal((await b.kald(A, 'close_tab', { tab_id: a, require_group: true })).ok, true);
   assert.deepEqual([...b.faner.keys()].sort((x, y) => x - y), [bb, BRUGERENS].sort((x, y) => x - y));

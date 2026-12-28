@@ -7,7 +7,7 @@ Dates are when the version was published on GitHub. The full notes for each rele
 
 **Known bugs fixed, and the tool texts are nearly a third shorter.**
 
-- **Vivaldi: text for a background tab could land in the tab you were looking at, passwords included.** Vivaldi sends the debugger's keystrokes to the visible tab. Browser MCP now checks that the keys arrive in the right tab before it types, and refuses with `sent: false` if they don't (or `maybe_landed: true` if they stop arriving while it types). A tab switch at the moment it types can still slip through. Versions up to 1.35.1 are affected. Vivaldi is still not a supported browser.
+- **Vivaldi: text for a background tab could land in the tab you were looking at, passwords included.** Vivaldi sends the debugger's keystrokes to the visible tab. Browser MCP now checks that the keys arrive in the right tab before it types, and refuses with `sent: false` if they don't (or `maybe_landed: true` if they stop arriving while it types). That also holds right after the extension has started and when two calls run at once in the same tab. If you have just switched tabs, the first call that types in a hidden tab can take about a second. A tab switch at the moment it types can still slip through. Versions up to 1.35.1 are affected. Vivaldi is still not a supported browser.
 - **Dialogs:** a call on a tab with an open dialog answers within seconds and says what was sent. A confirm is never accepted without an action. Closing a tab that waits at "Leave site?" answers `dialog-open` instead of trying again, and closing a partition keeps it open (`partition-not-closed`) while a tab may still be open.
 - **Filling, lists and clicks:** text goes only into the field that was asked for, lists also work in tabs that are not in front, and a click says what it hit.
 - **Reading:** a page that never finishes loading can be read, and the console shows the content of Map, Set and DOM values.
@@ -16,6 +16,8 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **New tabs:** in Opera, an empty tab you open yourself is no longer handed to the agent.
 - **New tabs:** in Edge, a login popup now reaches the agent.
 - **Opera:** when the browser puts a tab in no tab group, the answer says so instead of asking for another tab.
+- **Runaway tabs in Opera:** the memory limit now also covers a tab the session opened itself when Opera made no tab group for it. A tab you opened yourself and the agent took over is never closed by the limit.
+- **Closing a partition** leaves a tab the agent took over open and names it in `tabs_left_open`.
 - **Downloads:** the answer says only what was measured on disk.
 - **Files, before you upgrade:** uploads, downloads, PDFs, recordings and screenshots with a `path` are refused when the server runs in the root of the file system (`/` or `C:\`), because a root limits nothing. Claude Desktop on macOS starts servers in `/`; [its page](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac) shows how to give the server a folder of its own. Uploads also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
 - **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
@@ -23,6 +25,9 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **Recording as single pictures:** `browser_recording` with `mode: "frames"` saves numbered JPEG files and `frames.jsonl` with Chrome's own timestamps in an empty or new folder. Chrome sends the next pictures only when a file is written. A tab that is not the active tab in its window gives none, and the answer says so. It needs extension 1.38.
 - **Larger recordings:** `max_width` in `browser_recording` goes up to 1920 (default still 1280). The answer to `start` gives the size that is recorded, and a size Chrome cannot encode is refused with the reason.
 - **Pairing** holds when several servers start at once.
+- **Codex and ChatGPT:** `install` leaves an existing `browser-mcp` entry as it is (`codex mcp add` replaces it and drops your timeouts and environment variables), and a new entry waits 3 minutes for an answer, so you have time to type a code.
+- **Claude Desktop on a Mac:** a new installation gets a folder of its own, `~/browser-mcp-files`, so uploads and downloads work. An entry that is already there is not changed.
+- **Missing something?** After you have answered the cards about a star and about following along, the popup asks once what you are missing, with a link to write it as a wish on GitHub.
 - **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,995 characters, and answers are 18 percent shorter on our own test pages.
 
 

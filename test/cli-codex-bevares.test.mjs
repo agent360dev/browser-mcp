@@ -180,7 +180,6 @@ test('an entry without a table of its own is not told to add one', () => {
   assert.match(ud, /do not add a \[mcp_servers\.browser-mcp\] table/);
 });
 
-
 test('a timeout in the first inline key gets no advice about it', () => {
   const fil = '[mcp_servers]\nbrowser-mcp = { tool_timeout_sec = 300, command = "npx" }\n';
   const { status, ud, efter } = installer({ indhold: fil });
@@ -188,3 +187,16 @@ test('a timeout in the first inline key gets no advice about it', () => {
   assert.equal(efter, fil);
   assert.doesNotMatch(ud, /tool_timeout_sec/);
 });
+
+for (const [form, fil] of [
+  ['an inline entry', '[mcp_servers]\nbrowser-mcp = { command = "npx", startup_timeout_sec = 15 }\n'],
+  ['a table', '[mcp_servers.browser-mcp]\ncommand = "npx"\nstartup_timeout_sec = 15\n'],
+]) {
+  test(`${form} that sets its start time is only told about the missing waiting time`, () => {
+    const { status, ud, efter } = installer({ indhold: fil });
+    assert.equal(status, 0, ud);
+    assert.equal(efter, fil);
+    assert.match(ud, /tool_timeout_sec = 180/);
+    assert.doesNotMatch(ud, /startup_timeout_sec/);   // following that advice would set the key twice, and Codex would refuse the file
+  });
+}

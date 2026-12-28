@@ -316,7 +316,7 @@ test('A3: tomt log (Clear log) begynder tællingen forfra: kortet er vaek, til d
   assert.deepEqual(p.synlige(), [], 'kortet blev staaende, selv om loggen er tom');
 });
 
-// ── Oenske-kortet (1.39): efter stjernen og tilmeldingen, foer Computer MCP ──────────────────────────────────────────────────────────
+// ── Oenske-kortet (1.38): efter stjernen og tilmeldingen, foer Computer MCP ──────────────────────────────────────────────────────────
 
 const OENSKE_URL = 'https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml';
 

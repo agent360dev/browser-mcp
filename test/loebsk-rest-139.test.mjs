@@ -1,6 +1,6 @@
 import './del-10-1-mirrors.mjs';
 /**
- * 1.39: tabs the session took over, in the tab guard and when a partition is closed. They do not use up the guard's measuring places, and
+ * 1.38: tabs the session took over, in the tab guard and when a partition is closed. They do not use up the guard's measuring places, and
  * the close answer names the ones it left open. Real background.js and the server's own lukPartition, stand-in browser.
  */
 import { test } from 'node:test';

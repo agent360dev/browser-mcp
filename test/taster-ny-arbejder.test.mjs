@@ -1,5 +1,5 @@
 /**
- * Keys go only to a tab that gets them: a worker that has just started, late answers and two calls at once (1.39).
+ * Keys go only to a tab that gets them: a worker that has just started, late answers and two calls at once (1.38).
  *
  * MEASURED in Vivaldi, 27 December 2026: with a switch of tab right after the extension was restarted, the text landed in the visible tab 5 of 20 times.
  * The browser is the model from taster-rette-fane.test.mjs. Here an answer about focus can also be late: it is true when the page was asked, and the

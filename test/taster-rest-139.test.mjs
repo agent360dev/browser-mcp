@@ -1,5 +1,5 @@
 /**
- * Keys go only to a tab that gets them: a worker that has just started, late answers and two calls at once (1.39).
+ * Keys go only to a tab that gets them: a worker that has just started, late answers and two calls at once (1.38).
  *
  * MEASURED in Vivaldi, 27 December 2026: with a switch of tab right after the extension was restarted, the text landed in the visible tab 5 of 20 times.
  * The browser is the model from taster-rette-fane.test.mjs. Here an answer about focus can also be late: it is true when the page was asked, and the
@@ -216,3 +216,42 @@ test('the user leaves and comes back while the tab in front is being asked: the 
   assert.equal(answer.error, FEJL);
   assert.equal(answer.sent, false);
 });
+
+for (const allowed of [true, false]) test(`three keys in a row, ${allowed ? 'sent' : 'refused'}: nothing is left waiting afterwards`, async () => {
+  const b = browser(allowed ? {fokusI:'maal', aktiv:true} : {});
+  for (let n = 0; n < 3; n++) {
+    const answer = await b.kald('press_key', {key:'q'});
+    if (allowed) assert.equal(answer.ok, true, JSON.stringify(answer)); else assert.equal(answer.sent, false, JSON.stringify(answer));
+    assert.equal(vm.runInContext('tastSpoerges.size', b.u.ctx), 0);
+  }
+});
+
+test('the user leaves and comes back with focus in the page again: the key is still typed there', async () => {
+  const b = browser({fokusI:'maal', aktiv:true});
+  b.vedFokus = () => { b.vedFokus = null; b.forlad(0); b.frem(); b.fokusI = 'maal'; };
+  const answer = await b.kald('press_key', {key:'q'});
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.deepEqual(b.fremmed, []);
+  assert.ok(b.maal.includes('q'));
+});
+
+for (const [kind, result, nothing] of [['cleared the field', {ok:true}, false], ['gave no result', undefined, false], ['found no field', {ok:false,error:'not-found'}, true]]) {
+  test(`native date setter ${kind}, date picker refused: the answer says whether anything may have been written`, async () => {
+    const b = browser({felt:'2026-12-01T10:30'});
+    const send = b.u.chrome.debugger.sendCommand;
+    Object.defineProperty(b.u.chrome.debugger, 'sendCommand', {configurable:true, value:(m,method,p) =>
+      (method === 'Runtime.evaluate' && p.expression.includes('placeholder')
+        ? {result:{value:JSON.stringify({found:true,tag:'INPUT',inputType:'datetime-local',min:'',max:'',readOnly:false,disabled:false,placeholder:'',ariaLabel:'',value:b.felt})}}
+        : send(m,method,p))});
+    const execute = b.u.chrome.scripting.executeScript;
+    b.u.chrome.scripting.executeScript = async (args) => {
+      if (!args.func?.toString().includes('setter.call(el, val)')) return execute(args);
+      if (result?.ok) b.felt = '';
+      return [{result}];
+    };
+    const answer = await b.kald('set_date', {selector:'#f', date:'2026-12-27'});
+    assert.equal(answer.method, 'picker', JSON.stringify(answer));
+    assert.equal(answer.sent, nothing ? false : undefined);
+    assert.equal(answer.maybe_landed, nothing ? undefined : true);
+  });
+}

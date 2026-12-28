@@ -193,7 +193,7 @@ for (const id of ['omridsPaa', 'omridsPause']) {
 // Kortene laeser den handlingslog, udvidelsen allerede har (actionLog, de seneste 50 vaerktoejskald; logAction i background.js).
 // Det eneste, der gemmes, er brugerens eget svar (bmcpStoetter: hvilket svar og hvornaar), lokalt i chrome.storage.local. Intet sendes.
 //   A1 stjernekortet: loggen har mindst 25 linjer.   A2 tilmeldingen: efter klikket paa stjernen.
-//   Oenske-kortet (1.39): efter et svar paa A2, ja eller nej, og naar loggen har mindst 40 linjer. Det kommer foer A3.
+//   Oenske-kortet (1.38): efter et svar paa A2, ja eller nej, og naar loggen har mindst 40 linjer. Det kommer foer A3.
 //   A3 Computer MCP: kun macOS, kun efter «No thanks» paa A2, og naar ALLE 50 linjer i loggen er nyere end det svar.
 // «Not now» holder 30 dage; «Don't ask again» fjerner alle fire kort (oenske-linket i bunden bliver).
 // (STOETTER_KEY og taerskelkonstanterne staar oeverst i filen, foer refreshStatus().)
