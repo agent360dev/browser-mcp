@@ -27,6 +27,7 @@ const levende = ([port, s]) => Number(port) > 0 && !(s && s.beholdt === true);
 const STOETTER_KEY = 'bmcpStoetter';
 const STOETTER_DAGE = 30 * 86400000;
 const STOETTER_STJERNE_FRA = 25;
+const STOETTER_OENSKE_FRA = 40;
 const STOETTER_LOG_FULD = 50;
 
 // Shown after the first successful connection until the user dismisses it.
@@ -188,18 +189,19 @@ for (const id of ['omridsPaa', 'omridsPause']) {
 }
 
 // ── Stoetter-trappen (A1-A3) ────────────────────────────────────────────────
-// Tre kort, hoejst ét ad gangen, og kun naar brugeren selv aabner popuppen: ingen prik paa ikonet, ingen besked, ingen taeller.
+// Fire kort, hoejst ét ad gangen, og kun naar brugeren selv aabner popuppen: ingen prik paa ikonet, ingen besked, ingen taeller.
 // Kortene laeser den handlingslog, udvidelsen allerede har (actionLog, de seneste 50 vaerktoejskald; logAction i background.js).
 // Det eneste, der gemmes, er brugerens eget svar (bmcpStoetter: hvilket svar og hvornaar), lokalt i chrome.storage.local. Intet sendes.
 //   A1 stjernekortet: loggen har mindst 25 linjer.   A2 tilmeldingen: efter klikket paa stjernen.
+//   Oenske-kortet (1.39): efter et svar paa A2, ja eller nej, og naar loggen har mindst 40 linjer. Det kommer foer A3.
 //   A3 Computer MCP: kun macOS, kun efter «No thanks» paa A2, og naar ALLE 50 linjer i loggen er nyere end det svar.
-// «Not now» holder 30 dage; «Don't ask again» fjerner alle tre kort (oenske-linket i bunden bliver).
+// «Not now» holder 30 dage; «Don't ask again» fjerner alle fire kort (oenske-linket i bunden bliver).
 // (STOETTER_KEY og taerskelkonstanterne staar oeverst i filen, foer refreshStatus().)
 //   Stjerne-hintet fra 1.35 (#starHint) og A1 deler ét spoergsmaal: A1 kommer ikke, hvis hintet er afvist (X), og hintet vises ikke,
 //   mens A1 staar, eller efter et svar paa A1. Se stjerneHintSynlig() oeverst.
 
-// Ren funktion: hvilket kort (stjerne | folg | mac) skal vises nu, ud fra loggen, brugerens svar, klokken og styresystemet? null = intet.
-// hintAfvist: brugeren har afvist stjerne-hintet (starHintDismissed). Saa vaelges A1 ikke; A2 og A3 er uaendrede (de kraever et stjerne-klik).
+// Ren funktion: hvilket kort (stjerne | folg | oenske | mac) skal vises nu, ud fra loggen, brugerens svar, klokken og styresystemet? null = intet.
+// hintAfvist: brugeren har afvist stjerne-hintet (starHintDismissed). Saa vaelges A1 ikke; de tre andre er uaendrede (de kraever et stjerne-klik).
 function vaelgStoetterKort(log, tilstand, nu, erMac, hintAfvist) {
   const t = tilstand && typeof tilstand === 'object' ? tilstand : {};
   if (t.aldrig === true) return null;
@@ -208,12 +210,13 @@ function vaelgStoetterKort(log, tilstand, nu, erMac, hintAfvist) {
   const svar = (x) => (x && typeof x === 'object' ? x.svar : null);
   if (svar(t.stjerne) === 'klik' && !svar(t.folg)) return 'folg';
   if (svar(t.stjerne) !== 'klik' && !hviler(t.stjerne) && poster.length >= STOETTER_STJERNE_FRA && hintAfvist !== true) return 'stjerne';
+  if (svar(t.stjerne) === 'klik' && svar(t.folg) && svar(t.oenske) !== 'klik' && !hviler(t.oenske) && poster.length >= STOETTER_OENSKE_FRA) return 'oenske';
   if (erMac === true && svar(t.folg) === 'nej' && Number.isFinite(t.folg.t) && svar(t.mac) !== 'set' && !hviler(t.mac)
     && poster.length >= STOETTER_LOG_FULD && poster.every((p) => Number(p.time) > t.folg.t)) return 'mac';
   return null;
 }
 
-const STOETTER_KORT = { stjerne: 'kortStjerne', folg: 'kortFolg', mac: 'kortMac' };
+const STOETTER_KORT = { stjerne: 'kortStjerne', folg: 'kortFolg', oenske: 'kortOenske', mac: 'kortMac' };
 
 function stoetterErMac() {
   try { return typeof navigator !== 'undefined' && /Macintosh/.test(String(navigator.userAgent || '')); } catch { return false; }
@@ -247,34 +250,43 @@ function gemStoetterSvar(aendr, saa) {
   } catch (e) { faerdig(); }
 }
 
-function aabnStoetterFane(url) {
+function aabnStoetterFane(url, baggrund) {
   try {
-    if (chrome.tabs && chrome.tabs.create) { chrome.tabs.create({ url }); return; }
+    if (chrome.tabs && chrome.tabs.create) { chrome.tabs.create(baggrund ? { url, active: false } : { url }); return; }
   } catch (e) { /* faldt tilbage til window.open */ }
   try { window.open(url, '_blank', 'noopener'); } catch (e) { /* ingen vinduer i denne kontekst */ }
 }
 
-function stoetterLyt(id, fn) {
+function stoetterLyt(id, fn, haendelse = 'click') {
   try {
     const n = document.getElementById(id);
-    if (n && n.addEventListener) n.addEventListener('click', fn);
+    if (n && n.addEventListener) n.addEventListener(haendelse, fn);
   } catch (e) { /* ignorer */ }
 }
 
 // «Star on GitHub», «Follow along» og «See it work» er rigtige links (de virker ogsaa uden dette script); her gemmes svaret foer fanen aabnes.
+// Et midterklik sender auxclick, ikke click: det er ogsaa et svar, og fanen aabner i baggrunden, som browseren selv ville goere det.
 function stoetterLink(id, url, aendr) {
   stoetterLyt(id, (e) => {
     if (e && e.preventDefault) e.preventDefault();
     gemStoetterSvar(aendr, () => aabnStoetterFane(url));
   });
+  stoetterLyt(id, (e) => {
+    if (!e || e.button !== 1) return;   // hoejreklik er ogsaa auxclick
+    e.preventDefault();
+    gemStoetterSvar(aendr, () => aabnStoetterFane(url, true));
+  }, 'auxclick');
 }
 stoetterLink('stjerneGo', 'https://github.com/agent360dev/browser-mcp', (t) => ({ ...t, stjerne: { svar: 'klik', t: Date.now() } }));
 stoetterLink('folgGo', 'https://browsermcp.dev/follow/#from-popup', (t) => ({ ...t, folg: { svar: 'folg', t: Date.now() } }));
+stoetterLink('oenskeGo', 'https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml', (t) => ({ ...t, oenske: { svar: 'klik', t: Date.now() } }));
 stoetterLink('macGo', 'https://computermcp.dev/#recording', (t) => ({ ...t, mac: { svar: 'set', t: Date.now() } }));
 stoetterLyt('stjerneNu', () => gemStoetterSvar((t) => ({ ...t, stjerne: { svar: 'ikke-nu', t: Date.now() } })));
+stoetterLyt('oenskeNu', () => gemStoetterSvar((t) => ({ ...t, oenske: { svar: 'ikke-nu', t: Date.now() } })));
 stoetterLyt('macNu', () => gemStoetterSvar((t) => ({ ...t, mac: { svar: 'ikke-nu', t: Date.now() } })));
 stoetterLyt('folgNej', () => gemStoetterSvar((t) => ({ ...t, folg: { svar: 'nej', t: Date.now() } })));
 stoetterLyt('stjerneAldrig', () => gemStoetterSvar((t) => ({ ...t, aldrig: true })));
+stoetterLyt('oenskeAldrig', () => gemStoetterSvar((t) => ({ ...t, aldrig: true })));
 stoetterLyt('macAldrig', () => gemStoetterSvar((t) => ({ ...t, aldrig: true })));
 renderStoetter();
 

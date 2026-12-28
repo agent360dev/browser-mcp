@@ -20,7 +20,7 @@ const T0 = Date.UTC(2026, 11, 10, 12, 0, 0);
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36';
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36';
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36';
-const KORT = ['kortStjerne', 'kortFolg', 'kortMac'];
+const KORT = ['kortStjerne', 'kortFolg', 'kortOenske', 'kortMac'];
 
 /** n poster i handlingsloggen, nyeste foerst, den nyeste for `nyest` ms siden (som logAction skriver dem). */
 const logAf = (n, nu = T0, nyest = 1000) => Array.from({ length: n }, (_, i) => ({ time: nu - nyest - i * 1000, method: 'navigate', category: 'safe', session: 'Claude 1', color: 'blue' }));
@@ -43,6 +43,7 @@ function aabn({ lager = {}, ua = MAC, nu = T0 } = {}) {
   const haendelser = [];   // rækkefølgen: «gem» foer «aabn», saa et svar ikke gaar tabt, naar popuppen lukker
   const gemt = [];
   const aabnet = [];
+  const faner = [];   // hele argumentet til tabs.create: et midterklik aabner i baggrunden
   const badge = [];
   const ctx = {
     nu,
@@ -58,7 +59,7 @@ function aabn({ lager = {}, ua = MAC, nu = T0 } = {}) {
         },
         onChanged: { addListener() {} },
       },
-      tabs: { get: async () => ({}), create: (o) => { aabnet.push(o.url); haendelser.push(['aabn', o.url]); } },
+      tabs: { get: async () => ({}), create: (o) => { aabnet.push(o.url); faner.push(o); haendelser.push(['aabn', o.url]); } },
       action: { setBadgeText: (o) => badge.push(o) },
     },
     navigator: { userAgent: ua, clipboard: { writeText() {} } },
@@ -70,14 +71,23 @@ function aabn({ lager = {}, ua = MAC, nu = T0 } = {}) {
   vm.runInContext(laes('extension/popup.js'), ctx, { filename: 'popup.js' });
   const synlige = () => KORT.filter((k) => node(k).hidden === false);
   const klik = (id) => node(id).lyt.click({ preventDefault() {} });
-  return { node, ctx, lager, gemt, aabnet, badge, haendelser, synlige, klik };
+  const auxklik = (id, button) => {
+    const e = { button, standset: false, preventDefault() { e.standset = true; } };
+    if (node(id).lyt.auxclick) node(id).lyt.auxclick(e);
+    return e;
+  };
+  return { node, ctx, lager, gemt, aabnet, faner, badge, haendelser, synlige, klik, auxklik };
 }
 
 // ── Kortenes ordlyd og links står i popup.html, ordret som i planen ──────────────────────────────────────────────────────────────
 
 const html = laes('extension/popup.html');
 const tekst = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&#9733;/g, '★').replace(/&middot;/g, '·').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const kortHtml = (id) => html.match(new RegExp(`<div class="stoetter-card[^"]*" id="${id}" hidden>([\\s\\S]*?)\\n    </div>`))[1];
+const kortHtml = (id) => {
+  const m = html.match(new RegExp(`<div class="stoetter-card[^"]*" id="${id}" hidden>([\\s\\S]*?)\\n    </div>`));
+  assert.ok(m, `kortet #${id} findes ikke i popup.html (eller starter ikke skjult)`);
+  return m[1];
+};
 
 // DOM-attrappen i aabn() opretter ethvert id og klikker ogsaa knapper paa skjulte kort, saa den beviser ikke, at en bruger kan trykke paa knappen. Det tjekkes her:
 // knappen skal findes paa et kort i popup.html, og kortet skal vaere et af dem, popuppen faktisk viser (hidden === false). aldrigKnap() laeser «Don't ask again» ud af html'en.
@@ -90,12 +100,14 @@ const klikSynlig = (p, id) => {
   p.klik(id);
 };
 
-test('popup.html: A1, A2 og A3 har planens ordlyd, de rigtige links, og alle tre kort starter skjulte', () => {
+test('popup.html: A1, A2, oenske-kortet og A3 har planens ordlyd, de rigtige links, og alle fire kort starter skjulte', () => {
   assert.equal(tekst(kortHtml('kortStjerne')), "★ Is Browser MCP saving you time? A star on GitHub helps other developers find it. Star on GitHub Not now Don't ask again");
   assert.equal(tekst(kortHtml('kortFolg')), 'Want to see what we build next? Follow along No thanks');
+  assert.equal(tekst(kortHtml('kortOenske')), "Missing something? Tell us what to build next. Make a wish Not now Don't ask again");
   assert.equal(tekst(kortHtml('kortMac')), "Control the rest of your Mac too. Computer MCP lets the same agent use your other apps. See it work Not now Don't ask again");
   assert.match(kortHtml('kortStjerne'), /id="stjerneGo" href="https:\/\/github\.com\/agent360dev\/browser-mcp"/);
   assert.match(kortHtml('kortFolg'), /id="folgGo" href="https:\/\/browsermcp\.dev\/follow\/#from-popup"/);
+  assert.match(kortHtml('kortOenske'), /id="oenskeGo" href="https:\/\/github\.com\/agent360dev\/browser-mcp\/issues\/new\?template=wish\.yml"/);
   assert.match(kortHtml('kortMac'), /id="macGo" href="https:\/\/computermcp\.dev\/#recording"/);
   // A2 har kun de to knapper fra planen: ingen «Not now» og ingen «Don't ask again»
   assert.doesNotMatch(kortHtml('kortFolg'), /Not now|Don't ask again/);
@@ -115,7 +127,7 @@ test('hvert id, som popup.js lytter paa eller skifter, findes praecis én gang i
   const blok = js.slice(js.indexOf("const STOETTER_KEY"), js.indexOf('// ── This Chrome profile'));
   const ider = new Set([...blok.matchAll(/stoetter(?:Lyt|Link)\('(\w+)'/g)].map((m) => m[1]));
   for (const m of blok.match(/const STOETTER_KORT = \{([^}]*)\}/)[1].matchAll(/:\s*'(\w+)'/g)) ider.add(m[1]);
-  assert.equal(ider.size, 11, `ider i popup.js: ${[...ider]}`);   // 8 knapper/links + 3 kort
+  assert.equal(ider.size, 15, `ider i popup.js: ${[...ider]}`);   // 11 knapper/links + 4 kort
   for (const id of ider) assert.equal((html.match(new RegExp(`\\bid="${id}"`, 'g')) || []).length, 1, `id="${id}" skal staa praecis én gang i popup.html`);
 });
 
@@ -156,10 +168,11 @@ test('A1: «Not now» holder 30 dage - ikke 29, og kortet kommer igen efter 30',
   }
 });
 
-test('«Don\'t ask again» fjerner alle tre kort og lader oenske-linket staa - med en knap, brugeren kan trykke paa, og A2 har ingen at trykke paa', async () => {
-  // Tilstanden, der viser hvert af de tre kort: 50 nyere poster, Mac, og for A3 baade stjerne og «No thanks» (uden stjernen viser popuppen A1, og den gamle prøve trykkede paa A3-knappen paa det skjulte kort). Kun A1 og A3 har «Don't ask again» (planen giver ikke A2 en):
+test('«Don\'t ask again» fjerner alle fire kort og lader oenske-linket staa - med en knap, brugeren kan trykke paa, og A2 har ingen at trykke paa', async () => {
+  // Tilstanden, der viser hvert af de fire kort: 50 nyere poster, Mac, for oenske-kortet baade stjerne og «No thanks», og for A3 ogsaa et svar paa oensket (uden stjernen viser popuppen A1, og den gamle prøve trykkede paa A3-knappen paa det skjulte kort). A1, oenske-kortet og A3 har «Don't ask again» (planen giver ikke A2 en):
   // for A2 er der ingen vej, og prøven siger det i stedet for at trykke paa A1-kortets knap, som sidder paa det skjulte kort.
-  const tilfaelde = [['A1', {}, 'kortStjerne', 'stjerneAldrig'], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }, 'kortFolg', null], ['A3', { stjerne: { svar: 'klik', t: T0 - 2 * DAG }, folg: { svar: 'nej', t: T0 - DAG } }, 'kortMac', 'macAldrig']];
+  const tilfaelde = [['A1', {}, 'kortStjerne', 'stjerneAldrig'], ['A2', { stjerne: { svar: 'klik', t: T0 - DAG } }, 'kortFolg', null], ['oensket', { stjerne: { svar: 'klik', t: T0 - 2 * DAG }, folg: { svar: 'nej', t: T0 - DAG } }, 'kortOenske', 'oenskeAldrig'],
+    ['A3', { stjerne: { svar: 'klik', t: T0 - 2 * DAG }, folg: { svar: 'nej', t: T0 - DAG }, oenske: { svar: 'klik', t: T0 - DAG } }, 'kortMac', 'macAldrig']];
   for (const [fra, tilstand, kort, knap] of tilfaelde) {
     const lager = { actionLog: logAf(50), bmcpStoetter: tilstand };
     const forste = aabn({ lager });
@@ -216,6 +229,12 @@ test('A2 -> A3: «No thanks» gemmer sit tidspunkt, og Mac-kortet kommer saa eft
   p.klik('folgNej');
   assert.equal(lager.bmcpStoetter.folg.t, T0, 'tidspunktet for «No thanks» blev ikke gemt');
   const senere = T0 + 2 * DAG;
+  // oenske-kortet kommer foerst; naar det er besvaret, er det Mac-kortets tur
+  lager.actionLog = logAf(49, senere);
+  const o = aabn({ lager, nu: senere });
+  await vent();
+  assert.deepEqual(o.synlige(), ['kortOenske']);
+  klikSynlig(o, 'oenskeGo');
   for (const [n, vises] of [[49, false], [50, true]]) {
     lager.actionLog = logAf(n, senere);   // alle n linjer er nyere end «No thanks»
     const q = aabn({ lager, nu: senere });
@@ -227,8 +246,9 @@ test('A2 -> A3: «No thanks» gemmer sit tidspunkt, og Mac-kortet kommer saa eft
 // ── A3: Computer MCP, kun macOS ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 const NEJ = T0 - 10 * DAG;   // «No thanks» blev sagt for 10 dage siden
-// A3 kommer kun efter A1 (stjernen er klikket) og A2 («No thanks»), saa det er den tilstand, kortet ses i.
-const EFTER_NEJ = { stjerne: { svar: 'klik', t: NEJ - 60000 }, folg: { svar: 'nej', t: NEJ } };
+// Oenske-kortet kommer efter A1 (stjernen er klikket) og A2 (et svar), og A3 kommer kun efter «No thanks» og et svar paa oensket, saa det er de tilstande, kortene ses i.
+const FOER_OENSKE = { stjerne: { svar: 'klik', t: NEJ - 60000 }, folg: { svar: 'nej', t: NEJ } };
+const EFTER_NEJ = { ...FOER_OENSKE, oenske: { svar: 'klik', t: NEJ } };
 const efterNej = (n, nyesteMs = 1000) => logAf(n, T0, nyesteMs);   // alle poster er yngre end NEJ
 
 test('A3: kun paa macOS, og kun naar ALLE 50 linjer er nyere end «No thanks»', async () => {
@@ -252,8 +272,8 @@ test('A3: kun paa macOS, og kun naar ALLE 50 linjer er nyere end «No thanks»',
 test('A3: vises ikke foer brugeren har sagt «No thanks» (50 linjer, Mac, men intet svar, eller «Follow along»)', async () => {
   for (const [navn, tilstand, forventet] of [
     ['intet svar og ingen stjerne: kun stjernekortet', {}, ['kortStjerne']],
-    ['«Follow along»', { stjerne: { svar: 'klik', t: NEJ }, folg: { svar: 'folg', t: NEJ } }, []],
-    ['«No thanks»', { stjerne: { svar: 'klik', t: NEJ }, folg: { svar: 'nej', t: NEJ } }, ['kortMac']],
+    ['«Follow along»', { stjerne: { svar: 'klik', t: NEJ }, folg: { svar: 'folg', t: NEJ }, oenske: { svar: 'klik', t: NEJ } }, []],
+    ['«No thanks»', { stjerne: { svar: 'klik', t: NEJ }, folg: { svar: 'nej', t: NEJ }, oenske: { svar: 'klik', t: NEJ } }, ['kortMac']],
   ]) {
     const p = aabn({ lager: { actionLog: efterNej(50), bmcpStoetter: tilstand } });
     await vent();
@@ -294,6 +314,135 @@ test('A3: tomt log (Clear log) begynder tællingen forfra: kortet er vaek, til d
   assert.deepEqual(p.synlige(), ['kortMac']);
   p.klik('clearLog');
   assert.deepEqual(p.synlige(), [], 'kortet blev staaende, selv om loggen er tom');
+});
+
+// ── Oenske-kortet (1.39): efter stjernen og tilmeldingen, foer Computer MCP ──────────────────────────────────────────────────────────
+
+const OENSKE_URL = 'https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml';
+
+test('oensket: kortet staar ved 40 linjer i loggen, naar de to foerste kort er besvaret - ikke ved 39, og ikke foer svarene', async () => {
+  for (const ua of [MAC, WINDOWS, LINUX]) {
+    for (const svar of ['nej', 'folg']) {
+      const tilstand = { ...FOER_OENSKE, folg: { svar, t: NEJ } };
+      for (const [n, vises] of [[40, true], [41, true], [50, true], [39, false], [0, false]]) {
+        const p = aabn({ lager: { actionLog: logAf(n), bmcpStoetter: tilstand }, ua });
+        await vent();
+        assert.deepEqual(p.synlige(), vises ? ['kortOenske'] : [], `${n} linjer, tilmeldingen besvaret med «${svar}», ${ua}`);
+      }
+    }
+  }
+  for (const [navn, tilstand, forventet] of [
+    ['intet svar', {}, ['kortStjerne']],
+    ['«Not now» til stjernen', { stjerne: { svar: 'ikke-nu', t: T0 - DAG } }, []],
+    ['stjernen klikket, tilmeldingen ubesvaret', { stjerne: { svar: 'klik', t: NEJ } }, ['kortFolg']],
+  ]) {
+    const p = aabn({ lager: { actionLog: logAf(40), bmcpStoetter: tilstand } });
+    await vent();
+    assert.deepEqual(p.synlige(), forventet, navn);
+  }
+});
+
+test('oensket: hele vejen gennem de fire kort staar der praecis ét ad gangen, i raekkefoelgen stjerne, foelg med, oenske, Computer MCP', async () => {
+  const lager = { actionLog: logAf(50) };
+  const set = [];
+  let nu = T0;
+  for (const knap of ['stjerneGo', 'folgNej', 'oenskeGo', 'macGo']) {
+    lager.actionLog = logAf(50, nu);
+    const p = aabn({ lager, nu });
+    await vent();
+    assert.equal(p.synlige().length, 1, `foer #${knap}: ${p.synlige()}`);
+    set.push(...p.synlige());
+    klikSynlig(p, knap);
+    assert.ok(p.synlige().length <= 1, `efter #${knap} staar der flere kort: ${p.synlige()}`);
+    nu += DAG;
+  }
+  assert.deepEqual(set, KORT);
+  const slut = aabn({ lager, nu });
+  await vent();
+  assert.deepEqual(slut.synlige(), [], 'alle fire er besvaret');
+});
+
+test('oensket: «Don\'t ask again» paa kortet fjerner alle fire, uanset hvilke svar der ellers er givet', async () => {
+  const lager = { actionLog: logAf(50), bmcpStoetter: FOER_OENSKE };
+  const p = aabn({ lager });
+  await vent();
+  assert.deepEqual(p.synlige(), ['kortOenske']);
+  klikSynlig(p, 'oenskeAldrig');
+  assert.deepEqual(p.synlige(), []);
+  assert.equal(lager.bmcpStoetter.aldrig, true);
+  // de tilstande, der hver for sig viser et af de fire kort: ingen af dem maa goere det med «aldrig»
+  for (const [kort, tilstand] of [['kortStjerne', {}], ['kortFolg', { stjerne: FOER_OENSKE.stjerne }], ['kortOenske', FOER_OENSKE], ['kortMac', EFTER_NEJ]]) {
+    for (const [aldrig, forventet] of [[false, [kort]], [true, []]]) {
+      const q = aabn({ lager: { actionLog: logAf(50), bmcpStoetter: { ...tilstand, aldrig } } });
+      await vent();
+      assert.deepEqual(q.synlige(), forventet, `${kort}, aldrig: ${aldrig}`);
+    }
+  }
+});
+
+test('oensket: «Not now» holder 30 dage - ikke 29, og kortet kommer igen efter 30', async () => {
+  const lager = { actionLog: logAf(40), bmcpStoetter: FOER_OENSKE };
+  const p = aabn({ lager });
+  await vent();
+  assert.deepEqual(p.synlige(), ['kortOenske']);
+  klikSynlig(p, 'oenskeNu');
+  assert.deepEqual(p.synlige(), []);
+  assert.deepEqual(p.aabnet, [], '«Not now» aabnede en fane');
+  for (const [dage, vises] of [[1, false], [29, false], [29.99, false], [30, true], [45, true]]) {
+    const q = aabn({ lager, nu: T0 + dage * DAG });
+    await vent();
+    assert.deepEqual(q.synlige(), vises ? ['kortOenske'] : [], `${dage} dage efter «Not now»`);
+  }
+});
+
+// Disse to er invarianter: de var groenne, ogsaa foer oenske-kortet fandtes, og skal blive ved med at vaere det.
+test('manifestet har ingen ny tilladelse', () => {
+  const TILLADELSER = {'permissions': ['tabs', 'tabGroups', 'cookies', 'scripting', 'storage', 'alarms', 'offscreen', 'notifications', 'webNavigation', 'debugger'], 'host_permissions': ['<all_urls>']};
+  for (const sti of ['extension/manifest.json', 'mcp-server/extension/manifest.json']) {
+    const m = JSON.parse(laes(sti));
+    assert.deepEqual(Object.fromEntries(Object.entries(m).filter(([k]) => /permissions/.test(k))), TILLADELSER, sti);
+  }
+});
+
+test('popuppen henter og sender intet: popup.js har intet netvaerkskald, og popup.html henter kun popup.js', () => {
+  assert.doesNotMatch(laes('extension/popup.js'), /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image\b/, 'popup.js har et netvaerkskald');
+  const ressourcer = [...html.matchAll(/\s(?:src|srcset|poster|data|action|formaction|ping|background)\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]);
+  assert.deepEqual(ressourcer, ['popup.js'], 'popup.html henter andet end popup.js');
+  assert.doesNotMatch(html, /<(?:link|iframe|base|meta[^>]*http-equiv)\b|url\(|@import/i, 'popup.html henter noget gennem et link, en ramme eller stilarket');
+});
+
+test('oensket: «Make a wish» gemmer svaret og aabner kun ønske-skabelonen', async () => {
+  const lager = { actionLog: logAf(40), bmcpStoetter: FOER_OENSKE };
+  const p = aabn({ lager });
+  await vent();
+  assert.deepEqual(p.synlige(), ['kortOenske']);
+  assert.deepEqual(p.haendelser, [], 'at vise kortet gemte eller aabnede noget');
+  klikSynlig(p, 'oenskeGo');
+  assert.deepEqual(p.haendelser, [['gem', ['bmcpStoetter']], ['aabn', OENSKE_URL]], 'kun svaret gemmes, og adressen baerer intet om brugeren');
+  assert.deepEqual(p.synlige(), []);
+  const igen = aabn({ lager, nu: T0 + 90 * DAG });
+  await vent();
+  assert.deepEqual(igen.synlige(), [], 'kortet kom igen efter «Make a wish»');
+});
+
+test('oensket: et midterklik paa «Make a wish» gemmer svaret som et venstreklik og aabner netop én fane, i baggrunden; et hoejreklik goer intet', async () => {
+  const lager = { actionLog: logAf(40), bmcpStoetter: FOER_OENSKE };
+  const p = aabn({ lager });
+  await vent();
+  assert.deepEqual(p.synlige(), ['kortOenske']);
+  const hoejre = p.auxklik('oenskeGo', 2);
+  assert.equal(hoejre.standset, false, 'et hoejreklik blev standset');
+  assert.deepEqual(p.haendelser, [], 'et hoejreklik gemte eller aabnede noget');
+  assert.deepEqual(p.synlige(), ['kortOenske']);
+  const midt = p.auxklik('oenskeGo', 1);
+  assert.deepEqual(p.haendelser, [['gem', ['bmcpStoetter']], ['aabn', OENSKE_URL]], 'svaret gemmes foerst, saa aabnes skabelonen');
+  assert.equal(midt.standset, true, 'browseren aabner ogsaa selv linket: to faner');
+  assert.deepEqual(klon(p.faner), [{ url: OENSKE_URL, active: false }], 'fanen skal aabne i baggrunden');
+  assert.equal(lager.bmcpStoetter.oenske.svar, 'klik');
+  assert.deepEqual(p.synlige(), []);
+  const igen = aabn({ lager, nu: T0 + 90 * DAG });
+  await vent();
+  assert.deepEqual(igen.synlige(), [], 'kortet kom igen efter et midterklik');
 });
 
 // ── Ingen ny taeller, ingen prik paa ikonet, intet sendes ────────────────────────────────────────────────────────────────────────

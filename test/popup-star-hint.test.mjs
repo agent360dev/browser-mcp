@@ -136,7 +136,7 @@ test('popup.js henter ikke hintet nogen steder fra', () => {
 //   1. mens A1 er det valgte kort, er hintet skjult;
 //   2. har brugeren svaret paa A1 (stjerne.svar sat, eller aldrig: true), forbliver hintet skjult;
 //   3. har brugeren afvist hintet (starHintDismissed), vaelges A1 ikke (kortets side af reglen proeves i stoetter-kort.test.mjs).
-const KORT = ['kortStjerne', 'kortFolg', 'kortMac'];
+const KORT = ['kortStjerne', 'kortFolg', 'kortOenske', 'kortMac'];
 const DAG = 86400000;
 const logAf = (n) => Array.from({ length: n }, (_, i) => ({ time: Date.now() - 1000 - i * 1000, method: 'navigate', category: 'safe', session: 'Claude 1', color: 'blue' }));
 const hintVist = (p) => p.node('starHint').className.includes('show');
@@ -269,5 +269,5 @@ test('popuppen vaelter ikke, naar lagerets svar kommer i samme taek som kaldet (
     assert.doesNotThrow(() => { p = koerPopup(start, { ua: MAC }); }, navn);
     assert.equal(hintVist(p), false, navn);
   }
-  assert.deepEqual(kortVist(koerPopup(lager(50, { stjerne: { svar: 'klik', t: NEJ - 60000 }, folg: { svar: 'nej', t: NEJ } }), { ua: MAC })), ['kortMac']);
+  assert.deepEqual(kortVist(koerPopup(lager(50, { stjerne: { svar: 'klik', t: NEJ - 60000 }, folg: { svar: 'nej', t: NEJ }, oenske: { svar: 'klik', t: NEJ } }), { ua: MAC })), ['kortMac']);
 });

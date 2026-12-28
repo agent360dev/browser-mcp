@@ -101,10 +101,11 @@
     .omrids label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .omrids select { padding: 3px 4px; border: 1px solid #334155; border-radius: 6px; background: #0f172a; color: #e2e8f0; font-size: 11px; }
     .omrids select:disabled { opacity: 0.5; cursor: not-allowed; }
-    /* Stoetter-trappen (A1-A4): tre kort, hoejst ét ad gangen, set kun naar brugeren selv aabner popuppen. Samme stil som setup- og try-kortene.
+    /* Stoetter-trappen (A1-A4): fire kort, hoejst ét ad gangen, set kun naar brugeren selv aabner popuppen. Samme stil som setup- og try-kortene.
        Kortene laeser den eksisterende handlingslog (actionLog); svarene gemmes lokalt i bmcpStoetter. Intet sendes nogen steder. */
     .stoetter-card { background: #1e293b; border: 1px solid #334155; border-left: 3px solid #eab308; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
     .stoetter-card.folg { border-left-color: #22c55e; }
+    .stoetter-card.oenske { border-left-color: #a855f7; }
     .stoetter-card.mac { border-left-color: #3b82f6; }
     .stoetter-card p { font-size: 11px; line-height: 1.5; color: #94a3b8; margin-bottom: 8px; }
     .stoetter-card p b { color: #e2e8f0; }
@@ -228,6 +229,14 @@
         <a class="go" id="folgGo" href="https://browsermcp.dev/follow/#from-popup" target="_blank" rel="noopener">Follow along</a>
         <button id="folgNej">No thanks</button>
       </div>
+    </div>
+    <div class="stoetter-card oenske" id="kortOenske" hidden>
+      <p><b>Missing something?</b> Tell us what to build next.</p>
+      <div class="row">
+        <a class="go" id="oenskeGo" href="https://github.com/agent360dev/browser-mcp/issues/new?template=wish.yml" target="_blank" rel="noopener">Make a wish</a>
+        <button id="oenskeNu">Not now</button>
+      </div>
+      <button class="aldrig" id="oenskeAldrig">Don't ask again</button>
     </div>
     <div class="stoetter-card mac" id="kortMac" hidden>
       <p><b>Control the rest of your Mac too.</b> Computer MCP lets the same agent use your other apps.</p>
