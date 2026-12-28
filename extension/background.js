@@ -2542,10 +2542,10 @@ function ikkeSendtFejl(besked) {
 
 // slut (R133, Astra): kaldets sluttid. Fristen regnes EFTER tilslutningen herunder, ved hvert forsoeg, og er tiden brugt,
 // sendes intet - ellers kunne en langsom tilslutning skubbe afsendelsen forbi serverens frist.
-async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null, vagt = null) {
+async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null, vagt = null, roert = null) {
   await debuggerAttach(tabId);
   // The last check before every key and every inserted text. A keyUp carries no text and always follows its keyDown, so it is not held back.
-  if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && params.type !== 'keyUp')) await tastVagtFoerSend(tabId);
+  if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && params.type !== 'keyUp')) { await tastVagtFoerSend(tabId); tastRoert(roert); }
   let lastMsg = '';
   // 4 total attempts (initial + 3 retries) for read-only methods; backoff 100/300/500ms.
   // Handles aggressive auto-detach on anti-automation sites (Apple ASC, Salesforce, etc.)
@@ -2606,16 +2606,35 @@ const tastVerden = new Map();       // tabId -> our isolated world in the tab's 
 const TAST_MAERKE = '__bmcpTast' + Math.random().toString(36).slice(2);   // the number of a world can be used again after a navigation: ours holds this mark
 const fokusEmuleret = new Set();    // tabs where fokusEmulering is on
 // MEASURED 27/12 in Vivaldi: for a moment after the user switches tab, the tab they left still says it has focus, while the keys already land in the new
-// one (the whole text, 14 of 20). So a tab that was in front, and is not any more, must be seen to lose focus once before its yes counts. Every browser
-// takes focus from a tab that is left; in Chrome the silent event then gives it back, as before.
-const tastFremme = new Set();       // tabs seen in front, and not yet seen to lose focus
+// one (the whole text, 14 of 20). So a tab that is not in front must be seen without focus once before its yes counts, also when this worker is new and
+// does not know whether the tab was in front. Every browser takes focus from a tab that is left; in Chrome the silent event then gives it back, as before.
+const tastBagved = new Set();       // tabs whose yes counts although they are not in front: seen without focus, or left long ago
+const tastSpoerges = new Set();     // the questions on their way: { tabId, skiftet }. skiftet = the tab was in front, or closed, since: the answer is too old
+const tastKoe = new Map();          // tabId -> the last check in line: emulated focus is never turned on while a tab is being asked
 const TAST_SKIFT_MS = 1000;
-chrome.tabs.onActivated?.addListener(({ tabId }) => { tastFremme.add(tabId); });
+const TAST_KORT_MS = 200;
+// One account per call, { ja }: was a key or text sent, or a field emptied? If not, a refused call has sent nothing, whatever another call did in the tab.
+const tastRoert = (roert) => { if (roert) roert.ja = true; };
+function tastSkift(tabId) {
+  tastBagved.delete(tabId); tastBevis.delete(tabId);
+  for (const s of tastSpoerges) if (s.tabId === tabId) s.skiftet = true;
+}
+chrome.tabs.onActivated?.addListener(({ tabId }) => { tastSkift(tabId); });
+function iTastKoe(tabId, opgave) {
+  const loefte = (tastKoe.get(tabId) || Promise.resolve()).then(opgave);
+  const hale = loefte.catch(() => {}).then(() => { if (tastKoe.get(tabId) === hale) tastKoe.delete(tabId); });
+  tastKoe.set(tabId, hale);
+  return loefte;
+}
 
 // MEASURED 27/12 in Chrome: a page that was busy for 1.8 s got the key before this check came, so the question waits as long as a slow page needs.
 // A page behind a dialog answers nothing until the dialog is answered: there the wait ends at once, and nothing is sent.
 const TAST_SVAR_MS = 10000;
-async function fanenHarFokus(tabId) {
+// MEASURED 27/12 in Chrome 159: the page keeps the moments it was shown and hidden, also those of a tab opened in the background. null: shown now, or no answer.
+const TAST_SKJULT = `(() => { const l = performance.getEntriesByType('visibility-state'), e = l[l.findLastIndex((x) => x.name === 'visible') + 1];
+  return e ? performance.now() - e.startTime : null; })()`;
+// `skjult`: ask at the same time how long the page has been hidden; the answer comes in skjult.ms
+async function fanenHarFokus(tabId, skjult = null) {
   const kald = async (metode, p) => {
     const svar = cdpMedFrist(tabId, metode, p, null, TAST_SVAR_MS);
     if (await ellerDialog(tabId, svar)) throw cdpFristFejl('The page has an open dialog and did not answer whether it gets keys');
@@ -2629,6 +2648,8 @@ async function fanenHarFokus(tabId) {
         const v = await kald('Page.createIsolatedWorld', { frameId: trae?.frameTree?.frame?.id, worldName: 'bmcpTast' });
         tastVerden.set(tabId, v?.executionContextId);
       }
+      if (skjult) skjult.ms = cdpMedFrist(tabId, 'Runtime.evaluate', { contextId: tastVerden.get(tabId), returnByValue: true, expression: TAST_SKJULT }, null, TAST_SVAR_MS)
+        .then((v) => (typeof v?.result?.value === 'number' ? v.result.value : null), () => null);
       const r = await kald('Runtime.evaluate', { contextId: tastVerden.get(tabId), returnByValue: true,
         expression: ny ? `globalThis.${TAST_MAERKE} = 1; document.hasFocus()` : `globalThis.${TAST_MAERKE} === 1 ? document.hasFocus() : null` });
       if (r?.exceptionDetails || typeof r?.result?.value !== 'boolean') throw new Error('The page did not say whether it has focus');
@@ -2639,13 +2660,41 @@ async function fanenHarFokus(tabId) {
     }
   }
 }
-async function tasterNaarFanen(tabId, aktiv) {
-  if (aktiv) tastFremme.add(tabId);
-  else if (tastFremme.has(tabId)) {
-    for (const slut = Date.now() + TAST_SKIFT_MS; Date.now() < slut && await fanenHarFokus(tabId);) await new Promise((r) => setTimeout(r, 10));
-    tastFremme.delete(tabId);
+// Until when a yes from a tab that is not in front may be an old one. MEASURED 27/12 in Chrome 159: lastAccessed of the tab in front is the moment the
+// user switched to it, and keys sent to a tab behind it do not change it. A browser that does not say, or says a time that cannot be right (the tab in
+// front was shown before the one that was left, or ours was opened after the switch), gets the whole wait, unless the page knows better (spoergSkjult).
+async function tastSkiftSlut(tabId) {
+  const nu = Date.now();
+  try {
+    const fane = await chrome.tabs.get(tabId);
+    const foran = (await chrome.tabs.query({ active: true, windowId: fane.windowId })).find((t) => t.active && t.id !== tabId);
+    if (foran.lastAccessed >= fane.lastAccessed && foran.lastAccessed <= nu) return foran.lastAccessed + TAST_SKIFT_MS;
+  } catch {}
+  return nu + TAST_SKIFT_MS;
+}
+// The user has just switched, or the browser does not say when. A page that has been hidden for longer was not the one left just now: its yes counts if it
+// says it again a moment later. The second question does not wait for the first, so a slow page costs no more. null: the page was shown just now, or does not say.
+async function spoergSkjult(tabId, s) {
+  const skjult = {}; let faerdig = false;
+  const foerste = fanenHarFokus(tabId, skjult).then((ja) => { faerdig = !ja; return ja; }, (e) => { faerdig = true; throw e; });
+  const anden = new Promise((r) => setTimeout(r, TAST_KORT_MS)).then(() => !faerdig && !s.skiftet && fanenHarFokus(tabId));
+  anden.catch(() => {});
+  if (!await foerste) return false;
+  const ms = await skjult.ms;
+  return ms !== null && ms > TAST_SKIFT_MS ? anden : null;
+}
+async function spoergFanen(tabId, aktiv, s) {
+  if (aktiv) tastBagved.delete(tabId);
+  const slut = aktiv || tastBagved.has(tabId) ? 0 : await tastSkiftSlut(tabId);
+  let ja = Date.now() < slut ? await spoergSkjult(tabId, s) : null;
+  while (ja === null) {
+    const spurgt = Date.now(), svar = await fanenHarFokus(tabId);
+    if (svar && spurgt < slut && !s.skiftet) await new Promise((r) => setTimeout(r, 10));
+    else ja = svar;
   }
-  if (await fanenHarFokus(tabId)) return true;
+  if (!aktiv && s.skiftet) return false;
+  if (!aktiv) tastBagved.add(tabId);
+  if (ja) return true;
   await cdpMedFrist(tabId, 'Input.dispatchKeyEvent', TAST_PROEVE, null, CDP_FRIST_INPUT_MS);
   for (const ms of [0, 20, 60]) {   // a yes comes at once; only a no waits
     if (ms) await new Promise((r) => setTimeout(r, ms));
@@ -2653,28 +2702,53 @@ async function tasterNaarFanen(tabId, aktiv) {
   }
   return false;
 }
+// The answer counts only if the tab is where it was when it was asked; else it is asked again. { ja, aktiv, s }
+// s stays in tastSpoerges: a switch or a close is still marked on it until the caller has saved the answer and takes it out.
+async function tasterNaarFanen(tabId) {
+  for (let forsoeg = 0; forsoeg < 3; forsoeg++) {
+    const s = { tabId, skiftet: false };
+    tastSpoerges.add(s);
+    let gaelder = false;
+    try {
+      const aktiv = await faneAktiv(tabId), ja = await spoergFanen(tabId, aktiv, s);
+      gaelder = await faneAktiv(tabId) === aktiv && !s.skiftet;
+      if (gaelder) return { ja, aktiv, s };
+    } finally { if (!gaelder) tastSpoerges.delete(s); }
+  }
+  return { ja: false };
+}
 const faneAktiv = (tabId) => Promise.resolve(chrome.tabs.get(tabId)).then((t) => t?.active === true, () => null);
 function ingenTasterFejl(midt) {
   return Object.assign(new Error('The tab does not get the keys sent to it; they would land elsewhere in the browser, so they were not sent'), { ingenTaster: true, midt });
 }
+// Two calls can be at work in the same tab. A fill holds emulated focus, and the document then always says yes, so it is off while the tab is asked.
+function tastSpoerg(tabId, midt) {
+  return iTastKoe(tabId, async () => {
+    tastBevis.delete(tabId);
+    const emuleret = fokusEmuleret.has(tabId);
+    if (emuleret) await saetFokusEmulering(tabId, false).catch((e) => { fokusEmuleret.add(tabId); throw e; });
+    const { ja, aktiv, s } = await tasterNaarFanen(tabId);
+    try {
+      if (!ja) throw ingenTasterFejl(midt);
+      const tid = Date.now();
+      if (emuleret) {
+        await saetFokusEmulering(tabId, true);
+        if (await faneAktiv(tabId) !== aktiv || s.skiftet) throw ingenTasterFejl(midt);
+      }
+      tastBevis.set(tabId, { aktiv, tid });
+    } finally { tastSpoerges.delete(s); }
+  });
+}
 // Before a tool touches anything. Always asks anew. Throws ingenTasterFejl; nothing has been sent then.
 async function tastVagt(tabId, tilsluttet = false) {
   if (!tilsluttet) await debuggerAttach(tabId);
-  tastBevis.delete(tabId);
-  const aktiv = await faneAktiv(tabId);
-  if (!await tasterNaarFanen(tabId, aktiv)) throw ingenTasterFejl(false);
-  tastBevis.set(tabId, { aktiv, tid: Date.now() });
+  await tastSpoerg(tabId, false);
 }
 // The answer is remembered for 50 ms, and through a fill with emulated focus, but only as long as the tab is still in front (or still is not).
 async function tastVagtFoerSend(tabId) {
-  const aktiv = await faneAktiv(tabId);
-  const emuleret = fokusEmuleret.has(tabId), b = tastBevis.get(tabId);
-  if (b && b.aktiv === aktiv && (emuleret || Date.now() - b.tid < TAST_BEVIS_MS)) return;
-  tastBevis.delete(tabId);
-  if (emuleret) await fokusEmulering(tabId, false);
-  if (!await tasterNaarFanen(tabId, aktiv)) throw ingenTasterFejl(true);
-  tastBevis.set(tabId, { aktiv, tid: Date.now() });
-  if (emuleret) await fokusEmulering(tabId, true);
+  const aktiv = await faneAktiv(tabId), b = tastBevis.get(tabId);
+  if (b && b.aktiv === aktiv && (fokusEmuleret.has(tabId) || Date.now() - b.tid < TAST_BEVIS_MS)) return;
+  await tastSpoerg(tabId, true);
 }
 // Nothing arrived although the tab said yes just before: did it lose the keys on the way (the user clicked in the address bar)? Then the answer is the
 // refusal, not the advice for Chrome to try again, which would send the keys to the wrong place once more.
@@ -3690,7 +3764,7 @@ async function linjeFelt(tabId) {
   return svar === 'tekst' || svar === 'linje' ? svar : 'ukendt';
 }
 
-async function typeCharsAttached(tabId, text) {
+async function typeCharsAttached(tabId, text, roert) {
   const linjeskift = { somTekst: 0, somMellemrum: 0, udeladt: 0 };   // R130/R138: hvordan linjeskiftene blev skrevet (svaret siger det)
   // MAALT i aegte headless Chrome (4044388): "hej 😀 👍🏽 é" endte som "hej �� ���� é" - hver UTF-16-halvdel blev sendt som
   // sit eget tegn. Ét tastetryk pr. KODEPUNKT; "👍🏽" (to kodepunkter) og "👩‍💻" (tre) bliver til det rigtige i feltet.
@@ -3701,7 +3775,7 @@ async function typeCharsAttached(tabId, text) {
     const mods = shift ? { modifiers: 8 } : {};
     await tastParAttached(tabId,
       { text: char, key: char, ...(code ? { code } : {}), unmodifiedText: char, ...tastkodeFelter(vk), ...mods },
-      { key: char, ...(code ? { code } : {}), ...tastkodeFelter(vk), ...mods });
+      { key: char, ...(code ? { code } : {}), ...tastkodeFelter(vk), ...mods }, roert);
   };
   for (let i = 0; i < tegn.length; i++) {
     const char = tegn[i];
@@ -3726,11 +3800,11 @@ async function typeCharsAttached(tabId, text) {
           continue;
         }
         if (felt !== 'tekst') { linjeskift.udeladt++; continue; }
-        await cdpSend(tabId, 'Input.insertText', { text: '\n' });
+        await cdpSend(tabId, 'Input.insertText', { text: '\n' }, null, null, null, roert);
         linjeskift.somTekst++;
         continue;
       }
-      await cdpSend(tabId, 'Input.insertText', { text: char });
+      await cdpSend(tabId, 'Input.insertText', { text: char }, null, null, null, roert);
       continue;
     }
     await tastTegn(char);
@@ -3746,18 +3820,18 @@ async function typeCharsAttached(tabId, text) {
 // R125 (Astra, MAALT i model; Opus i Chrome): skrives der tegn for tegn, maales ogsaa om tasterne NAAEDE siden (samme
 // lytter som press_key, i udvidelsens egen verden). Et tomt felt bagefter er ikke bevis for at intet kom frem: et tag-felt
 // goer teksten til et tag og tommer feltet. Uden beviset raadede svaret agenten til at proeve igen - og saa kom tagget to gange.
-async function skrivTegnMedBevis(tabId, text) {
+async function skrivTegnMedBevis(tabId, text, roert) {
   const forventet = [...String(text)].find((c) => c >= ' ');
   const bevis = forventet ? await armerTastBevis(tabId, forventet).catch((e) => { if (e?.boks) throw e; return null; }) : null;
-  const linjeskift = await typeCharsAttached(tabId, text);
+  const linjeskift = await typeCharsAttached(tabId, text, roert);
   const levering = bevis ? await laesTastBevis(tabId, bevis, { enhverTast: true }) : { landed: null };
   return { ...levering, linjeskift };
 }
 
-async function debuggerType(tabId, text) {
+async function debuggerType(tabId, text, roert) {
   await debuggerAttach(tabId);
   try {
-    return await skrivTegnMedBevis(tabId, text);
+    return await skrivTegnMedBevis(tabId, text, roert);
   } finally {
     await debuggerDetach(tabId);
   }
@@ -4414,27 +4488,27 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
 // keyUp-altid i foerste runde, men de tre hjaelpere der ogsaa sender taster gjorde ikke. Timede et
 // keyDown ud efter at det VAR landet, forlod hjaelperen funktionen foer sit keyUp, og tasten sad fast
 // for siden. Et fastsiddende Cmd goer det naeste tastetryk til en genvej.
-async function tastParAttached(tabId, ned, op) {
+async function tastParAttached(tabId, ned, op, roert) {
   let fejl = null;
-  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }); } catch (e) { if (e?.ingenTaster) throw e; fejl = e; }
+  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }, null, null, null, roert); } catch (e) { if (e?.ingenTaster) throw e; fejl = e; }
   try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...op }); } catch (e) { fejl = fejl || e; }
   if (fejl) throw fejl;
 }
 
 // Select-all + Backspace. Assumes the debugger is already attached.
-async function clearFieldAttached(tabId) {
-  await markerAltAttached(tabId);
-  await sletMarkeretAttached(tabId);
+async function clearFieldAttached(tabId, roert) {
+  await markerAltAttached(tabId, roert);
+  await sletMarkeretAttached(tabId, roert);
 }
-async function markerAltAttached(tabId) {
+async function markerAltAttached(tabId, roert) {
   // R125 (Opus, MAALT i Chrome paa macOS): cmd+a markerede ikke alt, og set_date's maskerede vej skrev datoen bag den
   // gamle ("16/10/202601/01/2000"). #68's laere: kun Chromes egen kommando markerer paa macOS.
   await tastParAttached(tabId, { key: 'a', code: 'KeyA', modifiers: SELECT_ALL_MODS, ...tastkodeFelter(65), commands: ['selectAll'] },
-    { key: 'a', code: 'KeyA', ...tastkodeFelter(65) });
+    { key: 'a', code: 'KeyA', ...tastkodeFelter(65) }, roert);
 }
-async function sletMarkeretAttached(tabId) {
+async function sletMarkeretAttached(tabId, roert) {
   await tastParAttached(tabId, { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) },
-    { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) });
+    { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) }, roert);
 }
 
 // Clear only when the focused field has something in it. Backspace in an EMPTY
@@ -4442,7 +4516,7 @@ async function sletMarkeretAttached(tabId) {
 // react-select, MUI Autocomplete) - the same reason setCombobox never presses it on an
 // empty field. Measured 2026-10-04 on Ant Design TreeSelect: fill removed the selected
 // chip on every call. When the value cannot be read, clear as before.
-async function clearFieldIfFilledAttached(tabId) {
+async function clearFieldIfFilledAttached(tabId, roert) {
   const current = await evalAttached(tabId, `
     (function() {
       const el = document.activeElement;
@@ -4450,7 +4524,7 @@ async function clearFieldIfFilledAttached(tabId) {
     })()
   `).catch(() => null);
   if (current === '') return false;
-  await clearFieldAttached(tabId);
+  await clearFieldAttached(tabId, roert);
   return true;
 }
 
@@ -4742,7 +4816,7 @@ const FYLD_FOKUS = `${FYLD_DYBT_FOKUS} let a = dybtFokus(document);
       const m = window.__bmcpSkrivMaal, flyttet = !!(m && m.isConnected && a !== m);`;
 // Empties the focused field, so that fill replaces in the text-selector branch too. false = the page moved focus to another field, which is left alone.
 // A dialog that the page opens meanwhile holds every answer back: it is thrown at once (`boks`), and nothing more is sent.
-async function rydFokusFelt(tabId) {
+async function rydFokusFelt(tabId, roert) {
   await debuggerAttach(tabId);
   const laes = async (udtryk) => {
     const svar = evalAttached(tabId, udtryk).catch(() => null), boks = await ellerDialog(tabId, svar);
@@ -4753,11 +4827,13 @@ async function rydFokusFelt(tabId) {
     const slags = await laes(`(() => { /* bmcpRyd */ ${FYLD_FOKUS}
       if (flyttet || !a) return null;
       if (a.contentEditable === 'true' || a.contentEditable === 'plaintext-only') {
-        a.ownerDocument.execCommand('selectAll', false, null); a.ownerDocument.execCommand('delete', false, null); return null;
+        const tekst = a.textContent !== '';
+        a.ownerDocument.execCommand('selectAll', false, null); a.ownerDocument.execCommand('delete', false, null); return tekst ? 'emptied' : null;
       }
       return 'value' in a && a.value !== '' && !a.readOnly && !a.disabled ? 'filled' : null;
     })()`);
-    if (slags === 'filled') await clearFieldAttached(tabId);
+    if (slags === 'emptied') tastRoert(roert);
+    if (slags === 'filled') await clearFieldAttached(tabId, roert);
     if (slags === 'filled') await laes(`(() => { /* bmcpRyd */ ${FYLD_FOKUS}
       if (flyttet || !a || !a.value || a.readOnly || a.disabled || (a.matches && a.matches(':disabled'))) return false;
       const proto = a.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -4781,7 +4857,8 @@ const fokusAndetsteds = (tabId, selector) => evalAttached(tabId, `(() => { /* bm
 // Measured in Chrome 25/12: in a tab or window without focus, el.focus() fires no focus event. The page got it with the first key instead, so a page
 // that moves focus on (a dialog) did it in the middle of Cmd+A, and another field was emptied. With focus emulated the page acts before anything is
 // touched. A key's time limit: a page whose focus handler opens an alert() holds the answer back, and fill must still answer in time.
-const fokusEmulering = (tabId, enabled) => {
+const fokusEmulering = (tabId, enabled) => iTastKoe(tabId, () => saetFokusEmulering(tabId, enabled));
+const saetFokusEmulering = async (tabId, enabled) => {
   if (enabled) fokusEmuleret.add(tabId); else fokusEmuleret.delete(tabId);
   return cdpMedFrist(tabId, 'Emulation.setFocusEmulationEnabled', { enabled }, null, CDP_FRIST_INPUT_MS);
 };
@@ -4816,7 +4893,7 @@ function fyldDialogSvar(tabId, boks, sendt) {
       (sendt ? ' Then read the field before you fill it again.' : ' Do not repeat fill automatically: focusing this field can reopen the dialog. Check the page after answering it; if it opens again, ask the user to complete that step on the page.') };
 }
 
-async function debuggerFill(tabId, selector, value) {
+async function debuggerFill(tabId, selector, value, roert) {
   // Check if element is contenteditable (rich text editors: LinkedIn, Slack)
   const art = await debuggerEval(tabId, feltArtUdtryk(selector)).catch(() => null);
   const afslag = skrivAfslag(art, value);
@@ -4884,8 +4961,8 @@ async function debuggerFill(tabId, selector, value) {
     if (efterFokus) return { value: null, afslag: efterFokus };
     if (art?.shadowHost) {
       await evalAttached(tabId, `(() => { ${FYLD_DYBT_FOKUS} window.__bmcpSkrivMaal = dybtFokus(document); })()`);
-      if (!await rydFokusFelt(tabId)) return { value: null, fokusFlyttet: 'toemning' };
-    } else await clearFieldIfFilledAttached(tabId);
+      if (!await rydFokusFelt(tabId, roert)) return { value: null, fokusFlyttet: 'toemning' };
+    } else await clearFieldIfFilledAttached(tabId, roert);
     if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'toemning' };
 
     // ── Blev feltet FAKTISK tomt? (MAALT 8/9) ────────────────────────────────
@@ -4939,7 +5016,7 @@ async function debuggerFill(tabId, selector, value) {
       else { indsaet = indsaet.replace(/\n/g, ''); linjeskift.udeladt = antal; }
     }
     if (restVaerdi && await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'toemning' };   // the setter's own events
-    if (indsaet) await cdpSend(tabId, 'Input.insertText', { text: indsaet });
+    if (indsaet) await cdpSend(tabId, 'Input.insertText', { text: indsaet }, null, null, null, roert);
 
     // Verify something actually landed. Masked inputs, maxlength enforcement and
     // autocompletes that filter per keydown can swallow an inserted string, and
@@ -4983,9 +5060,9 @@ async function debuggerFill(tabId, selector, value) {
       if (await fokusAndetsteds(tabId, selector)) return { value: landed, fokusFlyttet: 'skrivning' };
       if (await mistedeTaster(tabId)) throw ingenTasterFejl(true);   // before the text is typed a second time
       if (art?.shadowHost) {
-        if (!await rydFokusFelt(tabId)) return { value: null, fokusFlyttet: 'toemning' };
-      } else await clearFieldIfFilledAttached(tabId);
-      const skrevet = await skrivTegnMedBevis(tabId, value);
+        if (!await rydFokusFelt(tabId, roert)) return { value: null, fokusFlyttet: 'toemning' };
+      } else await clearFieldIfFilledAttached(tabId, roert);
+      const skrevet = await skrivTegnMedBevis(tabId, value, roert);
       tasterLanded = skrevet.landed;
       // MAALT i Chrome (R130): hurtigvejens tal blev lagt til ("4 mellemrum" for 2 linjeskift); feltet holder nu kun
       // reservens skrivning, saa det er dens tal der gaelder.
@@ -9386,7 +9463,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 });
 
 // 1.35 (#89): en lukket ny fane er ikke laengere et svar.
-chrome.tabs.onRemoved.addListener((tabId) => { tastBevis.delete(tabId); tastVerden.delete(tabId); tastFremme.delete(tabId); fokusEmuleret.delete(tabId); nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { tastSkift(tabId); tastVerden.delete(tabId); fokusEmuleret.delete(tabId); nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
 // querySelectorDeep: finds elements inside shadow DOMs (Shopify, Salesforce, etc.)
@@ -9615,7 +9692,7 @@ async function feltAendringer(tabId, selector, noegle) {
   return Array.isArray(r) ? r : null;
 }
 
-async function setDateMaskedTyping(tabId, selector, iso, format) {
+async function setDateMaskedTyping(tabId, selector, iso, format, roert) {
   const formatted = isoToFormat(iso, format);
   await debuggerFocus(tabId, selector);
   await debuggerAttach(tabId);
@@ -9635,14 +9712,14 @@ async function setDateMaskedTyping(tabId, selector, iso, format) {
     };
     let s;
     if ((s = await stop('select-all'))) return s;
-    await markerAltAttached(tabId);
+    await markerAltAttached(tabId, roert);
     if ((s = await stop('delete'))) return s;
-    await sletMarkeretAttached(tabId);
+    await sletMarkeretAttached(tabId, roert);
     if ((s = await stop('typing'))) return s;
-    await cdpSend(tabId, 'Input.insertText', { text: formatted });
+    await cdpSend(tabId, 'Input.insertText', { text: formatted }, null, null, null, roert);
     // Tab flytter blot fokus videre. Har siden selv flyttet fokus efter datoen (et felt, der hopper videre), sendes den ikke.
     if ((await fokusPaaFelt(tabId, selector)).status === 'ja') {
-      await tastParAttached(tabId, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) });
+      await tastParAttached(tabId, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, roert);
     }
   } finally {
     if (noegle) await evalAttached(tabId, `delete window[${JSON.stringify(noegle)}]`).catch(() => {});
@@ -9671,7 +9748,7 @@ async function isPickerOpen(tabId) {
   })()`);
 }
 
-async function setDatePicker(tabId, selector, iso) {
+async function setDatePicker(tabId, selector, iso, roert) {
   const [yStr, mStr, dStr] = iso.split('-');
   const targetYear = parseInt(yStr, 10);
   const targetMonth = parseInt(mStr, 10);
@@ -9813,7 +9890,7 @@ async function setDatePicker(tabId, selector, iso) {
       await debuggerAttach(tabId);
       try {
         const key = delta > 0 ? 'PageDown' : 'PageUp';
-        await tastParAttached(tabId, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) });
+        await tastParAttached(tabId, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, roert);
       } finally {
         await debuggerDetach(tabId);
       }
@@ -10263,10 +10340,12 @@ async function setCombobox(tabId, selector, values, opts = {}) {
     };
   }
 
+  let roert = { ja: false }, foerRoert = false;   // this value, and the ones before it
   let omridsPauseTaget = false;   // #106 (S2): pausen tages kun ved den foerste vaerdi
   for (const val of valueList) {
     // Review 30/11: «Stop all agents» midt i en raekke vaerdier - resten vaelges ikke.
     if (pausetNu) { results.push({ value: val, ok: false, error: 'paused-by-user', sent: false }); continue; }
+    foerRoert ||= roert.ja; roert = { ja: false };
     try {
       const inputEl = await resolveElement(tabId, selector);
       if (!inputEl) {
@@ -10347,14 +10426,17 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       const cleared = await debuggerEval(tabId, `(() => {
         const el = document.querySelector(${JSON.stringify(fieldSelector)});
         if (!el || el !== document.activeElement) return false;
-        if (el.value) {
+        const tekst = !!el.value;
+        if (tekst) {
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, '');
           el.dispatchEvent(new Event('input', { bubbles: true }));
         }
-        return el.isConnected && el === document.activeElement;
+        if (!tekst) return el.isConnected && el === document.activeElement;
+        return el.isConnected && el === document.activeElement ? 'emptied' : 'emptied, focus moved';
       })()`);
-      if (!cleared) {
+      if (typeof cleared !== 'boolean') tastRoert(roert);   // no answer: it may be emptied
+      if (cleared !== true && cleared !== 'emptied') {
         results.push({ value: val, ok: false, error: 'focus-moved',
           note: 'Focus moved while the search field was being emptied. No search text was sent; the requested field may now be empty. Read the page before trying again.' });
         continue;
@@ -10365,7 +10447,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         results.push({ value: val, ok: false, error: 'focus-moved', note: 'Focus moved before typing. No search text was sent; read the page before trying again.' });
         continue;
       }
-      await cdpSend(tabId, 'Input.insertText', { text: query });
+      await cdpSend(tabId, 'Input.insertText', { text: query }, null, null, null, roert);
 
       // FUNDET 13/9 af Astra: naar listen ikke kom, svarede vi 'no-options-rendered' - som
       // peger paa siden. Men vejen hertil gaar gennem to CDP-kommandoer der KVITTERER uden
@@ -10460,7 +10542,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
                 'Check the page before moving on.' });
       }
     } catch (e) {
-      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, e.midt || results.length > 0), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(e.midt ? {} : { sent: false }) }] };
+      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, foerRoert || roert.ja), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(roert.ja ? {} : { sent: false }) }] };
       results.push({ value: val, ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
         note: 'The combobox operation could not finish. A click or text may already have reached the page. Read the field and list before trying again.' });
     } finally {
@@ -12697,14 +12779,15 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
           throw e;
         }
         let levering;
+        const roert = { ja: false };
         try {
-          if (!await rydFokusFelt(tab.id)) return fokusFlyttetSvar('toemning');
-          levering = await debuggerType(tab.id, params.value);
+          if (!await rydFokusFelt(tab.id, roert)) return fokusFlyttetSvar('toemning');
+          levering = await debuggerType(tab.id, params.value, roert);
         } catch (e) {
           // The field may be emptied by now (a page can also answer that with an alert), so a time limit here is not «nothing happened».
           const boks = (e && e.boks) || staaendeBoks(tab.id);
           if (boks) return fyldDialogSvar(tab.id, boks, true);
-          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, true);
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, roert.ja);
           if (!erCdpFrist(e)) throw e;
           return { ok: false, method: 'debugger', error: 'typing-interrupted', maybe_landed: true,
             note: `${e.message}. The field may be empty or hold only part of the text now, and keys that were on their way may still land: read it before you fill it again.` };
@@ -12749,9 +12832,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       }
 
       // Always use debugger for input/textarea — React/Angular/Vue need real keyboard events
+      const roert = { ja: false };
       try {
         await omridsVis(kald, tab.id, port, { css: parsed.selector, tilslut: true });   // #106
-        const efterFyld = await debuggerFill(tab.id, parsed.selector, params.value);
+        const efterFyld = await debuggerFill(tab.id, parsed.selector, params.value, roert);
         if (efterFyld?.dialog) return fyldDialogSvar(tab.id, efterFyld.dialog, efterFyld.sendt === true);
         if (efterFyld?.blocked) return fieldBlockedAnswer(efterFyld.blocked, 'debugger');
         if (efterFyld?.afslag) return skrivAfslagSvar(efterFyld.afslag, 'debugger');
@@ -12760,7 +12844,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
                         efterFyld?.rammeHoerte, efterFyld?.tasterLanded, efterFyld?.linjeskift), params.value, efterFyld?.linjeskift);
       } catch (e) {
         // A page behind a dialog answers nothing: the fallback below would wait for it until the server gave up (measured 25/12: 25-30 s).
-        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, e.midt);
+        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, roert.ja);
         const midt = (e && e.boks) || staaendeBoks(tab.id);
         if (midt) return fyldDialogSvar(tab.id, midt, true);
         // MAALT 10/9 af Astra: debugger-vejen timede ud, og reserveloesningen skrev saa hele
@@ -12896,7 +12980,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       if (!info.found) return await ikkeFundet(tab.id, params.selector);
       await omridsVis(kald, tab.id, port, { css: params.selector });   // #106
 
-      const tried = [];
+      const tried = [], roert = { ja: false };
       const iso = params.date;
       const [min, max] = [info.min, info.max].map((g) => /^\d{4}-\d\d-\d\d/.exec(g || '')?.[0] || '');
       if (/^date/.test(info.inputType) && ((min && iso < min) || (max && iso > max))) {
@@ -12906,10 +12990,10 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
 
       // Path A: native <input type="date"> or <input type="datetime-local">
       if (info.tag === 'INPUT' && (info.inputType === 'date' || info.inputType === 'datetime-local')) {
-        await setDateNative(tab.id, params.selector, iso);
+        const skrevet = await setDateNative(tab.id, params.selector, iso);
         await new Promise(r => setTimeout(r, 200));
         const v = await readBackValue(tab.id, params.selector);
-        tried.push({ path: 'native', value: v });
+        tried.push({ path: 'native', value: v, ...(skrevet.error === 'not-found' ? { error: skrevet.error } : {}) });
         if (v && v.startsWith(iso)) return { ok: true, method: 'native', value: v };
       }
 
@@ -12918,7 +13002,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         const fmt = parsePlaceholderFormat(info.placeholder) || parsePlaceholderFormat(info.ariaLabel);
         if (fmt) {
           try {
-            const maskeret = await setDateMaskedTyping(tab.id, params.selector, iso, fmt);
+            const maskeret = await setDateMaskedTyping(tab.id, params.selector, iso, fmt, roert);
             if (maskeret && (maskeret.focusMoved || maskeret.focusUnknown)) {
               const v0 = await readBackValue(tab.id, params.selector).catch(() => null);
               const trin = { 'select-all': 'selecting the field\'s text', delete: 'deleting it', typing: 'typing the date' }[maskeret.step] || maskeret.step;
@@ -12944,7 +13028,7 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
             tried.push({ path: 'masked', format: fmt.order.join(fmt.sep), value: v });
             if (valueLooksLikeIso(v, iso, fmt)) return { ok: true, method: 'masked', value: v, format: fmt.order.join(fmt.sep) };
           } catch (e) {
-            if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'masked' }, e.midt);
+            if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'masked' }, roert.ja || tried.some((t) => t.path === 'native' && t.error !== 'not-found'));   // the native way may have written
             // MAALT 10/9 af Astra: en frist her betyder ikke at intet skete. Tastetrykkene kan
             // allerede staa i feltet, og saa ville kalender-vejen nedenfor saette datoen EN GANG
             // TIL. Laes feltet foer vi proever noget andet.
@@ -12978,8 +13062,8 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
         // R125 (Opus, MAALT i Chrome): kalenderens klik kunne kaste (frist paa en skjult fane), og kaldet endte som en raa
         // fejl - mens den maskerede vej allerede havde skrevet i feltet. Fejlen er nu et svar, der siger hvad feltet indeholder.
         let r;
-        try { r = await setDatePicker(tab.id, params.selector, iso); } catch (e) {
-          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, e.midt || tried.some((t) => !t.skipped));   // an earlier way may have written in the field
+        try { r = await setDatePicker(tab.id, params.selector, iso, roert); } catch (e) {
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, roert.ja || tried.some((t) => t.path === 'native' && t.error !== 'not-found'));   // an earlier way may have written in the field
           r = { ok: false, error: e.message };
         }
         await new Promise(r2 => setTimeout(r2, 200));
