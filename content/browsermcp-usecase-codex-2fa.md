@@ -41,7 +41,7 @@ Two halves, both required:
 codex mcp add browser-mcp -- npx @agent360/browser-mcp@latest
 ```
 
-Then add these two lines under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml`. Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to type the code:
+Then add these two lines under `[mcp_servers.browser-mcp]` in `~/.codex/config.toml` (`codex mcp add` does not set them; from 1.38, `npx @agent360/browser-mcp install` does in a new entry). Without them Codex stops waiting after 60 seconds, and you have up to 2 minutes to type the code:
 
 ```toml
 tool_timeout_sec = 180

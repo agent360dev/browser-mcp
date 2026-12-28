@@ -179,3 +179,12 @@ test('an entry without a table of its own is not told to add one', () => {
   assert.match(ud, /tool_timeout_sec = 180, startup_timeout_sec = 60/);
   assert.match(ud, /do not add a \[mcp_servers\.browser-mcp\] table/);
 });
+
+
+test('a timeout in the first inline key gets no advice about it', () => {
+  const fil = '[mcp_servers]\nbrowser-mcp = { tool_timeout_sec = 300, command = "npx" }\n';
+  const { status, ud, efter } = installer({ indhold: fil });
+  assert.equal(status, 0, ud);
+  assert.equal(efter, fil);
+  assert.doesNotMatch(ud, /tool_timeout_sec/);
+});

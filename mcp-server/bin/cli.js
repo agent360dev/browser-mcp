@@ -319,14 +319,15 @@ function registerWithClaudeDesktop() {
 function meldFindes(fil, fund) {
   console.log(`✅ browser-mcp is already in ${fil} - left as it is`);
   if (fund.frist) return;
+  const tider = CODEX_TIDER.trimEnd().split('\n').filter(l => !fund.startfrist || !l.startsWith('startup_timeout_sec'));
   if (fund.hoved === undefined) {
     // inline-tabel eller punktnoegler: en [tabel] oven i dem ville goere filen ugyldig
     console.log(`   It sets no tool_timeout_sec. Add these where the entry is written (inside { } they are separated by commas);`);
-    console.log(`   do not add a [mcp_servers.${SERVER_NAVN}] table: ${CODEX_TIDER.trimEnd().replace(/\n/g, ', ')}`);
+    console.log(`   do not add a [mcp_servers.${SERVER_NAVN}] table: ${tider.join(', ')}`);
     return;
   }
-  console.log(`   It sets no tool_timeout_sec. Add these two lines in its [mcp_servers.${SERVER_NAVN}] table:`);
-  for (const linje of CODEX_TIDER.trimEnd().split('\n')) console.log(`     ${linje}`);
+  console.log(`   It sets no tool_timeout_sec. Add the missing waiting times in its [mcp_servers.${SERVER_NAVN}] table:`);
+  for (const linje of tider) console.log(`     ${linje}`);
 }
 
 // ChatGPT-desktopappen, Codex CLI og Codex' IDE-udvidelse deler én fil: config.toml i Codex-mappen, ~/.codex eller $CODEX_HOME
@@ -449,6 +450,7 @@ function codexTomlStatus(t, fund = {}) {
     const start = i;
     const n = noegle();
     if (iVores && n && n.length === 1 && n[0] === 'tool_timeout_sec') fund.frist = true;
+    if (iVores && n && n.length === 1 && n[0] === 'startup_timeout_sec') fund.startfrist = true;
     i = start;
   };
   const vaerdi = () => {
@@ -514,6 +516,7 @@ function codexTomlStatus(t, fund = {}) {
     if (fuld[0] === 'mcp_servers' && fuld[1] === SERVER_NAVN) {
       findes = true;
       if (fuld.length === 3 && fuld[2] === 'tool_timeout_sec') fund.frist = true;
+      if (fuld.length === 3 && fuld[2] === 'startup_timeout_sec') fund.startfrist = true;
     }
   }
   return findes ? 'findes' : 'tilfoej';

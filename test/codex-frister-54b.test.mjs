@@ -108,9 +108,10 @@ test('no page states a first-start time that nothing in the repo measures', () =
   }
 });
 
-test('the installer writes no timeouts itself (cli.js registerWithCodex), which is why both pages tell the reader to add them', () => {
+test('the installer sets both timeouts in new entries and the pages describe manual and older entries', () => {
   const cli = code('mcp-server/bin/cli.js');
-  assert.doesNotMatch(cli, /tool_timeout_sec|startup_timeout_sec/,
-    'cli.js now writes timeouts (1.37): change "Neither that command nor the installer sets timeouts" on the pages');
+  assert.match(cli, /const CODEX_TIDER = 'tool_timeout_sec = 180\\nstartup_timeout_sec = 60\\n'/);
+  assert.match(cli, /const CODEX_TABEL = CODEX_UDEN_TIDER \+ CODEX_TIDER/);
+  for (const f of KILDER) assert.match(read(f), /[Ff]rom 1\.38/);
   assert.match(cli, /koerKlient\('codex', \['mcp', 'add', SERVER_NAVN, '--', SERVER_KOMMANDO, \.\.\.SERVER_ARGS\]/);
 });
