@@ -122,18 +122,19 @@ test('adopted tabs do not crowd the own runaway out of the guard measurements', 
 });
 
 // The server's own lukPartition (cut out of index.js) against this extension. afvis(method, params) may answer in the extension's place.
-function server(b, afvis = () => null) {
+function server(b, afvis = () => null, version = undefined) {
   const source = readFileSync(new URL('../mcp-server/index.js', import.meta.url), 'utf8');
   const start = source.indexOf('async function lukPartition(id) {');
   const end = source.indexOf('\n// ── MCP Server', start);
   const bane = { vaekkere: [], activePort: A };
   const c = vm.createContext({
     partitioner: new Map([['p1', { id: 'p1', bane, brugt: true }]]), pending: new Map(), baner: new Set([bane]),
-    activeConnection: () => true,
+    activeConnection: () => (version ? { version } : true),
     sendTilBane: async (_bane, method, params) => afvis(method, params) ?? b.kald(method, params),
     frigivPort: () => { bane.activePort = null; }, clearTimeout, setTimeout,
   });
-  vm.runInContext(source.slice(start, end), c);
+  const cmp = source.indexOf('function cmpVersion(');
+  vm.runInContext(source.slice(cmp, source.indexOf('\n}\n', cmp) + 2) + source.slice(start, end), c);
   return async () => rene(await vm.runInContext("lukPartition('p1')", c));
 }
 
@@ -142,6 +143,23 @@ test('closing a partition reports that an adopted tab was left open', async () =
   await OVERTAG.get_new_tab(b, await b.aabn());
   const result = await server(b)();
   assert.ok(result.tabs_closed !== true || !b.faner.has(600) || result.tabs_left_open?.includes(600), JSON.stringify(result));
+});
+
+test('closing a partition with an extension older than 1.38 says that a tab taken over was closed as well', async () => {
+  const luk = async (version) => {
+    const b = browser({ mindst: 1 });
+    await OVERTAG.get_new_tab(b, await b.aabn());
+    // 1.35.1 knows neither release nor adopted.
+    const gammel = (method, params) => (method === 'close_tab' ? b.kald(method, { tab_id: params.tab_id })
+      : b.kald(method, params).then((r) => ({ tabs: r.tabs.map(({ adopted, ...t }) => t) })));
+    return [b, await server(b, version === '1.38.0' ? undefined : gammel, version)()];
+  };
+  const [b, svar] = await luk('1.35.1');
+  assert.ok(!b.faner.has(600), 'the premise: the old extension closes it');
+  assert.match(svar.note, /extension 1\.35\.1 .*also one the agent took over/, JSON.stringify(svar));
+  const [, ny] = await luk('1.38.0');
+  assert.doesNotMatch(ny.note, /older|1\.35/);
+  assert.deepEqual(ny.tabs_left_open, [600]);
 });
 
 test('a tab left open is still reported when the close has to be run again', async () => {

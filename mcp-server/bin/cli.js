@@ -176,7 +176,10 @@ function registerWithCodex() {
   const fil = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml');
   const fund = {};
   let status = null;
-  try { status = codexTomlStatus(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fil)), fund); } catch (err) {
+  try {
+    if (!statSync(fil).isFile()) throw new Error('not a file');   // a pipe would hold the read forever
+    status = codexTomlStatus(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fil)), fund);
+  } catch (err) {
     if (err && err.code === 'ENOENT') status = 'tilfoej';
   }
   try {

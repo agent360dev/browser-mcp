@@ -54,7 +54,7 @@ function restoreSessions() {
           tabIds: validTabIds,
           activeTabId,
           egneVinduer,
-          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : []),   // 1.38
+          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : validTabIds),   // 1.38: stored by an older version = nobody knows, so none is closed
           groupId: data.groupId || null,
           nummer,
           // MAALT 22/8: her stod `data.color || …` og `data.label || …`. Bumpede
@@ -794,7 +794,38 @@ async function noterUdenGruppe(session, tabId, grupperet) {
   if (fane.groupId === -1 || enligUdenGruppe) udenGruppe.set(tabId, fane.windowId);
   // Where a group holds one tab, a tab that got its group after all is judged by the group again.
   if (!enligUdenGruppe) for (const t of faner) if (session.tabIds.has(t.id) && t.groupId !== -1) udenGruppe.delete(t.id);
+  await udenGruppeGem();
+}
+async function udenGruppeGem() {
   try { await chrome.storage.session.set({ bmcpUdenGruppe: { enlig: enligUdenGruppe, faner: [...udenGruppe] } }); } catch { /* no storage in tests */ }
+}
+// A tab the person takes out of the session's group, or puts in a group of their own, is theirs from then on: when Opera dissolves the group
+// later, it does not become the session's again. Told by the browser, and judged together: with two tabs left both lose the group at once,
+// nobody can say which one was taken out, and neither is closed for the agent.
+const skiftetGruppe = new Set();
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (!info || info.groupId === undefined) return;
+  skiftetGruppe.add(tabId);
+  if (skiftetGruppe.size === 1) doemSkiftetGruppe().catch(() => {});
+});
+async function doemSkiftetGruppe() {
+  let faner = null;
+  try {
+    await udenGruppeKlar;
+    if ([...skiftetGruppe].some((id) => udenGruppe.has(id))) { await hydrerSessionerRaat(); faner = await chrome.tabs.query({}); }
+  } finally {
+    const skiftet = [...skiftetGruppe];
+    skiftetGruppe.clear();
+    const vaek = !faner ? [] : skiftet.filter((id) => {
+      const fane = udenGruppe.has(id) && faner.find((t) => t.id === id);
+      const session = fane && [...sessions.values()].find((s) => s.tabIds.has(id));
+      if (!session) return false;
+      if (fane.groupId !== -1) return session.groupId != null && fane.groupId !== session.groupId;
+      return faner.some((t) => t.id !== id && session.tabIds.has(t.id) && !fanerUnderLukning.has(t.id) && t.windowId === udenGruppe.get(t.id));
+    });
+    for (const id of vaek) udenGruppe.delete(id);
+    if (vaek.length) await udenGruppeGem();
+  }
 }
 // Asked of the browser NOW: still in no group and in the same window, and the session has no living group it could have been dragged out of.
 async function faneUdenGruppe(session, tabId) {
@@ -802,8 +833,11 @@ async function faneUdenGruppe(session, tabId) {
   if (!session.tabIds.has(tabId) || !udenGruppe.has(tabId)) return false;
   const faner = await chrome.tabs.query({}).catch(() => null);
   const fane = Array.isArray(faner) ? faner.find((t) => t.id === tabId) : null;
-  return !!fane && fane.groupId === -1 && fane.windowId === udenGruppe.get(tabId)
-    && !(session.groupId != null && faner.some((t) => t.groupId === session.groupId));
+  if (!fane || fane.groupId !== -1 || fane.windowId !== udenGruppe.get(tabId)) return false;
+  if (session.groupId == null || !faner.some((t) => t.groupId === session.groupId)) return true;
+  udenGruppe.delete(tabId);   // dragged out, also where the browser did not say so
+  await udenGruppeGem();
+  return false;
 }
 function annulleretRyd(tabId) { if (annulleretAfBrugeren.delete(tabId)) annulleretGem(); }
 
@@ -3639,7 +3673,7 @@ async function hydrerSessionerRaat() {
       tabIds: new Set(d.tabIds || []),
       activeTabId: d.activeTabId ?? null,
       egneVinduer: new Set((Array.isArray(d.egneVinduer) ? d.egneVinduer : []).filter(Number.isInteger)),   // 1.37 (row 8.1, round 2b): same trap as egetNavn
-      overtagne: new Set(Array.isArray(d.overtagne) ? d.overtagne : []),   // 1.38: same trap
+      overtagne: new Set(Array.isArray(d.overtagne) ? d.overtagne : d.tabIds || []),   // 1.38: same trap, and an older version stored none
       groupId: d.groupId ?? null,
       color: d.color,
       label: d.label,
@@ -14446,15 +14480,15 @@ async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
       // During partition close, confirm which remembered tabs no longer exist.
       let closed_tabs, replaced_tabs;
       if (Array.isArray(params.check_closed)) {
-        const open = new Set((await chrome.tabs.query({})).map(t => t.id));
         await fanebytte;
         const { bmcpFanebytte = {} } = await chrome.storage.session.get({ bmcpFanebytte: {} });
         closed_tabs = []; replaced_tabs = [];
         for (const id of params.check_closed.filter(Number.isInteger)) {
           let nu = id;
           for (const set = new Set(); Number.isInteger(bmcpFanebytte[nu]) && !set.has(nu); nu = bmcpFanebytte[nu]) set.add(nu);
-          if (!open.has(nu)) closed_tabs.push(id);
-          else if (nu !== id) replaced_tabs.push({ from: id, to: nu });
+          // Asked by its own id, never for a list of every tab. Another failure is no answer: the server keeps the tab on its list.
+          try { await chrome.tabs.get(nu); } catch (e) { if (/^No tab with id/.test(String(e?.message || e))) { closed_tabs.push(id); continue; } }
+          if (nu !== id) replaced_tabs.push({ from: id, to: nu });
         }
       }
       return { tabs, session: session.label, color: session.color, ...(closed_tabs ? { closed_tabs, replaced_tabs } : {}) };

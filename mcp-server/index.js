@@ -2018,6 +2018,8 @@ async function lukPartition(id) {
   const efterladt = (p.efterladt ||= []);
   // No open port: the extension ended the session itself when its last tab closed (or nothing was ever bound). Nobody can be asked.
   const udenPort = bane.activePort === null;
+  // An extension before 1.38 knows no release: it closes a tab the partition took over as well, and the answer says so.
+  let gammel = null;
   if (!p.brugt) {
     tabsLukket = true;
   } else if (activeConnection(bane)) {
@@ -2025,6 +2027,8 @@ async function lukPartition(id) {
       const lukning = (method, params) => sendTilBane(bane, method, params, 5000, 5, false, null, null, true);
       const foer = await lukning('list_tabs', {});
       if (!Array.isArray(foer?.tabs)) throw new Error('Missing tab list');
+      const { version } = activeConnection(bane) || {};
+      if (version && foer.tabs.length && cmpVersion(version, '1.38.0') < 0) gammel = version;
       for (const t of foer.tabs) {
         // Noted before the close: if the reply to a release is lost, the next list_tabs no longer has the tab.
         if (t.adopted && !efterladt.includes(t.id)) efterladt.push(t.id);
@@ -2053,7 +2057,8 @@ async function lukPartition(id) {
   bane.lukker = false;
   const aabne = efterladt.length ? { tabs_left_open: [...efterladt] } : {};
   const omAabne = efterladt.length
-    ? ` Left open, because the partition took them over and did not open them: tab ${efterladt.join(', ')}.` : '';
+    ? ` Left open, because the partition took them over and did not open them: tab ${efterladt.join(', ')}.`
+    : gammel ? ` The extension ${gammel} closes every tab of a partition, also one the agent took over; from 1.38 such a tab stays open.` : '';
   if (bliver) {
     p.lukket = false;
     bane.lukket = false;

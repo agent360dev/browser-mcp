@@ -24,7 +24,7 @@ function browser({ mindst = 2, afviser = false } = {}) {
     b.u = indlaesUdvidelse({ svar: {
       'storage.local.get': laes(b.lokal), 'storage.local.set': (o) => { Object.assign(b.lokal, rene(o)); },
       'storage.session.get': laes(b.session), 'storage.session.set': (o) => { Object.assign(b.session, rene(o)); },
-      'tabs.get': (id) => ({ ...fane(id) }),
+      'tabs.get': (id) => { if (b.optaget === id) throw new Error('Tabs cannot be edited right now (user may be dragging a tab).'); return { ...fane(id) }; },
       'tabs.query': () => [...b.faner.values()].map((t) => ({ ...t })),
       'tabs.create': ({ url }) => ({ ...fane(b.ny(b.naeste++, url)) }),
       'tabs.remove': (id) => { fane(id); b.faner.delete(id); b.opryd(); },
@@ -143,6 +143,18 @@ test('a failed lookup keeps the tab on the list', async () => {
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.deepEqual(done.tabs_left_open, [600], JSON.stringify(done));
   assert.ok(b.faner.has(600));
+});
+
+test('a browser that cannot answer about a tab right now does not make it a closed one', async () => {
+  const b = browser({ mindst: 1 });
+  await overtag(b, await b.aabn());
+  const luk = server(b, (method, params) => {
+    if (method === 'list_tabs' && params.check_closed) b.optaget = 600;
+    return null;
+  });
+  const done = await luk();
+  assert.equal(b.optaget, 600, 'the premise');
+  assert.deepEqual(done.tabs_left_open, [600], JSON.stringify(done));
 });
 
 test('only the closed popup leaves the list when another adopted tab stays open', async () => {

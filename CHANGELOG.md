@@ -17,7 +17,8 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **New tabs:** in Edge, a login popup now reaches the agent.
 - **Opera:** when the browser puts a tab in no tab group, the answer says so instead of asking for another tab.
 - **Runaway tabs in Opera:** the memory limit now also covers a tab the session opened itself when Opera made no tab group for it. A tab you opened yourself and the agent took over is never closed by the limit.
-- **Closing a partition** leaves a tab the agent took over open and names it in `tabs_left_open`.
+- **Closing a partition** leaves a tab the agent took over open and names it in `tabs_left_open`. With an older extension such a tab is closed as before, and the answer says so.
+- **When you update:** tabs that are already open in an agent's session stay open when the session ends. Earlier versions did not store which of them the agent had opened itself.
 - **Downloads:** the answer says only what was measured on disk.
 - **Files, before you upgrade:** uploads, downloads, PDFs, recordings and screenshots with a `path` are refused when the server runs in the root of the file system (`/` or `C:\`), because a root limits nothing. Claude Desktop on macOS starts servers in `/`; [its page](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac) shows how to give the server a folder of its own. Uploads also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
 - **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.

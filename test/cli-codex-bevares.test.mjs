@@ -40,12 +40,13 @@ writeFileSync(fil, efter);
 console.log("Added global MCP server 'browser-mcp'.");
 `;
 
-function installer({ indhold, codex = true, fejl = false, gange = 1, attrap = CODEX } = {}) {
+function installer({ indhold, codex = true, fejl = false, gange = 1, attrap = CODEX, roer = false } = {}) {
   const hjem = mkdtempSync(join(tmpdir(), 'cli-codex-hjem-')), bin = mkdtempSync(join(tmpdir(), 'cli-codex-bin-'));
   const log = join(hjem, 'kald.log'), mappe = join(hjem, '.codex'), fil = join(mappe, 'config.toml');
   try {
     mkdirSync(mappe);
     if (indhold !== undefined) writeFileSync(fil, indhold);
+    if (roer) assert.equal(spawnSync('mkfifo', [fil]).status, 0);
     if (codex) {
       const js = join(bin, 'codex-proeve.mjs');
       writeFileSync(js, attrap);
@@ -60,10 +61,10 @@ function installer({ indhold, codex = true, fejl = false, gange = 1, attrap = CO
       : { PATH: bin, ...faelles };
     let ud = '', status = 0;
     for (let i = 0; i < gange; i++) {
-      const r = spawnSync(process.execPath, [cli, 'install', '--skip-extension'], { encoding: 'utf8', timeout: 30000, env });
+      const r = spawnSync(process.execPath, [cli, 'install', '--skip-extension'], { encoding: 'utf8', timeout: roer ? 8000 : 30000, env });
       ud += r.stdout + r.stderr; status = status || r.status;
     }
-    return { status, ud, kald: existsSync(log) ? readFileSync(log, 'utf8') : '', efter: existsSync(fil) ? readFileSync(fil, 'utf8') : null };
+    return { status, ud, kald: existsSync(log) ? readFileSync(log, 'utf8') : '', efter: !roer && existsSync(fil) ? readFileSync(fil, 'utf8') : null };
   } finally { rmSync(bin, { recursive: true, force: true }); rmSync(hjem, { recursive: true, force: true }); }
 }
 
@@ -145,6 +146,14 @@ mkdirSync(process.env.HOME + '/.codex', { recursive: true });
 writeFileSync(process.env.HOME + '/.codex/config.toml', ${JSON.stringify(fil)});
 `;
 const TABEL = '[mcp_servers.browser-mcp]\ncommand = "npx"\nargs = ["@agent360/browser-mcp@latest"]\n';
+
+test('a config.toml that is a pipe does not hang install, with or without Codex', { skip: WIN }, () => {
+  for (const codex of [true, false]) {
+    const { status, kald } = installer({ roer: true, codex });
+    assert.equal(status, 0, 'install hung or failed');
+    assert.doesNotMatch(kald, /mcp add/);
+  }
+});
 
 test('a table header inside a multiline string is not taken for the new entry', { skip: WIN }, () => {
   const fil = `note = """\n${TABEL}[x]\n"""\n\n${TABEL.replace('browser-mcp]', '"browser-mcp"]')}`;
