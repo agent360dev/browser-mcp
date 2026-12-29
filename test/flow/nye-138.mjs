@@ -9,9 +9,9 @@
  */
 import { createServer } from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CdpSession, lavChromeSele, startMcpServer } from './parring-chrome.mjs';
@@ -48,6 +48,17 @@ async function klikKnap(c, ord) {
 }
 const syn = (p, id) => p.evaluer(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e)return null;const r=e.getBoundingClientRect();return JSON.stringify({set:r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden',href:e.href||'',tekst:e.innerText.trim(),y:Math.round(r.y),x:Math.round(r.x)})})()`).then((t) => JSON.parse(t));
 
+/** Prøven kører med et tomt HOME, og et HOME uden nøglering får `security` til at vente på et vindue. Her får den sin egen, som en rigtig Mac-konto har. */
+function egenNoeglering() {
+  const hjem = process.env.HOME || '', fil = join(hjem, 'Library', 'Keychains', 'login.keychain-db'), stop = (t) => { console.error(`egen nøglering: ${t}`); process.exit(2); };
+  if (!hjem || hjem === userInfo().homedir) stop('HOME er brugerens eget');
+  mkdirSync(dirname(fil), { recursive: true }); mkdirSync(join(hjem, 'Library', 'Preferences'), { recursive: true });
+  for (const a of [['create-keychain', '-p', 'proeve', fil], ['default-keychain', '-s', fil], ['list-keychains', '-s', fil], ['set-keychain-settings', fil], ['unlock-keychain', '-p', 'proeve', fil]]) {
+    const r = spawnSync('/usr/bin/security', a, { encoding: 'utf8', timeout: 20000 }); if (r.status !== 0) stop(`${a[0]}: exit ${r.status} ${r.stderr}`);
+  }
+  const std = spawnSync('/usr/bin/security', ['default-keychain'], { encoding: 'utf8', timeout: 20000 }); if (!String(std.stdout).includes(fil)) stop(`standard er ${std.stdout}${std.stderr}`);
+  console.log('egen nøglering: klar');
+}
 const SAGER = {
   async popup() {
     const s = server(), url = await side('<h1>popup</h1>'); await aabnFane(s, url);
@@ -107,6 +118,7 @@ const SAGER = {
   forsegl() { return SAGER.noegle(false); },
   async noegle(aegte = true) {
     if (aegte) if (process.platform !== 'darwin' || !process.env.GITHUB_ACTIONS) { console.error('kun på GitHubs engangs-Mac: sagen skriver i nøgleringen'); process.exit(2); }
+    if (aegte) egenNoeglering();
     const vaerdi = 'proeve-' + 'Zq7x'.repeat(6), konto = 'nye138-' + process.pid, arb = mkdtempSync(join(tmpdir(), 'nye138-')), tilstand = join(arb, 'tilstand.json'),
       s = server(aegte ? {} : { NODE_OPTIONS: '--import=' + new URL('../hjaelp/noeglering-attrap-forlaesning.mjs', import.meta.url).href, SV_ATTRAP_STATE: tilstand, SV_ATTRAP_LOG: join(arb, 'log.txt') }), url = await side(`<h1>noegle</h1><code id="k">${vaerdi}</code>`); await aabnFane(s, url);
     const rammer = []; const bro = (await sele.maal()).find((x) => x.url.startsWith(`chrome-extension://${EXT}/offscreen`)), b = await CdpSession.aabn(WebSocket, bro.webSocketDebuggerUrl);
