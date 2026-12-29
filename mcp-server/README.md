@@ -116,7 +116,7 @@ The pattern: **many of the browser tasks you would do yourself, on sites you are
 | **Human-in-the-loop** | `browser_ask_user` - a CAPTCHA, a decision; `browser_fill_secret` - a 2FA code or password you type in the extension's popup, so the agent never sees it | 72 documented tools (counted 22 December 2026), with no tool that asks you a question mid-task and takes your answer; `browser_annotate` (opt-in, `--caps=devtools`) waits for you to mark up the page, but asks nothing (checked 22 December 2026) | A pairing click at setup; no mid-task prompt documented |
 | **Token-finding guides** | 9 built-in (Stripe, HubSpot, Slack...) | None | Not documented |
 | **CORS bypass** | `browser_fetch` from extension background | N/A | Not documented |
-| **Network monitoring** | `browser_network` lists a tab's last 500 requests, redacted; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
+| **Network monitoring** | `browser_network` keeps a tab's last 500 requests, redacted, and answers up to 100 per call; `browser_wait_for_network` waits for one | Built-in | `requests` lists a tab's last 500 requests |
 | **CSP-strict sites** | Chrome Debugger API throughout | Works | Chrome Debugger API, via Playwright over CDP |
 | **Custom dropdowns** | Angular Material, React Select support | Works | Not measured |
 | **Install** | `npx @agent360/browser-mcp@latest install` + extension from the Chrome Web Store | `npx @playwright/mcp` | `npx @browsermcp/mcp` + Chrome Web Store |
@@ -257,7 +257,7 @@ From 1.38, with extension 1.38 or newer: a tab of your session that uses more th
 
 ### Files and the working directory
 
-Browser MCP reads and writes files only inside the folder your AI client starts the server in. If that folder is the root of the file system (`/` or `C:\`), it limits nothing, so from 1.38 uploads, downloads, PDFs, recordings and screenshots with a `path` are refused there. Claude Desktop on macOS starts servers in `/`: [give the server a folder of its own](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac). A screenshot without a `path` works everywhere.
+Browser MCP's tools read and write your files only inside the folder your AI client starts the server in. If that folder is the root of the file system (`/` or `C:\`), it limits nothing, so from 1.38 uploads, downloads, PDFs, recordings and screenshots with a `path` are refused there. Claude Desktop on macOS starts servers in `/`: [give the server a folder of its own](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac). A screenshot without a `path` works everywhere.
 
 From 1.38 `browser_upload_file` and `browser_drop_file` also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
 
@@ -324,7 +324,7 @@ Not measured: a connection that ends early in a real Chrome, several downloads i
 ### Parallel agents
 | Tool | Description |
 |------|-------------|
-| `browser_partition` | From 1.33: `action: "new"` gives a parallel agent its own partition (own port, tab group and active tab) and answers an id like `p1`; `action: "close"` closes its tabs and frees its port. Every tool that reaches the browser takes `partition` - see [Parallel agents in one chat](#parallel-agents-in-one-chat) |
+| `browser_partition` | From 1.33: `action: "new"` gives a parallel agent its own partition (own port, tab group and active tab) and answers an id like `p1`; `action: "close"` closes the tabs it opened and frees its port. Every tool that reaches the browser takes `partition` - see [Parallel agents in one chat](#parallel-agents-in-one-chat) |
 
 ## Multi-Session Support
 
@@ -347,7 +347,8 @@ Claude Session 3 ←(stdio)→ MCP :9878 ←(WS)→
 - **Tab ownership** - sessions can only see and control their own tabs
 - **Auto-cleanup** - processes exit when Claude Code closes the conversation
 - **Ports are taken on demand** - a server binds its port on the first browser call, not
-  at startup, and releases it 5 minutes after its last tab closes. A chat that never
+  at startup, and releases it when you close its last tab, or 5 minutes after the agent
+  closes it. A chat that never
   touches the browser never occupies a slot.
 
 ### Several Chrome profiles
@@ -442,7 +443,7 @@ Replace `server-name`, then `systemctl --user enable --now browser-mcp-tunnel.se
 
 | Provider | Token Format | Dashboard |
 |----------|-------------|-----------|
-| Stripe | `sk_test_...` / `sk_live_...` | stripe.com/apikeys |
+| Stripe | `sk_test_...` / `sk_live_...` | dashboard.stripe.com/apikeys |
 | HubSpot | `pat-...` | app.hubspot.com |
 | Slack | `xoxb-...` | api.slack.com/apps |
 | Shopify | Admin API token | admin.shopify.com |
@@ -462,7 +463,7 @@ extension/
   popup.html/js       # Status UI - sessions, tabs, action log
 
 mcp-server/
-  index.js            # MCP server (stdio) + WebSocket client
+  index.js            # MCP server (stdio) + WebSocket server
   tools.js            # 51 tool definitions
   bin/cli.js          # Install CLI
 ```

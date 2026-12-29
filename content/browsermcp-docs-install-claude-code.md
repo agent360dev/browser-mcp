@@ -189,7 +189,7 @@ The same real-session advantage is why it can work on 2FA-gated and login-gated 
 | **CAPTCHA assistance** | `browser_solve_captcha` - detects reCAPTCHA v2/v3, hCaptcha, Turnstile and FunCaptcha; the agent can try the reCAPTCHA checkbox, click reCAPTCHA grid cells it chooses, or ask you to solve it with `browser_ask_user`, one step per call. No third-party solving service |
 | **Human-in-the-loop** | `browser_ask_user` - a card you can drag aside while you log in or solve a CAPTCHA, or a dialog with fields for other answers, right inside the page · `browser_fill_secret` - from 1.38, for a password or a 2FA code: you type it in the extension's popup and the extension fills the field, so the agent never sees it · `browser_secret_to_keychain` - from 1.38, macOS: a key that a page shows goes into your keychain after you press Save in the extension's popup, and the agent is told that it was saved, never the value |
 | **Meta & recovery** | `browser_about` - version and links to report a bug or wish · `browser_provide_feedback` - checks the install and drafts an issue · `browser_reattach_debugger` - recovery when actions start timing out |
-| **Parallel agents** | `browser_partition` - from 1.33, gives a parallel agent its own tab group and active tab; every tool then takes `partition` |
+| **Parallel agents** | `browser_partition` - from 1.33, gives a parallel agent its own tab group and active tab; every tool that reaches the browser then takes `partition` |
 
 Full source: [github.com/agent360dev/browser-mcp](https://github.com/agent360dev/browser-mcp).
 

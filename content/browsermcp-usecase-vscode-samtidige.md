@@ -68,7 +68,7 @@ Each server takes one port from a range of twenty (9876-9895), and the port is w
 
 Two consequences worth knowing:
 
-**Twenty is the real ceiling.** Twenty-one servers, and the twenty-first gets no port and says so rather than sharing someone else's.
+**Twenty is the default ceiling.** Start twenty-one servers, and the twenty-first gets no port and says so rather than sharing someone else's.
 
 **The port is taken on first use, not at startup.** A server that never touches the browser never takes a port, so idle servers do not consume the range.
 
@@ -90,7 +90,7 @@ We tried to measure whether giving each session its own window would fix that. T
 Yes. They get separate tabs in separate groups, with the same cookies - it is one browser profile.
 
 **What happens if I close a session's group by hand?**
-The session notices and creates a new tab on its next call.
+The session notices, and its next `browser_navigate` opens a new tab.
 
 **Do the twenty ports conflict with anything else?**
 They are bound only when a session first touches the browser, and released when it exits.

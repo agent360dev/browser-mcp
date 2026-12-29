@@ -68,7 +68,7 @@ For a `<textarea>`, use `HTMLTextAreaElement.prototype`. Bubbling matters - Reac
 
 If you're injecting via an extension and nothing runs at all, the page's Content-Security-Policy may block evaluated script - common on hardened sites. Symptoms are an outright evaluation error rather than a silently-empty field. Purpose-built tooling that drives the input through the browser's debugger protocol avoids the eval path entirely.
 
-This is the approach [Browser MCP](/docs/what-is-browser-mcp/) takes: form interaction runs through trusted browser-level events rather than injected scripts, which is why it works on CSP-strict and framework-controlled pages where naive automation goes quiet. We hit every trap above while automating our own dashboards - the fixes here are the ones we ended up using.
+This is the approach [Browser MCP](/docs/what-is-browser-mcp/) takes: form interaction goes through trusted browser-level events first, and falls back to the native value setter when they fail, which is why it works on CSP-strict and framework-controlled pages where naive automation goes quiet. We hit every trap above while automating our own dashboards - the fixes here are the ones we ended up using.
 
 ## FAQ
 

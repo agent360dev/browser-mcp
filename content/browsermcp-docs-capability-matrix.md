@@ -73,7 +73,7 @@ third one is the agent saying what it cannot do instead of failing quietly.
 | `alert` / `confirm` freezing the page | **Measured** | `browser_handle_dialog` arms the listener first; a frozen renderer is reported as frozen instead of hanging. |
 | Content that only loads on scroll | **Fixed in 1.29.1** | In v1.29.0 pixel scrolling hit a 30-second timeout on every call, on every page. Fixed 2026-09-09/10: the fallback is now reachable, scrolls to a target position instead of adding a second scroll, and reports failure when it fails. |
 | Page needs a real keystroke, not a synthetic one | **By design** | Debugger key events carry `isTrusted`. |
-| Endless page, need the network to settle | **By design** | `browser_wait_for_network`. |
+| Need the answer to one specific request | **By design** | `browser_wait_for_network`. |
 
 ## Walls we clear partly, and say so
 

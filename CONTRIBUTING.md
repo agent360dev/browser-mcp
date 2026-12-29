@@ -52,8 +52,9 @@ prove a fix without a browser. An outside contributor reproduced a real bug that
 September 2026, with no Chrome, no React and nothing installed.
 
 `npm run flow` drives an actual Chrome against `test/flow/fixture.html` and calls all 51 tools
-for real, reporting OK / FEJL / SPRUNGET per tool. It cannot run in CI (the clean-installation
-job below does, and fills one field in a background tab with `browser_fill`). Run it before a release
+for real, reporting OK / FEJL / SPRUNGET per tool. CI runs it in an isolated Chrome
+(`.github/workflows/spaerre.yml`), and the clean-installation job below fills one field in a
+background tab with `browser_fill`. Run it before a release
 and whenever you touch `extension/background.js` - it is the only layer that catches a tool that
 answers `ok: true` while the page did nothing.
 
@@ -86,7 +87,7 @@ extension/           # Chrome extension (Manifest V3)
   popup.html/js      # Status UI
 
 mcp-server/          # MCP server (Node.js)
-  index.js           # MCP server + WebSocket client
+  index.js           # MCP server + WebSocket server
   tools.js           # 51 tool definitions
   bin/cli.js         # CLI installer
   package.json       # npm config

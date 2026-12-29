@@ -21,14 +21,14 @@ Dates are when the version was published on GitHub. The full notes for each rele
 - **When you update:** tabs that are already open in an agent's session stay open when the session ends. Earlier versions did not store which of them the agent had opened itself.
 - **Downloads:** the answer says only what was measured on disk.
 - **Files, before you upgrade:** uploads, downloads, PDFs, recordings and screenshots with a `path` are refused when the server runs in the root of the file system (`/` or `C:\`), because a root limits nothing. Claude Desktop on macOS starts servers in `/`; [its page](https://browsermcp.dev/docs/install-claude-desktop/#saving-and-uploading-files-on-a-mac) shows how to give the server a folder of its own. Uploads also refuse key and credentials files by name: `.env`, `.env.*` (also `.env.example`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.npmrc`, `.netrc`, and anything under `.ssh`, `.aws` or `.gnupg`.
-- **Wrong arguments** are refused with an explanation before anything is sent. `tab_id` must be a whole number.
+- **Wrong arguments** are refused with an explanation. `tab_id` must be a whole number.
 - **Keychain:** Replace answers `keychain-write-unverified`, because the new value cannot be confirmed without reading it.
 - **Recording as single pictures:** `browser_recording` with `mode: "frames"` saves numbered JPEG files and `frames.jsonl` with Chrome's own timestamps in an empty or new folder. Chrome sends the next pictures only when a file is written. A tab that is not the active tab in its window gives none, and the answer says so. It needs extension 1.38.
 - **Larger recordings:** `max_width` in `browser_recording` goes up to 1920 (default still 1280). The answer to `start` gives the size that is recorded, and a size Chrome cannot encode is refused with the reason.
 - **Pairing** holds when several servers start at once.
 - **Codex and ChatGPT:** `install` leaves an existing `browser-mcp` entry as it is (`codex mcp add` replaces it and drops your timeouts and environment variables), and a new entry waits 3 minutes for an answer, so you have time to type a code.
 - **Claude Desktop on a Mac:** a new installation gets a folder of its own, `~/browser-mcp-files`, so uploads and downloads work. An entry that is already there is not changed.
-- **Missing something?** After you have answered the cards about a star and about following along, the popup asks once what you are missing, with a link to write it as a wish on GitHub.
+- **Missing something?** After you have answered the cards about a star and about following along, the popup asks what you are missing, with a link to write it as a wish on GitHub.
 - **Fewer tokens:** the 51 tool definitions went from 81,927 to 55,995 characters, and answers are 18 percent shorter on our own test pages.
 
 

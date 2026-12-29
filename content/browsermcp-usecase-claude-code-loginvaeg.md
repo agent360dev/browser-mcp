@@ -8,7 +8,7 @@
 
 **The problem in one line:** you ask Claude Code to look at something, and it comes back with a login page instead of your data.
 
-That happens because the tool it used opened a fresh browser that has never met your account. Browser MCP does not open a browser. It uses the one you are sitting in front of, with the session you already have.
+That happens because the tool it used opened a fresh browser that has never met your account. Browser MCP does not open a fresh one. It uses the one you are sitting in front of, with the session you already have.
 
 ## What it looks like
 
