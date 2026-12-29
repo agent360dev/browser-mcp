@@ -554,9 +554,9 @@ account and no server of ours between you and the page.
 - **Page content** - what a tool reads from a tab goes to the MCP client you
   configured, and nowhere else. We never see it.
 - **Cookies, local storage and tokens** are not copied anywhere by default, and
-  the server keeps no copy of them - but they are reachable. Three tools read
-  them directly (`browser_get_cookies`, `browser_get_local_storage`,
-  `browser_extract_token`), two more write them (`browser_set_cookies`,
+  the server keeps no copy of them - but they are reachable. Two tools read
+  them directly (`browser_get_cookies`, `browser_get_local_storage`),
+  two more write them (`browser_set_cookies`,
   `browser_set_local_storage`), and three more can get
   to the same data another way: `browser_execute_script` runs in the page and
   can read `document.cookie`, and `browser_get_page_content` and
