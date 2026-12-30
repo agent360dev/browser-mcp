@@ -12,13 +12,17 @@ import './kopier-1014.mjs';
  * Her koeres trinnets EGEN shell («commit, regen-diff, PR og flet») med attrapper for git, gh, python3 og sleep.
  * Intet net, ingen GitHub-kald. Kun transporten er falsk; tjek-listen, genstarterne og dommen er trinnets egne.
  */
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { paaSammeDag } from './hjaelp/samme-dag.mjs';
+
+// The step names its branch after the day, and so does the stand-in for gh.
+const test = (navn, valg, fn) => nodeTest(navn, valg, paaSammeDag(fn));
 
 const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const yaml = readFileSync(join(rod, '.github/workflows/tal.yml'), 'utf8');

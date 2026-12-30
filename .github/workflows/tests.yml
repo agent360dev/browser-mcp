@@ -82,6 +82,7 @@ jobs:
       - name: install
         working-directory: mcp-server
         run: npm install --no-audit --no-fund
+      # npm test's own command, with the clean-up Windows needs (it does nothing on the Mac).
       - name: node --test
         working-directory: mcp-server
-        run: npm test
+        run: node --import ../test/hjaelp/ryd-paa-windows.mjs --test ../test/*.test.mjs

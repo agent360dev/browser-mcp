@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { paaSammeDag } from './hjaelp/samme-dag.mjs';
 
 const rod = process.env.SITE_ROOT || dirname(dirname(fileURLToPath(import.meta.url)));
 const docs = (f) => readFileSync(join(rod, 'docs', f), 'utf8');
@@ -411,7 +412,7 @@ test('generatorens noeglefunktion retter den kanoniske form og intet andet', () 
 // Generatoren koeres kun paa Linux (docs-gate.yml) og Mac. Paa Windows tjekker git filerne ud med \r\n, og den ene side af
 // sammenligningen bar \r\n (MAALT 9/12, PR #153); aarsagen i generatoren er UMAALT.
 test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitemappet ser det i samme koersel',
-  { skip: process.platform === 'win32' && 'generatoren koeres ikke paa Windows (\\r\\n fra git-checkout)' }, async () => {
+  { skip: process.platform === 'win32' && 'generatoren koeres ikke paa Windows (\\r\\n fra git-checkout)' }, paaSammeDag(async () => {
   const { mkdtempSync, cpSync, appendFileSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const tmp = mkdtempSync(join(tmpdir(), 'gen-'));
@@ -458,7 +459,7 @@ test('hele generatoren: nyt asset giver ny noegle paa hver henvisning, og sitema
     gen();
     assert.deepEqual(alle(join(tmp, 'docs')), efter1, 'en anden koersel aendrede noget');
   } finally { rmSync(tmp, { recursive: true, force: true }); }
-});
+}));
 
 // ---- Tallene. Samme felter som gustavlouv.com: cws, browser.npm_i_alt, browser.stjerner, og de samme live-kald
 // for npm (downloads/range fra 2026-04-02) og GitHub (stargazers_count). Proeverne koerer sidens EGET bundscript.
@@ -543,7 +544,7 @@ test('tallene: kun positive heltal, en rigtig maaledag og et npm-tal der ikke fa
   for (const data of daarlige) assert.deepEqual(udenKald(await simulerTal({ data })), uroert, JSON.stringify(data));
 });
 
-test('tallene: et live GitHub- og npm-svar overskriver reserven, et lavere npm-tal goer ikke', async () => {
+test('tallene: et live GitHub- og npm-svar overskriver reserven, et lavere npm-tal goer ikke', paaSammeDag(async () => {
   const npmNu = Number(reserve.npm.replace(/,/g, ''));
   const d = new Date();
   const mdr = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -564,7 +565,7 @@ test('tallene: et live GitHub- og npm-svar overskriver reserven, et lavere npm-t
     'api.npmjs.org': { data: { downloads: [{ day: '2026-04-02', downloads: Math.max(1, npmNu - 1) }] } },
   } });
   assert.deepEqual(udenKald(lav), uroert);
-});
+}));
 
 test('tallene: reserven i HTML\'en har samme form som det scriptet skriver (saa intet hopper)', () => {
   for (const t of [reserve.cws[1], reserve.npm, reserve.stjerner[1]]) assert.match(t, /^\d{1,3}(,\d{3})*$/);

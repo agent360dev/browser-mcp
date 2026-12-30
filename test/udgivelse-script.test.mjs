@@ -17,6 +17,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { paaSammeDag } from './hjaelp/samme-dag.mjs';
 
 
 // 27/9: prøver der KØRER udgivelses-scriptets shell, springes over paa Windows. Scriptet koerer kun
@@ -605,7 +606,7 @@ test('hver fil trin 1 skriver i, er forvaltet - og udgivelsen kraever dem rene',
 //
 // npm udleverer ikke et tokens udloeb, saa den eneste kilde er kommentaren i .env.
 // Det er skroebeligt, og derfor siger advarslen ogsaa hvor tallet kommer fra.
-test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_SKRIPT }, () => {
+test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_SKRIPT }, paaSammeDag(() => {
   const fn = script().slice(script().indexOf('dage_til_udloeb()'));
   const krop = fn.slice(0, fn.indexOf('\n}') + 2);
   assert.ok(krop.includes('expires'), 'funktionen leder ikke efter udloebs-datoen');
@@ -631,7 +632,7 @@ test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_
   assert.equal(koer(`# token - expires ${om(-3)}\nNPM_TOKEN=x\n`), '-3', 'en udloebet noegle gav ikke et negativt tal');
   assert.equal(koer('NPM_TOKEN=x\n'), 'ukendt', 'uden dato skal svaret vaere uvist, ikke et gaet');
   assert.equal(koer(null), 'ukendt', 'uden .env skal svaret vaere uvist');
-});
+}));
 
 test('pre-flight siger fra naar noeglen er ved at udloebe', () => {
   const kode = script().split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
