@@ -14,12 +14,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: gren, persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: kode, ref: 0a1870ae44de7eb40ace0861f2deb5c9db2b5487, persist-credentials: false }
+        with: { path: kode, ref: 16f3a0167434b713579d8e1e53322af3f938a088, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
       - name: install
         working-directory: kode
-        run: test "$(git rev-parse HEAD)" = 0a1870ae44de7eb40ace0861f2deb5c9db2b5487 && npm ci --prefix mcp-server --no-audit --no-fund && cp ../gren/test/flow/nye-138.mjs test/flow/
+        run: test "$(git rev-parse HEAD)" = 16f3a0167434b713579d8e1e53322af3f938a088 && npm ci --prefix mcp-server --no-audit --no-fund && cp ../gren/test/flow/nye-138.mjs test/flow/
       - name: start Chrome (9.3)
         working-directory: kode
         shell: bash
