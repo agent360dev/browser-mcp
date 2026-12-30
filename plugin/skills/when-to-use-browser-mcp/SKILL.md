@@ -8,7 +8,8 @@ description: "Use when a site needs the user's own login, a 2FA or email code, o
 Use Browser MCP when the page only works in the Chrome the user is already signed into:
 
 - The site needs their existing login, cookies, or session. A fresh headless browser would stop at the login wall.
-- A step needs a 2FA code, an emailed code, or a choice only the user can make. Call `browser_ask_user` and wait for their answer before continuing.
+- A step needs a password, a 2FA code or an emailed code. Call `browser_fill_secret`: the user types it in the extension's popup, and you never get the value. Do not ask for it with `browser_ask_user` fields. Only if the answer is `extension-too-old-for-fill-secret`, ask with `browser_ask_user`, and tell the user first that the value then goes through this conversation.
+- A step needs a choice only the user can make. Call `browser_ask_user` and wait for their answer before continuing.
 - A CAPTCHA is in the way on a site they are allowed to use. Call `browser_solve_captcha` with `detect`. `click_checkbox` tries a visible reCAPTCHA v2 checkbox. For an image challenge, take a `browser_screenshot` first, then hand the rest to the user with `browser_ask_user`. Do not try to evade bot detection, and do not treat an invisible challenge as something to click.
 
 Skip Browser MCP when a fresh browser is the point: CI, a scheduled job, a signed-out first visit, or a public page any headless browser can open. There is no headless mode.

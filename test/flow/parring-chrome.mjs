@@ -365,6 +365,7 @@ export function lavRaaKald(proc, foerstId = 1000) {
       if (m.id != null && venter.has(m.id)) { venter.get(m.id)(m); venter.delete(m.id); }
     }
   });
+  proc.stdout.resume();   // en tidligere laeser (readline.close) efterlader stroemmen sat paa pause, og saa kom der aldrig et svar
   return async (navn, args = {}, ms = 60000) => {
     const r = await new Promise((ok, fejl) => {
       const id = ++n; venter.set(id, ok);
@@ -437,7 +438,7 @@ export async function parSomBruger({ raaKald, sele, log = () => {} }) {
  * Har udvidelsen og serveren parret selv? Svarer null, hvis det foerste kald beder om en kode, eller popuppen ikke viser en parret server
  * (en aeldre udvidelse eller server); ellers popuppens syn. Trykker paa intet.
  */
-async function parrerSelv({ raaKald, sele }) {
+export async function parrerSelv({ raaKald, sele }) {
   let sidste = null;
   for (const frist = Date.now() + 90000; Date.now() < frist;) {
     sidste = await raaKald('browser_list_tabs', {}, 70000);

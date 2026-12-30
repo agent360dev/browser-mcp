@@ -58,8 +58,20 @@ class Optager {
  * En funktion kaldes med argumenterne og kan svare dynamisk. En Error afvises,
  * saa fejlstier kan afproeves.
  */
+// 1.38: before a key is sent, the extension asks the tab whether it has focus (its own isolated world), and if not, sends one silent event
+// (TAST_PROEVE) and asks again. The stub answers as Chrome does: the tab gets focus from that event. `svar.tasterNaar` is the browser's side of it:
+// { fokus: false, efterProeve: false } is Vivaldi with the tab in the background. The questions are kept in chrome.tastSpoergsmaal, not among the calls.
+export const TAST_VERDEN = 987654;
 export function byggChrome(svar = {}, optager = new Optager()) {
   const lyttere = new Map();
+  const tast = { fokus: true, efterProeve: true, ...(svar.tasterNaar || {}) };
+  const spoergsmaal = [];
+  const tastSvar = (metode, p) => {
+    if (metode === 'Page.createIsolatedWorld' && p?.worldName === 'bmcpTast') return { executionContextId: TAST_VERDEN };
+    if (metode === 'Runtime.evaluate' && p?.contextId === TAST_VERDEN) { spoergsmaal.push('fokus'); return { result: { value: tast.fokus } }; }
+    if (metode === 'Input.dispatchKeyEvent' && p?.type === 'char' && p.isSystemKey === true) { spoergsmaal.push('proeve'); tast.fokus = tast.efterProeve; return {}; }
+    return null;
+  };
 
   const kald = (sti) => (...args) => {
     optager.kald.push({ sti, args });
@@ -84,6 +96,7 @@ export function byggChrome(svar = {}, optager = new Optager()) {
     hasListener: (fn) => (lyttere.get(sti) || []).includes(fn),
   });
 
+  let send = kald('debugger.sendCommand');
   const chrome = {
     runtime: {
       id: UDVIDELSES_ID,
@@ -104,14 +117,16 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       get: kald('tabs.get'), update: kald('tabs.update'), create: kald('tabs.create'),
       remove: kald('tabs.remove'), query: kald('tabs.query'), group: kald('tabs.group'),
       captureVisibleTab: kald('tabs.captureVisibleTab'), sendMessage: kald('tabs.sendMessage'),
-      onRemoved: haendelse('tabs.onRemoved'), onCreated: haendelse('tabs.onCreated'),
-      onUpdated: haendelse('tabs.onUpdated'),
+      onRemoved: haendelse('tabs.onRemoved'), onReplaced: haendelse('tabs.onReplaced'), onCreated: haendelse('tabs.onCreated'),
+      onUpdated: haendelse('tabs.onUpdated'), onActivated: haendelse('tabs.onActivated'),
     },
     tabGroups: { update: kald('tabGroups.update'), query: kald('tabGroups.query') },
     windows: { update: kald('windows.update'), get: kald('windows.get'), getLastFocused: kald('windows.getLastFocused'), create: kald('windows.create'), getAll: kald('windows.getAll') },
     debugger: {
       attach: kald('debugger.attach'), detach: kald('debugger.detach'),
-      sendCommand: kald('debugger.sendCommand'), getTargets: kald('debugger.getTargets'),
+      // An accessor, so that a test that puts its own sendCommand in keeps the browser's answer to the question about keys.
+      get sendCommand() { const nu = send; return (maal, metode, p) => { const t = tastSvar(metode, p); return t ? Promise.resolve(t) : nu(maal, metode, p); }; },
+      set sendCommand(fn) { send = fn; }, getTargets: kald('debugger.getTargets'),
       onEvent: haendelse('debugger.onEvent'), onDetach: haendelse('debugger.onDetach'),
     },
     scripting: { executeScript: kald('scripting.executeScript') },
@@ -149,12 +164,15 @@ export function byggChrome(svar = {}, optager = new Optager()) {
       get: (navn, cb) => { optager.kald.push({ sti: 'alarms.get', args: [navn] }); if (cb) cb(svar['alarms.get']); },
       onAlarm: haendelse('alarms.onAlarm'),
     },
-    webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted') },
+    webNavigation: { getAllFrames: kald('webNavigation.getAllFrames'), getFrame: kald('webNavigation.getFrame'), onDOMContentLoaded: haendelse('webNavigation.onDOMContentLoaded'), onCompleted: haendelse('webNavigation.onCompleted'),
+      // 1.37 round 4 (R1x-k): the window link between tabs. Chrome has the event; a stub without it makes background.js throw when it is loaded.
+      onCommitted: haendelse('webNavigation.onCommitted'), onCreatedNavigationTarget: haendelse('webNavigation.onCreatedNavigationTarget'), onErrorOccurred: haendelse('webNavigation.onErrorOccurred') },
     notifications: { create: kald('notifications.create'), clear: kald('notifications.clear'), getAll: kald('notifications.getAll') },
     cookies: { getAll: kald('cookies.getAll'), set: kald('cookies.set'), getAllCookieStores: kald('cookies.getAllCookieStores') },
     permissions: { contains: kald('permissions.contains'), request: kald('permissions.request') },
   };
 
+  chrome.tast = tast; chrome.tastSpoergsmaal = spoergsmaal;
   return { chrome, optager, lyttere };
 }
 
@@ -201,7 +219,7 @@ export function indlaesUdvidelse({ svar = {}, kilde = 'extension/background.js',
   const loeft = [
     'armeredeDialoger', 'dialogLoefter', 'sessions', 'debuggerAttached',
     'agentLukkedeFaner', 'SELECT_ALL_MODS', 'CDP_CHAR_CODES', 'RETRYABLE_CDP_METHODS',
-    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'AGENTKODE_FRIST', 'LUK_FANE', 'netOptagelser', 'netVenter', 'PDF_LOFT', 'emulering', 'EMU_LOFT',
+    'pendingAsks', 'NAV_FRISTER', 'dialogFaner', 'agentKodeDok', 'AGENTKODE_FRIST', 'LUK_FANE', 'netOptagelser', 'netVenter', 'PDF_LOFT', 'emulering', 'EMU_LOFT',
     'OPT_FRISTER',   // #133: optagerens tider (proeverne korter dem ned)
   ];
   const hale = '\n;' + loeft.map((n) => `try { globalThis.__t_${n} = ${n}; } catch (e) {}`).join('\n');

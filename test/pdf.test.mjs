@@ -245,7 +245,12 @@ test('pdf-serveren: en almindelig sti i arbejdsmappen gemmes, og svaret siger hv
 
 test('pdf-serveren: uden path, med en anden endelse eller en mappe som maal laves ingen PDF', { timeout: 120000 }, async () => {
   const foer = pdfKald;
-  assert.match(await gemPdf({}), /path is required/);
+  const missing = JSON.parse(await gemPdf({})).result;
+  assert.equal(missing.isError, true);
+  const refusal = JSON.parse(missing.content[0].text);
+  assert.equal(refusal.error, 'invalid-argument');
+  assert.equal(refusal.sent, false);
+  assert.deepEqual(refusal.problems, ['"path" is required']);
   assert.match(await gemPdf({ path: 'inde/side.txt' }), /must end in \.pdf/);
   assert.match(await gemPdf({ path: 'package.json' }), /must end in \.pdf/);
   assert.match(await gemPdf({ path: 'mappe.pdf' }), /is a folder/);

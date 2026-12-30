@@ -73,17 +73,13 @@ test('snubletraad: npm-foerst-undtagelsen (raekke 44) er fjernet, naar versionen
     + 'test/hent-udgivet.test.mjs og test/udgivelse-isolation.test.mjs (se # <<NPM-FOERST-VAGT i .internal/runbrowsermcpupdate.sh).');
 });
 
-test('snubletraad (kalibrering): versionsgraensen ligger ved 1.36.0, og foer 1.36 finder den alle tre maerker', () => {
+test('snubletraad (kalibrering): versionsgraensen ligger ved 1.36.0, og paa 1.36-grenen er undtagelsen allerede vaek', () => {
   for (const v of ['1.34.0', '1.35.0', '1.35.9', '0.99.0']) assert.equal(mindst136(v), false, v);
   for (const v of ['1.36.0', '1.36.1', '1.40.0', '2.0.0']) assert.equal(mindst136(v), true, v);
-  // Foer 1.36 skal undtagelsen vaere der, ellers kan snubletraaden ikke vise, at den ser den. Fra 1.36 gaelder kun proeven ovenfor.
-  if (mindst136(JSON.parse(laes('mcp-server/package.json')).version)) return;
+  // 1.36-grenen (integration/1.36-paa-135): undtagelsen blev fjernet i d94f316e, men versionen staar paa 1.35.0, til udgivelsen loefter
+  // den. Derfor kraeves her, at repoet er rent uanset version; at snubletraaden SER et maerke, viser T6-kalibreringen nedenfor.
   assert.ok(tekstfiler(ROD).length > 50, 'git ls-files fandt for faa filer - snubletraaden maaler intet');
-  assert.deepEqual(rester(), [
-    '.github/workflows/udgivelse.yml (NPM-FOERST, npm_foerst_version)',
-    '.internal/runbrowsermcpupdate.sh (NPM-FOERST)',
-    '.github/workflows/spaerre.yml (udvidelse_fra_butik i workflow_call)',
-  ], 'snubletraaden ser ikke de maerker, der staar i 1.35 - den ville aldrig fyre');
+  assert.deepEqual(rester(), [], 'paa 1.36-grenen staar 1.35-undtagelsen «npm foer butikken» stadig et sted');
 });
 
 test('snubletraad (kalibrering T6): et flyttet script bag en indpakning uden maerket bliver fundet; test/, node_modules, .env og ucommittede logs ikke', () => {

@@ -225,15 +225,14 @@ test('teksterne paa alle flader siger det samme som koden', async () => {
       : /if \(el\.covered\) return daekketSvar\(params\.selector, el\);/;
     assert.match(blok, regel, `${navn} afviser ikke et daekket maal`);
     const d = tools.slice(tools.indexOf(`name: 'browser_${navn}'`)).split('inputSchema')[0];
-    // R68: hover sender ingen tryk og intet slip - dens tekst siger musens bevaegelse.
-    const hale = navn === 'hover' ? 'the rest of the mouse movement is stopped and the answer'
-      : 'the rest of the presses and clicks are stopped \\(a release the page moves elsewhere is let through\\), and the answer';
-    assert.match(d, new RegExp(`If the mouse would not reach the target at its center - another element lies in front of it \\(an overlay, a dialog\\\\'s backdrop\\),[^"]* - the answer is ok:false with error "covered" and covered_by\\. Found before the mouse is sent, nothing is sent; if it comes in front afterwards, ${hale} also has maybe_landed: true, because the page may already have reacted\\.(?! In the active tab the mouse)`), `browser_${navn}s beskrivelse`);
-    // R66: kun click og double_click naevner en anden kontrol INDE i maalet; hover og right_click klikker den ikke.
-    if (['click', 'double_click'].includes(navn)) assert.match(d, /or a different control inside it would get the click \(a delete button on a card; for a container that is not clickable itself, its own plain link with a real address \(a hash route with a path, such as #\/orders, counts; a fragment with no target on the page does not\) does not count, nor does a web component\\'s own button that covers it, nor a box with a checkbox, switch or radio role right next to a hidden field and the only one in the nearest label around it, a label of that field \(a box inside a closed shadow root cannot be seen and is not counted\), which counts as that field\)/, navn);
+    // The tool text is short: nothing is sent, the error, and what maybe_landed means. The kinds of cover are told by the answer (daekketSvar).
+    const efter = navn === 'click' ? 'it may have acted: check before clicking again' : 'the page may have reacted: check before repeating';
+    assert.match(d, new RegExp(`If something else would get the mouse, nothing is sent and the error is "covered" \\(covered_by\\)\\. maybe_landed: true means ${efter}\\.`), `browser_${navn}s beskrivelse`);
+    // R66: only click and double_click refuse another control INSIDE the target, and their answer names it.
+    if (['click', 'double_click'].includes(navn)) assert.match(bg, /a different control inside it, so the mouse would click that instead /, navn);
     else assert.doesNotMatch(d, /a different control inside it/, navn);
   }
-  assert.match(tools, /A text selector looks inside an open modal dialog first \(a <dialog> opened with showModal, or a visible element with aria-modal="true"\), exact text before partial/);
+  assert.match(tools, /A text selector looks in an open modal dialog first\./);
   for (const f of ['README.md', 'mcp-server/README.md']) {
     const t = laes(f);
     assert.match(t, /\| `browser_click` \|[^\n]*looks in an open modal dialog first, and it answers `covered` instead of clicking/, f);
@@ -512,7 +511,9 @@ test('select_option-teksterne siger, at ogsaa valget tjekkes (R64)', async () =>
   const { join } = await import('node:path');
   const { ROD } = await import('./hjaelp/udvidelses-sele.mjs');
   const laes = (f) => readFileSync(join(ROD, f), 'utf8');
-  assert.match(laes('mcp-server/tools.js'), /So does the option once the list is open: if it is covered, it is not clicked, and the answer is ok:false with error "covered" and trigger_clicked: true - the list may still be open\./);
+  assert.match(laes('mcp-server/tools.js'), /a trigger or option the mouse would not reach is not clicked: ok:false, error "covered"\./);
+  // That the trigger was clicked is told by the answer itself.
+  assert.match(laes('extension/background.js'), /return \{ \.\.\.svar, trigger_clicked: true \};/);
   for (const f of ['README.md', 'mcp-server/README.md']) assert.match(laes(f), /\| `browser_select_option` \|[^\n]*a custom trigger or option the mouse would not reach is not clicked \(`covered`\)/, f);
   assert.match(laes('content/browsermcp-docs-tools.md'), /\| `browser_select_option` \|[^\n]*A custom trigger or option the mouse would not reach is not clicked \(`covered`\)/);
   assert.match(laes('CHANGELOG.md'), /a custom dropdown's trigger or option in `browser_select_option` \(for the option with `trigger_clicked: true`/);

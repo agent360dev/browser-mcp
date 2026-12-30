@@ -504,7 +504,11 @@ for (const kilde of ['extension/background.js', 'mcp-server/extension/background
 
   test(`${kilde}: boks fra FOER klikket er ikke ny; den naeste boks er`, async () => {
     const s = sele(kilde);
-    const gammel = s.aabn('Old dialog');
+    // #159: a click that STARTS under an open box is answered dialog-open before anything is sent (dialog-aaben-159). The box that can
+    // still be "old" for the fallback is one that opened after the call started and before the fallback began.
+    let gammel;
+    const reserve = s.u.hent('scriptingClickMedDialog');
+    s.u.ctx.scriptingClickMedDialog = (...args) => { gammel = s.aabn('Old dialog'); return reserve(...args); };
     const k = s.klik();
     try {
       await inden(k.start.loefte);

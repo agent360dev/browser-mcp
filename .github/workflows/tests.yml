@@ -38,14 +38,31 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: install
         run: npm install --prefix mcp-server --no-audit --no-fund
-      - name: node --test
-        run: npm --prefix mcp-server test
+      # The same tests as `npm test`. The whole log is also kept as a file, with the commit and the Node version beside it:
+      # a release is only sent when every required test is in the logs by name, and nothing unknown was skipped.
+      - name: node --test, with the log kept
+        working-directory: mcp-server
+        run: |
+          { echo "sha: $(git rev-parse HEAD)"; echo "node: $(node --version)"; } > "$RUNNER_TEMP/suite-node${{ matrix.node }}.txt"
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/suite-node${{ matrix.node }}.tap" ../test/*.test.mjs
+      - name: keep the log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-tap-node${{ matrix.node }}
+          path: |
+            ${{ runner.temp }}/suite-node${{ matrix.node }}.tap
+            ${{ runner.temp }}/suite-node${{ matrix.node }}.txt
+          if-no-files-found: error
 
   # Andre platforme MAALES, men blokerer ikke endnu: Windows er aldrig koert, og testene bruger
   # symlinks og hardlinks. Naar jobbet er groent, flyttes det ind i matrixen ovenfor.
   andre-platforme:
+    # tal.yml starts this job with workflow_dispatch for its own bot PR.
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || !startsWith(github.event.pull_request.head.ref, 'tal/') || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'main'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Målt 27/12: op til 27 min 50 s på GitHubs Mac.
+    timeout-minutes: 45
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -65,6 +82,7 @@ jobs:
       - name: install
         working-directory: mcp-server
         run: npm install --no-audit --no-fund
+      # npm test's own command, with the clean-up Windows needs (it does nothing on the Mac).
       - name: node --test
         working-directory: mcp-server
-        run: npm test
+        run: node --import ../test/hjaelp/ryd-paa-windows.mjs --test ../test/*.test.mjs

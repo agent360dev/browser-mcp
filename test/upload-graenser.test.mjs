@@ -106,18 +106,17 @@ test('file og file_path laegges ikke sammen - den foerste vinder, som foer', { t
 
 // MAALT 11/9 af Astra (R5 F10), reproduceret: med arbejdsmappen "/" blev praefikset "//", og en almindelig fil
 // blev afvist som "udenfor". 1.29.0 sendte filen videre. Samme fejl stod i skaermbilledets vagt.
+// 1.36.1 (K9): rettelsen af F10 gjorde en rod til et ja for ALT (hver absolut sti er «inde» i «/»). En rod som arbejdsmappe begraenser
+// intet, saa upload afvises nu med en tekst, der siger det (test/upload-noeglefiler.test.mjs holder det samme for gem-stierne).
 // Platformens egen rod: "/" paa mac og Linux, "C:\\" (eller hvad drevet nu hedder) paa Windows.
 // MAALT 29/9 paa GitHubs Windows-maskine: process.cwd() ligger paa D:, temp-mappen paa C:. Roden skal
 // vaere roden af den sti MAALET ligger paa, ikke af den mappe proeven koeres fra.
 const roden = parse(arbejd).root;
 
-test('arbejdsmappen "/" afviser ikke en almindelig fil (F10)', { timeout: 45000 }, async () => {
-  // MAALT 19/9: proeven sendte bogstaveligt "/" som arbejdsmappe. Paa Windows er "/" ikke
-  // roden af den sti maalet ligger paa (det er "C:\\"), saa vagten afviste med rette, og
-  // proeven laeste det som en regression. Egenskaben den maaler - at en ROD som arbejdsmappe
-  // ikke maa afvise en almindelig sti under sig - er den samme paa begge platforme; det er
-  // kun tegnet for "rod" der er forskelligt.
+test('arbejdsmappen "/" (en rod) er ikke et ja til alt: filen afvises og teksten siger hvorfor (K9, afloeser F10)', { timeout: 45000 }, async () => {
+  // MAALT 19/9: proeven sendte bogstaveligt "/" som arbejdsmappe. Paa Windows er "/" ikke roden af den sti maalet ligger paa
+  // (det er "C:\\"), saa den rod, der proeves, er roden af maalets egen sti. Egenskaben er den samme paa begge platforme.
   const { svar, sendt } = await upload({ files: [join(arbejd, 'egen.txt')] }, roden);
-  assert.equal(sendt.length, 1, `filen blev afvist med arbejdsmappe "/": ${svar.slice(0, 240)}`);
-  assert.deepEqual(sendt[0].files, [realpathSync.native(join(arbejd, 'egen.txt'))]);
+  assert.equal(sendt.length, 0, `filen blev sendt videre med arbejdsmappen "/": ${JSON.stringify(sendt)}`);
+  assert.match(svar, /The working directory is the file system root/, `afvisningen siger ikke hvorfor: ${svar.slice(0, 240)}`);
 });

@@ -6,7 +6,7 @@
 //        [--sag P1,P7] [--ud <mappe>] [--behold]   (flere sager koeres parallelt, hver paa sit portomraade)
 //   P19 (laesning af Chromes standardmappe uden dialog) ligger ikke her: parring-selv-gren.sh kalder BMCP_P19.
 //
-// Servermappen skal have node_modules (npm ci). Miljoe: CHROME_PATH, BMCP_RIG_PORT (start paa portomraadet, 39640).
+// Servermappen skal have node_modules (npm ci). Miljoe: CHROME_PATH, BMCP_RIG_PORT (start paa portomraadet, 23640; under systemets frie porte).
 // Udfald pr. sag: GROEN, ROED, TOM (bestod, men det, den skal fange, findes ikke i denne kode), UMAALT. Exit 1 ved ROED eller roed P1.
 // Proeven roerer aldrig 9876-9895: standardomraadet i KOPIEN af offscreen.js skiftes ud, foer udvidelsen indlaeses.
 
@@ -28,7 +28,7 @@ const KENDTE = process.platform === 'darwin'
   : process.platform === 'win32'
     ? ['Google/Chrome', 'Google/Chrome Beta', 'Chromium'].map((r) => join('AppData', 'Local', r, 'User Data'))
     : ['google-chrome', 'google-chrome-beta', 'chromium'].map((r) => join('.config', r));
-const PORT0 = Number(process.env.BMCP_RIG_PORT || 39640);
+const PORT0 = Number(process.env.BMCP_RIG_PORT || 23640);
 const OMRAADE = [PORT0, PORT0 + 19];          // det, testudvidelsen skanner
 const UDENFOR = [PORT0 + 60, PORT0 + 64];     // server uden for skanningen (P4)
 const vent = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,6 +81,14 @@ function findChrome() {
   return f;
 }
 
+// Fra 1.36 aabner udvidelsen velkomstsiden én gang ved en ny installation (onInstalled, efter ensureOffscreen); 1.35.1 og aeldre goer det aldrig.
+// Tallet foelger af udgaven, ikke af koden: en udvidelse, der har mistet siden, skal ogsaa vaere roed.
+const VELKOMST = 'https://browsermcp.dev/welcome/';
+function velkomstsider(udvidelse) {
+  const [a, b] = JSON.parse(readFileSync(join(udvidelse, 'manifest.json'), 'utf8')).version.split('.').map(Number);
+  return a > 1 || (a === 1 && b >= 36) ? 1 : 0;
+}
+
 const egne = new Set(); // kun processer, proeven selv har startet, signaleres
 function draeb(barn) {
   if (!barn || barn.exitCode !== null || barn.signalCode) return;
@@ -97,24 +105,34 @@ class Chrome {
   constructor(profil, udvidelse) { this.profil = profil; this.udvidelse = udvidelse; this.hemmeligheder = []; }
 
   async start() {
-    mkdirSync(this.profil, { recursive: true });
+    // 0700 som Chrome selv laver den: med umask 0002 bliver mappen ellers gruppeskrivbar, og serveren afviser den med vilje («unsafe»).
+    const nyProfil = !existsSync(join(this.profil, 'Default'));
+    mkdirSync(this.profil, { recursive: true, mode: 0o700 });
     this.barn = spawn(findChrome(), [`--user-data-dir=${this.profil}`, '--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging',
       '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', 'about:blank'],
     { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     egne.add(this.barn);
     this.cdp = new Cdp(this.barn.stdio[3], this.barn.stdio[4]);
-    this.sider = []; // alle sider, der opstaar efter udgangspunktet
+    this.sider = new Map(); // sider, der opstaar efter udgangspunktet, én pr. targetId: Chrome melder den samme fane baade som skabt og som aendret
+    this.siden = new Map(); // alle sider, der er opstaaet, siden udvidelsen blev indlaest (ogsaa foer udgangspunktet)
+    this.foer = null;
     this.kendte = new Set();
     this.cdp.lyttere.push((m) => {
       if (m.method !== 'Target.targetCreated' && m.method !== 'Target.targetInfoChanged') return;
       const t = m.params.targetInfo;
-      if (t.type === 'page' && !this.kendte.has(t.targetId) && this.udgangspunkt) this.sider.push({ id: t.targetId, url: t.url });
+      if (t.type !== 'page') return;
+      if (this.foer && !this.foer.has(t.targetId)) this.siden.set(t.targetId, { id: t.targetId, url: t.url, velkomst: t.url.startsWith(VELKOMST) || !!this.siden.get(t.targetId)?.velkomst });
+      if (!this.kendte.has(t.targetId) && this.udgangspunkt) this.sider.set(t.targetId, { id: t.targetId, url: t.url });
     });
     await this.cdp.send('Target.setDiscoverTargets', { discover: true });
     await this.udviklertilstand();
+    this.foer = new Set((await this.maal()).map((t) => t.targetId));
     const { id } = await this.cdp.send('Extensions.loadUnpacked', { path: this.udvidelse }, undefined, 180000);
     this.id = id;
     await this.haeftUdvidelsen();
+    // Offscreen svarer, foer onInstalled naar at aabne velkomstsiden. Uden ventetiden talte den som en ny side efter udgangspunktet.
+    this.ventetVelkomst = nyProfil ? velkomstsider(this.udvidelse) : 0;
+    if (this.ventetVelkomst) await indtil('velkomstsiden efter installationen', () => this.velkomst().length > 0);
     for (const t of await this.maal()) this.kendte.add(t.targetId);
     this.udgangspunkt = true;
     return this;
@@ -239,7 +257,16 @@ class Chrome {
       f.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('saveProfile').click(); return true; })()`).then(() => vent(2000)));
   }
   async harSide(del) { return (await this.maal()).some((t) => t.type === 'page' && t.url.includes(del)); }
-  nyeSider() { return this.sider.filter((s) => !this.kendte.has(s.id)); }
+  nyeSider() { return [...this.sider.values()].filter((s) => !this.kendte.has(s.id)); }
+  velkomst() { return [...this.siden.values()].filter((s) => s.velkomst); }
+  // Fejlene, naar siderne siden indlaesningen er andre end velkomstsiden (praecis det ventede antal) og de sider, agenten selv bad om (én af hver).
+  sidefejl(agentens = []) {
+    const f = [], v = this.velkomst().length, andre = [...this.siden.values()].filter((s) => !s.velkomst);
+    if (v !== this.ventetVelkomst) f.push(`velkomstsiden aabnet ${v} gang(e), ventede ${this.ventetVelkomst}`);
+    for (const u of agentens) { const i = andre.findIndex((s) => s.url === u); if (i >= 0) andre.splice(i, 1); }
+    if (andre.length) f.push(`ny fane/popup: ${andre.map((x) => x.url || '(uden adresse)').join(', ')}`);
+    return f;
+  }
   async luk() {
     if (!this.barn) return;
     await this.cdp.send('Browser.close', {}, undefined, 20000).catch(() => {});
@@ -461,12 +488,15 @@ async function sagP1(sag, side, resultater) {
   if (!r.ok) fejl.push(`foerste kald: ${kort(r)}${/pairing-needed/.test(r.tekst) ? ' (pairing-needed)' : ''}`);
   if (r.kode || /\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/.test(r.tekst)) fejl.push('svaret baerer en kode');
   if (c.nyeSider().length) fejl.push(`ny fane/popup: ${c.nyeSider().map((x) => x.url).join(', ')}`);
+  fejl.push(...c.sidefejl());
   if (r.ok) {
     const n = await s.kald('browser_navigate', { url: side.url('p1') });
     if (!n.ok || !(await c.harSide('/p1'))) fejl.push(`navigation efter parringen virkede ikke: ${kort(n)}`);
     if (sag.par().length !== 1) fejl.push(`${sag.par().length} noeglefiler paa serveren, ventede 1`);
   }
-  resultater.P1 = dom(fejl, r.ok ? `foerste kald: ${kort(r)}` : '');
+  await vent(2000);   // en side, der kommer senere, taeller ogsaa
+  for (const f of c.sidefejl(r.ok ? [side.url('p1')] : [])) if (!fejl.includes(f)) fejl.push(f);
+  resultater.P1 = dom(fejl, r.ok ? `foerste kald: ${kort(r)}; velkomstsiden ${c.velkomst().length} gang(e)` : '');
   const virker = resultater.P1.udfald === 'GROEN';
 
   // P11: hemmeligheden ligger ikke i lageret bagefter og staar hverken i serverens stderr eller i et svar.

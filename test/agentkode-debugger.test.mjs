@@ -548,13 +548,32 @@ test('select_frame: forsvinder konteksten, foer Chrome slaar den op, er intet ko
     frames: toFrames, par: toPar,
     traeer: { '': topTrae([{ id: 'CDP-BARN', url: BARN }]) },
     kontekster: { '': [ctx(1, 'TOP'), ctx(2, 'CDP-BARN')] },
-    evaluate: () => { throw new Error('{"code":-32000,"message":"Cannot find context with specified id"}'); },
+    evaluate: () => { throw new Error('{"code":-32602,"message":"uniqueContextId not found"}'); },
   });
   ikkeNaaet(await fang(m.kald('select_frame', { frame_index: 1, code: 'window.__n = 1' })), true);
   assert.equal(m.evalueringer().length, 1, 'ingen gentagelse i samme kald');
   // execute_script: samme fejl siger, at intet er koert (ikke «MAY already have run»).
   const e = await fang(m.kald('execute_script', { code: '1' }));
   assert.match(e.kastet || '', /not run \(nothing was sent\)/);
+});
+
+test('select_frame: fjerner koden sin egen frame, har den koert - svaret siger «MAY already have run», aldrig sent:false (11.3)', async () => {
+  // Maalt i Chrome 159: koden koerer faerdig, framen forsvinder, og Chrome svarer saa «Cannot find context with specified id».
+  // En kontekst, der var vaek FOER koerslen, svarer «uniqueContextId not found» (proeven ovenfor).
+  let koert = 0;
+  const vaek = [];
+  const m = sele({
+    frames: toFrames, par: toPar, vaek,
+    traeer: { '': topTrae([{ id: 'CDP-BARN', url: BARN }]) },
+    kontekster: { '': [ctx(1, 'TOP'), ctx(2, 'CDP-BARN')] },
+    evaluate: () => { koert++; vaek.push(5); throw new Error('{"code":-32000,"message":"Cannot find context with specified id"}'); },
+  });
+  const svar = await fang(m.kald('select_frame', { frame_index: 1, code: "parent.document.querySelector('iframe').remove()" }));
+  assert.equal(koert, 1, 'koden skal koere én gang og ikke gentages');
+  assert.notEqual(svar.sent, false, `koden har koert, men svaret siger sent:false: ${JSON.stringify(svar)}`);
+  assert.notEqual(svar.retry, true, `koden har koert, men svaret beder om et nyt forsoeg: ${JSON.stringify(svar)}`);
+  assert.doesNotMatch(JSON.stringify(svar), /nothing was (run|sent)|not run/i);
+  assert.match(svar.kastet || '', /MAY already have run/);
 });
 
 // ── R133 (Astra): numeriske kontekst-id'er kan genbruges paa tvaers af processer; uniqueId kan ikke ──
@@ -690,16 +709,18 @@ test('frist: evalueringen melder detach ved 29,4 s, og gentilslutningen tager 1 
   assert.equal(m.evalueringer().length, 1);
 });
 
+// Scaled to a deadline of 1500 ms (1:20), like the D16 test above: with 300 ms the limit left 70 ms for a busy machine
+// (measured: 423 ms). A deadline that is 1.5 times too long answers after about 2250 ms and is still red.
 test('frist: sessionsgendannelsen bruger 31 s - svar ved fristen, sent:false, og intet sendes bagefter', async () => {
   const m = sele();
-  kortFrist(m, 300);
+  kortFrist(m, 1500);
   const get = m.u.chrome.storage.local.get;
-  m.u.chrome.storage.local.get = (...a) => forsinket(310).then(() => get(...a));
+  m.u.chrome.storage.local.get = (...a) => forsinket(1550).then(() => get(...a));
   const { svar, ms } = await viaBroen(m, 'execute_script', { code: 'window.__n = 1' });
-  assert.ok(ms < 370, `svaret kom efter ${ms} ms - fristen var 300 ms`);
+  assert.ok(ms < 1850, `svaret kom efter ${ms} ms - fristen var 1500 ms`);
   assert.equal(svar.error, 'call-timeout', JSON.stringify(svar));
   assert.equal(svar.sent, false);
-  await forsinket(250);
+  await forsinket(1250);
   assert.equal(m.evalueringer().length, 0, 'agentkoden blev sendt, efter at fristsvaret var givet');
 });
 

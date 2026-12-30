@@ -57,9 +57,29 @@ async function installation(p, navn, { instance = null, profile = null, version 
 }
 const hilst = (m, antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal);
 
+/**
+ * A second installation that says hello while the first choice is still waiting. A fixed window made this red on a busy machine, because B's hello came
+ * after it. Here the call waits in a window of 60 s, B says hello, and only then does the window end. The length is measured: a call that does not wait,
+ * or waits only part of the window, makes the test red.
+ */
+async function senInstallation(m, p, navn, felter) {
+  const hilste = (antal) => venteTil(() => m.k('liveConnections(standardBane).filter((c) => c.harHilst).length') === antal, 20000);
+  assert.ok(await hilste(1), 'the first installation has said hello');
+  m.k('globalThis.__ventet = null; { const aegte = ventPaaBane; ventPaaBane = (bane, ms) => { globalThis.__ventet ??= ms; return aegte(bane, ms); }; }');
+  m.k('FOERSTE_VALG_MS = Date.now() - standardBane.portBundetTid + 60000');
+  const svar = kald(m);
+  assert.ok(await venteTil(() => m.k('standardBane.vaekkere.size') === 1, 20000), 'the call does not wait before the first choice');
+  assert.ok(m.k('__ventet') > 45000, `the call waits only ${m.k('__ventet')} ms of the 60000 ms window`);
+  const ny = await installation(p, navn, felter);
+  assert.ok(await hilste(2), 'both installations have said hello');
+  assert.equal(m.k('standardBane.vaekkere.size'), 1, 'the call stopped waiting before the window ended');
+  m.k('for (const v of [...standardBane.vaekkere]) v()');
+  return { ny, r: await svar };
+}
+
 // 1.35 (#188, del 2a): en gammel udvidelse (en falsk, der hilser uden `pairing`) faar sin egen advarsel i HVERT svar. Proeverne her
 // handler om valget af installation, ikke om parringen: de ser noterne uden den.
-const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/older than this server and cannot pair yet/.test(c.text));
+const sansNoter = (m) => m.k("medForbindelsesNote({ content: [] })").content.filter((c) => !/Notice, not an error: your Browser MCP extension is older than this server/.test(c.text));
 
 test('BROWSER_MCP_PROFILE ugyldig: profile-invalid, sent:false - intet sendes, heller ikke til en forbundet udvidelse', async () => {
   for (const vaerdi of ['har mellemrum', 'x'.repeat(33), 'æøå', 'a/b']) {
@@ -338,14 +358,11 @@ test('#58: to navngivne installationer uden vaelger - kaldet afvises med navnene
 });
 
 test('#58: en sen anden navngiven installation inden foerste valg ses ogsaa - og kaldet afvises (ingen stille valg)', async () => {
-  const m = await bro({}, { foersteValgMs: 600 });
+  const m = await bro({});
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
-    const svar = kald(m);
-    await vent(350);
-    const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
-    const r = await svar;
+    const { ny: b, r } = await senInstallation(m, p, 'B', { instance: I2, profile: 'hjem' });
     assert.equal(r.svar?.error, 'profile-not-chosen', JSON.stringify(r));
     assert.equal(a.kom.length + b.kom.length, 0);
   } finally { m.luk(); }
@@ -432,6 +449,7 @@ test('en laast udvidelse fra foer 1.31 kan ikke genkendes: naeste kald profile-d
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'G' });
     g.luk();
+    assert.ok(await hilst(m, 0));   // the server must have seen it go: on a busy machine the next call could still reach it
     const h = await installation(p, 'H', { instance: undefined, profile: undefined, version: '1.30.2' });
     assert.ok(await hilst(m, 1));
     const t0 = Date.now();
@@ -536,14 +554,11 @@ test('den aegte server svarer valgets fejl som JSON med isError (profile-invalid
 // ── R115: modforloeb fra Astra og Opus (5cfc6f6 IKKE GODKENDT) ───────────────
 
 test('R115 Opus 1: en anden profil med samme navn, der forbinder lidt efter porten aabnede, giver profile-ambiguous - ikke et stille valg', async () => {
-  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' }, { foersteValgMs: 600 });
+  const m = await bro({ BROWSER_MCP_PROFILE: 'arbejde' });
   try {
     const p = await port(m);
     const a = await installation(p, 'A', { instance: I1, profile: 'arbejde' });
-    const svar = kald(m);
-    await vent(350);                          // B skanner senere end A, men inden for ét skanningsinterval
-    const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
-    const r = await svar;
+    const { ny: b, r } = await senInstallation(m, p, 'B', { instance: I2, profile: 'arbejde' });   // B skanner senere end A, men inden for vinduet
     assert.equal(r.svar?.error, 'profile-ambiguous', `kaldet laaste sig stille til den foerste profil: ${JSON.stringify(r)}`);
     assert.deepEqual([a.kom.length, b.kom.length], [0, 0]);
   } finally { m.luk(); }
@@ -573,6 +588,7 @@ test('R115 Astra 1: to kald, der venter samtidig, da den laaste installation for
       assert.ok(await hilst(m, 1));
       assert.deepEqual((await kald(m)).ok, { fra: 'A' });
       a.luk();
+      assert.ok(await hilst(m, 0));
       const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
       assert.ok(await hilst(m, 1));
       const [r1, r2] = await Promise.all([kald(m), kald(m)]);
@@ -673,7 +689,7 @@ async function aegteServer(env) {
   srv.stdout.on('data', (d) => { rest += d; let i; while ((i = rest.indexOf('\n')) > -1) { const l = rest.slice(0, i); rest = rest.slice(i + 1); try { const o = JSON.parse(l); if (o.id != null && !modtaget.has(o.id)) modtaget.set(o.id, Date.now()); ud.push(o); } catch {} } });
   const skriv = (o) => srv.stdin.write(JSON.stringify(o) + '\n');
   skriv({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'p', version: '0' } } });
-  assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 15000));   // R161 (Opus): 5 s var for lidt under fuld belastning (D19)
+  assert.ok(await venteTil(() => ud.find((x) => x.id === 1), 40000), 'the server did not answer initialize');   // 15 s was too little: node and the SDK alone took 13 s with cold files
   skriv({ jsonrpc: '2.0', method: 'notifications/initialized' });
   let n = 10;
   const send = (name, args = {}) => { const id = ++n; skriv({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }); return id; };
@@ -763,6 +779,7 @@ test('R117 Astra 1: laast udvidelse fra foer 1.31 forsvinder, to samtidige kald 
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'G' });
     g.luk();
+    assert.ok(await hilst(m, 0));
     const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
     assert.ok(await hilst(m, 1));
     const [r1, r2] = await Promise.all([kald(m), kald(m)]);

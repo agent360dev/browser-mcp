@@ -185,7 +185,7 @@ test('F7: skaermbillede og PDF kan hverken tage til eller overskrive noget under
 
 // macOS og Windows skelner ikke mellem store og smaa bogstaver: findes mappen ikke endnu, kan en sti staves .Browser-MCP og alligevel
 // blive til den. (Findes den, giver realpath den rigtige stavning, og forbuddet rammer paa den aegte sti.)
-test('F7: ogsaa en anden stavning af mappen afvises, naar den ikke findes endnu (macOS og Windows)', { timeout: 120000, skip: process.platform !== 'darwin' && process.platform !== 'win32' }, async () => {
+test('F7: ogsaa en anden stavning af mappen afvises, naar den ikke findes endnu (macOS og Windows)', { timeout: 120000, skip: process.platform !== 'darwin' && process.platform !== 'win32' && 'macOS and Windows only' }, async () => {
   const s = session(hjemUden);
   try {
     const billede = await s.kald('browser_screenshot', { path: 'ok.png' });

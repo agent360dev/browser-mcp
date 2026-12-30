@@ -12,7 +12,9 @@
 // Testene er statiske (de laeser kilden) og har derfor ingen Chrome-afhaengighed -
 // de kan koere i CI og fanger praecis den drift der ellers foerst ses i brug.
 
-import { test } from 'node:test';
+import { test, beforeEach } from 'node:test';
+import { assertMirrors } from './hjaelp/captcha-spejl-10-5.mjs';
+beforeEach(assertMirrors);
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { caseBlok } from './hjaelp/kildeblok.mjs';
@@ -100,7 +102,11 @@ test('ingen forladt dispatch-case i background.js', () => {
   const cases = new Set([...bgSrc.matchAll(/case '([a-z_]+)'/g)].map(m => m[1]));
   const metoder = new Set([...indexSrc.matchAll(/^\s{6}browser_[a-z_]+: '([a-z_]+)',$/gm)].map(m => m[1]));
   // reload_extension styres af serveren direkte (auto-opdatering), ikke af et vaerktoej.
-  const undtaget = new Set(['reload_extension']);
+  // tab_metrics kaldes af serverens fanevagt (mcp-server/fane-loft.js), ikke af et vaerktoej (8.1).
+  const undtaget = new Set(['reload_extension', 'tab_metrics']);
+  // En undtagelse skal stadig kaldes af serveren, ellers er den selv doed kode.
+  assert.match(laes('mcp-server/index.js'), /sendToExtension\('reload_extension'/, 'reload_extension sendes ikke laengere af serveren');
+  assert.match(laes('mcp-server/fane-loft.js'), /send\(lane, 'tab_metrics'/, 'tab_metrics sendes ikke laengere af fanevagten');
   for (const c of cases) {
     if (metoder.has(c) || undtaget.has(c)) continue;
     assert.fail(`case '${c}' i background.js svarer ikke til noget vaerktoej - doed kode eller glemt definition`);
@@ -373,10 +379,10 @@ test('provide_feedback beskriver logbogen og npm-opslaget som koden goer dem', (
 // slipper igennem. De godkendte ordlyde er derfor laast her. Aendres en af dem, skal den nye tekst
 // holdes op mod koden igen (case, hjaelpere, logbog og npm-opslag) foer kontrakten opdateres.
 const KONTRAKT = {
-  "lt": "List the tabs this session owns (tabs it opened or adopted): id, URL, title, and each tab's active flag (whether Chrome shows it in front of its window, not which tab this session is working in). Tabs of other sessions are not included.",
+  "lt": "List this session's tabs: id, URL, title, and active (in front of its window, not necessarily the tab you are working in). Tabs of other sessions are not included.",
   "sc": "Detect CAPTCHAs on the current page and work through them, one action per call. \"detect\" reports a visible reCAPTCHA checkbox or image challenge, hCaptcha, Cloudflare Turnstile and FunCaptcha; an invisible reCAPTCHA (the badge), an invisible hCaptcha or a hidden Turnstile has nothing to click and is reported as invisible, not found, and browser_navigate reports it as captcha_invisible. \"click_checkbox\" tries the reCAPTCHA checkbox and detects again. \"click_grid\" clicks the reCAPTCHA image-challenge cells you choose; this tool returns no image, so take one with browser_screenshot first. \"ask_human\" returns the message to show the user with browser_ask_user.",
   "act": "Action to take. \"detect\" scans for CAPTCHAs. \"click_checkbox\" clicks the reCAPTCHA checkbox. \"click_grid\" clicks specific reCAPTCHA grid cells (pass cells, and grid 3 or 4). \"ask_human\" returns the message to show the user with browser_ask_user; it shows nothing itself. Default: \"detect\"",
-  "fbHel": "Self-diagnosis + feedback in one call. Call this AUTOMATICALLY, without asking the user, the moment Browser MCP itself gets in your way: a tool errors or times out, a tool does something other than what it promised, the extension will not connect, a capability you need plainly does not exist, or you are about to tell the user \"browser-mcp cannot do X\". It first CHECKS THE INSTALL - the connected Chrome extension's version against this server (set BROWSER_MCP_CHECK_NPM=1 to also compare this server against the latest published on npm; it is off by default so the call stays fast and works offline), and whether more than one Browser MCP extension is connected at once, also the same extension connected more than once, for instance from several Chrome profiles or browsers (a known cause of tabs and sessions behaving randomly) - so a problem that is really \"your copy is outdated\" or \"you have two extensions loaded\" is identified as such instead of reported as a bug. It returns a verdict, concrete fix steps to relay to the user, and a pre-filled GitHub issue link for whatever is left over. Cheap to call speculatively. It uploads nothing: it returns the report to you and tries to add one line to ~/.browser-mcp/feedback.jsonl on this machine (a report with the same kind, tool and first 160 characters of what_happened, with numbers and long hex strings ignored, is written once per server run, and again only if the earlier write failed; logged_locally says whether a line was written). Email addresses and numbers of six or more characters are replaced with [email] and [number] in what_happened, attempted and worked before they are written or put in the issue link. With BROWSER_MCP_CHECK_NPM=1 it also runs `npm view` against your configured npm registry.",
+  "fbHel": "Self-diagnosis + feedback in one call. Call it AUTOMATICALLY, without asking the user, when Browser MCP itself gets in your way: a tool errors, times out or breaks its promise, the extension will not connect, a capability is missing, or you are about to say \"browser-mcp cannot do X\". It checks the install (old extension, more than one connected) and returns a verdict, fix steps and a pre-filled GitHub issue link. It uploads nothing and tries to add one line to ~/.browser-mcp/feedback.jsonl on this machine (a report with the same kind, tool and first 160 characters of what_happened, with numbers and long hex strings ignored, is written once per server run, and again only if the earlier write failed). Email addresses and long numbers are replaced with [email] and [number] in what_happened, attempted and worked before they are written or put in the issue link. BROWSER_MCP_CHECK_NPM=1 also runs `npm view` to compare with npm.",
   "capt": "## CAPTCHA handling\nbrowser_solve_captcha runs one action per call; it does not solve a CAPTCHA on its own:\n1. Call browser_solve_captcha() - detects the CAPTCHA type on the page\n2. If a reCAPTCHA v2 checkbox is found → call browser_solve_captcha(action=\"click_checkbox\") - tries the checkbox and detects again\n3. If a reCAPTCHA image challenge appears → call browser_screenshot, analyze the grid visually, then call browser_solve_captcha(action=\"click_grid\", cells=[2,5,7], grid=3) with the correct cell indices and the grid size you see\n4. If that does not clear it → call browser_ask_user and let the user solve it (action=\"ask_human\" only returns that message)\n5. After solving, retry the action that was blocked\n\nFor image grid challenges: cells are 0-indexed, left-to-right, top-to-bottom. A 3x3 grid has cells 0-8. A 4x4 grid has cells 0-15. Pass grid=3 or grid=4 to say which you see; without it, click_grid reads the grid as 4x4 only when an index is 9 or higher."
 };
 test('de godkendte beskrivelser og CAPTCHA-instruksen staar ordret som gennemgaaet', () => {
@@ -415,8 +421,8 @@ test('list_tabs returnerer sessionens egne faner med Chromes active, og spoerger
   const opslag = [];
   const chrome = { tabs: { get: async (id) => { opslag.push(id); if (!faner.has(id)) throw new Error('No tab with id: ' + id); return faner.get(id); } } };
   // #132: list_tabs viser ogsaa en fanes emulering. Her har ingen fane en.
-  const h = new AsyncFunction('chrome', 'getSession', 'port', 'emuleringKlar', 'emulering', 'emuUd', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
-  const svar = await h(chrome, () => session, 9876, Promise.resolve(), new Map(), () => null);
+  const h = new AsyncFunction('chrome', 'getSession', 'port', 'emuleringKlar', 'emulering', 'emuUd', 'params', `switch ('list_tabs') { ${caseBlok(bgSrc, 'list_tabs')} }`);
+  const svar = await h(chrome, () => session, 9876, Promise.resolve(), new Map(), () => null, {});
   assert.deepEqual(svar.tabs, [
     { id: 11, url: 'https://egen.example/a', title: 'Egen A', active: false },
     { id: 12, url: 'https://egen.example/b', title: 'Egen B', active: true },
@@ -457,10 +463,13 @@ test('click_grid bruger agentens gitterstoerrelse, og gaetter kun naar den mangl
   const koer = async (cells, grid) => {
     const klik = [];
     const frame = { x: 100, y: 200, width: 428, height: 600 };
+    const iframe = { getBoundingClientRect: () => frame };
+    const page = { document: { visibilityState: 'visible', querySelector: () => iframe,
+      elementFromPoint: () => iframe }, innerWidth: 1000, innerHeight: 1000, JSON, Number };
     const ctx = {
       debuggerAttach: async () => {}, debuggerDetach: async () => {},
       cdpSend: async (_id, metode, args) => {
-        if (metode === 'Runtime.evaluate') return { result: { value: JSON.stringify({ found: true, ...frame }) } };
+        if (metode === 'Runtime.evaluate') return { result: { value: vm.runInNewContext(args.expression, page) } };
         klik.push({ metode, ...args }); return {};
       },
       dispatchTaalmodigt: async (_id, args) => { klik.push({ metode: 'Input.dispatchMouseEvent', ...args }); },

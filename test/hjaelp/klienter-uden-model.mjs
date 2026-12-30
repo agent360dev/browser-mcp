@@ -157,6 +157,24 @@ export function configureClient(id, state, entry, evidence) {
   }
 }
 
+// macOS answers EPERM, not ESRCH, when every process in the group has ended but is not reaped yet. Once Node has reaped the client its
+// number may be reused, so we only ask whether the group is gone (signal 0 stops nothing). A refusal that stays is real and is thrown.
+export async function stopClient(child, { seconds = 10, kill = (pid, name) => process.kill(pid, name) } = {}) {
+  if (!child.pid) return;
+  if (process.platform === 'win32') { child.kill('SIGKILL'); return; }
+  let name = 'SIGKILL';
+  for (const end = Date.now() + seconds * 1000; ;) {
+    try { kill(-child.pid, name); return; }
+    catch (error) {
+      if (error.code === 'ESRCH') return;
+      if (error.code !== 'EPERM' || Date.now() >= end) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise(setImmediate);   // one full turn, so Node has reaped what has ended, also on a busy machine
+    if (child.exitCode != null || child.signalCode) name = 0;
+  }
+}
+
 export async function runClient({ id, executable, prefix = [], entry = join(repository, 'mcp-server/index.js'),
   base = join(repository, '.sv-client-runs'), timeout = 60_000 }) {
   mkdirSync(base, { recursive: true });
@@ -167,13 +185,6 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
     cwd: state, env: { ...isolatedEnvironment(state), ...plan.env }, stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });
-  const stop = () => {
-    if (!child.pid) return;
-    try {
-      if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
-      else child.kill('SIGKILL');
-    } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  };
   let output = '', stderr = '', nextId = 0;
   const pending = new Map();
   child.stdout.on('data', (data) => { output += data; });
@@ -247,7 +258,7 @@ export async function runClient({ id, executable, prefix = [], entry = join(repo
     return await Promise.race([work(), new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`${id}: no connection within ${timeout} ms\n${stderr}`)), timeout);
     })]);
-  } finally { finished = true; clearTimeout(timer); stop(); }
+  } finally { finished = true; clearTimeout(timer); await stopClient(child); }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === self) {

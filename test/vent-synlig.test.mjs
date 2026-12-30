@@ -379,7 +379,7 @@ test('R173: CSS-vejen sender selektoren til siden som argument', async () => {
   const args = [];
   const u = indlaesUdvidelse({ svar: {
     'tabs.get': (id) => ({ id, url: 'https://side.example/', windowId: 1, active: true }),
-    'scripting.executeScript': (o) => { args.push(o.args); return [{ result: { synlig: true, paaSiden: true } }]; },
+    'scripting.executeScript': (o) => { if (o.func?.name !== 'sideSvarer') args.push(o.args); return [{ result: { synlig: true, paaSiden: true } }]; },
   } });
   u.hent('sessions').set(9876, { tabIds: new Set([1]), activeTabId: 1, groupId: 1, label: 'Claude 1', color: 'blue' });
   await u.hent('dispatch')(9876, 'wait', { selector: '#besked', timeout: 700 });

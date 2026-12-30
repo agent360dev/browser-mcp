@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # v1.35.0 er med vilje, ikke v1.35.1: P20 skal bruge en version, der parrede med kode, og 1.35.1 parrer selv.
           fetch-depth: 0 # proeven pakker ogsaa v1.35.0 ud
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

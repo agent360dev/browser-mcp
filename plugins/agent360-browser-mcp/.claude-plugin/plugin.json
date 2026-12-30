@@ -1,0 +1,24 @@
+{
+  "name": "agent360-browser-mcp",
+  "displayName": "Agent360 Browser MCP",
+  "version": "1.35.1",
+  "description": "Your AI agent works in your signed-in Chrome and can stop and ask you for a 2FA code.",
+  "author": {
+    "name": "Agent360",
+    "url": "https://agent360.dk"
+  },
+  "homepage": "https://browsermcp.dev",
+  "repository": "https://github.com/agent360dev/browser-mcp",
+  "license": "MIT",
+  "keywords": [
+    "browser",
+    "chrome",
+    "browser-automation",
+    "human-in-the-loop",
+    "mcp"
+  ],
+  "icon": "./assets/logo.png",
+  "documentationUrl": "https://browsermcp.dev/docs/install-claude-code/",
+  "supportUrl": "https://github.com/agent360dev/browser-mcp/issues",
+  "privacyPolicyUrl": "https://browsermcp.dev/privacy"
+}

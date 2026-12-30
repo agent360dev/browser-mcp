@@ -1,3 +1,4 @@
+import './docs-install-1015-common.mjs';
 /**
  * 0.14-S14: paa de fire installationssider skal trinene staa i SAMME orden i oversigten («The whole thing, in four steps»)
  * og i «Step-by-step». Samlerens gennemlaesning 18/12 fandt, at oversigten sagde 1 = udvidelsen fra butikken, 2 = serveren,
@@ -81,6 +82,9 @@ const HENVISNINGER = [
   [/Only Step (\d) - how you register/dg, 'server'],
   [/no badge until step (\d) - the server only takes a port/dg, 'test'],
   [/config shown in step (\d), URL-encoded/dg, 'server'],
+  [/This replaces Step (\d), not Step \d/dg, 'server'],
+  [/, not Step (\d) - the plugin/dg, 'udvidelse'],
+  [/extension still comes from Step (\d)/dg, 'udvidelse'],
 ];
 
 for (const p of SIDER) {
@@ -128,5 +132,5 @@ test('intet link i docs/, README og llms-filerne peger paa et #step-… der ikke
   assert.deepEqual(fejl, []);
   // Kalibrering: soegningen daekker de otte installationsfiler, og hver side har sine tre #step-ankre at ramme.
   assert.equal(scannet.map((f) => f.replaceAll('\\', '/')).filter((f) => /install-(claude-code|cursor|vscode|zcode)\/index\.html$|browsermcp-docs-install-(claude-code|cursor|vscode|zcode)\.md$/.test(f)).length, 8);
-  for (const p of SIDER) assert.equal([...idder[p]].filter((i) => /^step-[123]-/.test(i)).length, 3, `install-${p}: tre step-ankre`);
+  for (const p of SIDER) assert.equal([...siden(p).matchAll(/<h3 id="step-[123]-[^"]+">/g)].length, 3, `install-${p}: tre step-ankre`);
 });

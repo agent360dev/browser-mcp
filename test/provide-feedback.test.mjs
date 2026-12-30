@@ -53,6 +53,9 @@ function byg({ serverVersion = '1.28.0', npmLatest = '1.28.0', udvidelser = [ext
     udtraek('vaelgerIkkeSelv'), udtraek('navngivneInstallationer'),
     kilde.match(/^const MAKS_VISTE_INSTALLATIONER = \d+;$/m)[0],
     udtraek('skaerTegn'), udtraek('rensFritekst'), udtraek('fingeraftryk'), udtraek('afkortUrl'), udtraek('skrivTilLogbog'),
+    // 9.1: linket lægger rapporten på formularens felt-id'er (issueLink); ISSUE_TEMPLATES og REPO_URL sendes ind nedenfor.
+    kilde.match(/^const FORMULAR_FELTER = \{[\s\S]*?^\};$/m)[0], kilde.match(/^const MAKS_ISSUE_LINK = \d+;$/m)[0],
+    udtraek('rapportFelter'), udtraek('issueLink'),
     udtraek('handleProvideFeedback'),
   ].join('\n\n');
   // laastForbindelse/harSendtKommando er modul-variable i index.js; de erklaeres her
@@ -226,10 +229,15 @@ test('submit_url er forudfyldt og peger paa den rigtige skabelon', async () => {
   assert.equal(u.pathname, '/agent360dev/browser-mcp/issues/new');
   assert.equal(u.searchParams.get('template'), 'bug.yml');
   assert.equal(u.searchParams.get('title'), 'browser_click virker ikke paa Shadow DOM');
-  const body = u.searchParams.get('body');
-  assert.ok(body.includes('browser_click'), 'vaerktoejet skal med i rapporten');
-  assert.ok(body.includes('https://eksempel.dk/side'), 'URL\'en skal med');
-  assert.ok(body.includes('mcp_server_version'), 'miljoeet skal med - ellers starter enhver issue med tre afklarende spoergsmaal');
+  // 9.1: skabelonen er en formular, der kun laeser sine egne felt-id'er; `body` ville blive tabt. Teksten ligger i felterne.
+  assert.equal(u.searchParams.get('body'), null, 'body laeses ikke af en issue-formular');
+  assert.equal(u.searchParams.get('actual'), 'browser_click virker ikke paa Shadow DOM');
+  const reproduce = u.searchParams.get('reproduce');
+  assert.ok(reproduce.includes('browser_click'), 'vaerktoejet skal med i rapporten');
+  assert.ok(reproduce.includes('https://eksempel.dk/side'), 'URL\'en skal med');
+  assert.ok(u.searchParams.get('logs').includes('mcp_server_version'), 'miljoeet skal med - ellers starter enhver issue med tre afklarende spoergsmaal');
+  assert.equal(u.searchParams.get('version'), '1.28.0');
+  assert.equal(u.searchParams.get('os'), 'macOS');
 });
 
 test('kind styrer skabelonen', async () => {
@@ -263,7 +271,7 @@ test('worked kommer med i logbogen, i issue-linket og i svaret', async () => {
   const h = byg();
   const r = await h({ what_happened: 'browser_click ramte ikke', tool: 'browser_click', worked: 'browser_click_xy paa knappens midte' });
   assert.equal(h.skrevet[0].worked, 'browser_click_xy paa knappens midte', 'worked blev ikke skrevet i logbogen');
-  assert.match(decodeURIComponent(r.submit_url), /\*\*What worked\*\*\nbrowser_click_xy paa knappens midte/, 'worked mangler i issue-linket');
+  assert.match(new URL(r.submit_url).searchParams.get('actual'), /\n\nWhat worked: browser_click_xy paa knappens midte$/, 'worked mangler i issue-linket');
   assert.equal(r.reported.worked, 'browser_click_xy paa knappens midte');
 });
 

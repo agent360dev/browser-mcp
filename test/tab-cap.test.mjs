@@ -33,7 +33,7 @@ function udtraek(navn) {
 }
 
 // levende = de fane-id'er Chrome stadig kender. lukket = dem evictionen bad om at lukke.
-function byg(levende) {
+function byg(levende, venter = new Set()) {
   const lukket = [];
   const chrome = {
     tabs: {
@@ -44,9 +44,11 @@ function byg(levende) {
       remove: async (id) => { lukket.push(id); levende.delete(id); },
     },
   };
-  const fabrik = new Function('chrome', 'MAX_TABS_PER_SESSION',
+  // 10.1: evictionen lukker gennem frigivFane, som svarer false om en fane, der venter paa «Leave site?».
+  const frigivFane = async (id) => { if (venter.has(id)) return false; await chrome.tabs.remove(id); return true; };
+  const fabrik = new Function('chrome', 'MAX_TABS_PER_SESSION', 'frigivFane',
     `${udtraek('evictOldestTabs')}; return evictOldestTabs;`);
-  return { evict: fabrik(chrome, LOFT), lukket };
+  return { evict: fabrik(chrome, LOFT, frigivFane), lukket };
 }
 
 const session = (ids, aktiv = null) => ({ tabIds: new Set(ids), activeTabId: aktiv });
@@ -104,6 +106,15 @@ test('over loftet lukkes de aeldste foerst, og kun ned til loftet', async () => 
   await evict(s, antal);
   assert.deepEqual(lukket, [1, 2, 3], 'insertion-order: de tre aeldste');
   assert.equal(s.tabIds.size, LOFT);
+});
+
+test('10.1: en fane, der venter paa «Leave site?», bliver i sessionen og lukkes ikke', async () => {
+  const antal = LOFT + 2;
+  const { evict, lukket } = byg(new Set(spænd(antal)), new Set([1]));
+  const s = session(spænd(antal), antal);
+  await evict(s, antal);
+  assert.ok(!lukket.includes(1));
+  assert.ok(s.tabIds.has(1), 'sessionen glemte fanen, der venter paa et svar');
 });
 
 test('den aktive fane lukkes aldrig - heller ikke naar den er den aeldste', async () => {

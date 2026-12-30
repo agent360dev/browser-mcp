@@ -109,9 +109,13 @@ test('en side der fjerner prompten hver gang: hoejst 20 gange, og baggrunden faa
 });
 
 test('sidens egen frist fjerner prompten, og en udloebet frist tegner intet', async () => {
-  const a = tegn(spec({ deadline: Date.now() + 30 }));
+  // Promptens timer er sat til hoejst 1000 ms, vores til 1500 ms i samme omgang af loekken. Node koerer timere i
+  // raekkefoelge efter udloeb, saa et hak paa maskinen goer ikke proeven roed, og en timer, der er mere end et halvt
+  // sekund for sen, goer den ikke groen. Der maa ikke staa et await mellem de to linjer.
+  const a = tegn(spec({ deadline: Date.now() + 1000 }));
+  const efter = vent(1500);
   assert.equal(a.vaert.isConnected, true);
-  await vent(60);
+  await efter;
   assert.equal(a.vaert.isConnected, false, 'en foraeldreloes prompt blev staaende efter fristen');
   const b = tegn(spec({ deadline: Date.now() - 1 }));
   assert.equal(b.vaert, undefined, 'en prompt med udloebet frist blev tegnet');

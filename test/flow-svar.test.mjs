@@ -11,19 +11,20 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { laesSvar, erGammelAdvarsel, GAMMEL_ADVARSEL, sammenlign, vaerktoejsnavne, nyeVaerktoejer, tjekNye, aerligtNej, godtagNej, kodefiler, udledUndtagelse } from './flow/svar.mjs';
+import { laesSvar, erGammelAdvarsel, GAMMEL_ADVARSEL, sammenlign, vaerktoejsnavne, nyeVaerktoejer, tjekNye, aerligtNej, godtagNej, kodefiler, udledUndtagelse, standardOrd, ORDET_KOM_I } from './flow/svar.mjs';
 
 const ROD = dirname(dirname(fileURLToPath(import.meta.url)));
 const kilde = readFileSync(join(ROD, 'mcp-server', 'index.js'), 'utf8');
+// 1.36.1 (8.3): konstanten er advarslens foerste saetning (resten bygges af gammelUdvidelseAdvarsel()); det er den, flowet skiller den fra paa.
 const serverTekst = kilde.match(/const GAMMEL_UDVIDELSE_ADVARSEL = '([^']+)'/)?.[1];
-// Saadan som serveren laegger den paa (index.js: svar.content.push({ type: 'text', text: '\n⚠️ ' + GAMMEL_UDVIDELSE_ADVARSEL }))
+// Saadan som serveren laegger den paa (index.js: svar.content.push({ type: 'text', text: '\n⚠️ ' + gammelUdvidelseAdvarsel(...) }))
 const advarsel = { type: 'text', text: '\n⚠️ ' + serverTekst };
 const svar = (...content) => ({ result: { content } });
 
 test('serverens advarsel er den, flowet skiller fra (ordlyden og formen)', () => {
   assert.ok(serverTekst, 'fandt ikke GAMMEL_UDVIDELSE_ADVARSEL i mcp-server/index.js');
   assert.ok(serverTekst.startsWith(GAMMEL_ADVARSEL), `serverens tekst begynder ikke med flowets: ${serverTekst}`);
-  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ GAMMEL_UDVIDELSE_ADVARSEL \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
+  assert.match(kilde, /content\.push\(\{ type: 'text', text: '\\n⚠️ ' \+ gammelUdvidelseAdvarsel\(svarLykkedes\(svar\)\) \}\)/, 'serveren laegger ikke advarslen paa i den form, proeven efterligner');
   assert.equal(erGammelAdvarsel(advarsel), true);
 });
 
@@ -214,4 +215,66 @@ test('review S2: hver fejlkode er kun et aerligt nej for sit eget vaerktoej, og 
 test('review S3: flow_nulstil_arv fjerner ogsaa ref\'en til undtagelsen', () => {
   const r = spawnSync('bash', ['-c', `. '${join(ROD, 'scripts/flow-daekning.sh')}'; BMCP_UDVIDELSE_REF=v1.0.0; flow_nulstil_arv; echo "[\${BMCP_UDVIDELSE_REF:-tom}]"`], { encoding: 'utf8' });
   assert.equal(r.stdout.trim(), '[tom]', 'en arvet BMCP_UDVIDELSE_REF overlevede nulstillingen');
+});
+
+// ── Delta-review 8/12 (D1): standardnavnet i flowet skal passe til det, der maales ─────────────────────────────────────────────────
+// 1.36-broen sender programmets ord videre, saa kandidatens egen udvidelse giver «Agent N» (flowets klient hedder «flow»). Flowet maa hverken
+// kraeve «Claude N» af kandidaten (roedt for en rigtig udvidelse) eller godtage begge (saa beviser det ikke, at ordet naar frem).
+
+test('standardOrd: kandidatens egen server og udvidelse giver «Agent» - det er flowets bevis for, at ordet naar frem', () => {
+  assert.equal(standardOrd({ udgivetUdvidelse: null, udgivetServer: null }), 'Agent');
+});
+
+test('standardOrd: en udgivet udvidelse eller server fra foer 1.36 kender ikke ordet, saa gruppen hedder «Claude»', () => {
+  assert.equal(ORDET_KOM_I, '1.36.0');
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.35.0', udgivetServer: null }), 'Claude', 'butikkens 1.35-udvidelse bar ikke ordet videre');
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.34.0', udgivetServer: null }), 'Claude');
+  assert.equal(standardOrd({ udgivetUdvidelse: null, udgivetServer: '1.35.0' }), 'Claude', 'npm-serveren 1.35 sender intet ord');
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.35.0', udgivetServer: '1.35.0' }), 'Claude');
+  // Et led, der mangler, er nok: en ny udvidelse bag en gammel server, og omvendt.
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.36.0', udgivetServer: '1.35.0' }), 'Claude');
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.35.0', udgivetServer: '1.36.0' }), 'Claude');
+});
+
+test('standardOrd: fra 1.36.0 (og senere) kender det udgivne ordet, ogsaa naar kun det ene led er udgivet', () => {
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.36.0', udgivetServer: '1.36.0' }), 'Agent');
+  assert.equal(standardOrd({ udgivetUdvidelse: '1.36.1', udgivetServer: null }), 'Agent');
+  assert.equal(standardOrd({ udgivetUdvidelse: null, udgivetServer: '1.40.0' }), 'Agent');
+  assert.equal(standardOrd({ udgivetUdvidelse: '2.0.0', udgivetServer: '1.36.0' }), 'Agent');
+});
+
+test('standardOrd: en tom eller ulaeselig udgivet version regnes for aeldre, aldrig for kandidaten', () => {
+  assert.equal(standardOrd({ udgivetUdvidelse: '', udgivetServer: null }), 'Claude');
+  assert.equal(standardOrd({ udgivetUdvidelse: null, udgivetServer: '' }), 'Claude');
+});
+
+test('flowets klient («flow») bliver til ordet «Agent» hos den aegte server - samme tekst som serverens egen klientEtiket', () => {
+  const run = readFileSync(join(ROD, 'test', 'flow', 'run.mjs'), 'utf8');
+  const klientNavn = /clientInfo: \{ name: '([^']+)'/.exec(run)?.[1];
+  assert.equal(klientNavn, 'flow', 'flowets MCP-klient hedder ikke laengere «flow» - ordet skal regnes om');
+  const start = kilde.indexOf('function klientEtiket(navn) {');
+  assert.ok(start > 0, 'fandt ikke klientEtiket i mcp-server/index.js');
+  const funktion = kilde.slice(start, kilde.indexOf('\n}\n', start) + 2);
+  const klientEtiket = new Function(`${funktion}; return klientEtiket;`)();
+  assert.equal(klientEtiket(klientNavn), 'Agent');
+  // og baggrunden gor ordet til netop det navn, flowet forventer (extension/background.js: klientNavn + standardNavn)
+  const bg = readFileSync(join(ROD, 'extension', 'background.js'), 'utf8');
+  assert.match(bg, /function standardNavn\(s\) \{ return `\$\{s\.klient \|\| 'Claude'\} \$\{s\.nummer\}`; \}/);
+  assert.match(bg, /const KLIENT_NAVNE = \[[^\]]*'Agent'\]/);
+});
+
+test('flowet forventer standardnavnet fra standardOrd - hverken en fast «Claude N» eller begge navne', () => {
+  const run = readFileSync(join(ROD, 'test', 'flow', 'run.mjs'), 'utf8');
+  const proev = run.slice(run.indexOf("proev('browser_set_group_label'"), run.indexOf("proev('browser_get_new_tab'"));
+  assert.ok(proev.length > 200 && proev.length < 2000, 'fandt ikke gruppenavn-proeven, hvor den skal staa');
+  assert.match(proev, /skalVaere\(new RegExp\(`\^\$\{STANDARDORD\} \\\\d\+\$`\)\.test\(t\.data\?\.label \|\| ''\)/);
+  assert.doesNotMatch(proev, /Claude|Agent/, 'proeven maa ikke have et fast navn eller to navne i sig');
+  assert.deepEqual(run.match(/^\s*const STANDARDORD = [^\n]*$/gm).map((x) => x.trim()), ['const STANDARDORD = standardOrd({'], 'ordet saettes kun fra standardOrd');
+  // Koblingen ordret: den udgivne udvidelses EGET manifest og den udgivne servers EGEN version (handshake) - kandidaten er null.
+  const blok = run.slice(run.indexOf('  const STANDARDORD = standardOrd({'), run.indexOf('GRUPPENAVN-FORVENTET'));
+  assert.ok(blok.includes("udgivetUdvidelse: process.env.BMCP_UDVIDELSE_KILDE\n"));
+  assert.ok(blok.includes("JSON.parse(readFileSync(join(process.env.BMCP_UDVIDELSE_KILDE, 'manifest.json'), 'utf8')).version || ''"));
+  assert.ok(blok.includes('      : null,\n'));
+  assert.ok(blok.includes("udgivetServer: process.env.BMCP_SERVER_INDEX ? (SERVER_VERSION || '') : null });"));
+  assert.doesNotMatch(run, /\/\^Claude \\d\+\$\//, 'flowet har igen en fast «Claude N»-forventning');
 });

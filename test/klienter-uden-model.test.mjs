@@ -1,22 +1,24 @@
+import './kopier-1014.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectionEvidence, isolatedEnvironment, runClient } from './hjaelp/klienter-uden-model.mjs';
+import { connectionEvidence, isolatedEnvironment, runClient, stopClient } from './hjaelp/klienter-uden-model.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflowPath = process.env.BROWSER_MCP_CLIENTS_WORKFLOW ?? join(root, '.github/workflows/klienter.yml');
 // JSON is a YAML 1.2 subset accepted by Actions and actionlint. Keeping this
 // workflow in that subset lets the regression test parse it without extra npm dependencies.
 const workflow = () => JSON.parse(readFileSync(workflowPath, 'utf8'));
-// Implementation plan 2.1, headless list, including its conditional Cursor entry.
+// Supported headless clients, including the conditional Cursor entry.
 const clients = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen',
   copilot: 'Copilot CLI', cline: 'Cline CLI', opencode: 'OpenCode', goose: 'Goose', cursor: 'Cursor-CLI',
 };
 
-test('workflow: one uden-model matrix job for every headless program in plan 2.1', () => {
+test('workflow: one uden-model matrix job for every supported headless program', () => {
   const job = workflow().jobs['uden-model'];
   assert.ok(job, 'Missing uden-model job');
   assert.equal(job.name, 'uden-model / ${{ matrix.client.name }}');
@@ -86,7 +88,7 @@ function fixture(t) {
   const base = join(root, '.sv-client-tests');
   mkdirSync(base, { recursive: true });
   const directory = mkdtempSync(join(base, 'case-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const executable = join(directory, 'client.mjs');
   writeFileSync(executable, `
 import { spawn } from 'node:child_process';
@@ -226,6 +228,21 @@ test('an unacknowledged initialize response cannot count as connected', (t) => {
   const evidence = join(options.base, 'partial.jsonl');
   writeFileSync(evidence, JSON.stringify({ server: { name: 'agent360-browser', version: '1' } }));
   assert.throws(() => connectionEvidence(evidence), /initialization was not acknowledged/);
+});
+
+test('stopping a client that has just ended does not fail the check, and a real refusal does', { skip: process.platform === 'win32' }, async () => {
+  const ended = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  // Synchronous on purpose: Node cannot reap the child meanwhile, so it is ended and unreaped (Z) when the signal is sent.
+  const state = () => execFileSync('/bin/ps', ['-o', 'stat=', '-p', String(ended.pid)], { encoding: 'utf8' });
+  for (const end = Date.now() + 20_000; !state().includes('Z');) assert.ok(Date.now() < end, 'the child never ended');
+  const sent = [];
+  await stopClient(ended, { kill: (pid, name) => { sent.push(name); process.kill(pid, name); } });
+  assert.equal(sent.filter((name) => name !== 0).length, 1, 'no stop signal is sent once the client has been reaped');
+  const refuse = (pid, name) => { sent.push(name); throw Object.assign(new Error('refused'), { code: 'EPERM' }); };
+  await assert.rejects(stopClient({ pid: 1 }, { kill: refuse, seconds: 0.2 }), { code: 'EPERM' });
+  sent.length = 0;
+  await assert.rejects(stopClient({ pid: 1, exitCode: 0 }, { kill: refuse, seconds: 0.2 }), { code: 'EPERM' }, 'something in the group we may not stop is not hidden');
+  assert.equal(sent.filter((name) => name !== 0).length, 1);
 });
 
 // Opt in only with explicit executable paths. These diagnostics create isolated

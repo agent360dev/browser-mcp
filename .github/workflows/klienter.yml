@@ -37,56 +37,65 @@
             {
               "id": "claude",
               "name": "Claude Code",
-              "package": "@anthropic-ai/claude-code",
-              "bin": "claude"
+              "package": "@anthropic-ai/claude-code@2.1.358",
+              "integrity": "sha512-vOhjx8df1dHH0dG1bIX7ww+xQaYmbZYbAgwHYNZzLPq78/iDfGthO9tBUbtu2sSuLacgtzAUTRrjlXWq/KfX6A==",
+              "bin": ".bin/claude"
             },
             {
               "id": "codex",
               "name": "Codex",
-              "package": "@openai/codex",
-              "bin": "codex"
+              "package": "@openai/codex@0.180.0",
+              "integrity": "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA==",
+              "bin": ".bin/codex"
             },
             {
               "id": "gemini",
               "name": "Gemini CLI",
-              "package": "@google/gemini-cli",
-              "bin": "gemini"
+              "package": "@google/gemini-cli@0.74.1",
+              "integrity": "sha512-QeBEtT+qh/1nqv+MxV6gGlGNzitJ0X5B2cy77vmAz35vlcwxYYGua1H7KsSn38MUsEceL7IqV7Ok/kgoAb/ZJg==",
+              "bin": ".bin/gemini"
             },
             {
               "id": "qwen",
               "name": "Qwen",
-              "package": "@qwen-code/qwen-code",
-              "bin": "qwen"
+              "package": "@qwen-code/qwen-code@0.31.1",
+              "integrity": "sha512-8pJ7lhaeu+T/1uMYBtdOqYoozdyFFnoicKNDKqcmq6X1UWhvuAmO/X0h0ZMVmOL34EHnMlmcbvfkii8IJJ9luw==",
+              "bin": ".bin/qwen"
             },
             {
               "id": "copilot",
               "name": "Copilot CLI",
-              "package": "@github/copilot",
-              "bin": "copilot"
+              "package": "@github/copilot@1.0.129",
+              "integrity": "sha512-UT56Hs6lRB7NJwyk+05LgadZuGA/r7iMcCiL5piczOSr4z6EalUwrln1KOkrG2N5JEoGHFqbc0Pt78l5BWnAjw==",
+              "bin": ".bin/copilot"
             },
             {
               "id": "cline",
               "name": "Cline CLI",
-              "package": "cline",
-              "bin": "cline"
+              "package": "cline@3.0.77",
+              "integrity": "sha512-ieOWBWZW+KzTZegBQTzzJUJ4m/IW28jUgk87Lu1f190tpYyS0QQxFNJ/HXmfd6vQwP+VDR07bGOT8ACibMcixg==",
+              "bin": "cline/bin/cline"
             },
             {
               "id": "opencode",
               "name": "OpenCode",
-              "package": "opencode-ai",
-              "bin": "opencode"
+              "package": "opencode-ai@1.19.6",
+              "integrity": "sha512-x0yTvlq3Cyhp3z1IhsNlktLa9M/FSbpMWiDlcGljKMTlBKdHM/um/03JedJa71N2yNlHkOvOPI0H4tbyXuuGwA==",
+              "bin": ".bin/opencode"
             },
             {
               "id": "goose",
               "name": "Goose",
-              "package": "",
+              "url": "https://github.com/aaif-goose/goose/releases/download/v1.64.0/goose-x86_64-unknown-linux-gnu.tar.bz2",
+              "sha256": "60d18abe7a93a38b4986192e317e11346761c4d25a5bd6faf831a1fc3246f4ad",
               "bin": "goose"
             },
             {
               "id": "cursor",
               "name": "Cursor-CLI",
-              "package": "",
-              "bin": "agent"
+              "url": "https://downloads.cursor.com/lab/2026.12.23-045d656/linux/x64/agent-cli-package.tar.gz",
+              "sha256": "a3e30342107d18925ec8f0caaddfdaea187ea05b7d8498259c34e3bbb5635094",
+              "bin": "dist-package/cursor-agent"
             }
           ]
         }
@@ -94,6 +103,9 @@
       "env": {
         "CLIENT_ID": "${{ matrix.client.id }}",
         "CLIENT_PACKAGE": "${{ matrix.client.package }}",
+        "CLIENT_INTEGRITY": "${{ matrix.client.integrity }}",
+        "CLIENT_URL": "${{ matrix.client.url }}",
+        "CLIENT_SHA256": "${{ matrix.client.sha256 }}",
         "CLIENT_BIN": "${{ matrix.client.bin }}"
       },
       "steps": [
@@ -117,7 +129,7 @@
         {
           "name": "Install the client without configuring a model",
           "shell": "bash",
-          "run": "set -euo pipefail\nif [ -n \"$CLIENT_PACKAGE\" ]; then\n  npm install --prefix .sv-client-tools --no-save --no-audit --no-fund \"$CLIENT_PACKAGE\"\n  client_program=\"$GITHUB_WORKSPACE/.sv-client-tools/node_modules/.bin/$CLIENT_BIN\"\nelif [ \"$CLIENT_ID\" = goose ]; then\n  curl --fail --show-error --silent --location --max-time 120 https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh -o \"$RUNNER_TEMP/goose-install.sh\"\n  CONFIGURE=false GOOSE_BIN_DIR=\"$RUNNER_TEMP/client-bin\" bash \"$RUNNER_TEMP/goose-install.sh\"\n  client_program=\"$RUNNER_TEMP/client-bin/goose\"\nelif [ \"$CLIENT_ID\" = cursor ]; then\n  curl --fail --show-error --silent --location --max-time 120 https://cursor.com/install -o \"$RUNNER_TEMP/cursor-install.sh\"\n  bash \"$RUNNER_TEMP/cursor-install.sh\"\n  client_program=\"$HOME/.local/bin/agent\"\n  \"$client_program\" --help > \"$RUNNER_TEMP/cursor-help.txt\"\n  grep -q -- \"--print\" \"$RUNNER_TEMP/cursor-help.txt\"\nelse\n  echo \"Unknown client: $CLIENT_ID\" >&2\n  exit 1\nfi\n\"$client_program\" --version\necho \"CLIENT_EXECUTABLE=$client_program\" >> \"$GITHUB_ENV\""
+          "run": "set -euo pipefail\ndownload=\"$RUNNER_TEMP/client-download\"\nmkdir \"$download\"\nif [ -n \"$CLIENT_PACKAGE\" ]; then\n  npm pack --ignore-scripts --pack-destination \"$download\" \"$CLIENT_PACKAGE\"\n  archive=$(echo \"$download\"/*.tgz)\n  actual=\"sha512-$(openssl dgst -sha512 -binary \"$archive\" | base64 --wrap=0)\"\n  if [ \"$actual\" != \"$CLIENT_INTEGRITY\" ]; then\n    echo \"::error::$CLIENT_PACKAGE does not match its pinned integrity\" >&2\n    exit 1\n  fi\n  npm install --prefix .sv-client-tools --no-save --no-audit --no-fund \"$archive\"\n  client_program=\"$GITHUB_WORKSPACE/.sv-client-tools/node_modules/$CLIENT_BIN\"\nelif [ -n \"$CLIENT_URL\" ]; then\n  archive=\"$download/client.tar\"\n  curl --fail --show-error --silent --location --max-time 300 \"$CLIENT_URL\" -o \"$archive\"\n  if ! printf '%s  %s\\n' \"$CLIENT_SHA256\" \"$archive\" | sha256sum --check --strict -; then\n    echo \"::error::$CLIENT_ID does not match its pinned sha256\" >&2\n    exit 1\n  fi\n  mkdir \"$RUNNER_TEMP/client-bin\"\n  tar -xf \"$archive\" -C \"$RUNNER_TEMP/client-bin\"\n  client_program=\"$RUNNER_TEMP/client-bin/$CLIENT_BIN\"\n  if [ \"$CLIENT_ID\" = cursor ]; then\n    \"$client_program\" --help > \"$RUNNER_TEMP/cursor-help.txt\"\n    grep -q -- \"--print\" \"$RUNNER_TEMP/cursor-help.txt\"\n  fi\nelse\n  echo \"Unknown client: $CLIENT_ID\" >&2\n  exit 1\nfi\n\"$client_program\" --version\necho \"CLIENT_EXECUTABLE=$client_program\" >> \"$GITHUB_ENV\""
         },
         {
           "name": "Fail unless Browser MCP reports connected without a model",
@@ -148,7 +160,7 @@
         {
           "name": "Install Browser MCP with Gemini CLI in a fresh HOME",
           "shell": "bash",
-          "run": "set -euo pipefail\nscratch=$(mktemp -d \"${RUNNER_TEMP}/bmcp-e1.XXXXXX\")\ntrap 'rm -rf \"$scratch\"' EXIT\nmkdir \"$scratch/home\" \"$scratch/bootstrap\" \"$scratch/work\" \"$scratch/tmp\"\ncd \"$scratch/work\"\ntest \"$(uname -s)\" = Darwin\nprintf 'workflow_sha=%s\\nrunner_os=%s\\n' \"$GITHUB_SHA\" \"$RUNNER_OS\"\nsw_vers\nnode_bin=$(dirname \"$(command -v node)\")\nclean_env=(env -i \"PATH=$node_bin:/usr/bin:/bin:/usr/sbin:/sbin\"\n  \"TMPDIR=$scratch/tmp\" \"CI=true\" \"NPM_CONFIG_CACHE=$scratch/npm-cache\")\nbootstrap=(\"${clean_env[@]}\" \"HOME=$scratch/bootstrap\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/bootstrap/.npmrc\")\nfresh=(\"${clean_env[@]}\" \"HOME=$scratch/home\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/home/.npmrc\")\n\"${bootstrap[@]}\" node --version\n\"${bootstrap[@]}\" npm --version\n\"${bootstrap[@]}\" npm install --prefix \"$scratch/client\" --no-save --no-audit --no-fund @google/gemini-cli@0.73.0\ngemini=\"$scratch/client/node_modules/.bin/gemini\"\ntest \"$(\"${bootstrap[@]}\" \"$gemini\" --version)\" = 0.73.0\nprintf 'Gemini CLI 0.73.0\\n'\n\"${bootstrap[@]}\" \"$gemini\" extensions install --help >\"$scratch/install-help.txt\"\ngrep -q -F -- --consent \"$scratch/install-help.txt\"\ntest -z \"$(ls -A \"$scratch/home\")\"\n\"${fresh[@]}\" perl -e 'alarm 180; exec @ARGV' \"$gemini\" extensions install \\\n  https://github.com/agent360dev/browser-mcp --consent\nmanifest=\"$scratch/home/.gemini/extensions/browser-mcp/gemini-extension.json\"\ntest -f \"$manifest\"\n\"${fresh[@]}\" node - \"$manifest\" \"$GITHUB_WORKSPACE/gemini-extension.json\" <<'NODE'\nconst fs = require('node:fs');\nconst manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nconst { version } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));\nif (manifest.name !== 'browser-mcp' || !version || manifest.version !== version ||\n    !manifest.mcpServers?.['browser-mcp']) {\n  throw new Error(`Expected the Browser MCP ${version} Gemini extension, got ${manifest.version}`);\n}\nconsole.log(`Installed .gemini/extensions/browser-mcp/gemini-extension.json: browser-mcp ${version}`);\nNODE"
+          "run": "set -euo pipefail\nscratch=$(mktemp -d \"${RUNNER_TEMP}/bmcp-e1.XXXXXX\")\ntrap 'rm -rf \"$scratch\"' EXIT\nmkdir \"$scratch/home\" \"$scratch/bootstrap\" \"$scratch/work\" \"$scratch/tmp\"\ncd \"$scratch/work\"\ntest \"$(uname -s)\" = Darwin\nprintf 'workflow_sha=%s\\nrunner_os=%s\\n' \"$GITHUB_SHA\" \"$RUNNER_OS\"\nsw_vers\nnode_bin=$(dirname \"$(command -v node)\")\nclean_env=(env -i \"PATH=$node_bin:/usr/bin:/bin:/usr/sbin:/sbin\"\n  \"TMPDIR=$scratch/tmp\" \"CI=true\" \"NPM_CONFIG_CACHE=$scratch/npm-cache\")\nbootstrap=(\"${clean_env[@]}\" \"HOME=$scratch/bootstrap\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/bootstrap/.npmrc\")\nfresh=(\"${clean_env[@]}\" \"HOME=$scratch/home\"\n  \"NPM_CONFIG_USERCONFIG=$scratch/home/.npmrc\")\n\"${bootstrap[@]}\" node --version\n\"${bootstrap[@]}\" npm --version\n\"${bootstrap[@]}\" npm install --prefix \"$scratch/client\" --no-save --no-audit --no-fund @google/gemini-cli@0.74.1\ngemini=\"$scratch/client/node_modules/.bin/gemini\"\ntest \"$(\"${bootstrap[@]}\" \"$gemini\" --version)\" = 0.74.1\nprintf 'Gemini CLI 0.74.1\\n'\n\"${bootstrap[@]}\" \"$gemini\" extensions install --help >\"$scratch/install-help.txt\"\ngrep -q -F -- --consent \"$scratch/install-help.txt\"\ntest -z \"$(ls -A \"$scratch/home\")\"\n\"${fresh[@]}\" perl -e 'alarm 180; exec @ARGV' \"$gemini\" extensions install \\\n  https://github.com/agent360dev/browser-mcp --consent\nmanifest=\"$scratch/home/.gemini/extensions/browser-mcp/gemini-extension.json\"\ntest -f \"$manifest\"\n\"${fresh[@]}\" node - \"$manifest\" \"$GITHUB_WORKSPACE/gemini-extension.json\" <<'NODE'\nconst fs = require('node:fs');\nconst manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nconst { version } = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));\nif (manifest.name !== 'browser-mcp' || !version || manifest.version !== version ||\n    !manifest.mcpServers?.['browser-mcp']) {\n  throw new Error(`Expected the Browser MCP ${version} Gemini extension, got ${manifest.version}`);\n}\nconsole.log(`Installed .gemini/extensions/browser-mcp/gemini-extension.json: browser-mcp ${version}`);\nNODE"
         }
       ]
     }

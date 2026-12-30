@@ -171,7 +171,7 @@ test('R126: ingen tast set - ordlyden er «the tool saw no key arrive», og raad
 // Et maskeret datofelt (placeholder DD/MM/YYYY) som paa macOS: cmd/ctrl+a markerer kun med Chromes kommando selectAll;
 // uden den sletter Backspace ét tegn. `indsaetMaks` lader feltet kun tage de foerste n tegn (en maske, der afviser resten).
 // Kalenderens klik (Input.dispatchMouseEvent) faar fristen, som paa en skjult fane.
-function datoSide({ vaerdi = '16/10/2026', indsaetMaks = Infinity, fokusFlyttet = false } = {}) {
+function datoSide({ vaerdi = '16/10/2026', indsaetMaks = Infinity, fokusFlyttet = false, felt = {} } = {}) {
   const s = { value: vaerdi, markeret: false, sendt: [] };
   const u = indlaesUdvidelse({ svar: {
     'debugger.attach': undefined, 'debugger.detach': undefined,
@@ -185,7 +185,7 @@ function datoSide({ vaerdi = '16/10/2026', indsaetMaks = Infinity, fokusFlyttet 
         if (x.includes('window.__bmcpVagt = v')) return svar({ armet: true });
         if (x.includes('placeholder: el.placeholder')) {
           return svar(JSON.stringify({ found: true, tag: 'INPUT', inputType: 'text', readOnly: false, disabled: false,
-            placeholder: 'DD/MM/YYYY', ariaLabel: '', value: s.value }));
+            placeholder: 'DD/MM/YYYY', ariaLabel: '', value: s.value, ...felt }));
         }
         if (x.includes('errs.push')) return svar(JSON.stringify([]));
         if (x.includes('bmcpFokusPaaMaal')) return svar(fokusFlyttet ? { paaMaal: false, tag: 'TEXTAREA', id: 'ta' } : { paaMaal: true });
@@ -235,4 +235,43 @@ test('R126: flytter feltets fokus-haandtering fokus til et andet felt, ryddes og
   assert.equal(r.ok, false, JSON.stringify(r));
   assert.equal(r.error, 'focus-moved', JSON.stringify(r));
   assert.match(String(r.note), /nothing was (cleared|typed)/i, r.note);
+});
+
+// 1.37 walkthrough, b-F7: an impossible date wiped the field, a date outside min/max answered ok:true, and the failure spoke of files.
+test('set_date refuses a date that does not exist, and leaves the field as it is', async () => {
+  for (const date of ['2026-02-30', '2026-13-01', '2025-02-29', '2026-04-00']) {
+    const { u, s } = datoSide({ vaerdi: '15/05/2026' });
+    const r = await u.hent('dispatch')(9876, 'set_date', { selector: '#d', date });
+    assert.equal(r.error, 'invalid-date', `${date}: ${JSON.stringify(r)}`);
+    assert.deepEqual(s.sendt, [], `${date}: keys were sent`);
+    assert.equal(s.value, '15/05/2026');
+  }
+});
+
+test('set_date does not write a date outside the field\'s own min and max', async () => {
+  for (const date of ['2026-04-30', '2026-06-01']) {
+    const { u, s } = datoSide({ vaerdi: '2026-05-15', felt: { inputType: 'date', placeholder: '', min: '2026-05-01', max: '2026-05-31' } });
+    const r = await u.hent('dispatch')(9876, 'set_date', { selector: '#d', date });
+    assert.equal(r.ok, false, `${date}: ${JSON.stringify(r)}`);
+    assert.equal(r.error, 'date-out-of-range');
+    assert.deepEqual([r.min, r.max], ['2026-05-01', '2026-05-31']);
+    assert.equal(s.value, '2026-05-15');
+  }
+});
+
+test('set_date: a min or max that is not a date is ignored, as the browser does', async () => {
+  const { u } = datoSide({ vaerdi: '2026-05-15', felt: { inputType: 'date', placeholder: '', min: '2030', max: '01/01/2030' } });
+  const r = await u.hent('dispatch')(9876, 'set_date', { selector: '#d', date: '2026-06-01' });
+  assert.notEqual(r.error, 'date-out-of-range', JSON.stringify(r));
+});
+
+test('a calendar that does not open is not called a file picker', async () => {
+  const { u } = datoSide();
+  u.ctx.chrome.scripting.executeScript = async () => [{ frameId: 0, result: false }];
+  u.ctx.isPickerOpen = async () => false;
+  u.ctx.resolveElement = async () => ({ found: true, x: 10, y: 10, tag: 'INPUT' });
+  u.ctx.debuggerClick = async () => ({ landed: true });
+  const r = await u.hent('setDatePicker')(1, '#d', '2026-01-02');
+  assert.equal(r.error, 'picker-did-not-open', JSON.stringify(r));
+  assert.doesNotMatch(r.note, /file/i);
 });

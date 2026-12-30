@@ -154,3 +154,16 @@ test('#85 review: wait asks about validity once, not on every poll', async () =>
   assert.equal(svar.error, undefined, JSON.stringify(svar));
   assert.equal(kald.gyldighed, 1, `the validity check ran ${kald.gyldighed} times in one wait`);
 });
+
+// Testfund 24/12: browser_batch skrev «ran - do not resend them» om et opslag, der intet fandt. Svaret skal selv sige, at intet blev sendt.
+test('an element that is not found answers sent: false (click, fill by css and by text)', async () => {
+  const { u, dispatch } = side();
+  u.ctx.resolveElement = async () => null;
+  u.ctx.safeExecuteScript = async (_t, func, args) => ({ result: func.name === 'selectorFejl' ? null
+    : /Element not found/.test(String(func)) ? { ok: false, error: 'Element not found: ' + args[0] } : null });
+  for (const [cmd, params] of [['click', { selector: '#coupon' }], ['fill', { selector: '#coupon', value: 'x' }], ['fill', { selector: 'text=Coupon', value: 'x' }]]) {
+    const svar = await dispatch(cmd, params);
+    assert.match(String(svar.error), /^Element not found/, `${cmd}: ${JSON.stringify(svar)}`);
+    assert.equal(svar.sent, false, `${cmd} ${params.selector}: ${JSON.stringify(svar)}`);
+  }
+});

@@ -85,7 +85,7 @@ test('the plugin folder can be submitted: README of 40 words and a license', () 
 test('README details section documents the two /plugin commands', () => {
   for (const fil of ['README.md', 'mcp-server/README.md']) {
     const md = laes(fil);
-    const blok = md.match(/<details>\s*<summary>Cursor, VS Code, Codex, and other clients<\/summary>([\s\S]*?)<\/details>/);
+    const blok = md.match(/<details>\s*<summary>One app at a time, and other clients<\/summary>([\s\S]*?)<\/details>/);
     assert.ok(blok, `${fil} is missing the other-clients <details>`);
     assert.match(blok[1], /\/plugin marketplace add agent360dev\/browser-mcp/);
     assert.match(blok[1], /\/plugin install browser-mcp(?!@)/);

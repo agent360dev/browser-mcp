@@ -77,6 +77,8 @@ barn.stdout.on('data', (c) => {
     if (forkert.length) return slut(1, `pakken svarede, men ikke som vores server: ${forkert.join('; ')}`);
     svaret = true;
     clearTimeout(ur);
+    // En rigtig klient sender denne besked efter svaret; en pakke, der doer paa den, maa ikke udgives (samme krav som koldt-forsoeg.mjs).
+    barn.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     setTimeout(() => slut(0, `pakken svarer og koerer stadig efter ${eftertid} ms: ${r.serverInfo.name} ${r.serverInfo.version ?? ''}`.trim()), eftertid);
     return;
   }

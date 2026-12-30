@@ -1,3 +1,4 @@
+import './kopier-1014.mjs';
 /**
  * Vogter konkurrent-vagten.
  *
@@ -51,7 +52,7 @@ const koerMaal = (tekst) => {
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location('v', ${JSON.stringify(VAGT)})
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-m.hent = lambda url: ${JSON.stringify('%TEKST%')}
+m.hent = lambda url: '{"version":"1.17.0"}' if url.endswith('/latest') else ${JSON.stringify('%TEKST%')}
 try:
     m.maal(pinner=True); print('INGEN_FEJL')
 except SystemExit as e:
@@ -124,9 +125,9 @@ spec = importlib.util.spec_from_file_location('v', ${JSON.stringify(VAGT)})
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 m.PIN = os.path.join(tempfile.mkdtemp(), 'pin.json')
 m.EGNE_TAL = []                      # vi proever dommen om KONKURRENTEN her
-m.hent = lambda url: ${JSON.stringify('%FOER%')}
+m.hent = lambda url: '{"version":"1.17.0"}' if url.endswith('/latest') else ${JSON.stringify('%FOER%')}
 sys.argv = ['v', '--pin']; m.main()
-m.hent = lambda url: ${JSON.stringify('%EFTER%')}
+m.hent = lambda url: '{"version":"1.17.0"}' if url.endswith('/latest') else ${JSON.stringify('%EFTER%')}
 sys.argv = ['v']
 try:
     rc = m.main()

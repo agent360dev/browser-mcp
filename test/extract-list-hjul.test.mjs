@@ -112,7 +112,7 @@ test('i en skjult baggrundsfane er reached_end falsk, og noten siger hvorfor', a
     const svar = await udtraek(sele(f, { aktiv: false }));
     assert.equal(svar.count, 10, hentPaa);
     assert.equal(svar.reached_end, false, `${hentPaa}: 10 af 40 blev kaldt enden`);
-    assert.match(svar.note, /The page was hidden \(a background tab or a minimized window\), and a hidden page gets no scroll events, IntersectionObserver callbacks or animation frames/);
+    assert.match(svar.note, /Hidden page \(background tab\/minimized window\): no scroll events, IntersectionObserver or animation frames/);
     assert.match(svar.note, /reached_end is false\. Call browser_switch_tab/);
     // 14/10 (R101 Opus, maalt i model): switch_tab tager ikke vinduet frem mere - et tildaekket vindue skal have en udgang.
     assert.match(svar.note, /visibility: hidden[\s\S]*browser_ask_user[\s\S]*bring_to_front: true/);
@@ -132,6 +132,7 @@ test('max_rows skaerer raekkerne til', async () => {
   assert.equal(svar.rows.length, 15);
   assert.equal(svar.count, 15);
   assert.equal(svar.truncated, true);
+  assert.match(svar.note, /from the top again.*raise max_rows \(15 now/);
 });
 
 test('hjulet sendes ogsaa ved bunden - det er dér et feed henter', async () => {
@@ -213,7 +214,7 @@ test('ruller hjulet ikke listen, rulles der med script, og svaret siger det', as
 
 test('bliver fanen en baggrundsfane undervejs, stopper hjulet, og svaret siger det', async () => {
   const f = feed();
-  const u = sele(f, { aktivEfter: 3 });
+  const u = sele(f, { aktivEfter: 5 });   // 10.1: two more lookups, when the extension first asks whether the page answers
   const svar = await udtraek(u);
   assert.equal(svar.scroll_method, 'wheel, then script');
   assert.match(svar.note, /not the active one in its window/);
@@ -239,7 +240,14 @@ test('teksterne siger det samme som koden', async () => {
   const { join } = await import('node:path');
   const { ROD } = await import('./hjaelp/udvidelses-sele.mjs');
   const laes = (f) => readFileSync(join(ROD, f), 'utf8');
-  assert.match(laes('mcp-server/tools.js'), /When the tab is the active one in its window, it scrolls with real wheel events, also at the bottom, so a feed that loads more rows on wheel \(Threads, X\) loads them\. A hidden page \(a background tab\) gets no wheel or scroll events, IntersectionObserver callbacks or animation frames, so a list that loads or renders rows while you scroll stops at what is already there; then reached_end is false and `note` says why\.[^']*reached_end, which is true only when the list stood at its bottom in a visible page with no new rows, growth or movement for stable_rounds rounds in a row/);
+  const description = (await import('../mcp-server/tools.js')).TOOLS.find(t => t.name === 'browser_extract_list').description;
+  for (const text of ['reached_end: false means rows may be missing.', 'scroll_method: wheel, script or "wheel, then script"']) assert.ok(description.includes(text), text);
+  // The short tool text leaves the cause and the way out to the answer: its note, and the rule for reached_end, are in the extension.
+  const bg = laes('extension/background.js');
+  assert.match(bg, /no scroll events, IntersectionObserver or animation frames/);
+  assert.match(bg, /reached_end is false\. Call browser_switch_tab and retry\./);
+  assert.match(bg, /A feed that loads more rows on wheel may have stopped early/);
+  assert.match(bg, /reached_end: atEnd && !varSkjult && !manglerOver,/);
   for (const f of ['README.md', 'mcp-server/README.md']) assert.match(laes(f), /\| `browser_extract_list` \|[^\n]*scrolls with real wheel events in the active tab[^\n]*in a hidden page \(a background tab\) a list that loads while scrolling stops early, and `reached_end` is false/, f);
   assert.match(laes('content/browsermcp-docs-tools.md'), /\| `browser_extract_list` \|[^\n]*In the active tab it scrolls with real wheel events, also at the bottom[^\n]*a hidden page \(a background tab\) gets no scroll events, so there a list that loads or renders while scrolling stops at what is already there, and `reached_end` is false/);
 });
@@ -261,5 +269,104 @@ test('en liste der kun henter ved bunden og vokser uden at flytte sig, er stadig
     const f = feed({ pladsholdere: 2, kunVedBund: true, pladsHoejde });
     const svar = await udtraek(sele(f), { stable_rounds: 1 });
     assert.equal(svar.count, 40, `pladsHoejde ${pladsHoejde}: stoppede ved ${svar.count}`);
+  }
+});
+
+// d-F1: listen stod midt i eller i bunden, da agenten spurgte - foer: kun raekkerne derfra og ned, med reached_end:true.
+function virtuel({ i_alt = 120, start = 1800, naarIkkeTop = false } = {}) {
+  const s = { scrollTop: start };
+  const container = {
+    scrollHeight: i_alt * 30, clientHeight: 300, parentElement: null,
+    get scrollTop() { return s.scrollTop; },
+    set scrollTop(v) { s.scrollTop = Math.max(naarIkkeTop ? 600 : 0, Math.min(v, this.scrollHeight - 300)); },
+    getBoundingClientRect: () => ({ left: 100, top: 100, right: 500, bottom: 400, width: 400, height: 300 }),
+  };
+  const document = {
+    querySelectorAll: () => Array.from({ length: 10 }, (_, i) => ({ innerText: `Raekke ${Math.floor(s.scrollTop / 30) + i + 1}`, parentElement: container })),
+    querySelector: () => container, documentElement: { scrollHeight: 800 }, visibilityState: 'visible',
+  };
+  const window = { innerWidth: 1200, innerHeight: 800, scrollY: 0, scrollBy() {} };
+  const getComputedStyle = (el) => ({ overflowY: el === container ? 'auto' : 'visible' });
+  const koer = (func, args) => new Function('document', 'window', 'getComputedStyle', 'return (' + func.toString() + ')')(document, window, getComputedStyle)(...args);
+  const hjul = ({ deltaY }) => { container.scrollTop = s.scrollTop + deltaY; };
+  return { s, container, koer, hjul };
+}
+
+for (const start of [1800, 3300]) {
+  test(`en liste, der staar ved scrollTop ${start}, laeses fra toppen og saettes tilbage`, async () => {
+    const f = virtuel({ start });
+    const r = await udtraek(sele(f));
+    assert.equal(r.count, 120, `count ${r.count}, foerste ${r.rows[0]}`);
+    assert.equal(r.rows[0], 'Raekke 1');
+    assert.equal(r.reached_end, true);
+    assert.equal(f.s.scrollTop, start, 'brugerens rulleposition blev ikke sat tilbage');
+  });
+}
+
+test('kan listen ikke komme til toppen, loves der ikke en hel liste', async () => {
+  const f = virtuel({ start: 1800, naarIkkeTop: true });
+  const r = await udtraek(sele(f));
+  assert.equal(r.reached_end, false, JSON.stringify(r).slice(0, 200));
+  assert.match(r.note, /above/i);
+  assert.equal(f.s.scrollTop, 1800);
+});
+
+test('stopper rulningen paa rundeloftet, raades der ikke til et hoejere max_rows', async () => {
+  const f = feed({ start: 10, i_alt: 5000, parti: 1 });   // one row per round: 300 rounds are used up long before 2000 rows
+  const svar = await udtraek(sele(f), { max_rows: 2000 });
+  assert.equal(svar.rounds, 300);
+  assert.ok(svar.count < 2000, `${svar.count} raekker`);
+  assert.equal(svar.reached_end, false);
+  assert.match(svar.note, /stopped after 300 scroll rounds/);
+  assert.doesNotMatch(svar.note, /raise max_rows/);
+  const top = await udtraek(sele(feed({ start: 5200, i_alt: 5200 })), { max_rows: 5000 });
+  assert.equal(top.count, 5000);
+  assert.match(top.note, /at most 5000 rows/);
+  assert.doesNotMatch(top.note, /raise max_rows/);
+});
+
+// MEASURED in Chrome 25/12: a chat that loads older messages at the top grew above the reader, and the old number of pixels was then another place
+// (messages 91-100 in view before, 71-80 after). The row that stood first in view must stand there again.
+function chat({ synlig = 91, i_alt = 100, vindue = false, nyeElementer = false } = {}) {
+  const s = { fra: 41, scroll: 0 };
+  const hoejde = 300, H = 30;
+  const elementer = new Map();
+  const indhold = () => (i_alt - s.fra + 1) * H;
+  const saet = (v) => { s.scroll = Math.max(0, Math.min(v, indhold() - hoejde)); if (s.scroll === 0) hent(); };
+  const hent = () => {   // as real chats do: older rows go in above, and the page moves the scroll position with them
+    if (s.fra === 1) return;
+    const nye = Math.min(20, s.fra - 1);
+    s.fra -= nye; s.scroll += nye * H;
+    if (nyeElementer) elementer.clear();
+  };
+  const boks = vindue ? null : { clientHeight: hoejde, parentElement: null, get scrollHeight() { return indhold(); },
+    get scrollTop() { return s.scroll; }, set scrollTop(v) { saet(v); }, getBoundingClientRect: () => ({ left: 0, top: 100, right: 400, bottom: 400, width: 400, height: 300 }) };
+  const top0 = vindue ? 0 : 100;
+  const el = (nr) => {
+    if (!elementer.has(nr)) {
+      const e = { innerText: `Besked ${nr}`, parentElement: boks, get isConnected() { return elementer.get(nr) === e; },
+        getBoundingClientRect: () => { const top = top0 + (nr - s.fra) * H - s.scroll; return { top, bottom: top + H, left: 0, right: 400 }; } };
+      elementer.set(nr, e);
+    }
+    return elementer.get(nr);
+  };
+  const document = { visibilityState: 'visible', querySelector: () => boks,
+    querySelectorAll: () => Array.from({ length: i_alt - s.fra + 1 }, (_, i) => el(s.fra + i)),
+    documentElement: { get scrollHeight() { return indhold(); } } };
+  const window = { innerWidth: 1200, innerHeight: vindue ? hoejde : 800, get scrollY() { return vindue ? s.scroll : 0; },
+    scrollTo: ({ top }) => { if (vindue) saet(top); }, scrollBy: (_x, y) => { if (vindue) saet(s.scroll + y); } };
+  const getComputedStyle = (e) => ({ overflowY: e === boks && boks ? 'auto' : 'visible' });
+  s.scroll = (synlig - s.fra) * H;
+  const koer = (func, args) => new Function('document', 'window', 'getComputedStyle', 'return (' + func.toString() + ')')(document, window, getComputedStyle)(...args);
+  return { s, koer, hjul: ({ deltaY }) => { if (deltaY) saet(s.scroll + deltaY); }, foerste: () => s.fra + Math.round(s.scroll / H), window };
+}
+
+test('a chat that loads older messages at the top stands at the same message afterwards', async () => {
+  for (const o of [{ synlig: 91 }, { synlig: 70 }, { synlig: 91, vindue: true }, { synlig: 91, nyeElementer: true }]) {
+    const f = chat(o);
+    const r = await udtraek(sele(f));
+    assert.ok(r.count >= 80, `${JSON.stringify(o)}: ${r.count} rows`);
+    assert.equal(f.foerste(), o.synlig, `${JSON.stringify(o)}: the reader was moved to message ${f.foerste()}`);
+    assert.equal(f.window.__bmcpListeRaekke, undefined, 'nothing is left on the page');
   }
 });

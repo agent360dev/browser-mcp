@@ -86,11 +86,14 @@ idx, _ = fetch("https://raw.githubusercontent.com/agent360dev/browser-mcp/main/m
 _porte = re.search(r"BASE_PORT\)\s*\|\|\s*(\d+).*?MAX_PORT\)\s*\|\|\s*(\d+)", idx or "", re.S)
 sessioner = int(_porte.group(2)) - int(_porte.group(1)) + 1 if _porte else None
 
+# Et opslag, der fejlede, er ikke «ingen drift»: npm nede skjulte en rigtig forskel, og rapporten sagde «alt stabilt».
+if "?" in (npm_latest, reg_ver, tools):
+    red.append("IKKE MÅLT: npm %s, registry %s, tools %s - et opslag fejlede, kør igen" % (npm_latest, reg_ver, tools))
 if npm_latest != "?" and reg_ver not in ("?", npm_latest):
     red.append("DRIFT: MCP-registry viser %s, npm er %s (registry hang 3 mdr sidst - republish)" % (reg_ver, npm_latest))
     rows.append(("Registry vs. npm", "🔴", "registry %s ≠ npm %s" % (reg_ver, npm_latest)))
 else:
-    rows.append(("Registry vs. npm", "🟢" if reg_ver == npm_latest else "⚪", "registry %s / npm %s" % (reg_ver, npm_latest)))
+    rows.append(("Registry vs. npm", "🟢" if reg_ver == npm_latest != "?" else "⚪", "registry %s / npm %s" % (reg_ver, npm_latest)))
 
 if tools != "?" and str(tools) not in (reg_desc or ""):
     red.append("Registry-beskrivelsen nævner ikke %s tools" % tools)
@@ -321,7 +324,7 @@ competitors = [
 # /commits?per_page=1 paa default-grenen): groen i dag, roed paa naeste AENDRING. Fyrer den: genmaal
 # siderne i SIDST_SET_HVAD, ret dem, og flyt datoen her i SAMME commit.
 SIDST_SET = {
-    "BrowserMCP/mcp":     "2026-11-12",
+    "BrowserMCP/mcp":     "2026-12-16",
     "hangwin/mcp-chrome": "2026-01-06",
 }
 SIDST_SET_HVAD = {

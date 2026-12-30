@@ -65,6 +65,8 @@ test('en side over graensen skaeres, og svaret SIGER at den blev skaaret', async
   const kaempe = 'x'.repeat(60000);
   const svar = await hent(sele({ tekst: kaempe }));
   assert.ok(svar.content.length < kaempe.length, 'en side paa 60.000 tegn blev leveret hel');
+  assert.equal(svar.truncated, true, 'svaret baerer ikke det navn, vaerktoejsteksten lover');
+  assert.equal(svar.total_chars, 60000, 'svaret baerer ikke det tal, vaerktoejsteksten lover');
   assert.equal(svar.afkortet, true, 'svaret skjuler at det blev skaaret');
   assert.equal(svar.tegn_i_alt, 60000, 'svaret oplyser ikke hvor stor siden faktisk er');
   assert.match(String(svar.note), /selector|max_chars/,
@@ -74,4 +76,5 @@ test('en side over graensen skaeres, og svaret SIGER at den blev skaaret', async
 test('en side under graensen faar ingen afkortnings-maerkater paa', async () => {
   const svar = await hent(sele({ tekst: 'kort' }));
   assert.notEqual(svar.afkortet, true, 'en kort side blev meldt afkortet');
+  assert.equal('truncated' in svar, false, 'en kort side blev meldt afkortet');
 });

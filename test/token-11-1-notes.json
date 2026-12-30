@@ -1,0 +1,167 @@
+[
+  {
+    "id": "switch",
+    "file": "extension/background.js",
+    "line": 14012,
+    "when": "browser_switch_tab uden bring_to_front; efter eventuel note om skjult side.",
+    "before": "Chrome was left where it is, not brought in front of the user. Navigating, reading, screenshots, scripts and clicks by selector work like this. Key presses, hover, coordinate clicks and fields found by text may not land while Chrome is not in front: read landed in their answers. If one of them answers that nothing landed, ask the user (browser_ask_user) and only then call again with bring_to_front: true.",
+    "after": "Chrome was not brought forward. Navigation, reading, screenshots, scripts and selector clicks work. Key presses, hover, coordinate clicks and fields found by text may not land: read landed. If nothing landed, ask the user (browser_ask_user) before bring_to_front: true.",
+    "before_source": "'Chrome was left where it is, not brought in front of the user. Navigating, reading, screenshots, scripts and ' +\n          'clicks by selector work like this. Key presses, hover, coordinate clicks and fields found by text may not land ' +\n          'while Chrome is not in front: read landed in their answers. If one of them answers that nothing landed, ask the ' +\n          'user (browser_ask_user) and only then call again with bring_to_front: true.'",
+    "after_source": "'Chrome was not brought forward. Navigation, reading, screenshots, scripts and selector clicks work. Key presses, hover, coordinate clicks and fields found by text may not land: read landed. If nothing landed, ask the user (browser_ask_user) before bring_to_front: true.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "click",
+    "file": "extension/background.js",
+    "line": 11832,
+    "when": "browser_click: script-reserve efter at musen løb ud på tid, uden bevis for virkning.",
+    "before": "The tab was in the background, so mouse events did not arrive and the click was sent with a script. The page showed no change at the moment of the click - which is also what a page that reacts a moment later looks like (a form that starts a request, a framework that renders after the event), so it is unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing happened, the page may need a real click - call browser_switch_tab and click once more.",
+    "after": "Mouse input timed out, as in a background tab; a script sent the click. No immediate page change; a later reaction is possible, so it is unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing happened, the page may need a real click: call browser_switch_tab and click once more.",
+    "before_source": "'The tab was in the background, so mouse events did not arrive and the click was sent with a script. ' +\n                    'The page showed no change at the moment of the click - which is also what a page that reacts a moment ' +\n                    'later looks like (a form that starts a request, a framework that renders after the event), so it is ' +\n                    'unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing ' +\n                    'happened, the page may need a real click - call browser_switch_tab and click once more.'",
+    "after_source": "'Mouse input timed out, as in a background tab; a script sent the click. No immediate page change; a later reaction is possible, so it is unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing happened, the page may need a real click: call browser_switch_tab and click once more.'",
+    "omitted": "Kun eksempler på forsinket reaktion (formular og framework); alle regler er bevaret."
+  },
+  {
+    "id": "hidden-list",
+    "file": "extension/background.js",
+    "line": 11307,
+    "when": "browser_extract_list: mindst én runde var skjult.",
+    "before": "The page was hidden (a background tab or a minimized window), and a hidden page gets no scroll events, IntersectionObserver callbacks or animation frames. Lists that load or render rows while you scroll stop at what is already there, so reached_end is false. Call browser_switch_tab and run again. If its answer still says visibility: hidden, the window is covered or minimized and switching tabs cannot fix it: ask the user (browser_ask_user), and only then call browser_switch_tab with bring_to_front: true.",
+    "after": "Hidden page (background tab/minimized window): no scroll events, IntersectionObserver or animation frames; scrolling lists may miss loaded/rendered rows. reached_end is false. Call browser_switch_tab and retry. Still visibility: hidden means covered/minimized; switching cannot fix it. Ask the user (browser_ask_user) before browser_switch_tab with bring_to_front: true.",
+    "before_source": "'The page was hidden (a background tab or a minimized window), and a hidden page gets no scroll events, IntersectionObserver ' +\n        'callbacks or animation frames. Lists that load or render rows while you scroll stop at what is already there, so ' +\n        'reached_end is false. Call browser_switch_tab and run again. If its answer still says visibility: hidden, the ' +\n        'window is covered or minimized and switching tabs cannot fix it: ask the user (browser_ask_user), and only then ' +\n        'call browser_switch_tab with bring_to_front: true.'",
+    "after_source": "'Hidden page (background tab/minimized window): no scroll events, IntersectionObserver or animation frames; scrolling lists may miss loaded/rendered rows. reached_end is false. Call browser_switch_tab and retry. Still visibility: hidden means covered/minimized; switching cannot fix it. Ask the user (browser_ask_user) before browser_switch_tab with bring_to_front: true.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "new-tab",
+    "file": "extension/background.js",
+    "line": 11206,
+    "when": "browser_navigate: den nye fane er ikke aktiv i vinduet.",
+    "before": "The new tab opened in the background: it is not the active tab in its window. Call browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.",
+    "after": "New tab is inactive in its window (background). Call browser_switch_tab before keys, hover, mouse wheel or coordinate clicks; read landed.",
+    "before_source": "'The new tab opened in the background: it is not the active tab in its window. Call ' +\n          'browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.'",
+    "after_source": "'New tab is inactive in its window (background). Call browser_switch_tab before keys, hover, mouse wheel or coordinate clicks; read landed.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "redaction",
+    "file": "extension/background.js",
+    "line": 2203,
+    "when": "browser_network: fælles redaktionsnote efter optagelse/læsning.",
+    "before": "Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; token-like parameters and keys, also inside Location and Referer; a value given for a secret-named field ({\"field\":\"password\",\"value\":...}); and values shaped like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.",
+    "after": "Redacted before leaving the extension (REDACTED): secret-looking headers (Authorization, Cookie, Set-Cookie), token-like parameters/keys (also in Location/Referer), a value given for a secret-named field ({\"field\":\"password\",\"value\":...}), JWTs, Bearer tokens and known API keys. Request bodies are not captured. Name/shape rules miss secrets under other names: read bodies before sharing publicly. Redacted JSON is rewritten: formatting, duplicate keys and very large numbers can differ.",
+    "before_source": "'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +\n  'token-like parameters and keys, also inside Location and Referer; a value given for a secret-named field ({\"field\":\"password\",\"value\":...}); and values shaped ' +\n  'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +\n  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +\n  'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.'",
+    "after_source": "'Redacted before leaving the extension (REDACTED): secret-looking headers (Authorization, Cookie, Set-Cookie), token-like parameters/keys (also in Location/Referer), a value given for a secret-named field ({\"field\":\"password\",\"value\":...}), JWTs, Bearer tokens and known API keys. Request bodies are not captured. Name/shape rules miss secrets under other names: read bodies before sharing publicly. Redacted JSON is rewritten: formatting, duplicate keys and very large numbers can differ.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "closed-active",
+    "file": "extension/background.js",
+    "line": 14114,
+    "when": "browser_close_tab: den aktive fane lukkes, men sessionen har andre faner.",
+    "before": "This was the session's active tab, so the session has no active tab now: call browser_switch_tab with the tab to continue in (browser_list_tabs lists them) before the next call.",
+    "after": "Active tab closed; the session has none now. Before the next call, use browser_switch_tab to choose one from browser_list_tabs.",
+    "before_source": "'This was the session\\'s active tab, so the session has no active tab now: call browser_switch_tab ' +\n          'with the tab to continue in (browser_list_tabs lists them) before the next call.'",
+    "after_source": "'Active tab closed; the session has none now. Before the next call, use browser_switch_tab to choose one from browser_list_tabs.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "emulate-start",
+    "file": "extension/background.js",
+    "line": 13287,
+    "when": "browser_emulate: nye indstillinger er anvendt; efterfølges af levetid og skærmråd.",
+    "before": "The tab now shows the page this way; this call replaced any earlier emulation on it. ",
+    "after": "Emulation is on; this call replaced any earlier emulation on this tab. ",
+    "before_source": "'The tab now shows the page this way; this call replaced any earlier emulation on it. '",
+    "after_source": "'Emulation is on; this call replaced any earlier emulation on this tab. '",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "emulate-life",
+    "file": "extension/background.js",
+    "line": 13192,
+    "when": "browser_emulate: levetidsled i status og succesnote.",
+    "before": "It stays on this tab until reset: true, until the tab closes, until this chat's connection ends, or until the user stops all agents.",
+    "after": "Kept until reset: true, tab close, chat disconnect or Stop all agents.",
+    "before_source": "'It stays on this tab until reset: true, until the tab closes, until this chat\\'s connection ends, or until the user stops all agents.'",
+    "after_source": "'Kept until reset: true, tab close, chat disconnect or Stop all agents.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "emulate-agent",
+    "file": "extension/background.js",
+    "line": 13288,
+    "when": "browser_emulate: ekstra led, kun når user_agent er sat.",
+    "before": " The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.",
+    "after": " User agent applies from the next request; reload the page (browser_navigate) for its content.",
+    "before_source": "' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.'",
+    "after_source": "' User agent applies from the next request; reload the page (browser_navigate) for its content.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "emulate-pixels",
+    "file": "extension/background.js",
+    "line": 13289,
+    "when": "browser_emulate: sidste led i succesnoten.",
+    "before": " browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.",
+    "after": " browser_screenshot shows it; browser_click_xy uses its CSS pixels.",
+    "before_source": "' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.'",
+    "after_source": "' browser_screenshot shows it; browser_click_xy uses its CSS pixels.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "capture",
+    "file": "extension/background.js",
+    "line": 2257,
+    "when": "browser_network action start; efterfølges af uændret dækningsnote og redaktionsnoten.",
+    "before": "Capturing this tab's requests from now on (what was sent before is not seen). Do the action, then call action \"read\" - with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with action \"stop\", when the tab closes, when the debugger is detached, when this chat's connection ends, when the extension restarts, or when it has not been read for 10 minutes. ",
+    "after": "Capturing new requests only. Do the action, then action \"read\" (since_id: after an earlier read). Capture follows page loads; ends on action \"stop\", tab close, debugger detach, chat disconnect, extension restart or when it has not been read for 10 minutes. ",
+    "before_source": "'Capturing this tab\\'s requests from now on (what was sent before is not seen). Do the action, then call action \"read\" - ' +\n      'with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with ' +\n      'action \"stop\", when the tab closes, when the debugger is detached, when this chat\\'s connection ends, when the extension ' +\n      'restarts, or when it has not been read for 10 minutes. '",
+    "after_source": "'Capturing new requests only. Do the action, then action \"read\" (since_id: after an earlier read). Capture follows page loads; ends on action \"stop\", tab close, debugger detach, chat disconnect, extension restart or when it has not been read for 10 minutes. '",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "unfocused",
+    "file": "extension/background.js",
+    "line": 11108,
+    "when": "browser_navigate med eget_vindue uden anmodning om fokus.",
+    "before": "The window has no focus. Whether Chrome delivers mouse and keyboard input to it is unmeasured in desktop Chrome; read landed in each input tool's answer. Pass fokuser:true, and place it with vindue_x.",
+    "after": "No window focus. Mouse/keyboard delivery is unmeasured in desktop Chrome; read landed in each input answer. Set fokuser:true and position with vindue_x.",
+    "before_source": "'The window has no focus. Whether Chrome delivers mouse and keyboard input to it is unmeasured in '\n                  + 'desktop Chrome; read landed in each input tool\\'s answer. Pass fokuser:true, and place it with vindue_x.'",
+    "after_source": "'No window focus. Mouse/keyboard delivery is unmeasured in desktop Chrome; read landed in each input answer. Set fokuser:true and position with vindue_x.'",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "dialog",
+    "file": "extension/background.js",
+    "line": 10930,
+    "when": "Sidekald afvises af dialogvagten; uændret DIALOG_AABEN_RAAD og Then call again følger.",
+    "before": "A JavaScript dialog is open on this tab, so this call was not run (nothing was sent): a page behind a dialog cannot answer. ",
+    "after": "JavaScript dialog open: call not run (nothing was sent); the page cannot answer. ",
+    "before_source": "'A JavaScript dialog is open on this tab, so this call was not run (nothing was sent): a page behind a dialog cannot answer. '",
+    "after_source": "'JavaScript dialog open: call not run (nothing was sent); the page cannot answer. '",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  },
+  {
+    "id": "key",
+    "file": "extension/background.js",
+    "line": 12305,
+    "when": "browser_press_key med manglende eller ukendt key.",
+    "before": "Nothing was sent. `key` is one character (for example \"a\" or \",\") or a key name: Enter, Tab, Escape, Space, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. Modifiers are parameters of their own (ctrl, shift, alt, meta: true), not part of `key`.",
+    "after": "Nothing sent. `key`: one character or Enter, Tab, Escape, Space, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. Set modifiers separately: ctrl, shift, alt, meta: true.",
+    "before_source": "'Nothing was sent. `key` is one character (for example \"a\" or \",\") or a key name: Enter, Tab, Escape, Space, ' +\n                'Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. ' +\n                'Modifiers are parameters of their own (ctrl, shift, alt, meta: true), not part of `key`.'",
+    "after_source": "'Nothing sent. `key`: one character or Enter, Tab, Escape, Space, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. Set modifiers separately: ctrl, shift, alt, meta: true.'",
+    "omitted": "Kun eksemplerne a og komma; alle gyldige taster og modifier-reglen er bevaret."
+  },
+  {
+    "id": "hidden-window",
+    "file": "extension/background.js",
+    "line": 14007,
+    "when": "browser_switch_tab: skjult side uden bring_to_front; står før fokusnoten.",
+    "before": "The page is hidden (its window is covered or minimized), and Chrome slows timers in hidden pages, so a page that is still building can be read half-done: wait for the content you need with browser_wait. A list that loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask the user (browser_ask_user) and only then call again with bring_to_front: true. ",
+    "after": "Hidden page (covered/minimized window): Chrome slows timers, so content may be incomplete. Use browser_wait for needed content. A list that loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask the user (browser_ask_user) before bring_to_front: true. ",
+    "before_source": "'The page is hidden (its window is covered or minimized), and Chrome slows timers in hidden pages, so a page ' +\n            'that is still building can be read half-done: wait for the content you need with browser_wait. A list that ' +\n            'loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask ' +\n            'the user (browser_ask_user) and only then call again with bring_to_front: true. '",
+    "after_source": "'Hidden page (covered/minimized window): Chrome slows timers, so content may be incomplete. Use browser_wait for needed content. A list that loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask the user (browser_ask_user) before bring_to_front: true. '",
+    "omitted": "Kun gentagelser og længere forklaring; ingen regel udeladt."
+  }
+]

@@ -188,7 +188,7 @@ test('start: H.264 niveau 4.0, ellers 5.0, ellers afvist uden en koder; 1 Mbit/s
   assert.equal((await d.start()).error, 'encoder-unsupported');
 });
 
-test('start: kun paa den beviste forbindelse med samme generation; én optagelse; kassen hoejst 1280 x 1280', async () => {
+test('start: kun paa den beviste forbindelse med samme generation; én optagelse; kassen hoejst 1920 x 1920', async () => {
   const s = sele();
   s.forbind(PORT, 'g-1', { bevis: false });
   assert.equal((await s.start()).error, 'connection-closed', 'start paa en uproevet forbindelse');
@@ -198,7 +198,7 @@ test('start: kun paa den beviste forbindelse med samme generation; én optagelse
   s.ws.readyState = 2;
   assert.equal((await s.start()).error, 'connection-closed', 'start paa en forbindelse, der lukker');
   s.forbind(PORT, 'g-1');
-  assert.equal((await s.start({ width: 1282 })).error, 'invalid-argument');
+  assert.equal((await s.start({ width: 1922 })).error, 'invalid-argument');
   assert.equal((await s.start({ height: 8 })).error, 'invalid-argument');
   assert.equal((await s.start({ id: 7 })).error, 'invalid-argument');
   assert.equal(s.koder.alle.length, 0);

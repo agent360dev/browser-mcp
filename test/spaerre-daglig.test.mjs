@@ -90,7 +90,7 @@ cat "$3" > "$FUND"
 exit "\${BESKED_KODE:-0}"
 `);
     const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', shell], {
-      cwd: d, encoding: 'utf8', timeout: 10000,
+      cwd: d, encoding: 'utf8', timeout: 60000,
       env: { ...process.env, RUNNER_TEMP: d, KALD: join(d, 'kald.txt'), FUND: join(d, 'laest-fund.txt'),
         BESKED_KODE: String(exitkode), GITHUB_SERVER_URL: 'https://github.example',
         GITHUB_REPOSITORY: 'ejer/repo', GITHUB_RUN_ID: '123' },

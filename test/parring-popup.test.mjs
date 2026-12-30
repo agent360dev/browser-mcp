@@ -284,7 +284,8 @@ test('popuppen taler kun med baggrunden: ingen WebSocket, intet fetch, og kun de
   p.node('pairCode').value = 'K7QX-3MWA-PZ9R';
   await p.node('pairGo').lyt.click();
   const typer = new Set(p.sendt.map((m) => m.type));
-  assert.deepEqual([...typer].sort(), ['bmcp_identitet', 'bmcp_parring']);
+  // 1.37 (row 2.5b): the popup also asks once on opening whether a card for a secret waits (bmcp_hemmelighed), and only the background answers.
+  assert.deepEqual([...typer].sort(), ['bmcp_hemmelighed', 'bmcp_identitet', 'bmcp_parring']);
 });
 
 test('popup.html har kortet, feltet og listen, og kortet er skjult fra start', () => {

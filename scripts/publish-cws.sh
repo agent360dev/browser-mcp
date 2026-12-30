@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Chrome Web Store auto-publish for Agent360 Browser MCP.
 #
-# Reads OAuth credentials from .env (gitignored). Builds zip from extension/,
-# uploads via CWS Publish API, then publishes (or leaves in draft if --draft).
+# Reads OAuth credentials from .env (gitignored). Uploads the verified CWS_ZIP
+# or builds a local zip from extension/, then publishes (or leaves in draft if --draft).
 #
 # Usage:
 #   ./scripts/publish-cws.sh              # upload + publish to 'default' (public)
@@ -150,12 +150,44 @@ fi
 
 # Read version from extension manifest
 VERSION="$(node -p "require('./extension/manifest.json').version")"
-ZIP="/tmp/agent360-browser-mcp-${VERSION}.zip"
+if [[ -n "${CWS_ZIP:-}" || -n "${CWS_ZIP_SHA256:-}" ]]; then
+  ZIP="${CWS_ZIP:?missing verified candidate ZIP}"
+  [[ "$ZIP" == /* && -f "$ZIP" && ! -L "$ZIP" ]] || { echo "Invalid candidate ZIP path"; exit 1; }
+  [[ "${CWS_ZIP_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid candidate ZIP SHA-256"; exit 1; }
+  printf '%s  %s\n' "$CWS_ZIP_SHA256" "$ZIP" | shasum -a 256 -c -
+  echo "→ Using verified candidate ZIP: $ZIP (version $VERSION)"
+else
+  ZIP="/tmp/agent360-browser-mcp-${VERSION}.zip"
+  echo "→ Building zip: $ZIP (version $VERSION)"
+  rm -f "$ZIP"
+  (cd extension && zip -qr "$ZIP" . -x "*.DS_Store")
+  echo "  Zip ready: $(du -h "$ZIP" | cut -f1)"
+fi
 
-echo "→ Building zip: $ZIP (version $VERSION)"
-rm -f "$ZIP"
-(cd extension && zip -qr "$ZIP" . -x "*.DS_Store")
-echo "  Zip ready: $(du -h "$ZIP" | cut -f1)"
+# ── Signerede uploads (9.7, kortet BMCP-H3) ─────────────────────────────────
+# Er CWS_SIGNING_KEY sat (GitHub-hemmeligheden eller .env), signeres zip'en som CRX3, før der går noget på
+# nettet, og det er CRX'en, der uploades. Uden nøglen uploades zip'en som før (Opt In er ikke slået til).
+UPLOAD="$ZIP"
+UPLOAD_TYPE="application/zip"
+if [[ -n "${CWS_SIGNING_KEY:+sat}" ]]; then   # :+sat: under bash -x ses «sat», aldrig nøglen
+  CRX="${ZIP%.zip}.crx"
+  rm -f "$CRX"
+  echo "→ Signerer pakken (CWS_SIGNING_KEY er sat)"
+  if ! node "$REPO_ROOT/scripts/signer-crx.mjs" "$ZIP" "$CRX"; then
+    echo "✗ Signeringen fejlede - udgivelsen er stoppet, før noget er sendt til butikken."
+    exit 1
+  fi
+  UPLOAD="$CRX"
+  UPLOAD_TYPE="application/octet-stream"
+  echo "  Signeret: $(du -h "$CRX" | cut -f1)"
+else
+  echo "  (usigneret zip: CWS_SIGNING_KEY er ikke sat)"
+fi
+UPLOAD_HEADERS=(-H "Content-Type: ${UPLOAD_TYPE}")
+# Uden de to X-Goog-felter behandler butikken en .crx som en zip: developer.chrome.com/docs/webstore/update
+if [[ "$UPLOAD" == *.crx ]]; then
+  UPLOAD_HEADERS+=(-H "X-Goog-Upload-Protocol: raw" -H "X-Goog-Upload-File-Name: ${UPLOAD##*/}")
+fi
 
 # Step 1: exchange refresh_token → access_token
 echo "→ Refreshing OAuth access token"
@@ -188,8 +220,8 @@ felt() { node -e "let d={}; try { d=JSON.parse(require('fs').readFileSync(0,'utf
 echo "→ Uploading zip to Chrome Web Store (API v2)"
 UPLOAD_RESP=$(curl -s -X POST "${CWS_API}/upload/v2/${ITEM}:upload" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-  -H "Content-Type: application/zip" \
-  --data-binary @"$ZIP")
+  "${UPLOAD_HEADERS[@]}" \
+  --data-binary @"$UPLOAD")
 UPLOAD_STATE=$(echo "$UPLOAD_RESP" | felt uploadState)
 
 # En stor pakke kan blive behandlet asynkront. Saa foelges den via fetchStatus.

@@ -1,3 +1,4 @@
+import './del-10-1-mirrors.mjs';
 /**
  * 1.32 skive S5 (#20, ugbodagadave): partitionsvaerktoejet - en partition er en BANE (1.31, S1a) med sin egen port.
  *
@@ -15,6 +16,7 @@ import { test as nodeTest } from 'node:test';
 const test = (navn, fn) => nodeTest(navn, { timeout: 60000 }, fn);
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,10 +34,10 @@ const rod = dirname(dirname(fileURLToPath(import.meta.url)));
 const ID = 'a'.repeat(32);
 const I1 = '1111111111111111', I2 = '2222222222222222';
 
-async function bro(env = {}, { bredde = 6, genforsoegMs = 300 } = {}) {
+async function bro(env = {}, { bredde = 6, genforsoegMs = 300, klient = null } = {}) {
   const base = await ledigtSpaend(bredde);
   return broModel({ BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + bredde - 1), ...env },
-    { genforsoegMs, foersteValgMs: 0 });
+    { genforsoegMs, foersteValgMs: 0, klient });
 }
 
 /**
@@ -495,6 +497,7 @@ test('close: fanerne lukkes gennem partitionens forbindelse (tabs_closed: true),
     const r = await luk(m, 'p1');
     assert.deepEqual(r.ok && { port_released: r.ok.port_released, tabs_closed: r.ok.tabs_closed }, { port_released: true, tabs_closed: true }, JSON.stringify(r));
     assert.deepEqual(a.kommandoer('close_tab').map((k) => k.params.tab_id).sort(), [11, 12]);
+    assert.ok(a.kommandoer('close_tab').every((k) => k.params.release === true), 'the extension must know it is the partition that closes, not the agent asking for that tab');
     assert.equal(m.k('baner.size'), 1);
     // Porten er fri: intet lytter der laengere.
     const fri = await new Promise((ok) => { const s = createServer(); s.once('error', () => ok(false)); s.listen(p1.port, '127.0.0.1', () => s.close(() => ok(true))); });
@@ -516,12 +519,14 @@ test('close mens et kald venter paa partitionen: kaldet afvises straks, ikke eft
     assert.ok(await venteTil(() => a.kom.filter((k) => k.port === p1.port).length === 2));
     const r = await luk(m, 'p1');
     assert.equal(r.ok?.tabs_closed, 'unknown', 'en udvidelse, der ikke svarede, gav tabs_closed: true');
-    assert.equal(r.ok.port_released, true);
+    assert.equal(r.ok.port_released, false);
+    assert.equal(r.ok.ok, false);
+    assert.equal(r.ok.error, 'partition-not-closed');
     const v = await ventende;
     assert.ok(v.fejl && Date.now() - t0 < 15000, `det ventende kald blev ikke afvist: ${JSON.stringify(v)}`);
     // R122 (Opus): svaret er partition-closed - ikke «forbindelsen forsvandt ... start Chrome igen», der sender agenten efter
     // en forkert aarsag. Kommandoen VAR sendt (sent: true), saa den kan vaere udfoert.
-    assert.equal(v.svar?.error, 'partition-closed', JSON.stringify(v));
+    assert.equal(v.svar?.error, 'partition-closing', JSON.stringify(v));
     assert.equal(v.svar.sent, true, JSON.stringify(v));
     // R123 (Astra/Opus): svaret lover ikke en fanelukning, ingen har bekraeftet - det henviser til close's tabs_closed (her
     // "unknown", fordi udvidelsen ikke svarede).
@@ -530,7 +535,7 @@ test('close mens et kald venter paa partitionen: kaldet afvises straks, ikke eft
   } finally { a.luk(); m.luk(); }
 });
 
-test('close uden forbindelse: tabs_closed "unknown" (aldrig true uden bekraeftelse), port_released true', async () => {
+test('close uden forbindelse: tabs_closed "unknown" (aldrig true uden bekraeftelse), port_released false', async () => {
   const m = await bro();
   const a = installation(m, 'A');
   try {
@@ -539,7 +544,7 @@ test('close uden forbindelse: tabs_closed "unknown" (aldrig true uden bekraeftel
     a.stop = true; a.luk();
     await venteTil(() => m.k(`liveConnections(partitioner.get('p1').bane).length`) === 0);
     const r = await luk(m, 'p1');
-    assert.deepEqual({ t: r.ok?.tabs_closed, p: r.ok?.port_released }, { t: 'unknown', p: true }, JSON.stringify(r));
+    assert.deepEqual({ t: r.ok?.tabs_closed, p: r.ok?.port_released }, { t: 'unknown', p: false }, JSON.stringify(r));
   } finally { m.luk(); }
 });
 
@@ -611,10 +616,10 @@ test('mens close lukker fanerne, faar et nyt kald paa partitionen partition-clos
     assert.ok(await venteTil(() => a.kom.filter((k) => k.port === p1.port && k.method === 'list_tabs').length === 2));
     const foer = a.kom.length;
     const r = await paa(m, 'p1');
-    assert.equal(r.svar?.error, 'partition-closed', `et kald midt i lukningen blev ikke afvist: ${JSON.stringify(r)}`);
+    assert.equal(r.svar?.error, 'partition-closing', `et kald midt i lukningen blev ikke afvist: ${JSON.stringify(r)}`);
     assert.equal(a.kom.length, foer, 'kaldet blev sendt til en partition, der var ved at lukke');
     const anden = await luk(m, 'p1');
-    assert.equal(anden.svar?.error, 'partition-closed', 'en anden lukning midt i den foerste blev ikke afvist');
+    assert.equal(anden.svar?.error, 'partition-closing', 'en anden lukning midt i den foerste blev ikke afvist');
     a.stum = false;
     a.forbindelser.get(p1.port).svar(a.kom.filter((k) => k.method === 'list_tabs').at(-1).id, { tabs: [] });
     assert.ok((await lukning).ok);
@@ -669,18 +674,22 @@ test('close mens et kald venter paa forbindelse: kaldet faar partition-closed st
     const bindinger = () => m.log.filter((l) => l.includes(`listening on ws://127.0.0.1:${p1.port}`)).length;
     const foer = bindinger();
     const r = await luk(m, 'p1');
-    assert.equal(r.ok?.port_released, true, JSON.stringify(r));
+    assert.equal(r.ok?.error, 'partition-not-closed', JSON.stringify(r));   // 10.1: ingen kan sige, om fanerne er lukket, saa partitionen bestaar
+    assert.equal(r.ok.port_released, false);
     t = tilbage(m, p1.port);                             // installationen kommer tilbage og skanner porten
     // Hoejst 10 s: uden afbrydelse sover kaldet sine 60 s ud (og en mutant maa ikke goere proeven til en tidsudloeber).
     let frist;
     const v = await Promise.race([kaldet, new Promise((ok) => { frist = setTimeout(() => ok({ venter: true }), 10000); })]);
     clearTimeout(frist);
     assert.ok(!v.venter, `kaldet ventede videre i ${Date.now() - t0} ms efter close - lukningen afbroed ikke genforsoegsventen`);
-    assert.equal(v.svar?.error, 'partition-closed', `kaldet fortsatte efter close: ${JSON.stringify(v)}`);
+    assert.equal(v.svar?.error, 'partition-closing', `kaldet fortsatte efter close: ${JSON.stringify(v)}`);
     await vent(300);
     assert.equal(bindinger(), foer, 'kaldet bandt den lukkede partitions port igen');
     assert.deepEqual(t.kom.map((k) => k.method), [], 'en kommando blev sendt efter close');
-    assert.equal(m.k('partitioner.get("p1").bane.activePort'), null, 'den lukkede partition har en port igen');
+    assert.equal(m.k('partitioner.get("p1").bane.activePort'), p1.port, 'partitionen beholder sin port');
+    assert.ok(await venteTil(() => m.k(`liveConnections(partitioner.get('p1').bane).length`) === 1, 15000));
+    const igen = await luk(m, 'p1');                     // installationen er tilbage: nu kan lukningen bekraeftes
+    assert.deepEqual([igen.ok?.ok, igen.ok?.tabs_closed, igen.ok?.port_released], [true, true, true], JSON.stringify(igen));
     assert.equal(m.lytterPaa(p1.port), false, 'der lytter noget paa den lukkede partitions port');
   } finally { t?.luk(); m.luk(); }
 });
@@ -719,7 +728,7 @@ test('et kald, der begyndte i samme oejeblik som close, sendes ikke - heller ikk
     assert.ok((await paa(m, 'p1')).ok);               // brugt: close lukker fanerne gennem forbindelsen
     const foer = a.kommandoer('navigate').length;
     const [kaldet, lukket] = (await kaldOgLuk(m)).ok;
-    assert.equal(kaldet.svar?.error, 'partition-closed', JSON.stringify(kaldet));
+    assert.equal(kaldet.svar?.error, 'partition-closing', JSON.stringify(kaldet));
     assert.equal(lukket.ok?.tabs_closed, true, JSON.stringify(lukket));
     assert.equal(a.kommandoer('navigate').length, foer, 'kaldet blev sendt til en partition, der var ved at lukke');
     void p1;
@@ -738,7 +747,9 @@ test('close, mens et kald binder partitionens port igen: porten slippes, naar bi
     a.luk();
     const [kaldet, lukket] = (await kaldOgLuk(m)).ok;   // kaldet begynder at binde; close kan ikke slippe en port, der ikke er aaben endnu
     assert.equal(kaldet.svar?.error, 'partition-closed', JSON.stringify(kaldet));
+    assert.equal(lukket.ok?.ok, true, JSON.stringify(lukket));
     assert.equal(lukket.ok?.port_released, false, JSON.stringify(lukket));
+    assert.doesNotMatch(lukket.ok.note, /keeps its port|closes them by itself/);
     assert.equal(m.k('partitioner.get("p1").bane.activePort'), null, 'bindingen, kaldet startede, efterlod en port');
     const bundne = m.log.filter((l) => /listening on ws/.test(l)).map((l) => Number(/:(\d+)/.exec(l)[1]));
     for (const port of new Set(bundne)) assert.equal(m.lytterPaa(port), false, `port ${port} lytter stadig`);
@@ -767,7 +778,7 @@ test('close i ventetiden foer foerste valg: kaldet afbrydes og sendes ikke, selv
     await venteTil(() => m.k('partitioner.get("p1").bane.vaekkere?.size') === 1, 15000);   // kun synkronisering (se ovenfor)
     const lukning = luk(m, 'p1');
     const v = await kaldet;
-    assert.equal(v.svar?.error, 'partition-closed', JSON.stringify(v));
+    assert.equal(v.svar?.error, 'partition-closing', JSON.stringify(v));
     assert.equal(b.kommandoer('navigate').length, 0, 'kaldet blev sendt, mens partitionen lukkede');
     // Lukningens eget list_tabs kommer efter ventetiden; det besvares, og close bliver faerdig.
     assert.ok(await venteTil(() => b.kommandoer('list_tabs').length >= 1, 15000), 'lukningen spurgte ikke udvidelsen');
@@ -932,13 +943,17 @@ test('browser_about-listen: aabne og lukkede partitioner med id, label, tilstand
 
 // ── vaerktoejslaget mod den aegte server ───────────────────────────────────────
 
+// Proevens eget udvidelses-id, og serveren bundet til det (BROWSER_MCP_EXTENSION_ID). 22/12: fremmede forbindelser med det faelles id
+// 'aaaa...' naaede partitionens port, saa serveren talte 9 forbindelser i stedet for 2.
+const EGET_ID = Array.from(randomBytes(32), (b) => 'abcdefghijklmnop'[b % 16]).join('');
+
 async function aegteServer(env = {}) {
   const base = await ledigtSpaend(6);
   const hjem = mkdtempSync(join(tmpdir(), 'bmcp-s5-'));
   // R121 (Astra): registreret straks ved oprettelsen (1.31's sporProces), saa filens after() draeber serveren, ogsaa naar en
   // proeve afbrydes af sin frist, foer dens egen finally naar at koere.
   const srv = sporProces(spawn(process.execPath, [join(rod, 'mcp-server', 'index.js')], {
-    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: '', BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
+    env: { ...process.env, BROWSER_MCP_TOKEN: '', BROWSER_MCP_EXTENSION_ID: EGET_ID, BROWSER_MCP_PROFILE: '', HOME: hjem, USERPROFILE: hjem,
       ...env, BROWSER_MCP_BASE_PORT: String(base), BROWSER_MCP_MAX_PORT: String(base + 5) },
     stdio: ['pipe', 'pipe', 'pipe'],
   }));
@@ -969,7 +984,7 @@ async function aegteServer(env = {}) {
       const p = Number(mm[1]);
       if (forbundet.has(p)) continue;
       forbundet.add(p);
-      falskUdvidelse(p, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
+      falskUdvidelse(p, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.32.0', name: null, instance: I1, profile: 'arbejde' } }).then((e) => {
         e.ws.on('close', () => forbundet.delete(p));
         e.ws.on('message', (d) => {
           const msg = JSON.parse(String(d));
@@ -1045,7 +1060,7 @@ test('aegte server: et kald paa en partition faar partitionens egen forbindelses
     const ny1 = json(await s.tekst(s.send('browser_partition', { action: 'new' })));
     assert.equal(ny1.partition, 'p1', JSON.stringify(ny1));
     // En gammel kopi af udvidelsen (uden installation) forbinder ogsaa til partitionens port.
-    const gammel = await falskUdvidelse(ny1.port, { id: ID, hello: { type: 'hello', extensionId: ID, version: '1.30.2', name: null } });
+    const gammel = await falskUdvidelse(ny1.port, { id: EGET_ID, hello: { type: 'hello', extensionId: EGET_ID, version: '1.30.2', name: null } });
     try {
       await vent(300);
       const r = await s.tekst(s.send('browser_list_tabs', { partition: 'p1' }));
@@ -1054,4 +1069,24 @@ test('aegte server: et kald paa en partition faar partitionens egen forbindelses
       assert.equal(gammel.kom.length, 0, 'kaldet gik til den gamle kopi i stedet for partitionens installation');
     } finally { gammel.luk(); }
   } finally { s.luk(); }
+});
+
+// 1.36 (fanenavne efter programmet, e7dfa780): broen tager programmets navn fra MCP-haandtrykket (mcpServer.getClientVersion)
+// og sender det som ét ord med HVER kommando, paa standardbanen og paa en partition. Foer haandtrykket kendes, sendes intet ord.
+// Proeven koerer den AEGTE bro; f0e (8/12) viste, at modellen uden mcpServer gjorde 94 proever roede.
+test('1.36: programmets ord fra haandtrykket foelger hver kommando, paa standardbanen og paa en partition - og intet ord foer haandtrykket', async () => {
+  for (const [klient, ord] of [[{ name: 'codex-mcp-client', version: '0.1' }, 'Codex'], [{ name: 'claude-code', version: '2.1' }, 'Claude'],
+    [{ name: 'noget-nyt', version: '1' }, 'Agent'], [null, undefined]]) {
+    const m = await bro({}, { klient });
+    const a = installation(m, 'A');
+    try {
+      assert.equal((await paa(m, undefined)).ok?.fra, 'A');
+      const p = await ny(m);
+      assert.ok(p.ok, JSON.stringify(p));
+      assert.equal((await paa(m, p.ok.partition)).ok?.fra, 'A');
+      const k = a.kommandoer('get_page_content');
+      assert.equal(k.length, 2, JSON.stringify(k));
+      for (const x of k) assert.equal(x.klient, ord, `${klient?.name ?? 'intet haandtryk'}: kommandoen bar ${JSON.stringify(x.klient)}`);
+    } finally { a.luk(); m.luk(); }
+  }
 });

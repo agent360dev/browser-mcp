@@ -10,6 +10,8 @@
 
 **You need:** Chrome, and Node.js 20 or newer for `npx` (`node -v` shows your version).
 
+Last run: Qwen Code 0.31.1 on Linux, server and screenshot, no model, 2026-12-27
+
 ## The whole thing, in four steps
 
 **1 - Install the Chrome extension.** One click from the [Chrome Web Store](https://chromewebstore.google.com/detail/agent360-browser-mcp/jdehgalffmffhfhmmhaokfbfnafnmgcl).
@@ -45,7 +47,7 @@ Configured MCP servers:
 
 > Open example.com and take a screenshot.
 
-From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
+From 1.35.1 the extension and the server pair by themselves when they run on the same computer, so there is no code to type. A one-time code is only the fallback (for example with WSL, a container, a browser in a folder the server does not know, or while one half is still at 1.35.0): the icon shows **PAIR**, so click it, paste the code within 10 minutes, press **Pair**, then say it again. Can't see the icon? Chrome hides new extensions behind the puzzle-piece button in its toolbar: open it and pin the icon (the pin button next to Browser MCP). With an extension older than 1.35, the calls may still work, with a warning, until Chrome has updated it.
 
 ## If you would rather edit the file
 
@@ -94,7 +96,7 @@ After that, `qwen mcp list` reports `Connected`. Until you approve it, the list 
 
 The point is not "Qwen Code can browse". It is that it browses **as you**. It opens your admin dashboard already signed in, reads the 2FA code from your Gmail, already signed in, and fills the form on the page you point it to.
 
-And when it hits something only you can decide - a 2FA code or a choice between three accounts - `browser_ask_user` stops, asks you on your own screen, and carries on in the same tab. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent.
+And when it hits something only you can decide - a choice between three accounts - `browser_ask_user` stops, asks you on your own screen, and carries on in the same tab. For a 2FA code or a password, `browser_fill_secret` (from 1.38) has you type it in the extension's popup, and the agent never sees it. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent.
 
 ## Frequently asked questions
 

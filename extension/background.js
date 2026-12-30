@@ -38,15 +38,25 @@ function restoreSessions() {
       }
       if (validTabIds.size > 0) {
         const activeTabId = data.activeTabId && validTabIds.has(data.activeTabId) ? data.activeTabId : null;
+        // 1.37 (row 8.1, round 2b): the windows the session opened itself (eget_vindue); only those Chrome still has.
+        const egneVinduer = new Set();
+        for (const w of (Array.isArray(data.egneVinduer) ? data.egneVinduer : [])) {
+          if (!Number.isInteger(w)) continue;
+          try { await chrome.windows.get(w); egneVinduer.add(w); } catch {} // window no longer exists
+        }
         // Samme kollisionsfejl som i getSession, og derfor samme rettelse: `size + 1`
         // genbruger et nummer der allerede er i brug. Her betyder det at to gendannede
         // sessioner kan komme op med samme navn efter en genstart af service-workeren.
-        const brugte = new Set([...sessions.values()].map((x) => x.nummer).filter((n) => typeof n === 'number'));
+        // 1.38: not its own number either, when hydrerSessionerRaat has put this very session in the map already.
+        const brugte = new Set([...sessions].filter(([p]) => p !== Number(port)).map(([, x]) => x.nummer).filter((n) => typeof n === 'number'));
         let nummer = typeof data.nummer === 'number' ? data.nummer : 1;
         while (brugte.has(nummer)) nummer++;
+        // 1.38: a session stored by an older version does not say which tabs it took over: nobody knows, so none of them is closed for the agent.
         sessions.set(Number(port), {
           tabIds: validTabIds,
           activeTabId,
+          egneVinduer,
+          overtagne: new Set(Array.isArray(data.overtagne) ? data.overtagne : validTabIds),
           groupId: data.groupId || null,
           nummer,
           // MAALT 22/8: her stod `data.color || …` og `data.label || …`. Bumpede
@@ -55,7 +65,8 @@ function restoreSessions() {
           // nummer og stadig begge hedde "Claude 1" i samme farve. Og navnet er
           // praecis dét brugeren ser paa fanegruppen.
           color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
-          label: `Claude ${nummer}`,
+          klient: klientNavn(data.klient),   // 1.36: lager fra foer 1.36 har intet program - saa «Claude» som foer
+          label: `${klientNavn(data.klient)} ${nummer}`,
           pid: typeof data.pid === 'number' ? data.pid : null,
           keepTabs: data.keepTabs === true,   // #95
           beholdt: data.beholdt === true,   // #95 review: en beholdt session maa ikke glemme, at den venter paa sin egen klient
@@ -82,13 +93,26 @@ function egetNavnFraLager(d) {
   return { label: d.label, egetNavn: true, ...(GRUPPE_FARVER.includes(d.color) ? { color: d.color } : {}) };
 }
 
+// 1.36 (Gustav 7/12: «opdaterer tab navnene afhægngi af om claude / codex / kimi / agent»): gruppen hedder efter det program,
+// der styrer sessionen. Serveren laeser programmets navn i MCP-haandtrykket (clientInfo.name) og sender et af ordene herunder
+// med hver kommando. Kun ord fra listen bliver til et navn, saa et program ikke kan skrive sin egen tekst paa gruppen. Uden
+// ordet (en server foer 1.36) hedder gruppen «Claude N» som foer; et ord, denne udvidelse ikke kender (en nyere server), «Agent N».
+const KLIENT_NAVNE = ['Claude', 'Codex', 'Kimi', 'Cursor', 'Gemini', 'Agent'];
+function klientNavn(k) {
+  if (k == null || k === '') return 'Claude';
+  return KLIENT_NAVNE.includes(k) ? k : 'Agent';
+}
+function standardNavn(s) { return `${s.klient || 'Claude'} ${s.nummer}`; }
+// R186 udvidet: alle standardnavne er reserverede, ikke kun «Claude N».
+const STANDARDFORM = new RegExp(`^(?:${KLIENT_NAVNE.join('|')})\\s*\\d+$`, 'i');
+
 function generationFraLager(d) {
   const faneGen = new Map();
   for (const [t, g] of Object.entries(d?.faneGen || {})) if (typeof g === 'string') faneGen.set(Number(t), g);
   return { gen: typeof d?.gen === 'string' ? d.gen : null, faneGen };
 }
 
-function getSession(port, pid, gen = null, keepTabs = undefined) {
+function getSession(port, pid, gen = null, keepTabs = undefined, klient = undefined) {
   if (!sessions.has(port)) {
     // ── Hvorfor det laveste LEDIGE nummer, og ikke sessions.size + 1 (MAALT 22/8) ──
     // Med `size + 1` genbruges et nummer der allerede er i brug, saa snart en chat
@@ -118,10 +142,13 @@ function getSession(port, pid, gen = null, keepTabs = undefined) {
     sessions.set(port, {
       tabIds: new Set(),
       activeTabId: null,
+      egneVinduer: new Set(),   // 1.37 (row 8.1, round 2b): the windows this session opened itself with browser_navigate eget_vindue
+      overtagne: new Set(),   // 1.38: tabs the session took over and did not open; only the agent's own close_tab may close them
       groupId: null,
       nummer,
       color: SESSION_COLORS[(nummer - 1) % SESSION_COLORS.length],
-      label: `Claude ${nummer}`,
+      klient: klientNavn(klient),
+      label: `${klientNavn(klient)} ${nummer}`,
       pid: typeof pid === 'number' ? pid : null,
       gen: typeof gen === 'string' ? gen : null,
       keepTabs: keepTabs === true,   // #95: serverens kontakt, stemplet samme sted som pid'en
@@ -140,6 +167,14 @@ function getSession(port, pid, gen = null, keepTabs = undefined) {
   // frigivelse fra den gamle forbindelse stadig kan rydde netop dem - og kun dem.
   if (typeof gen === 'string' && s.gen !== gen) s.gen = gen;
   if (!s.faneGen) s.faneGen = new Map();
+  if (!s.egneVinduer) s.egneVinduer = new Set();
+  if (!s.overtagne) s.overtagne = new Set();
+  // 1.36: en session, der blev oprettet eller gendannet uden programmets navn, faar det med foerste kommando, der baerer det.
+  // Kun et standardnavn skiftes; et navn agenten selv har sat (#91), roeres ikke.
+  if (typeof klient === 'string' && klient && klientNavn(klient) !== (s.klient || 'Claude')) {
+    s.klient = klientNavn(klient);
+    if (!s.egetNavn) { s.label = standardNavn(s); optOpdaterGruppe(s); persistSessions(); }
+  }
   return s;
 }
 
@@ -257,25 +292,32 @@ async function evictOldestTabs(session, justAddedTabId) {
     }
   }
   // Evict oldest indtil ≤ cap. Skip activeTabId og just-added tab.
-  const ordered = [...session.tabIds];
+  // 1.38: a tab the session took over is neither counted nor closed here.
+  const ordered = [...session.tabIds].filter((id) => !session.overtagne?.has(id));
+  let antal = ordered.length;
   for (const oldId of ordered) {
-    if (session.tabIds.size <= MAX_TABS_PER_SESSION) break;
+    if (antal <= MAX_TABS_PER_SESSION) break;
     if (oldId === session.activeTabId) continue;
     if (oldId === justAddedTabId) continue;
     try {
-      await chrome.tabs.remove(oldId);
-    } catch {} // tab may already be closed
+      if (!await frigivFane(oldId)) continue;
+    } catch {
+      try { await chrome.tabs.get(oldId); continue; } catch {} // already closed
+    }
     session.tabIds.delete(oldId);
+    antal--;
   }
 }
 
-async function addTabToSession(port, tabId, { gruppe = true } = {}) {
+// egen: false = a tab the session took over (a popup, get_new_tab) and did not open itself; see udenGruppe.
+async function addTabToSession(port, tabId, { gruppe = true, egen = true } = {}) {
   const session = getSession(port);
+  if (!egen && !session.tabIds.has(tabId)) session.overtagne.add(tabId);
   session.tabIds.add(tabId);
-  // Sessionen lever igen — aflys en eventuel port-frigivelse (se tabs.onRemoved).
+  // Sessionen lever igen: ingen port-frigivelse (se tabs.onRemoved).
   chrome.alarms.clear(`frigiv-${port}`).catch(() => {});
 
-  // LRU eviction: når sessionen overstiger cap, luk de ældste tabs.
+  // LRU eviction over loftet.
   if (session.tabIds.size > MAX_TABS_PER_SESSION) {
     await evictOldestTabs(session, tabId);
   }
@@ -286,10 +328,22 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   // (navigate eget_vindue) betoed det, at fanen blev flyttet tilbage til sessionens foerste vindue, og det nye vindue
   // forsvandt. En saadan fane grupperes ikke, og en ny gruppe samler kun faner fra samme vindue.
   if (!gruppe) { persistSessions(); return; }
+  // 1.38: one tab at a time. Two first tabs at once went into one group together, and it was never seen that Opera makes none for one tab.
+  const venter = (session.venterGruppe ||= new Set());
+  venter.add(tabId);
+  const tur = (session.grupperer || Promise.resolve()).then(() => { venter.delete(tabId); return grupperFane(session, tabId, egen); });
+  session.grupperer = tur.catch(() => {});
+  await tur;
+  persistSessions();
+}
+
+async function grupperFane(session, tabId, egen) {
+  let grupperet = false;
   try {
     if (session.groupId !== null) {
       try {
         await chrome.tabs.group({ tabIds: [tabId], groupId: session.groupId });
+        grupperet = true;
       } catch {
         // Group no longer valid — will create new one below
         session.groupId = null;
@@ -300,11 +354,13 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
       const vindue = (await chrome.tabs.get(tabId).catch(() => null))?.windowId;
       const samme = [];
       for (const id of session.tabIds) {
+        if (session.venterGruppe.has(id)) continue;   // its own turn comes
         const t = id === tabId ? { windowId: vindue } : await chrome.tabs.get(id).catch(() => null);
         if (t && t.windowId === vindue) samme.push(id);
       }
       const groupId = await chrome.tabs.group({ tabIds: samme.length ? samme : [tabId] });
       session.groupId = groupId;
+      grupperet = true;
       await chrome.tabGroups.update(groupId, {
         title: gruppeTitel(session),   // #133 (S8): med optagelsens maerke, hvis sessionen optager
         color: session.color,
@@ -314,8 +370,7 @@ async function addTabToSession(port, tabId, { gruppe = true } = {}) {
   } catch (e) {
     console.warn('[MCP] Tab group error:', e.message);
   }
-
-  persistSessions();
+  if (egen) await noterUdenGruppe(session, tabId, grupperet);
 }
 
 // #95 review (30/11): en beholdt session paa porten gives aldrig til en anden klient. Den flyttes til en negativ noegle (ingen
@@ -350,9 +405,8 @@ async function releaseSession(port, gen = null) {
     if (frivilligtFrigivet.get(port) === bestiltFor) { frivilligtFrigivet.delete(port); return; }
     if (behold) return;
     for (const tabId of [...session.tabIds]) {
-      if (session.faneGen.get(tabId) !== bestiltFor) continue;
-      debuggerForceDetach(tabId);
-      try { await chrome.tabs.remove(tabId); } catch {
+      if (session.faneGen.get(tabId) !== bestiltFor || session.overtagne?.has(tabId)) continue;
+      try { if (!await frigivFane(tabId)) continue; } catch {
         try { await chrome.tabs.get(tabId); continue; } catch {}   // findes den stadig, beholdes den (#13)
       }
       session.tabIds.delete(tabId);
@@ -415,9 +469,10 @@ async function releaseSession(port, gen = null) {
   sessions.delete(port);
   const stadigAabne = new Set();
   for (const tabId of [...session.tabIds]) {
-    debuggerForceDetach(tabId);
+    // 1.38: not opened by the session, so it stays open; only the debugger lets go of it.
+    if (session.overtagne?.has(tabId)) { debuggerForceDetach(tabId); session.tabIds.delete(tabId); continue; }
     try {
-      await chrome.tabs.remove(tabId);
+      if (!await frigivFane(tabId)) { stadigAabne.add(tabId); continue; }
       session.tabIds.delete(tabId);
     } catch {
       // Fanen kan vaere lukket i forvejen — saa er den vaek, og det er fint. Findes den
@@ -452,9 +507,12 @@ function persistSessions() {
     data[port] = {
       tabIds: [...session.tabIds],
       activeTabId: session.activeTabId,
+      egneVinduer: [...(session.egneVinduer || [])],   // 1.37 (row 8.1, round 2b): without it the tab guard forgets own-window tabs after a restart of the service worker
+      overtagne: [...(session.overtagne || [])].filter((id) => session.tabIds.has(id)),   // 1.38
       groupId: session.groupId,
       color: session.color,
       label: session.label,
+      klient: session.klient ?? null,   // 1.36: uden denne hedder en Codex-session «Claude N» efter en genstart af service workeren
       egetNavn: session.egetNavn === true,   // #91: uden maerket skriver gendannelsen navnet om til Claude N
       nummer: session.nummer ?? null,   // uden denne mister en gendannet session sin plads og kan kollidere
       pid: session.pid ?? null,   // uden denne adopterer en genstartet service worker paa tvaers af chats igen
@@ -471,6 +529,13 @@ function persistSessions() {
 // Get the active tab for this session (last navigated), or create one.
 // activate=false (default): runs in background — no focus stealing.
 // activate=true: only for commands that NEED visible tab (screenshot, ask_user, navigate, execute_script).
+function sessionSkiftetFejl() {
+  const e = new Error('The session\'s active tab changed while this call was waiting for Chrome (another call switched ' +
+    'to, opened or closed a tab), so this call stopped before acting on a tab: nothing was sent, and no tab was created ' +
+    'or made active. Call again.');
+  e.sessionSkiftet = true;
+  return e;
+}
 async function getSessionTab(port, activate = false, opretMed = null) {
   const session = getSession(port);
   let target = null;
@@ -490,11 +555,7 @@ async function getSessionTab(port, activate = false, opretMed = null) {
   let forventetAktiv = session.activeTabId;
   const sessionUroert = () => {
     if (session.activeTabId !== forventetAktiv) {
-      const e = new Error('The session\'s active tab changed while this call was waiting for Chrome (another call switched ' +
-        'to, opened or closed a tab), so this call stopped before acting on a tab: nothing was sent, and no tab was created ' +
-        'or made active. Call again.');
-      e.sessionSkiftet = true;
-      throw e;
+      throw sessionSkiftetFejl();
     }
   };
 
@@ -522,8 +583,12 @@ async function getSessionTab(port, activate = false, opretMed = null) {
   // Ingen aktiv fane: den blev lukket (af agenten eller brugeren), eller den blev aldrig valgt.
   // 1.33 (privat rapport 3.2): foer valgtes stille den foerste brugbare af sessionens oevrige faner, og navigate skrev hen over
   // en side, brugeren arbejdede i (MAALT paa 1.27.1). Nu gaettes der ikke: har sessionen en fane med indhold, svarer kaldet med
-  // listen og sender intet. Doede faner ryddes og egne tomme faner genbruges som foer. Er den aktive fane en chrome://-side, faar
-  // kaldet som foer en ny fane - den skriver ikke hen over noget.
+  // listen og sender intet. Doede faner ryddes og egne tomme faner genbruges som foer.
+  // 1.36.1 (Codex round 3): a chrome:// active tab used to skip that list for EVERY call, so a read-only call created a fresh
+  // about:blank next to the session's content tabs, and at the cap evictOldestTabs closed the oldest working tab (a read must
+  // never close or change a tab that has content). Now a chrome:// active tab gets a new tab only when the call carries an
+  // address (navigate: the tab is created WITH the address and writes over nothing), or the session's own blank placeholder is
+  // reused (it closes nothing and holds no content). Every other call answers with the list.
   if (!target) {
     const medIndhold = [];
     for (const tabId of [...session.tabIds]) {
@@ -537,13 +602,15 @@ async function getSessionTab(port, activate = false, opretMed = null) {
         session.tabIds.delete(tabId);
       }
     }
-    if (medIndhold.length && !aktivChrome) {
+    if (medIndhold.length && !(aktivChrome && (opretMed || blankFallback))) {
       persistSessions();
-      const liste = medIndhold.slice(0, 10)
-        .map((t) => `${t.id} ${JSON.stringify(String(t.title || '').slice(0, 60))} ${String(t.url).slice(0, 100)}`).join('; ');
-      const e = new Error('This session has no active tab (the tab it worked in was closed, by the agent or the user), so ' +
-        'this call did not guess which of the session\'s other tabs to use: nothing was sent, and no tab was changed. The ' +
-        `session's tabs: ${liste}${medIndhold.length > 10 ? ` (and ${medIndhold.length - 10} more)` : ''}. Call ` +
+      const liste = (await Promise.all(medIndhold.slice(0, 10).map(faneTilListe))).join('; ');
+      const aarsag = aktivChrome
+        ? 'This session\'s active tab is a chrome:// page, which cannot be scripted, so '
+        : 'This session has no active tab (the tab it worked in was closed, by the agent or the user), so ';
+      const e = new Error(aarsag +
+        'this call did not guess which of the session\'s other tabs to use: nothing was sent, and no tab was changed. ' +
+        `The session's tabs: ${liste}${medIndhold.length > 10 ? ` (and ${medIndhold.length - 10} more)` : ''}. Call ` +
         'browser_switch_tab with the tab you mean, or browser_navigate with new_tab: true.');
       e.ingenAktiv = true;
       throw e;
@@ -656,12 +723,125 @@ function captchaEfterBevis(tabId, bevisFane) {
 // foerSend (valgfri): koerer synkront LIGE foer afsendelsen; svarer den false, sendes intet og svaret er en tom liste.
 async function indsproejt(options, foerSend = null) {
   await vagtEgenSide(options.target.tabId);
+  if (options.injectImmediately === undefined && !foerSend) {
+    const tab = await chrome.tabs.get(options.target.tabId).catch(() => null);
+    if (tab?.status === 'loading') {
+      // Give a finite document time to finish, without queuing the actual action
+      // at document_idle: a timed-out queued click could run on a later page.
+      await indsproejt({
+        target: options.target,
+        world: 'ISOLATED',
+        injectImmediately: true,
+        func: () => {
+          if (document.readyState !== 'loading') return;
+          // One bounded wait per document, shared by successive click checks.
+          // The isolated world keeps this state out of the page's JavaScript.
+          if (!globalThis.__bmcpLoadingReady) {
+            globalThis.__bmcpLoadingReady = new Promise((resolve) => {
+              const done = () => {
+                clearTimeout(timer);
+                document.removeEventListener('DOMContentLoaded', done);
+                resolve();
+              };
+              const timer = setTimeout(done, 1500);
+              document.addEventListener('DOMContentLoaded', done, { once: true });
+            });
+          }
+          return globalThis.__bmcpLoadingReady;
+        },
+      });
+      await vagtEgenSide(options.target.tabId);
+    }
+  }
   if (foerSend && foerSend() === false) return [];
-  return chrome.scripting.executeScript(options);
+  return chrome.scripting.executeScript({ injectImmediately: true, ...options });
 }
 
 // Track which tabs have debugger attached to avoid repeated attach/detach
 const debuggerAttached = new Set();
+// Tabs where Page.enable has ANSWERED on the present connection: from then on every dialog is seen when it opens. Elsewhere one may be open that
+// nobody saw, and a page behind it answers nothing.
+const sideLytter = new Set();
+const sideSpurgt = new Map();   // tabId -> settles when Page.enable of the present connection has an answer
+const TAVS_SIDE = { ms: 2500 };   // the answer must be out within 3 s, and a page that is busy for 2 s must still get its real one
+const kanHaveUkendtBoks = (tabId) => !(debuggerAttached.has(tabId) && sideLytter.has(tabId));
+// A tab we have listened to all along is only busy when it is slow, so it keeps the longer wait.
+const portFrist = (tabId) => (kanHaveUkendtBoks(tabId) ? Math.min(NAV_FRISTER.port, TAVS_SIDE.ms) : NAV_FRISTER.port);
+// 1.37 (row 8.1): tabs where the PERSON cancelled Chrome's "debugger" bar (onDetach reason canceled_by_user). The tab guard's question
+// (tab_metrics) leaves them alone until the agent itself attaches again, so the bar does not come back by itself within a minute.
+// Kept in storage.session like the emulation state (the service worker sleeps between the guard's minutes; a browser restart clears it).
+const annulleretAfBrugeren = new Set();
+const annulleretKlar = Promise.resolve().then(() => chrome.storage.session.get({ bmcpAnnulleret: [] })).then((d) => {
+  for (const id of (d && Array.isArray(d.bmcpAnnulleret) ? d.bmcpAnnulleret : [])) if (Number.isInteger(id)) annulleretAfBrugeren.add(id);
+}).catch(() => {});
+function annulleretGem() {
+  try { Promise.resolve(chrome.storage.session.set({ bmcpAnnulleret: [...annulleretAfBrugeren] })).catch(() => {}); } catch { /* no storage in tests */ }
+}
+// 1.38 (OPERA-1): tabs a session opened itself and the browser put in NO tab group (tab id -> window id). Opera answers chrome.tabs.group with
+// an id for one tab, makes the group at two and dissolves it again at one (enlig: seen here, so every later tab is noted too). Kept in
+// storage.session: a browser restart clears it, and with it every id that could since have become one of the person's own tabs.
+const udenGruppe = new Map();
+let enligUdenGruppe = false;
+const udenGruppeKlar = Promise.resolve().then(() => chrome.storage.session.get({ bmcpUdenGruppe: null })).then((d) => {
+  const g = d?.bmcpUdenGruppe;
+  if (g?.enlig === true) enligUdenGruppe = true;
+  for (const [id, vindue] of (Array.isArray(g?.faner) ? g.faner : [])) if (!udenGruppe.has(id)) udenGruppe.set(id, vindue);
+}).catch(() => {});
+async function noterUdenGruppe(session, tabId, grupperet) {
+  await udenGruppeKlar;
+  const faner = await chrome.tabs.query({}).catch(() => null);   // not tabs.get: in Vivaldi it always says -1
+  const fane = Array.isArray(faner) ? faner.find((t) => t.id === tabId) : null;
+  if (!fane) return;
+  if (grupperet && fane.groupId === -1) enligUdenGruppe = true;
+  if (fane.groupId === -1 || enligUdenGruppe) udenGruppe.set(tabId, fane.windowId);
+  // Where a group holds one tab, a tab that got its group after all is judged by the group again.
+  if (!enligUdenGruppe) for (const t of faner) if (session.tabIds.has(t.id) && t.groupId !== -1) udenGruppe.delete(t.id);
+  await udenGruppeGem();
+}
+async function udenGruppeGem() {
+  try { await chrome.storage.session.set({ bmcpUdenGruppe: { enlig: enligUdenGruppe, faner: [...udenGruppe] } }); } catch { /* no storage in tests */ }
+}
+// A tab the person takes out of the session's group, or puts in a group of their own, is theirs from then on: when Opera dissolves the group
+// later, it does not become the session's again. Told by the browser, and judged together: with two tabs left both lose the group at once,
+// nobody can say which one was taken out, and neither is closed for the agent.
+const skiftetGruppe = new Set();
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (!info || info.groupId === undefined) return;
+  skiftetGruppe.add(tabId);
+  if (skiftetGruppe.size === 1) doemSkiftetGruppe().catch(() => {});
+});
+async function doemSkiftetGruppe() {
+  let faner = null;
+  try {
+    await udenGruppeKlar;
+    if ([...skiftetGruppe].some((id) => udenGruppe.has(id))) { await hydrerSessionerRaat(); faner = await chrome.tabs.query({}); }
+  } finally {
+    const skiftet = [...skiftetGruppe];
+    skiftetGruppe.clear();
+    const vaek = !faner ? [] : skiftet.filter((id) => {
+      const fane = udenGruppe.has(id) && faner.find((t) => t.id === id);
+      const session = fane && [...sessions.values()].find((s) => s.tabIds.has(id));
+      if (!session) return false;
+      if (fane.groupId !== -1) return session.groupId != null && fane.groupId !== session.groupId;
+      return faner.some((t) => t.id !== id && session.tabIds.has(t.id) && !fanerUnderLukning.has(t.id) && t.windowId === udenGruppe.get(t.id));
+    });
+    for (const id of vaek) udenGruppe.delete(id);
+    if (vaek.length) await udenGruppeGem();
+  }
+}
+// Asked of the browser NOW: still in no group and in the same window, and the session has no living group it could have been dragged out of.
+async function faneUdenGruppe(session, tabId) {
+  await udenGruppeKlar;
+  if (!session.tabIds.has(tabId) || !udenGruppe.has(tabId)) return false;
+  const faner = await chrome.tabs.query({}).catch(() => null);
+  const fane = Array.isArray(faner) ? faner.find((t) => t.id === tabId) : null;
+  if (!fane || fane.groupId !== -1 || fane.windowId !== udenGruppe.get(tabId)) return false;
+  if (session.groupId == null || !faner.some((t) => t.groupId === session.groupId)) return true;
+  udenGruppe.delete(tabId);   // dragged out, also where the browser did not say so
+  await udenGruppeGem();
+  return false;
+}
+function annulleretRyd(tabId) { if (annulleretAfBrugeren.delete(tabId)) annulleretGem(); }
 
 // Verify Chrome\'s actual debugger-truth before trusting local cache.
 // Fixes "ghost-attached" state where Set says attached but Chrome side is gone
@@ -676,7 +856,7 @@ async function verifyAttachedWithChrome(tabId) {
   }
 }
 
-async function debuggerAttach(tabId) {
+async function debuggerAttach(tabId, { forsoeg = 3 } = {}) {
   // 1.34 (#188, F3): foerst, ogsaa foer hurtigstien - en fane, der allerede er tilsluttet, kan have navigeret til en udvidelsesside.
   await vagtEgenSide(tabId);
   // First check local cache — fast path
@@ -699,11 +879,13 @@ async function debuggerAttach(tabId) {
   // is a real user-canceled banner. (Previously we threw on the first ghost, which made
   // dev-server URLs unusable during their initial bundle.)
   let lastMsg = '';
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // forsoeg: omridset (#106) proever kun én gang - vaerktoejet tilslutter selv med alle tre lige efter.
+  for (let attempt = 0; attempt < forsoeg; attempt++) {
     try {
       await chrome.debugger.attach({ tabId }, '1.3');
       if (await verifyAttachedWithChrome(tabId)) {
         debuggerAttached.add(tabId);
+        annulleretRyd(tabId);   // 1.37 (row 8.1): the agent attaches itself, so the person's cancel is over
         // #100: Page-domaenet slaas til paa den session, der lige er oprettet - se slaaSideDomaeneTil.
         // Uden await: CDP behandler kommandoer i raekkefoelge paa samme session, saa enable naar frem
         // foer det naeste kald. Ventede vi, laante vi tid fra kaldets egen frist - og en side, der er
@@ -729,6 +911,7 @@ async function debuggerAttach(tabId) {
       if (/already attached/i.test(e.message || '')) {
         // Chrome side has session — sync local cache
         debuggerAttached.add(tabId);
+        annulleretRyd(tabId);   // 1.37 (row 8.1)
         // #100: ogsaa her - det er en session, VI ikke har sat op, saa Page kan sagtens vaere slaaet fra.
         slaaSideDomaeneTil(tabId).catch(() => {});
         return;
@@ -736,10 +919,10 @@ async function debuggerAttach(tabId) {
       // "Cannot attach"/"canceled" can also be transient during navigation — retry too.
       lastMsg = e.message || String(e);
     }
-    if (attempt < 2) await new Promise(r => setTimeout(r, 250 + attempt * 250));
+    if (attempt < forsoeg - 1) await new Promise(r => setTimeout(r, 250 + attempt * 250));
   }
   throw new Error(
-    `Debugger attach failed after 3 attempts (tab ${tabId}). Last: ${lastMsg}. ` +
+    `Debugger attach failed after ${forsoeg} attempt${forsoeg === 1 ? '' : 's'} (tab ${tabId}). Last: ${lastMsg}. ` +
     `If persistent: the page may be continuously reloading (dev-server mid-build — wait, then retry), ` +
     `or the user canceled Chrome\'s debugger banner — reload Browser MCP (chrome://extensions/ → ↻) or restart Chrome.`
   );
@@ -755,6 +938,8 @@ function debuggerForceDetach(tabId) {
   netAfbryd(tabId, 'the debugger was detached');
   emuFrakoblet(tabId);   // #132
   optFrakoblet(tabId);   // #133 (B3): vores egen frakobling fyrer ikke onDetach; optagelsen slutter og tilsluttes ikke igen
+  dlFrakoblet(tabId, 'detached');   // 2.5c: likewise a download that was coming in through this tab
+  dialogFaneMistet(tabId, false);   // #159: and no Closed will come for a dialog known on this tab - kept, it would shut the page tools out for good
   if (!debuggerAttached.has(tabId)) return;
   debuggerAttached.delete(tabId);
   try {
@@ -766,8 +951,10 @@ function debuggerForceDetach(tabId) {
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId) {
     debuggerAttached.delete(source.tabId);
+    if (reason === 'canceled_by_user') { annulleretAfBrugeren.add(source.tabId); annulleretGem(); }   // 1.37 (row 8.1): see annulleretAfBrugeren
     // #134: optagelsen lever af debugger-forbindelsen. Det, der blev set, bliver staaende, og naeste laesning siger det.
     emuFrakoblet(source.tabId);   // #132: Chrome har glemt emuleringen; den saettes paa igen ved naeste tilkobling
+    dlFrakoblet(source.tabId, reason);   // 2.5c: a download that was coming in through this tab ends (debugger-detached, or tab-closed)
     netAfbryd(source.tabId, reason === 'target_closed' ? 'the tab closed or left the web' : 'the debugger was detached' + (reason ? ` (${reason})` : ''));
     // #133 (B3, T2): optagelsen slutter og tilsluttes ikke igen. target_closed kommer ogsaa, naar fanen gaar til chrome:// og lever (R108).
     if (optagelse && optagelse.tabId === source.tabId) {
@@ -1004,6 +1191,11 @@ async function emuAnvend(tabId, ind, budgetMs = null) {
   await emuSend(tabId, 'Emulation.setUserAgentOverride', { userAgent: ind.user_agent || '' }, ms());   // tom = Chromes egen
   await emuSend(tabId, 'Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: ind.color_scheme || '' }] }, ms());
 }
+async function emuSideMaal(tabId) {
+  const r = await emuSend(tabId, 'Runtime.evaluate', { expression: '[innerWidth, innerHeight]', returnByValue: true }, 1000).catch(() => null);
+  const v = r?.result?.value;
+  return Array.isArray(v) && v.every(Number.isFinite) ? { width: v[0], height: v[1] } : null;
+}
 // Nulstil alt i Chrome - hvert kald for sig, saa ét, der fejler, ikke lader de andre staa.
 function emuNulstil(tabId, ms = EMU_LOFT.sendMs) {
   return Promise.allSettled([
@@ -1052,11 +1244,17 @@ function emuFrakoblet(tabId) {
 }
 // Nulstil en fanes emulering. send = false, naar fanen er lukket, eller debuggeren allerede er vaek (Chrome har selv ryddet).
 // altid: send nulstillingen, ogsaa naar intet huskes (reset - en nulstilling, der engang loeb tør for tid, kan have ladet noget staa).
-async function emuRyd(tabId, send = true, altid = false) {
+const emuUryddet = new Set();   // tabs where Chrome refused the last reset
+async function emuRyd(tabId, send = true, altid = false, fejlet = null) {
   await emuleringKlar;   // en frisk service worker har maaske ikke laest den gemte tilstand endnu
   const havde = emulering.delete(tabId);
   if (havde) emuGem();
-  if (send && (havde || altid)) await emuKoe(tabId, () => emuNulstil(tabId));   // er fanen vaek eller debuggeren koblet fra, fejler kaldene uden skade
+  if (send && (havde || altid)) {
+    const udfald = await emuKoe(tabId, () => emuNulstil(tabId));   // er fanen vaek eller debuggeren koblet fra, fejler kaldene uden skade
+    const navne = ['screen size', 'touch', 'user agent', 'color scheme'];
+    // A detached debugger is no failure: Chrome has then dropped the overrides itself.
+    udfald.forEach((u, i) => { if (fejlet && u.status === 'rejected' && !/not attached|detached|No tab with/i.test(String(u.reason?.message))) fejlet.push(navne[i]); });
+  }
   return havde;
 }
 function emuRydSession(session) {
@@ -1113,7 +1311,9 @@ const NET_LOFT = { poster: 500, urlRaa: 8000, urlTegn: 2000, bodyTegn: 20000, bo
 const NET_SKJULT = 'REDACTED';
 // Lookbehind i stedet for \b: «eyJaaaa-eyJaaaa-…» gav ellers et forsoeg pr. bindestreg (kvadratisk).
 const NET_JWT = /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g;
-const NET_BEARER = /\b(Bearer|Basic|Negotiate|NTLM)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+// The word alone is not a header: «Basic subscription (49 kr/md)» and «Remove Basic headphones, black» are text. A token after it has a digit or one of + / = _ ~
+// (every real one does, and base64 ends in = or has a digit), or is 16 characters or more. The look-ahead is the whole difference to the old form (round 4, P2).
+const NET_BEARER = /\b(Bearer|Basic|Negotiate|NTLM)\s+(?=[A-Za-z0-9._~+/=-]*[0-9+/=_~]|[A-Za-z0-9._~+/=-]{16})[A-Za-z0-9._~+/=-]{8,}/gi;
 const NET_TOKEN_SKEMA = /\bToken\s+[A-Za-z0-9._~+/=-]{8,}/g;
 const NET_KENDT_NOEGLE = /(?<![A-Za-z0-9_-])(?:sk_(?:live|test)_[A-Za-z0-9]{10,}|rk_(?:live|test)_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{15,}|hf_[A-Za-z0-9]{20,}|ya29\.[A-Za-z0-9_-]{20,})/g;
 // (Citationstegn i moenstrene her skrives \x22 og \x27: husets streng-vagt laeser ellers resten af filen som én streng.)
@@ -1164,6 +1364,12 @@ const NET_PAR_I_TEKST = /(?<![\w.\-])([A-Za-z_.][\w.\-]{1,60})=(\x22[^\x22\r\n]{
 // (Kun naar der staar et navn=vaerdi: «Fortune Cookie: chocolate chip» og «Cookie: we use small text files» er tekst.)
 const NET_COOKIE_LINJE = /\b((?:set-)?cookie\s*[:=]\s*)([^\r\n<=]{1,200}=[^\r\n<]{0,4000})/gi;
 const NET_STI_NOEGLEORD = /^(reset|reset-password|password-reset|verify|verification|confirm|confirmation|activate|activation|invite|invitation|magic|magic-link|token|unsubscribe|recover|recovery)$/i;
+// browser_snapshot (1.37, row 2.5a) looks for these same shapes in a value, a name, an address and a selector, in the page (see SNAPSHOT_NOEGLEFORMER: the text is seen
+// whole, before it is cut), and then hands every text it keeps to netRensFritekst (snapshotEfterpas), so what this reader hides the map does not hand out either. The two
+// shapes that have no constant above are made here, from this reader's own rules: a password in an address (the user may be empty: redis://:kode@host) and a segment of
+// 12 or more characters without a dot after one of the words of NET_STI_NOEGLEORD (the word list is that constant's own source, so a word added there is added here).
+const NET_BRUGER_KODE = /[A-Za-z][A-Za-z0-9+.-]{1,20}:\/\/[^\s\/?#@:]{0,256}:[^\s\/?#@]{1,256}@/;
+const NET_STI_LED = new RegExp('(?:^|/)(?:' + NET_STI_NOEGLEORD.source.replace(/^\^\(|\)\$$/g, '') + ')/[^/?#.\\s]{12,}(?![^/?#\\s])', 'i');
 
 function netNavnDele(navn) {
   const dele = String(navn == null ? '' : navn).slice(0, 200)
@@ -1534,9 +1740,11 @@ function standsForhaandsarbejde() {
   for (const tabId of [...armeredeDialoger.keys()]) afvaebnDialog(tabId, 'the user stopped all agents');
   for (const [tabId] of [...netOptagelser]) { netAfbryd(tabId, 'the user stopped all agents'); netSluk(tabId); }   // og Network slukkes (#134 r4)
   emuRydAlle();   // #132: brugeren tager over - fanerne skal se ud, som de plejer
+  hemmeligStop();   // 1.37: a waiting card for a secret ends (paused-by-user)
   for (const ask of [...pendingAsks.values()]) { try { ask.finish({ acknowledged: false, action: 'paused_by_user', values: {} }); } catch { /* allerede afsluttet */ } }
   // #133: en optagelse slutter; filen beholder det optagne (offscreen skubber resten og grunden, foer forbindelsen bruges til andet).
   if (optagelse) optagelseSlut('stopped-by-user');
+  dlStands();   // 2.5c: a download that is coming in ends (stopped-by-user); the server throws the half file away
 }
 pauseTilstand().then((p) => { pausetNu = Boolean(p); malPauseMaerke(); });
 chrome.storage.onChanged.addListener((aendringer, omraade) => {
@@ -1551,6 +1759,7 @@ chrome.storage.onChanged.addListener((aendringer, omraade) => {
     Promise.resolve(chrome.storage.local.get({ mcpCount: 0 })).then((r) => {
       const antal = Number(r && r.mcpCount) || 0;
       if (antal > 0 && !pausetNu) { chrome.action.setBadgeText({ text: String(antal) }); chrome.action.setBadgeBackgroundColor({ color: '#22c55e' }); }
+      malHemmeligMaerke() || malOptagelsesMaerke();   // a card or a recording that began while the count was read keeps its mark
     }).catch(() => {});
   } catch { /* intet ikon i proever */ }
 });
@@ -1581,6 +1790,7 @@ const OPT_FRISTER = {
   start: 15000,         // sidens maal ved start: CDP kan staa stille i sekunder under last (M3); hoejst det halve af serverens 30 s for start
 };
 const OPT_JPEG_KVALITET = 80;
+const OPT_BILLED_KVALITET = 90;   // mode "frames": fast
 const OPT_MAERKE = '● REC';       // maerket i fanegruppens navn, mens den optager (S8)
 const OPT_GRUNDE_FRA_SERVER = new Set(['stop', 'disk-full', 'write-error', 'size-cap', 'invalid-data', 'disk-too-slow', 'start-failed',
   'start-refused', 'server-shutdown', 'ended']);
@@ -1688,6 +1898,8 @@ function optClip(maal, kasse) {
 function optVenter(r, nu = Date.now()) {
   if (optAskPaaFanen(r)) return 'paused-for-user';
   if (optDialogPaaFanen(r)) return 'dialog';
+  if (r.laastLogget) return 'locked-for-secret';   // 1.37 (round 4, F5): the loop skips pictures while the tab shows a locked document; `recording status` says so
+  if (r.billedfiler) return r.usynlig ? 'tab-not-visible' : null;   // 10.17: Chrome siger selv, om fanen vises (Page.screencastVisibilityChanged)
   if (r.sidsteFejl && nu - (r.sidsteBillede || r.startet) > 2000) return 'covered';
   return null;
 }
@@ -1706,6 +1918,11 @@ function optStats(r, nu = Date.now()) {
   if (!r.slutter) optPauseTjek(r, nu);
   const sek = (ms) => Math.round(ms / 100) / 10;
   const gaaet = Math.max(1, nu - r.startet);
+  if (r.billedfiler) {
+    return { tab_id: r.tabId, dropped_frames: r.tabt, paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
+      seconds_without_frames: sek(nu - (r.sidsteBillede || r.startet)),
+      ...(r.foersteBillede ? { first_frame_after_s: sek(r.foersteBillede - r.startet) } : {}), waiting: optVenter(r, nu) };
+  }
   return {
     tab_id: r.tabId, width: r.bredde, height: r.hoejde, frames: r.billeder, capture_timeouts: r.tidsgraenser, skipped_frames: r.oversprunget,
     paused_for_user_s: sek(r.pauseMs + (r.pauseFra ? nu - r.pauseFra : 0)),
@@ -1741,8 +1958,12 @@ async function optLoekke(r) {
     if (optPauseTjek(r)) { r.naeste = Date.now() + 250; continue; }
     // M6: med en aaben JavaScript-dialog haenger fangsten. Der ventes, til dialogen er lukket; optagelsen slutter ikke af den grund.
     if (optDialogPaaFanen(r)) { r.naeste = Date.now() + 500; continue; }
+    // 1.37 (round 3, N4-rest): no picture of a document that is locked for a secret (browser_fill_secret).
+    if (await optLaast(r)) { optLaastLog(r); r.naeste = Date.now() + 500; continue; }
+    r.laastLogget = false;
     const start = Date.now();
     const askFoer = optAskSkift.get(r.tabId) || 0;
+    const dokFoer = await optDokument(r);   // 1.37 (round 4, F3): the tab's top document before the picture
     let shot = null;
     try {
       if (!r.maal || start - r.maalTid > OPT_FRISTER.maal) {
@@ -1769,6 +1990,11 @@ async function optLoekke(r) {
     optTaelOversprungne(r, start);
     // Et billede, der blev taget, mens et spoergsmaal kom frem paa fanen, kan vise det (B4): det kasseres. Det samme efter slut og Stop.
     if (r.slutter || pausetNu || optPauseTjek(r) || (optAskSkift.get(r.tabId) || 0) !== askFoer || typeof shot?.data !== 'string' || !shot.data) continue;
+    // 1.37 (round 3, N4-rest): the locked document may have come back while the picture was taken: it is thrown away like the ones above.
+    if (await optLaast(r)) { optLaastLog(r); continue; }
+    // 1.37 (round 4, F3): the two looks are snapshots. The locked document may have come and gone again while the picture was taken, so the picture is
+    // also thrown away when the tab shows another document than before it (only a tab that has lock entries is looked at: nothing else costs a step).
+    if ((await optDokument(r)) !== dokFoer) continue;
     let svar = null;
     try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: shot.data }); } catch { svar = null; }
     if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); break; }
@@ -1780,6 +2006,114 @@ async function optLoekke(r) {
       if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
     }
   }
+}
+
+// ── 10.17: mode "frames" ──
+// Chrome sender selv billederne (Page.startScreencast, JPEG i fanens egen stoerrelse), og de skrives uaendret. Maalt i Chrome 159:
+//  - uden kvittering sender Chrome hoejst tre billeder og venter saa. Kvitteringen gives foerst, naar serveren har skrevet filen.
+//  - hver start giver straks ét billede og et sessionId, der er én hoejere. Et billede fra en tidligere start kan altsaa kendes.
+//  - en fane, der ikke er den aktive, og et minimeret vindue giver intet; Chrome melder det med Page.screencastVisibilityChanged.
+// Pauserne er videoens (ask_user, dialog, laast dokument, Stop all agents), men her STANDSES Chromes strøm, mens de varer: ellers skulle
+// et billede, der ikke maa gemmes, kvitteres for at faa det naeste. Bagefter startes den igen, og det foerste billede kommer straks.
+// Et billede, der var paa vej, da pausen begyndte, kommer med det gamle sessionId og smides vaek. Det taelles (dropped_frames).
+async function optStroemStart(r) {
+  r.stroemAsk = optAskSkift.get(r.tabId) || 0;
+  r.stroemDok = await optDokument(r);
+  if (r.slutter) return;
+  r.stroem = true;
+  r.ugyldig = false;
+  r.stroemFra = Date.now();
+  try {
+    await optKald(r.tabId, 'Page.startScreencast', { format: 'jpeg', quality: OPT_BILLED_KVALITET });
+  } catch (e) { r.stroem = false; throw e; }
+}
+async function optStroemSlut(r) {
+  if (!r.stroem) return;
+  r.stroem = false;
+  r.ugyldig = false;
+  r.sidUkendt = !(r.sidsteSid >= (r.mindsteSid || 1));   // kom intet billede fra denne stroem, kendes dens nummer ikke: saa afgoer tiden
+  r.mindsteSid = (r.sidsteSid || 0) + 1;
+  await optKald(r.tabId, 'Page.stopScreencast', {}, 5000).catch(() => {});
+}
+// Holder pausen? De samme fire grunde, i samme raekkefoelge som optLoekke.
+async function optMaaIkke(r) {
+  if (pausetNu || optPauseTjek(r) || optDialogPaaFanen(r)) return true;
+  if (await optLaast(r)) { optLaastLog(r); return true; }
+  r.laastLogget = false;
+  return false;
+}
+async function optBilledLoekke(r) {
+  while (!r.slutter) {
+    const nej = await optMaaIkke(r);
+    if (r.slutter) break;
+    try {
+      if (r.stroem && (nej || r.ugyldig)) await optStroemSlut(r);
+      if (!r.slutter && !nej && !r.stroem) { await optStroemStart(r); r.stroemFejl = 0; }
+    } catch (e) {
+      r.stroemFejl = (r.stroemFejl || 0) + 1;
+      r.sidsteFejl = String(e?.message || e).slice(0, 200);
+      if (r.stroemFejl >= OPT_SEND_FEJL) { console.warn('[MCP] recording: Chrome did not start sending pictures:', r.sidsteFejl); optagelseSlut('ended', { r }); break; }
+    }
+    if (!r.slutter && !r.ugyldig) await optSov(r, 250);
+  }
+}
+async function optBilledeModtaget(r, p) {
+  if (r.slutter) return;
+  const tid = Number(p.metadata?.timestamp);
+  const gammelt = !r.stroem || r.ugyldig || p.sessionId < (r.mindsteSid || 0) || (r.sidUkendt && Number.isFinite(tid) && tid * 1000 < r.stroemFra);
+  // Som videoen: et billede, der blev taget, mens et spoergsmaal, en dialog eller et laast dokument var fremme, gemmes ikke.
+  const nej = gammelt || await optMaaIkke(r) || (optAskSkift.get(r.tabId) || 0) !== r.stroemAsk || (await optDokument(r)) !== r.stroemDok;
+  if (r.slutter) return;
+  if (nej || typeof p.data !== 'string' || !p.data) {
+    r.tabt++;
+    if (!gammelt) optForfra(r);
+    return;   // ingen kvittering for et billede, der ikke er skrevet: stroemmen startes forfra
+  }
+  let svar = null;
+  try { svar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_frame', id: r.id, data: p.data, timestamp: p.metadata?.timestamp ?? null }); } catch { svar = null; }
+  if (svar && svar.kendt === false) { optagelseSlut(svar.grund || 'ended', { fraOffscreen: true, r }); return; }
+  if (!optOffscreenSvarede(r, svar)) { r.tabt++; optForfra(r); return; }
+  if (!svar.written) return;
+  r.billeder++;
+  r.sidsteBillede = Date.now();
+  if (!r.foersteBillede) r.foersteBillede = r.sidsteBillede;
+  if (r.slutter) return;
+  chrome.debugger.sendCommand({ tabId: r.tabId }, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
+}
+// Stroemmen startes forfra af loekken, som vaekkes nu. Alt fra den gamle stroem er ugyldigt fra dette oejeblik.
+function optForfra(r) {
+  if (!r.stroem) return;
+  r.ugyldig = true;
+  for (const v of [...r.vaekkere]) v();
+}
+function optBilledHaendelse(kilde, metode, p) {
+  const r = optagelse;
+  if (!r || !r.billedfiler || r.slutter || !kilde || kilde.tabId !== r.tabId || kilde.sessionId) return;
+  if (metode === 'Page.screencastVisibilityChanged') { r.usynlig = p?.visible === false; return; }
+  // Et laast dokument kan komme og gaa mellem to blikke. Fanen har laase, og den skifter dokument: intet fra den gamle stroem gemmes.
+  if (metode === 'Page.frameNavigated' && !p?.frame?.parentId && laeseLaase.has(r.tabId)) { optForfra(r); return; }
+  if (metode !== 'Page.screencastFrame' || !p) return;
+  r.sidsteSid = Math.max(r.sidsteSid || 0, Number(p.sessionId) || 0);
+  r.billedKoe = (r.billedKoe || Promise.resolve()).then(() => optBilledeModtaget(r, p)).catch((e) => console.warn('[MCP] recording picture:', e?.message || e));
+}
+
+// 1.37 (round 3, N4-rest): browser_fill_secret refuses to start while a recording runs on the tab, and `recording start` is refused on a locked
+// document - but a recording that was started on ANOTHER document runs on when the locked one comes back from the back/forward cache, and would
+// film what the person typed. The loop looks at the lock before and after every picture: while the tab shows a locked document (or the stored lock
+// cannot be read, which counts as locked) no picture is taken, the video holds its last picture, and ONE line goes to the worker's console - ids and
+// no values - for the episode.
+async function optLaast(r) {
+  if (!hemmeligTilstandLaest) await hemmeligLaesLager();
+  return await hemmeligLaast(r.tabId);
+}
+// The id of the tab's top document when the tab has lock entries (HEMMELIG_UKENDT when Chrome does not say), else null (laasDokumentId, below).
+async function optDokument(r) {
+  return await laasDokumentId(r.tabId);
+}
+function optLaastLog(r) {
+  if (r.laastLogget) return;
+  r.laastLogget = true;
+  console.log(`[MCP] recording ${r.id}: pictures of tab ${r.tabId} are skipped while it shows a document locked for a secret (browser_fill_secret); ${r.billedfiler ? 'no files are written' : 'the video holds its last picture'}`);
 }
 
 // Review F5: er offscreen-dokumentet vaek (det gik ned, eller Chrome lukkede det), fejler hver besked. Tre fejl i traek (billede eller
@@ -1829,14 +2163,14 @@ function malMaerkeEfterOptagelse() {
     chrome.action.setBadgeText({ text: antal > 0 ? String(antal) : '' });
     chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
   } catch { /* intet ikon i proever */ }
-  malPauseMaerke();
+  malPauseMaerke() || malHemmeligMaerke();   // a card for a secret that waits keeps its KEY when a recording ends
 }
 function optSynligStart(r, tab) {
   optOpdaterGruppe(r.session);
-  malOptagelsesMaerke();
+  malHemmeligMaerke() || malOptagelsesMaerke();
   Promise.resolve(chrome.notifications.create(`bmcp-rec-${r.id}`, {
     type: 'basic', iconUrl: 'icons/icon-128.png', title: `${r.session.label} is recording a tab`,
-    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to a video file on this computer. ` +
+    message: `Browser MCP is recording "${String(tab.title || tab.url || 'a tab').slice(0, 80)}" to ${r.billedfiler ? 'picture files' : 'a video file'} on this computer. ` +
       'It ends when the agent stops it, or when you click Stop all agents in the Browser MCP popup.',
     priority: 0, silent: true,
   })).catch(() => {});
@@ -1860,6 +2194,11 @@ function optagelseSlut(grund, { fraOffscreen = false, r = optagelse } = {}) {
   clearInterval(r.tik);
   clearTimeout(r.varighedsUr);
   try { chrome.debugger.onEvent.removeListener(optSidenFaldt); } catch { /* ingen lytter */ }
+  if (r.billedfiler) {
+    try { chrome.debugger.onEvent.removeListener(optBilledHaendelse); } catch { /* ingen lytter */ }
+    // Direkte, som resten af optageren: er debuggeren vaek, fejler kaldet, og den tilsluttes ikke igen.
+    if (r.stroem) { r.stroem = false; Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId: r.tabId }, 'Page.stopScreencast', {})).catch(() => {}); }
+  }
   for (const v of r.vaekkere) { try { v(); } catch { /* sovet faerdig */ } }
   r.vaekkere.clear();
   if (r.pauseFra) { r.pauseMs += Date.now() - r.pauseFra; r.pauseFra = 0; }
@@ -1917,8 +2256,9 @@ async function optagelseStart(port, params) {
   const tal = (v, standard, min, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : standard);
   const session = getSession(port);
   // Pladsen tages med det samme (foer foerste await), saa to samtidige start aldrig begge faar den (T11).
-  const r = { id, port, session, gen: session.gen ?? null, tabId: null, fps: tal(params.max_fps, 2, 0.1, 2),
-    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1280)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
+  const r = { id, port, session, gen: session.gen ?? null, tabId: null, billedfiler: params.mode === 'frames',
+    tabt: 0, usynlig: false, fps: tal(params.max_fps, 2, 0.1, 2),
+    maxBredde: Math.round(tal(params.max_width, 1280, 160, 1920)), varighedS: Math.round(tal(params.max_duration_s, 600, 1, 3600)),
     bredde: 0, hoejde: 0, startet: Date.now(), naeste: 0, backoff: 0, maal: null, maalTid: 0, billeder: 0, tidsgraenser: 0, oversprunget: 0,
     sidsteBillede: 0, foersteBillede: 0, sidsteFejl: null, pauseMs: 0, pauseFra: 0, vaekkere: new Set(), slutter: false,
     koerer: false, grund: null, tik: null, varighedsUr: null, slutLoefte: null };
@@ -1940,7 +2280,7 @@ async function optagelseStart(port, params) {
   r.tabId = tab.id;
   try {
     await debuggerAttach(tab.id);
-    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);
+    const maal = await optKald(tab.id, 'Page.getLayoutMetrics', {}, OPT_FRISTER.start);   // ogsaa for enkeltbilleder: svarer siden?
     const kasse = optKasse(maal, r.maxBredde);
     if (!kasse) throw new Error('the page reported no size');
     r.bredde = kasse.bredde; r.hoejde = kasse.hoejde; r.maal = maal; r.maalTid = Date.now();
@@ -1952,7 +2292,8 @@ async function optagelseStart(port, params) {
   // Offscreen-dokumentet koder og skubber paa den forbindelse, start kom fra (port + generation). Det tjekker selv, at den er bevist.
   let klar = null;
   try {
-    klar = await chrome.runtime.sendMessage({ type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
+    klar = await chrome.runtime.sendMessage(r.billedfiler ? { type: 'bmcp_rec_start', id, port, gen: r.gen, mode: 'frames' }
+      : { type: 'bmcp_rec_start', id, port, gen: r.gen, width: r.bredde, height: r.hoejde, fps: r.fps });
   } catch (e) { klar = { ok: false, error: 'recording-failed', note: `The extension's bridge did not answer (${String(e?.message || e).slice(0, 160)}).` }; }
   if (!klar || klar.ok !== true) {
     return afvis({ ok: false, error: typeof klar?.error === 'string' ? klar.error : 'recording-failed', tab_id: tab.id,
@@ -1968,6 +2309,14 @@ async function optagelseStart(port, params) {
   r.tik = setInterval(() => { optTik(r).catch(() => {}); }, OPT_FRISTER.tik);
   r.varighedsUr = setTimeout(() => optagelseSlut('max-duration', { r }), r.varighedS * 1000);
   optSynligStart(r, tab);
+  if (r.billedfiler) {
+    chrome.debugger.onEvent.addListener(optBilledHaendelse);
+    optBilledLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
+    // Chrome melder straks, om fanen vises. Der ventes kort paa den besked, saa svaret paa start siger det.
+    for (let i = 0; i < 10 && !r.slutter && !r.usynlig && !r.billeder; i++) await optSov(r, 50);
+    const venter = optVenter(r);
+    return { ok: true, recording: true, id, tab_id: tab.id, mode: 'frames', ...(venter ? { waiting: venter } : {}) };
+  }
   optLoekke(r).catch((e) => { console.warn('[MCP] recording loop:', e?.message || e); optagelseSlut('ended', { r }); });
   return { ok: true, recording: true, id, tab_id: tab.id, width: r.bredde, height: r.hoejde };
 }
@@ -2093,11 +2442,7 @@ function netUdPost(post, medHeaders) {
   if (medHeaders) { ud.request_headers = post.reqHeaders || {}; ud.response_headers = post.resHeaders || {}; }
   return ud;
 }
-const NET_NOTE_RENSET = 'Redacted before it left the extension: Authorization, Cookie, Set-Cookie and other secret-looking headers; ' +
-  'token-like parameters and keys, also inside Location and Referer; a value that repeats a secret-named field; and values shaped ' +
-  'like a JWT, a Bearer token or a well-known API key (shown as REDACTED). Request bodies are not captured. The rules go by name ' +
-  'and shape, so a secret under another name is not caught: read a body before you paste it anywhere public. When something in ' +
-  'a JSON body is redacted, the body is written out again, so its formatting, duplicate keys and very large numbers can differ from what was sent.';
+const NET_NOTE_RENSET = 'Redacted before leaving the extension (REDACTED): secret-looking headers (Authorization, Cookie, Set-Cookie), token-like parameters/keys (also in Location/Referer), a value given for a secret-named field ({"field":"password","value":...}), JWTs, Bearer tokens and known API keys. Request bodies are not captured. Name/shape rules miss secrets under other names: read bodies before sharing publicly. Redacted JSON is rewritten: formatting, duplicate keys and very large numbers can differ.';
 const NET_NOTE_DAEKNING = 'Requests made by frames from another site and by workers may not be captured.';
 
 // Sessionens optagelse til read og stop: den paa tab_id, ellers den paa den aktive fane, ellers sessionens eneste.
@@ -2147,10 +2492,7 @@ async function netStart(tabId, ejer) {
   o.aktiv = true;
   o.brugt = Date.now();
   return { ok: true, capturing: true, tab_id: tabId, max_requests: NET_LOFT.poster,
-    note: 'Capturing this tab\'s requests from now on (what was sent before is not seen). Do the action, then call action "read" - ' +
-      'with since_id to see only what came after an earlier read. The capture follows the tab across page loads and ends with ' +
-      'action "stop", when the tab closes, when the debugger is detached, when this chat\'s connection ends, when the extension ' +
-      'restarts, or when it has not been read for 10 minutes. ' + NET_NOTE_DAEKNING + ' ' + NET_NOTE_RENSET };
+    note: 'Capturing new requests only. Do the action, then action "read" (since_id: after an earlier read). Capture follows page loads; ends on action "stop", tab close, debugger detach, chat disconnect, extension restart or when it has not been read for 10 minutes. ' + NET_NOTE_DAEKNING + ' ' + NET_NOTE_RENSET };
 }
 
 async function netLaes(tabId, params = {}, ejer = undefined) {
@@ -2290,8 +2632,10 @@ function ikkeSendtFejl(besked) {
 
 // slut (R133, Astra): kaldets sluttid. Fristen regnes EFTER tilslutningen herunder, ved hvert forsoeg, og er tiden brugt,
 // sendes intet - ellers kunne en langsom tilslutning skubbe afsendelsen forbi serverens frist.
-async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null, vagt = null) {
+async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null, vagt = null, roert = null) {
   await debuggerAttach(tabId);
+  // The last check before every key and every inserted text. A keyUp carries no text and always follows its keyDown, so it is not held back.
+  if (method === 'Input.insertText' || (method === 'Input.dispatchKeyEvent' && params.type !== 'keyUp')) { await tastVagtFoerSend(tabId); tastRoert(roert); }
   let lastMsg = '';
   // 4 total attempts (initial + 3 retries) for read-only methods; backoff 100/300/500ms.
   // Handles aggressive auto-detach on anti-automation sites (Apple ASC, Salesforce, etc.)
@@ -2337,6 +2681,181 @@ async function cdpSend(tabId, method, params = {}, sessionId = null, slut = null
   throw new Error(`Debugger detached repeatedly during ${method} (4 attempts). Last: ${lastMsg}`);
 }
 
+// ── Keys only to a tab that gets them (1.38) ────────────────────────────────────────────────────────────────────────
+// Measured in Vivaldi 8.3 on Linux: Input.* sent to a background tab is acknowledged, and the keys land in the tab the user is looking at (20 of 20).
+// Vivaldi draws its own window as a page with the tabs inside it, and the browser sends keys, and page focus, to whichever part of the window has
+// focus. With the cursor in the address bar the text lands there, also when the tab is in front.
+// So the tab itself is asked: does its document have focus? If not, one silent event is sent: a `char` marked as a system key. It takes the
+// same way as a key and gives the page it reaches focus, but the page gets no key event for it (measured in Chrome, Edge, Brave, Opera and Vivaldi:
+// no event, no text and an unchanged selection in the visible tab). Chrome gives the tab focus, so its document says yes; in Vivaldi it still says no,
+// and nothing more is sent. It is behaviour, not a browser name, so a browser nobody has measured is asked the same way.
+const TAST_PROEVE = { type: 'char', isSystemKey: true };
+const TAST_BEVIS_MS = 50;
+const tastBevis = new Map();        // tabId -> { aktiv, tid }: the last yes. While focus is emulated the document always says yes, so this one counts then.
+const tastVerden = new Map();       // tabId -> our isolated world in the tab's document; the page can replace document.hasFocus in its own world
+const TAST_MAERKE = '__bmcpTast' + Math.random().toString(36).slice(2);   // the number of a world can be used again after a navigation: ours holds this mark
+const fokusEmuleret = new Set();    // tabs where fokusEmulering is on
+// MEASURED 27/12 in Vivaldi: for a moment after the user switches tab, the tab they left still says it has focus, while the keys already land in the new
+// one (the whole text, 14 of 20). So a tab that is not in front must be seen without focus once before its yes counts, also when this worker is new and
+// does not know whether the tab was in front. Every browser takes focus from a tab that is left; in Chrome the silent event then gives it back, as before.
+const tastBagved = new Set();       // tabs whose yes counts although they are not in front: seen without focus, or left long ago
+const tastSpoerges = new Set();     // the questions on their way: { tabId, skiftet }. skiftet = the tab was in front, or closed, since: the answer is too old
+const tastKoe = new Map();          // tabId -> the last check in line: emulated focus is never turned on while a tab is being asked
+const TAST_SKIFT_MS = 1000;
+const TAST_KORT_MS = 200;
+// One account per call, { ja }: was a key or text sent, or a field emptied? If not, a refused call has sent nothing, whatever another call did in the tab.
+const tastRoert = (roert) => { if (roert) roert.ja = true; };
+function tastSkift(tabId) {
+  tastBagved.delete(tabId); tastBevis.delete(tabId);
+  for (const s of tastSpoerges) if (s.tabId === tabId) s.skiftet = true;
+}
+chrome.tabs.onActivated?.addListener(({ tabId }) => { tastSkift(tabId); });
+function iTastKoe(tabId, opgave) {
+  const loefte = (tastKoe.get(tabId) || Promise.resolve()).then(opgave);
+  const hale = loefte.catch(() => {}).then(() => { if (tastKoe.get(tabId) === hale) tastKoe.delete(tabId); });
+  tastKoe.set(tabId, hale);
+  return loefte;
+}
+
+// MEASURED 27/12 in Chrome: a page that was busy for 1.8 s got the key before this check came, so the question waits as long as a slow page needs.
+// A page behind a dialog answers nothing until the dialog is answered: there the wait ends at once, and nothing is sent.
+const TAST_SVAR_MS = 10000;
+const TAST_DIALOG = 'The page has an open dialog and did not answer whether it gets keys';
+// MEASURED 27/12 in Chrome 159: the page keeps the moments it was shown and hidden, also those of a tab opened in the background. null: shown now, or no answer.
+const TAST_SKJULT = `(() => { const l = performance.getEntriesByType('visibility-state'), e = l[l.findLastIndex((x) => x.name === 'visible') + 1];
+  return e ? performance.now() - e.startTime : null; })()`;
+// `skjult`: ask at the same time how long the page has been hidden; the answer comes in skjult.ms
+async function fanenHarFokus(tabId, skjult = null) {
+  const kald = async (metode, p) => {
+    const svar = cdpMedFrist(tabId, metode, p, null, TAST_SVAR_MS);
+    if (await ellerDialog(tabId, svar)) throw cdpFristFejl(TAST_DIALOG);
+    return svar;
+  };
+  for (let forsoeg = 0; ; forsoeg++) {
+    try {
+      const ny = !tastVerden.has(tabId);
+      if (ny) {
+        const trae = await kald('Page.getFrameTree', {});
+        const v = await kald('Page.createIsolatedWorld', { frameId: trae?.frameTree?.frame?.id, worldName: 'bmcpTast' });
+        tastVerden.set(tabId, v?.executionContextId);
+      }
+      if (skjult) skjult.ms = cdpMedFrist(tabId, 'Runtime.evaluate', { contextId: tastVerden.get(tabId), returnByValue: true, expression: TAST_SKJULT }, null, TAST_SVAR_MS)
+        .then((v) => (typeof v?.result?.value === 'number' ? v.result.value : null), () => null);
+      const r = await kald('Runtime.evaluate', { contextId: tastVerden.get(tabId), returnByValue: true,
+        expression: ny ? `globalThis.${TAST_MAERKE} = 1; document.hasFocus()` : `globalThis.${TAST_MAERKE} === 1 ? document.hasFocus() : null` });
+      if (r?.exceptionDetails || typeof r?.result?.value !== 'boolean') throw new Error('The page did not say whether it has focus');
+      return r.result.value;
+    } catch (e) {
+      tastVerden.delete(tabId);     // a navigation took the world with it: again in the new document
+      if (forsoeg > 1 || erCdpFrist(e)) throw e;
+    }
+  }
+}
+// Until when a yes from a tab that is not in front may be an old one. MEASURED 27/12 in Chrome 159: lastAccessed of the tab in front is the moment the
+// user switched to it, and keys sent to a tab behind it do not change it. A browser that does not say, or says a time that cannot be right (the tab in
+// front was shown before the one that was left, or ours was opened after the switch), gets the whole wait, unless the page knows better (spoergSkjult).
+async function tastSkiftSlut(tabId) {
+  const nu = Date.now();
+  try {
+    const fane = await chrome.tabs.get(tabId);
+    const foran = (await chrome.tabs.query({ active: true, windowId: fane.windowId })).find((t) => t.active && t.id !== tabId);
+    if (foran.lastAccessed >= fane.lastAccessed && foran.lastAccessed <= nu) return foran.lastAccessed + TAST_SKIFT_MS;
+  } catch {}
+  return nu + TAST_SKIFT_MS;
+}
+// The user has just switched, or the browser does not say when. A page that has been hidden for longer was not the one left just now: its yes counts if it
+// says it again a moment later. The second question does not wait for the first, so a slow page costs no more. null: the page was shown just now, or does not say.
+async function spoergSkjult(tabId, s) {
+  const skjult = {}; let faerdig = false;
+  const foerste = fanenHarFokus(tabId, skjult).then((ja) => { faerdig = !ja; return ja; }, (e) => { faerdig = true; throw e; });
+  const anden = new Promise((r) => setTimeout(r, TAST_KORT_MS)).then(() => !faerdig && !s.skiftet && fanenHarFokus(tabId));
+  anden.catch(() => {});
+  if (!await foerste) return false;
+  const ms = await skjult.ms;
+  return ms !== null && ms > TAST_SKIFT_MS ? anden : null;
+}
+async function spoergFanen(tabId, aktiv, s) {
+  if (aktiv) tastBagved.delete(tabId);
+  const slut = aktiv || tastBagved.has(tabId) ? 0 : await tastSkiftSlut(tabId);
+  let ja = Date.now() < slut ? await spoergSkjult(tabId, s) : null;
+  while (ja === null) {
+    const spurgt = Date.now(), svar = await fanenHarFokus(tabId);
+    if (svar && spurgt < slut && !s.skiftet) await new Promise((r) => setTimeout(r, 10));
+    else ja = svar;
+  }
+  if (!aktiv && s.skiftet) return false;
+  if (!aktiv) tastBagved.add(tabId);
+  if (ja) return true;
+  // The event can give the page focus, and an alert() in a focus handler then holds the answer back: the wait ends with the dialog, or a clean-up stands in line.
+  const stille = cdpMedFrist(tabId, 'Input.dispatchKeyEvent', TAST_PROEVE, null, CDP_FRIST_INPUT_MS);
+  if (await ellerDialog(tabId, stille)) throw cdpFristFejl(TAST_DIALOG);
+  for (const ms of [0, 20, 60]) {   // a yes comes at once; only a no waits
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+    if (await fanenHarFokus(tabId)) return true;
+  }
+  return false;
+}
+// The answer counts only if the tab is where it was when it was asked; else it is asked again. { ja, aktiv, s }
+// s stays in tastSpoerges: a switch or a close is still marked on it until the caller has saved the answer and takes it out.
+async function tasterNaarFanen(tabId) {
+  for (let forsoeg = 0; forsoeg < 3; forsoeg++) {
+    const s = { tabId, skiftet: false };
+    tastSpoerges.add(s);
+    let gaelder = false;
+    try {
+      const aktiv = await faneAktiv(tabId), ja = await spoergFanen(tabId, aktiv, s);
+      gaelder = await faneAktiv(tabId) === aktiv && !s.skiftet;
+      if (gaelder) return { ja, aktiv, s };
+    } finally { if (!gaelder) tastSpoerges.delete(s); }
+  }
+  return { ja: false };
+}
+const faneAktiv = (tabId) => Promise.resolve(chrome.tabs.get(tabId)).then((t) => t?.active === true, () => null);
+function ingenTasterFejl(midt) {
+  return Object.assign(new Error('The tab does not get the keys sent to it; they would land elsewhere in the browser, so they were not sent'), { ingenTaster: true, midt });
+}
+// Two calls can be at work in the same tab. A fill holds emulated focus, and the document then always says yes, so it is off while the tab is asked.
+function tastSpoerg(tabId, midt) {
+  return iTastKoe(tabId, async () => {
+    tastBevis.delete(tabId);
+    const emuleret = fokusEmuleret.has(tabId);
+    if (emuleret) await saetFokusEmulering(tabId, false).catch((e) => { fokusEmuleret.add(tabId); throw e; });
+    const { ja, aktiv, s } = await tasterNaarFanen(tabId);
+    try {
+      if (!ja) throw ingenTasterFejl(midt);
+      const tid = Date.now();
+      if (emuleret) {
+        await saetFokusEmulering(tabId, true);
+        if (await faneAktiv(tabId) !== aktiv || s.skiftet) throw ingenTasterFejl(midt);
+      }
+      tastBevis.set(tabId, { aktiv, tid });
+    } finally { tastSpoerges.delete(s); }
+  });
+}
+// Before a tool touches anything. Always asks anew. Throws ingenTasterFejl; nothing has been sent then.
+async function tastVagt(tabId, tilsluttet = false) {
+  if (!tilsluttet) await debuggerAttach(tabId);
+  await tastSpoerg(tabId, false);
+}
+// The answer is remembered for 50 ms, and through a fill with emulated focus, but only as long as the tab is still in front (or still is not).
+async function tastVagtFoerSend(tabId) {
+  const aktiv = await faneAktiv(tabId), b = tastBevis.get(tabId);
+  if (b && b.aktiv === aktiv && (fokusEmuleret.has(tabId) || Date.now() - b.tid < TAST_BEVIS_MS)) return;
+  await tastSpoerg(tabId, true);
+}
+// Nothing arrived although the tab said yes just before: did it lose the keys on the way (the user clicked in the address bar)? Then the answer is the
+// refusal, not the advice for Chrome to try again, which would send the keys to the wrong place once more.
+async function mistedeTaster(tabId) {
+  tastBevis.delete(tabId);
+  return tastVagtFoerSend(tabId).then(() => false, (e) => e?.ingenTaster === true);
+}
+function ingenTasterSvar(tabId, ekstra, midt) {
+  return { ok: false, ...ekstra, error: 'tab-gets-no-keys', ...(midt ? { maybe_landed: true } : { sent: false }), tab_id: tabId,
+    note: (midt ? 'The tab stopped getting keys on the way, so the tool stopped. The field may be empty or hold part of the text: read it first. '
+      : 'Nothing was typed: this browser would send the keys to what the user is looking at, not to this tab. ') +
+      'Show the tab with browser_switch_tab and bring_to_front: true (ask the user first), then try again. If it is already in front, click in the page first.' };
+}
+
 // Clean up debugger + session refs when tabs close
 // Faner agenten selv lukkede via close_tab. En tom session betyder kun "arbejdet er slut"
 // hvis det var BRUGEREN der lukkede den sidste fane.
@@ -2344,9 +2863,70 @@ const agentLukkedeFaner = new Set();
 // R173: close_tab-handleren koerer lukningerne én ad gangen gennem denne kaede.
 let fanelukninger = Promise.resolve();
 const fanerUnderLukning = new Set();   // R174: fjernelsen er sendt, Chrome har ikke svaret endnu
+const fanelukLoefter = new Map();
+let fanelukLager = null;
+let fanelukGem = Promise.resolve();
+function hentFanelukninger() {
+  if (!fanelukLager) fanelukLager = chrome.storage.session.get('bmcpFanerUnderLukning').then((r) => {
+    for (const id of r?.bmcpFanerUnderLukning || []) if (Number.isInteger(id)) fanerUnderLukning.add(id);
+  }).catch((e) => { fanelukLager = null; throw e; });
+  return fanelukLager;
+}
+function gemFanelukninger() {
+  const ids = [...fanerUnderLukning];
+  const gemt = fanelukGem.then(() => chrome.storage.session.set({ bmcpFanerUnderLukning: ids }));
+  fanelukGem = gemt.catch(() => {});
+  return gemt;
+}
+async function fanelukVagt(tabId, tvang = false) {
+  await hentFanelukninger();
+  const boks = staaendeBoks(tabId);
+  const venter = !tvang && (boks?.type === 'beforeunload' || (fanerUnderLukning.has(tabId) &&
+    await venteMedFrist(indsproejt({ target: { tabId }, func: () => true }).then((r) => r?.[0]?.result === true, () => false), LUK_FANE.svarMs) !== true));
+  if (!venter && (tvang || !fanelukLoefter.get(tabId)?.venter)) return null;
+  return { ok: false, error: venter ? 'dialog-open' : 'tab-closing', sent: false, tab_id: tabId,
+    ...(boks ? dialogFelter(boks) : {}),
+    note: venter ? 'The tab may hold unsaved work and is waiting for a dialog. A second close was not sent, because it can close the tab without an answer. ' +
+      (boks ? DIALOG_AABEN_RAAD : 'Ask the user (browser_ask_user) to look at the tab.')
+      : 'An earlier close is still pending. No second close was sent.' };
+}
+async function begyndFanelukning(tabId) {
+  fanerUnderLukning.add(tabId);
+  // Persist BEFORE sending: a worker restart must not permit the second close.
+  await gemFanelukninger();
+  const fjern = chrome.tabs.remove(tabId);
+  const igang = { fjern, venter: true };
+  fanelukLoefter.set(tabId, igang);
+  const ryd = () => {
+    if (fanelukLoefter.get(tabId) !== igang) return;
+    fanelukLoefter.delete(tabId);
+    fanerUnderLukning.delete(tabId);
+    gemFanelukninger().catch(() => {});
+  };
+  fjern.then(ryd, ryd);
+  return { fjern };
+}
+async function afventFanelukning(tabId, fjern, ms) {
+  try { return await venteMedFrist(fjern, ms); }
+  finally {
+    const igang = fanelukLoefter.get(tabId);
+    if (igang?.fjern === fjern) igang.venter = false;
+  }
+}
+async function frigivFane(tabId) {
+  const tur = fanelukninger.then(async () => {
+    if (await fanelukVagt(tabId)) return null;
+    debuggerForceDetach(tabId);
+    return begyndFanelukning(tabId);
+  });
+  fanelukninger = tur.catch(() => {});
+  const r = await tur;
+  return r !== null && await afventFanelukning(tabId, r.fjern, LUK_FANE.ms) !== FRIST_UDLOEB;
+}
+
 // R175 (Opus): serverens partitionslukning giver hver close_tab 5 s - udvidelsens frist skal ligge inden for, ellers giver
 // serveren op foerst og ser aldrig tab-not-closed.
-const LUK_FANE = { ms: 4000 };
+const LUK_FANE = { ms: 4000, svarMs: 800 };
 // Porte hvor VI selv har bedt serveren slippe porten, fordi sessionen var tom.
 // Skelnen betyder alt i releaseSession: en frivillig frigivelse maa aldrig lukke
 // faner, mens en uventet afbrydelse (chatten er vaek) netop skal rydde op.
@@ -2512,6 +3092,9 @@ function vaekDialogVentere(s, boks) {
 }
 
 function dialogKoordinator(source, method, p) {
+  // D24d: the one standing debugger.onEvent listener also carries the Basic auth events (no listener of their own).
+  if (method === 'Fetch.authRequired') { try { hemmeligBasicAuth(source, p); } catch { /* nothing about the challenge is logged */ } return; }
+  if (method === 'Network.responseReceived' || method === 'Fetch.requestPaused') basicHaendelse(source, method, p);
   const tabId = source && source.tabId;
   if (tabId == null) return;
   if (method === 'Page.javascriptDialogOpening') {
@@ -2529,7 +3112,11 @@ function dialogKoordinator(source, method, p) {
     // ugemt arbejde. Accept af beforeunload kraever nu leave_page: true ved armeringen; ellers bliver armeringen staaende til
     // naeste alert/confirm/prompt, og boksen gaar til navigates eget svar (Stay) eller bliver staaende til brugeren.
     // En armeret dismiss (Stay) kan ikke miste noget og svarer som foer.
-    const forbeholdt = !!a && boks.type === 'beforeunload' && a.action === 'accept' && a.leave !== true;
+    // #90 (1.36, arasmileska): en armering uden action accepterede ogsaa en confirm («Delete this item?») og svarede en prompt.
+    // Nu svarer en armering uden action kun en alert (den har kun OK); en confirm eller prompt bliver staaende, til agenten
+    // vaelger. Review 10/12 (Opus S3): armeringen afvaebnes samtidig - én armering, ét svar (se else-grenen nedenfor).
+    const udenValg = !!a && a.udenAction === true && (boks.type === 'confirm' || boks.type === 'prompt');
+    const forbeholdt = !!a && ((boks.type === 'beforeunload' && a.action === 'accept' && a.leave !== true) || udenValg);
     // R173 (Astra, MAALT): efter switch_tab til en anden fane svarede armeringen stadig den gamle fanes naeste confirm. En
     // armering gaelder kun, mens fanen er sin sessions aktive fane - ogsaa naar skiftet skete, mens armeringen blev sat.
     let ejer = null;
@@ -2546,19 +3133,34 @@ function dialogKoordinator(source, method, p) {
     } else {
       if (udloebet) afvaebnDialog(tabId, 'the arming expired before a dialog appeared');
       else if (flyttet) afvaebnDialog(tabId, 'the session moved to another tab before a dialog appeared, so the arming was dropped');
+      // #90: den, der venter paa armeringen (wait: true, eller klikket), faar besked nu - ellers ventede den hele levetiden og
+      // fik «No dialog appeared». Review 10/12 (Opus S3): armeringen afvaebnes samtidig - én armering, ét svar. Blev den
+      // staaende, accepterede den i stilhed den alert, der kom efter agentens svar paa confirm'en («Could not delete …»), og
+      // ingen fik alertens tekst. Nu bliver den alert staaende, og agentens naeste kald melder den med teksten (som i 1.35).
+      else if (udenValg && !pausetNu) { if (a.opfyld) a.opfyld(handlingKraevet(boks, true)); afvaebnDialog(tabId); }
       if (s.ejer && s.ejer.sent && boks.type === 'beforeunload') dialogSvar(tabId, boks, s.ejer.leave === true, '', 'navigate');
     }
     // R10: behold en ny ubesvaret boks til slutvurdering, ogsaa naar den siden besvares eller bortfald rydder s.boks.
     if (!boks.armering && !boks.besvaretAf) s.senesteUbesvaredeBoks = boks;
     vaekDialogVentere(s, null);
   } else if (method === 'Page.frameNavigated') {
+    const kort = hemmelighed;
+    if (kort?.art === 'basic-auth' && kort.tabId === tabId && p?.frame &&
+        (!p.frame.parentId || p.frame.id === kort.frameId) &&
+        // Chrome can commit the error page of the 401 that started the round AFTER the card has opened; that is not a new document.
+        !(kort.udloestAf && p.frame.loaderId === kort.udloestAf)) {
+      afsluttHemmelig(kort, hemmeligSvarFraKode('secret-page-changed'));
+    }
     // R173 (Astra, MAALT): efter et dokumentskift i fanen svarede armeringen den nye sides confirm (og med leave_page dens
     // «Leave site?»). Samtykket gjaldt den side, agenten saa - et nyt dokument i hovedrammen afvaebner.
     if (p && p.frame && !p.frame.parentId) {
       const s = dialogFane(tabId);
       s.dokGen = (s.dokGen || 0) + 1;
+      noterNav(tabId, { nytDokument: true });
       if (armeredeDialoger.has(tabId)) afvaebnDialog(tabId, 'the page changed (a new document loaded) before a dialog appeared, so the arming was dropped');
     }
+  } else if (method === 'Page.frameRequestedNavigation') {
+    if (p && (!p.disposition || p.disposition === 'currentTab')) noterNav(tabId, { frameId: p.frameId, grund: p.reason });
   } else if (method === 'Page.javascriptDialogClosed') {
     const s = dialogFaner.get(tabId);
     const boks = s && s.boks;
@@ -2597,10 +3199,19 @@ chrome.debugger.onEvent.addListener(dialogKoordinator);
 // (MAALT i Chrome 155, intet svar paa 3 s), og at vente ville faa en SPA-confirm til at haenge (R175). At binde armeringen til
 // sidens ramme-id'er lukkede kapløbet, men en iframe fra et andet site (en anden proces) staar ikke i getFrameTree, saa dens
 // dialoger blev ikke besvaret (Opus R178, MAALT i Chrome: en regression mod 1.32) - den binding er derfor ikke med.
-const hovedLoader = async (tabId) => {
+const hovedRamme = async (tabId) => {
   const t = await venteMedFrist(cdpSend(tabId, 'Page.getFrameTree', {}), NAV_FRISTER.port).catch(() => null);
-  return (t && t !== FRIST_UDLOEB && t.frameTree && t.frameTree.frame && t.frameTree.frame.loaderId) || null;
+  return (t && t !== FRIST_UDLOEB && t.frameTree && t.frameTree.frame) || null;
 };
+const hovedLoader = async (tabId) => (await hovedRamme(tabId))?.loaderId || null;
+// Navigations seen in a tab, numbered, so a click can ask what happened since it pressed.
+function noterNav(tabId, n) {
+  const s = dialogFane(tabId);
+  s.navNr = (s.navNr || 0) + 1;
+  s.navLog = [...(s.navLog || []).slice(-19), { nr: s.navNr, ...n }];
+}
+const navNr = (tabId) => dialogFaner.get(tabId)?.navNr || 0;
+const navSiden = (tabId, nr) => (dialogFaner.get(tabId)?.navLog || []).filter((n) => n.nr > nr);
 async function loaderTjek(tabId, a) {
   const nu = a.loader ? await hovedLoader(tabId) : null;
   if (armeredeDialoger.get(tabId) !== a) return;   // forbrugt eller afloest imens
@@ -2639,6 +3250,22 @@ function dialogFelter(boks) {
   return { dialog_type: boks.type, message: boks.message };
 }
 
+// #159 (fund 2, MAALT af en ekstern tester paa 1.35.0): en side bag en aaben JavaScript-boks svarer ikke et script, saa
+// browser_execute_script ventede hele sit budget (30 s) og switch_tab til en fane, hvis lukning holdt en «Leave site?», ventede paa
+// sit synlighedsspoergsmaal, til serveren gav op. Koordinatoren kender boksen fra Page.javascriptDialogOpening - navigate, pdf og
+// emulate svarer allerede derfra - og de to vaerktoejer gor det nu ogsaa. Raadet er det samme som navigate's dialog-open.
+const DIALOG_AABEN_RAAD = 'Answer it with browser_handle_dialog (action "accept" or "dismiss"; for "Leave site?", dialog_type ' +
+  'beforeunload, the page may hold unsaved work: dismiss it first (staying loses nothing), then ask the user with browser_ask_user, ' +
+  'and only if they agree do the action again and accept with leave_page: true).';
+
+// #90 (1.36): svaret, naar en confirm eller prompt staar aaben, og agenten ikke valgte action. Intet er sendt; boksen staar.
+function handlingKraevet(boks, armeret = false) {
+  return { ok: false, error: 'action-required', ...dialogFelter(boks), sent: false,
+    note: `A ${boks.type} is open on this tab, and ${armeret ? 'the arming' : 'this call'} gave no action, so it was not ` +
+      'answered and stays open. Call browser_handle_dialog again with action "accept" or "dismiss". When the choice ' +
+      'matters (for example "Delete this item?"), ask the user first (browser_ask_user).' };
+}
+
 const FRIST_UDLOEB = Symbol('frist');
 function venteMedFrist(loefte, ms) {
   let ur;
@@ -2647,7 +3274,7 @@ function venteMedFrist(loefte, ms) {
 }
 
 // handle_dialog paa en set, aaben boks: svar nu gennem koordinatoren og vent paa Chromes Closed (5 s).
-async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false) {
+async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false, valgt = true) {
   const sf = dialogFaner.get(tabId);
   if (!boks.besvaretAf && sf && sf.udestaaende.size) {
     return { ok: false, error: 'dialog-being-answered', ...dialogFelter(boks), answered_by: 'an earlier answer',
@@ -2667,9 +3294,12 @@ async function besvarAabenBoks(tabId, boks, action, promptText, forlad = false) 
   if (boks.type === 'beforeunload' && action === 'accept' && forlad !== true) {
     return { ok: false, error: 'leave-page-required', ...dialogFelter(boks), sent: false,
       note: 'A "Leave site?" is open on this tab, and accepting it leaves the page and loses anything unsaved on it. Nothing ' +
-        'was answered. Ask the user (browser_ask_user); if they agree, call again with leave_page: true, or pass action: ' +
-        '"dismiss" to stay.' };
+        'was answered. Pass action: "dismiss" to stay (loses nothing), then ask the user with browser_ask_user, which cannot be shown ' +
+        'while the dialog is open. If they agree, do the action again and accept with leave_page: true.' };
   }
+  // #90 (1.36, arasmileska): et handle_dialog() uden action accepterede en aaben confirm («Delete this item?») og svarede en
+  // prompt. Kun en alert (der kun har OK) besvares uden action.
+  if (!valgt && (boks.type === 'confirm' || boks.type === 'prompt')) return handlingKraevet(boks);
   const lukket = new Promise((r) => { boks.vedLukket = r; });
   dialogSvar(tabId, boks, action === 'accept', promptText, 'handle_dialog');
   await venteMedFrist(lukket, NAV_FRISTER.luk);
@@ -2692,9 +3322,9 @@ const NAV_NOTER = {
     'navigation opens. Nothing was sent. Try again in a moment. The tab stays held until Chrome answers, the debugger ' +
     'detaches or the tab closes; browser_reattach_debugger releases it.',
   'dialog-open': 'A dialog is open on this tab, and nothing was sent. For "Leave site?" (dialog_type beforeunload) the page ' +
-    'may hold unsaved work: ask the user with browser_ask_user before leaving. Then answer it with browser_handle_dialog - ' +
-    'accept with leave_page: true leaves the page (pending_url, if any, may then load), dismiss stays - and navigate again if ' +
-    'you still need to.',
+    'may hold unsaved work: dismiss it first with browser_handle_dialog (staying loses nothing), then ask the user with ' +
+    'browser_ask_user, which cannot be shown while the dialog is open. If they agree to leave, navigate again with ' +
+    'leave_page: true.',
   'dialog-open-sent': 'The address was sent, and the page then opened a dialog that is not "Leave site?" (dialog_type). It ' +
     'was not answered. Answer it with browser_handle_dialog, then read the tab before you navigate again.',
   'tab-not-responding': 'Chrome did not answer on this tab within the time limit: a busy page, or a dialog Chrome does not ' +
@@ -2720,6 +3350,88 @@ const NAV_NOTER = {
 // ogsaa naar inden for det.
 function navForbehold() { return Math.min(500, Math.floor(NAV_FRISTER.loft / 10)); }
 
+// Chrome's error page is 'complete' on the requested address too, so a load is also checked against the tab's top frame.
+const navFejlKoder = new Map();   // tabId -> net::ERR_ code of the tab's last failed top-level navigation
+chrome.webNavigation.onErrorOccurred?.addListener((d) => { if (d && d.frameId === 0) navFejlKoder.set(d.tabId, String(d.error || '')); });
+async function ikkeIndlaest(tabId, url, adresse, ms) {
+  if (String(url).startsWith('about:')) return null;
+  const f = await venteMedFrist(Promise.resolve(chrome.webNavigation.getFrame({ tabId, frameId: 0 })).catch(() => null), ms);
+  if (!f || f === FRIST_UDLOEB || !f.errorOccurred) return null;
+  const kode = navFejlKoder.get(tabId);
+  if (kode === 'net::ERR_ABORTED') return null;   // nothing replaced the page (a download, an empty answer)
+  const ramme = await hovedRamme(tabId);
+  if (ramme && !ramme.unreachableUrl && !/^chrome-error:/.test(ramme.url || '')) return null;   // cut off in the middle, but shown
+  return { ok: false, error: 'page-not-loaded', sent: true, tab_id: tabId, requested_url: url, url: adresse,
+    ...(kode ? { chrome_error: kode } : {}),
+    note: 'The address was sent, but the page did not load: the tab shows Chrome\'s error page (chrome_error). Nothing on it ' +
+      'can be read or used. Check the address, then navigate again with browser_navigate.' };
+}
+// Chrome's own text for a call on its error page says nothing about what to do.
+function fejlsideRaad(tekst) {
+  return /^(Error: )?Frame with ID \d+ is showing error page/i.test(String(tekst || ''))
+    ? 'The page in this tab did not load (Chrome shows its error page), so this call could not run on it. Check the address and ' +
+      'navigate again with browser_navigate.'
+    : tekst;
+}
+
+// Runs only against a console argument while its Runtime objectId is valid.
+function konsolObjekt() {
+  const sti = new WeakSet();
+  let budget = 200;
+  const laes = (v, dybde = 0) => {
+    if (typeof v === 'bigint') return String(v) + 'n';
+    if (v === null || typeof v !== 'object') return typeof v === 'function' ? '[Function]' : v;
+    if (sti.has(v)) return '[Circular]';
+    if (dybde >= 4 || --budget < 0) return '[…]';
+    if (typeof Element !== 'undefined' && v instanceof Element) return v.outerHTML.slice(0, 1000);
+    sti.add(v);
+    try {
+      if (v instanceof Map) {
+        const entries = [];
+        for (const [k, x] of v) { if (entries.length >= 30) { entries.push('[…]'); break; } entries.push([laes(k, dybde + 1), laes(x, dybde + 1)]); }
+        return { Map: entries };
+      }
+      if (v instanceof Set) {
+        const entries = [];
+        for (const x of v) { if (entries.length >= 30) { entries.push('[…]'); break; } entries.push(laes(x, dybde + 1)); }
+        return { Set: entries };
+      }
+      const ud = Array.isArray(v) ? [] : Object.create(null);
+      const keys = Array.isArray(v) ? Array.from({ length: Math.min(v.length, 30) }, (_, i) => String(i)) : Object.keys(v);
+      for (const k of keys.slice(0, 30)) {
+        const d = Object.getOwnPropertyDescriptor(v, k);
+        ud[k] = d && 'value' in d ? laes(d.value, dybde + 1) : '[Getter]';
+      }
+      if (Array.isArray(v) ? v.length > 30 : keys.length > 30) { if (Array.isArray(ud)) ud.push('[…]'); else ud['…'] = '[…]'; }
+      return ud;
+    } finally { sti.delete(v); }
+  };
+  try { return JSON.stringify(laes(this)).slice(0, 2001); } catch { return null; }
+}
+
+// One line of browser_console_logs from a Runtime event (null for any other event).
+function konsolLinje(method, ep) {
+  const vaerdi = (a) => {
+    if (typeof a.somTekst === 'string') return a.somTekst;
+    if (a.value !== undefined) return typeof a.value === 'object' ? JSON.stringify(a.value) : String(a.value);
+    const felter = a.preview?.properties;
+    if (felter && a.subtype !== 'error') {
+      const dele = felter.map((f) => (a.subtype === 'array' ? f.value : `${f.name}: ${f.value}`)).join(', ') + (a.preview.overflow ? ', …' : '');
+      return a.subtype === 'array' ? `[${dele}]` : `${a.className && a.className !== 'Object' ? a.className + ' ' : ''}{${dele}}`;
+    }
+    return String(a.unserializableValue ?? a.description ?? a.type ?? '');
+  };
+  const kort = (t) => (t.length > 2000 ? t.slice(0, 2000) + '…' : t);
+  if (method === 'Runtime.consoleAPICalled') {
+    return { type: ep.type, text: kort((ep.args || []).map(vaerdi).join(' ')), timestamp: ep.timestamp };
+  }
+  if (method === 'Runtime.exceptionThrown') {
+    const d = ep.exceptionDetails || {};
+    return { type: 'error', text: kort([d.text, d.exception ? vaerdi(d.exception) : ''].filter(Boolean).join(' ')), timestamp: ep.timestamp };
+  }
+  return null;
+}
+
 async function navigerIFanen(port, session, tab, params, navSlut = null) {
   const url = String(params.url);
   const s = dialogFane(tab.id);
@@ -2743,6 +3455,11 @@ async function navigerIFanen(port, session, tab, params, navSlut = null) {
   } finally {
     if (s.ejer === ejer) s.ejer = null;
     ejer.vaek = null;
+    if (ejer.net) {   // raekke 2.4, T8: navigate's Network slukkes (netSluk lader det vaere under en optagelse eller et wait_for_network)
+      const n = (netVenter.get(tab.id) || 1) - 1;
+      if (n > 0) netVenter.set(tab.id, n); else netVenter.delete(tab.id);
+      netSluk(tab.id);
+    }
   }
 }
 
@@ -2772,6 +3489,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
   // aldrig med ok:true uden bevist indlaesning.
   let medDebugger = true;
   let attachFejl = null;
+  const portMs = portFrist(tab.id);   // before attaching: was anybody listening?
   const tilknyttet = await venteMedFrist(debuggerAttach(tab.id).then(() => true, (e) => e), tilbage());
   if (tilknyttet === FRIST_UDLOEB) {
     // R110 (Astra 2): en boks, koordinatoren saa aabne imens, er forklaringen - som ved porten.
@@ -2784,7 +3502,7 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
     // Trin 4: porten. Svarer Page.enable, stod der ingen boks aaben i det oejeblik (maalt F4: den haenger bag en boks).
     let r;
     try {
-      r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), Math.min(NAV_FRISTER.port, tilbage()));
+      r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), Math.min(portMs, tilbage()));
     } catch (e) {
       if (erCdpFrist(e)) r = FRIST_UDLOEB;
       else return svar('navigation-failed', { sent: false, detail: e?.message || String(e) });
@@ -2795,6 +3513,11 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
       if (s.boks) return svar('dialog-open', { sent: false, ...dialogFelter(s.boks), pending_url: s.pendingUrl });
       return svar('tab-not-responding', { sent: false, ...(s.pendingUrl ? { pending_url: s.pendingUrl } : {}) });
     }
+    // Raekke 2.4, T8 (udloeseren for Basic auth): Network kun, mens navigate koerer, saa en 401 med Basic kan ses. Taelles i #134's
+    // netVenter og slukkes i navigerIFanen's finally. Direkte og uden await: navigate maa ikke vente paa Network (en aaben boks).
+    ejer.net = true;
+    netVenter.set(tab.id, (netVenter.get(tab.id) || 0) + 1);
+    try { Promise.resolve(chrome.debugger.sendCommand({ tabId: tab.id }, 'Network.enable', {})).catch(() => {}); } catch { /* ingen forbindelse */ }
   }
 
   // R75/R76 (Astra, maalt i model): en 'complete' taeller kun, naar navigationen er set begynde ('loading'), den gamle side
@@ -2914,6 +3637,8 @@ async function navigerSomEjer(port, session, tab, url, s, ejer, svar, navSlut) {
   persistSessions();
   // R109: fanen, som beviset saa den - intet nyt, ubegraenset opslag efter fristen.
   const updated = bevisFane;
+  const fejlet = await ikkeIndlaest(tab.id, url, updated.url, tilbage(slut));
+  if (fejlet) return fejlet;
   // R108 (Astra 3): CAPTCHA-kontrollen ligger inden for loftet. Naar den ikke naar frem, siger svaret det - ellers ville
   // en oversprunget kontrol ligne «ingen CAPTCHA».
   const captcha = await venteMedFrist(captchaEfterBevis(tab.id, updated), tilbage(slut));
@@ -2952,10 +3677,13 @@ async function hydrerSessionerRaat() {
     sessions.set(p, {
       tabIds: new Set(d.tabIds || []),
       activeTabId: d.activeTabId ?? null,
+      egneVinduer: new Set((Array.isArray(d.egneVinduer) ? d.egneVinduer : []).filter(Number.isInteger)),   // 1.37 (row 8.1, round 2b): same trap as egetNavn
+      overtagne: new Set(Array.isArray(d.overtagne) ? d.overtagne : d.tabIds || []),   // 1.38: same trap, and an older version stored none
       groupId: d.groupId ?? null,
       color: d.color,
       label: d.label,
       egetNavn: d.egetNavn === true,   // #91 (R186): uden den skriver naeste persistSessions maerket som false
+      klient: klientNavn(d.klient),   // 1.36 (review 7/12): samme faelde - uden den skriver naeste persistSessions programmet som null
       nummer: d.nummer ?? null,
       pid: d.pid ?? null,
       keepTabs: d.keepTabs === true,   // #95: samme faelde som egetNavn - uden den skriver naeste persistSessions kontakten som false
@@ -2965,13 +3693,29 @@ async function hydrerSessionerRaat() {
   }
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+// A tab can get a new id while it stays open (tabs.onReplaced). The server asks about tabs it released by their old id, so the new one is
+// kept, also across a restart of this service worker. If it cannot be kept, the question fails and the server keeps the tab on its list.
+let fanebytte = Promise.resolve();
+chrome.tabs.onReplaced?.addListener((ny, gammel) => {
+  fanebytte = fanebytte.then(async () => {
+    const { bmcpFanebytte = {} } = await chrome.storage.session.get({ bmcpFanebytte: {} });
+    await chrome.storage.session.set({ bmcpFanebytte: { ...bmcpFanebytte, [gammel]: ny } });
+  });
+  fanebytte.catch(() => {});
+});
+
+chrome.tabs.onRemoved.addListener((tabId, info) => {
+  sideLytter.delete(tabId); sideSpurgt.delete(tabId); udenGruppe.delete(tabId);
+  hentFanelukninger().then(() => {
+    if (fanerUnderLukning.delete(tabId)) return gemFanelukninger();
+  }).catch(() => {});
   optFaneLukket(tabId);   // #133: den optagne fane er lukket
   emuRyd(tabId, false).catch(() => {});   // #132: en lukket fane har ingen emulering at huske
   afvaebnDialog(tabId, 'the tab was closed before any dialog appeared');
   dialogFaneMistet(tabId, true);
   const lukketAfAgenten = agentLukkedeFaner.delete(tabId);
   debuggerAttached.delete(tabId);
+  annulleretRyd(tabId);   // 1.37 (row 8.1)
   netOptagelser.delete(tabId);   // #134: en lukket fanes optagelse (med dens adresser og headere) gemmes ikke
   // MAALT 8/9 (#15): loekken herunder loeb SYNKRONT paa `sessions`. Vaekker eventet en
   // suspenderet service-worker, er kortet tomt, loekken koerer nul gange, og hverken
@@ -2981,6 +3725,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   (async () => {
   await hydrerSessionerRaat();
   for (const [port, session] of sessions) {
+    // 1.37 (row 8.1, round 2b): a window the session opened itself is forgotten when it closes (its last tab goes with isWindowClosing).
+    if (info && info.isWindowClosing === true && session.egneVinduer && session.egneVinduer.delete(info.windowId)) persistSessions();
     if (!session.tabIds.has(tabId)) continue;
     session.tabIds.delete(tabId);
     // R173: en OAuth-popup, udvidelsen selv gjorde aktiv, lukkede sig selv - tilbage til aabneren, hvis den stadig er
@@ -3064,6 +3810,8 @@ function cdpCodeForChar(ch) {
 const NAVNGIVNE_TASTKODER = {
   Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Escape: 27, Space: 32,
   PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
+  // Insert and F1-F24 reached the page as keyCode 0 (measured in real Chrome, 25/12). They get the Windows code only, see tastkodeFelter.
+  Insert: 45, ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['F' + (i + 1), 112 + i])),
 };
 const TEGN_TASTKODER = { Space: 32, Comma: 188, Period: 190, Minus: 189, Equal: 187, Semicolon: 186, Quote: 222,
   Slash: 191, Backslash: 220, BracketLeft: 219, BracketRight: 221, Backquote: 192 };
@@ -3081,8 +3829,20 @@ function fysiskTast(key) {
     : TEGN_TASTKODER[code];
   return { code, vk, shift: SKIFTEDE_TEGN.includes(key) };
 }
+// press_key: a single character, or a key name in any letter case. null = not a key (nothing is sent).
+const TASTENAVNE = [...Object.keys(NAVNGIVNE_TASTKODER), 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'Pause', 'PrintScreen', 'ContextMenu', 'Help', 'Clear',
+  ...('Fn FnLock Hyper Super Symbol Copy CrSel Cut EraseEof ExSel Paste Redo Undo Accept Again Attn Cancel Execute Find Finish Play Props Select ZoomIn ZoomOut ' +
+    'BrightnessDown BrightnessUp Eject LogOff Power PowerOff Hibernate Standby WakeUp Compose Convert NonConvert Dead Process ModeChange KanaMode KanjiMode ' +
+    'Close New Open Print Save SpellCheck MailForward MailReply MailSend').split(' '),
+];
+function tastNavn(key) {
+  if (typeof key !== 'string' || !key) return null;
+  if ([...key].length === 1 || !/^[ -~]+$/.test(key) || /^(Media|AudioVolume|Browser|Launch|Microphone)[A-Z][A-Za-z0-9]+$/.test(key)) return key;
+  return TASTENAVNE.find((n) => n.toLowerCase() === key.toLowerCase()) || null;
+}
 // CDP-felterne for tastkoden (tomt, naar tasten ingen har).
-function tastkodeFelter(vk) { return vk ? { windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } : {}; }
+// Insert and F1-F24 without a native code: on a Mac the same numbers are other keys (116 is Page Up there).
+function tastkodeFelter(vk) { return vk ? { windowsVirtualKeyCode: vk, ...(vk === 45 || (vk >= 112 && vk <= 135) ? {} : { nativeVirtualKeyCode: vk }) } : {}; }
 
 // Types text as individual key events. Assumes the debugger is already attached —
 // debuggerType() is the public wrapper that manages attach/detach.
@@ -3109,7 +3869,7 @@ async function linjeFelt(tabId) {
   return svar === 'tekst' || svar === 'linje' ? svar : 'ukendt';
 }
 
-async function typeCharsAttached(tabId, text) {
+async function typeCharsAttached(tabId, text, roert) {
   const linjeskift = { somTekst: 0, somMellemrum: 0, udeladt: 0 };   // R130/R138: hvordan linjeskiftene blev skrevet (svaret siger det)
   // MAALT i aegte headless Chrome (4044388): "hej 😀 👍🏽 é" endte som "hej �� ���� é" - hver UTF-16-halvdel blev sendt som
   // sit eget tegn. Ét tastetryk pr. KODEPUNKT; "👍🏽" (to kodepunkter) og "👩‍💻" (tre) bliver til det rigtige i feltet.
@@ -3120,7 +3880,7 @@ async function typeCharsAttached(tabId, text) {
     const mods = shift ? { modifiers: 8 } : {};
     await tastParAttached(tabId,
       { text: char, key: char, ...(code ? { code } : {}), unmodifiedText: char, ...tastkodeFelter(vk), ...mods },
-      { key: char, ...(code ? { code } : {}), ...tastkodeFelter(vk), ...mods });
+      { key: char, ...(code ? { code } : {}), ...tastkodeFelter(vk), ...mods }, roert);
   };
   for (let i = 0; i < tegn.length; i++) {
     const char = tegn[i];
@@ -3145,11 +3905,11 @@ async function typeCharsAttached(tabId, text) {
           continue;
         }
         if (felt !== 'tekst') { linjeskift.udeladt++; continue; }
-        await cdpSend(tabId, 'Input.insertText', { text: '\n' });
+        await cdpSend(tabId, 'Input.insertText', { text: '\n' }, null, null, null, roert);
         linjeskift.somTekst++;
         continue;
       }
-      await cdpSend(tabId, 'Input.insertText', { text: char });
+      await cdpSend(tabId, 'Input.insertText', { text: char }, null, null, null, roert);
       continue;
     }
     await tastTegn(char);
@@ -3165,18 +3925,18 @@ async function typeCharsAttached(tabId, text) {
 // R125 (Astra, MAALT i model; Opus i Chrome): skrives der tegn for tegn, maales ogsaa om tasterne NAAEDE siden (samme
 // lytter som press_key, i udvidelsens egen verden). Et tomt felt bagefter er ikke bevis for at intet kom frem: et tag-felt
 // goer teksten til et tag og tommer feltet. Uden beviset raadede svaret agenten til at proeve igen - og saa kom tagget to gange.
-async function skrivTegnMedBevis(tabId, text) {
+async function skrivTegnMedBevis(tabId, text, roert) {
   const forventet = [...String(text)].find((c) => c >= ' ');
-  const bevis = forventet ? await armerTastBevis(tabId, forventet).catch(() => null) : null;
-  const linjeskift = await typeCharsAttached(tabId, text);
+  const bevis = forventet ? await armerTastBevis(tabId, forventet).catch((e) => { if (e?.boks) throw e; return null; }) : null;
+  const linjeskift = await typeCharsAttached(tabId, text, roert);
   const levering = bevis ? await laesTastBevis(tabId, bevis, { enhverTast: true }) : { landed: null };
   return { ...levering, linjeskift };
 }
 
-async function debuggerType(tabId, text) {
+async function debuggerType(tabId, text, roert) {
   await debuggerAttach(tabId);
   try {
-    return await skrivTegnMedBevis(tabId, text);
+    return await skrivTegnMedBevis(tabId, text, roert);
   } finally {
     await debuggerDetach(tabId);
   }
@@ -3322,9 +4082,12 @@ async function dispatchTaalmodigt(tabId, params) {
 // en fane, hvor vi IKKE kan se nogen boks, armerer et nyt 30-sekunders vindue og dermed kan auto-besvare den
 // NAESTE dialog. Kender koordinatoren boksen, navngives den; goer den ikke, siger svaret rent ud, at dialogen
 // ikke kan identificeres - saa agenten beder brugeren i stedet for at svare i blinde.
-function dialogHolderSiden(tabId) {
+function staaendeBoks(tabId) {   // the known dialog of the tab, if it still waits for an answer (not answered, closed or lost)
   const b = dialogFaner.get(tabId)?.boks || null;
-  const staar = b && !b.lukket && !b.besvaretAf && !b.mistet ? b : null;
+  return b && !b.lukket && !b.besvaretAf && !b.mistet ? b : null;
+}
+function dialogHolderSiden(tabId) {
+  const staar = staaendeBoks(tabId);
   return { landed: null, fallbackFired: false, unverified: true, dialog: true,
     ...(staar ? { dialogInfo: { type: staar.type, message: staar.message } } : { dialogUkendt: true }) };
 }
@@ -3343,7 +4106,10 @@ async function slaaSideDomaeneTil(tabId) {
   // ophold var en reel pris. Her afventes det ikke: haenger enable bag en boks, venter ingen paa den,
   // og naar boksen besvares, bliver domaenet slaaet til. Det er praecis det, vi vil have.
   // cdpMedFrist, ikke cdpSend: cdpSend kalder debuggerAttach, og vi staar inde i den.
-  const r = await venteMedFrist(cdpMedFrist(tabId, 'Page.enable', {}).then(() => true, () => false), 3000);
+  sideLytter.delete(tabId);
+  const spurgt = cdpMedFrist(tabId, 'Page.enable', {}).then(() => { sideLytter.add(tabId); return true; }, () => false);
+  sideSpurgt.set(tabId, spurgt);
+  const r = await venteMedFrist(spurgt, 3000);
   return r === true;
 }
 
@@ -3382,8 +4148,10 @@ function klikLandede(r) {
 const UVIST_NOTE = 'The click was sent, and the page changed on mousedown - but not from the click itself. That may be a ripple, and it may be a menu that opens on mousedown. Check the state before clicking again: a second click closes a menu that is already open.';
 const IRAMME_NOTE = 'The click went into a frame (an iframe), and the page around it cannot see what happened inside. ' +
   'It may have landed: check the frame before clicking again (browser_select_frame reads inside it).';
-const UVERIFICERET_NOTE = 'The mouse button was sent, but the page could not be read afterwards (the lookup failed and the page did not navigate). ' +
+const UVERIFICERET_NOTE = 'The mouse button was sent, but the page could not be read afterwards; its address had not changed when checked. ' +
   'The click may have landed. Check the state before clicking again.';
+const NYT_DOKUMENT_NOTE = 'The mouse button was sent, and the page then loaded a new document at the same address. A reload by the page itself looks like that too, ' +
+  'so whether the target got the click cannot be told. Read the page before clicking again.';
 
 // MAALT 12/9 af Astra: der er TO uvisheds-kanaler - `unknown` (kun mousedown aendrede noget) og `uverificeret`
 // (settle-opslaget fejlede uden navigation, men museknappen ER sendt). Rettelsen roerte kun den foerste, saa den anden
@@ -3403,7 +4171,9 @@ function uvisVurdering(r, egenNote) {
   if (r.unverified && r.dialog && r.dialogUafgjort) return { maybe_landed: true, note: 'A ' + (r.dialogType ? r.dialogType + ' ' : '') + 'dialog opened from the click, and whether it is still on screen cannot be told: the answer sent for it was never confirmed, or the debugger came off the tab. If the page is still frozen, these tools cannot reach that dialog - ask the user (browser_ask_user) to answer it in Chrome. Do not arm browser_handle_dialog blindly: on a tab with no dialog it arms the NEXT one.' };
   if (r.unverified && r.dialog && r.dialogUkendt) return { maybe_landed: true, note: 'A dialog is holding the page, but which one could not be read, so it cannot be answered safely: calling browser_handle_dialog now would arm it for the NEXT dialog instead of answering this one. Ask the user (browser_ask_user) to answer it in Chrome, then check the state before clicking again.' };
   if (r.unverified && r.dialog) return { maybe_landed: true, note: 'A dialog opened during the click, and the page could not be read while it was open, so whether the target got the click cannot be told. Answer the dialog with browser_handle_dialog, then check the state before clicking again.' };
-  if (r.unverified) return { maybe_landed: true, note: UVERIFICERET_NOTE };
+  if (r.unverified && r.selvNavigation) return { maybe_landed: true, note: 'The mouse button was sent, and the page then refreshed itself. ' +
+    'The new document does not show whether the target got the click. Check the page before clicking again.' };
+  if (r.unverified) return { maybe_landed: true, note: r.nytDokument ? NYT_DOKUMENT_NOTE : UVERIFICERET_NOTE };
   if (r.iRamme) return { maybe_landed: true, note: IRAMME_NOTE };
   if (r.udskiftetMaal) return { maybe_landed: true, note: 'The page replaced the target while the mouse was on it (for instance on the press), so whether the new element got the click cannot be told. Check the state before clicking again.' };
   if (r.ingenHaendelse) return { maybe_landed: true, note: 'The click was sent, but no mouse event reached the page around the target - it may have gone into a frame, or a listener on the window stopped it. Check the state before clicking again.' };
@@ -3430,7 +4200,23 @@ async function tolkManglendeSettle(tabId, settle, urlFoer) {
   return { landed: null, fallbackFired: false, unverified: true, fejl };
 }
 
-async function debuggerClick(tabId, x, y, bundet = false) {
+// The guard is gone when the lookup ran in another document - usually the one the click itself opened.
+async function tolkForsvundenVagt(tabId, svar, urlFoer, dokFoer, navFoer) {
+  const fane = await chrome.tabs.get(tabId).catch(() => null);
+  if (!fane) return { landed: false, fallbackFired: false, detached: true, navigated: true };
+  const landet = { landed: true, fallbackFired: false, detached: true, navigated: true, url: fane.url };
+  const grunde = navSiden(tabId, navFoer).filter((n) => n.grund && n.frameId === dokFoer?.id).map((n) => n.grund);
+  if (grunde.length && grunde.every((g) => /^(metaTagRefresh|httpHeaderRefresh)$/.test(g))) return { ...svar, selvNavigation: true };   // the page refreshed itself
+  if (urlFoer && fane.url && fane.url !== urlFoer) return { ...landet, note: 'The page moved to a new address after the click was sent.' };
+  const nu = dokFoer?.loaderId ? await hovedRamme(tabId) : null;
+  if (!nu?.loaderId || nu.loaderId === dokFoer.loaderId) return svar;
+  // Same address: only a link or form navigation that Chrome reported ties the new document to the click.
+  const klikNav = navSiden(tabId, navFoer).some((n) => n.frameId === dokFoer.id && /^(anchorClick|formSubmission)/.test(n.grund));
+  if (klikNav) return { ...landet, note: 'A link or form navigation loaded a new document at the same address.' };
+  return { ...svar, nytDokument: true };
+}
+
+async function debuggerClick(tabId, x, y, bundet = false, trykForsvundetOk = false) {
   await debuggerAttach(tabId);
   // Er museknappen sendt ned, kan klikket vaere landet - saa maa en fejl bagefter ikke fore til et klik til.
   let trykSendt = false;
@@ -3460,6 +4246,8 @@ async function debuggerClick(tabId, x, y, bundet = false) {
     }
     // Adressen foer klikket - et skift bagefter er bevis for en virkning (se tolkManglendeSettle).
     const urlFoer = (await chrome.tabs.get(tabId).catch(() => null))?.url ?? null;
+    const dokFoer = vagtArmet ? await hovedRamme(tabId) : null;
+    const navFoer = navNr(tabId);
     // 0. Capture the DEEPEST target element under the point BEFORE dispatching.
     //    Web-components (Google Ads <button-panel>, Material Web) keep their real
     //    <button> inside an (open) shadow root, so we pierce shadow roots to reach
@@ -3477,6 +4265,11 @@ async function debuggerClick(tabId, x, y, bundet = false) {
           el = inner; host = inner;
         }
         window.__bmcpClickTarget = el || null;
+        if (${trykForsvundetOk} && window.__bmcpVagt) {
+          const v = window.__bmcpVagt;
+          v.forfaedre = [];
+          for (let n = v.maal.parentNode || v.maal.host; n; n = n.assignedSlot || n.parentNode || n.host) v.forfaedre.push(n);
+        }
         // FIX-13: watch whether the trusted click (step 2) actually lands on the target,
         // so step 3's framework-fallback does NOT double-fire on elements that stay
         // connected (toggles, checkboxes, add-to-cart, form fields).
@@ -3576,9 +4369,17 @@ async function debuggerClick(tabId, x, y, bundet = false) {
         };
         // R69: uden en armeret vagt vides det ikke, om trykket naaede maalet - null, ikke false (ellers sagde select_option «did not reach it»).
         const trykNaaet = vagt ? (((vagt.naaet && vagt.naaet.pointerdown) || 0) + ((vagt.naaet && vagt.naaet.mousedown) || 0)) > 0 : null;
-        if (vagt && vagt.blokeret) { ryd(); return { landed: false, fallbackFired: false, blokeret: vagt.blokeret, delvis: !!vagt.delvis, trykNaaet }; }
         let p = vagt ? document.elementFromPoint(${x}, ${y}) : null;
         for (let i = 0; i < 20 && p && p.shadowRoot; i++) { const n = p.shadowRoot.elementFromPoint(${x}, ${y}); if (!n || n === p) break; p = n; }
+        // 10.4: a selector click can select on the press and remove/hide its own target.
+        // The point must expose an original ancestor, not a replacement or another control.
+        if (${trykForsvundetOk} && vagt && trykNaaet && vagt.forfaedre?.includes(p) && (!vagt.maal.isConnected ||
+          vagt.maal.getClientRects().length === 0 || getComputedStyle(vagt.maal).visibility === 'hidden')) {
+          ryd();
+          return { landed: true, fallbackFired: false, target_disappeared: true,
+            note: 'The press reached the target, then the page removed or hid it. No second click was sent.' };
+        }
+        if (vagt && vagt.blokeret) { ryd(); return { landed: false, fallbackFired: false, blokeret: vagt.blokeret, delvis: !!vagt.delvis, trykNaaet }; }
         const rammeIPunkt = !!p && /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(p.tagName || '');
         // R68 (Astra, maalt i model): el er det, der laa i punktet ved gemningen - en fremmed iframe, der kom frem foer den,
         // blev regnet for maalets egen. Sammenlign med det fundne maal (vagtens).
@@ -3663,7 +4464,10 @@ async function debuggerClick(tabId, x, y, bundet = false) {
         return {
           landed: kunMousedown ? null : klikketVirkede,
           ...(kunMousedown ? { unknown: true } : {}),
-          fallbackFired: true, aftrykFoer: foerAftryk, aftrykEfter: efterAftryk,
+          // 1.37 (round 3, R1): the fingerprints (aftrykFoer/aftrykEfter) are NOT part of the answer. Their last part is a 32-bit hash of every
+          // field's value on the page: on a tab where the person typed a one-time code into the only field, the code can be worked out from it.
+          // They served the decision above and nothing else; no tool, test or page reads them from an answer.
+          fallbackFired: true,
         };
       })()`,
     });
@@ -3685,6 +4489,7 @@ async function debuggerClick(tabId, x, y, bundet = false) {
     // dialogen holdt siden, og faldt tilbage til landed:true - selv om klikket aldrig naaede maalet. Med vagten armet er det
     // nu uvist.
     if (vagtArmet && vaerdi && vaerdi.rendererSvarede === false) return dialogHolderSiden(tabId);
+    if (vaerdi?.fejl === 'the guard was gone') return await tolkForsvundenVagt(tabId, vaerdi, urlFoer, dokFoer, navFoer);
     return vaerdi ?? await tolkManglendeSettle(tabId, settle, urlFoer);
   } catch (e) {
     if (trykSendt && e && typeof e === 'object') e.trykSendt = true;
@@ -3758,12 +4563,24 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
     // enhedspixel og cssVisualViewport i CSS-pixel, begge uden rullebjaelke), og billedets CSS-stoerrelse
     // er billedets stoerrelse delt med forholdet.
     const png = pngSize(image);
-    const dpr = m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
-      : (png ? png.width / css.clientWidth : 0);
+    // #159 (finding 1, MAALT af en ekstern tester paa Windows, 1.35.0): under browser_emulate (phone, 390x844, taethed 3) giver Chrome
+    // SAMME 390x844 for visualViewport og cssVisualViewport, saa forholdet blev 1 og et billede paa 1170x2532 blev meldt som
+    // «1170x2532 CSS pixels, devicePixelRatio 1» - click_xy-omregningen var tre gange for stor. Et aktivt maal-tilsidesaettelse har sin
+    // EGEN taethed (den vi selv satte, og husker): den er forholdet. Kun naar Chrome faktisk har den paa (applied !== false) - en
+    // tilsidesaettelse, der er faldet af, giver et billede i sidens egen stoerrelse, og saa maales som foer.
+    const emu = emulering.get(tabId);
+    const emuDpr = emu && emu.width != null && emu.applied !== false && emu.device_scale_factor > 0 ? emu.device_scale_factor : 0;
+    const dpr = emuDpr || (m?.visualViewport?.clientWidth ? m.visualViewport.clientWidth / css.clientWidth
+      : (png ? png.width / css.clientWidth : 0));
     if (!dpr) return undefined;
+    // Mobile pages without a viewport meta tag are scaled down by Chrome (e.g. 980 CSS pixels into 390).
+    // Mobile scrollbars overlay the page: its CSS visual viewport is the whole picture. Read that size directly,
+    // rounding up like innerWidth/innerHeight; rounded image pixels lose subpixel layout precision at fractional DPR.
+    // The page scale changes the image-to-CSS conversion, not window.devicePixelRatio.
+    const scaledMobile = emuDpr && emu.mobile === true && css.scale > 0 && css.scale !== 1;
     return {
-      css_width: Math.round(png ? png.width / dpr : css.clientWidth),
-      css_height: Math.round(png ? png.height / dpr : css.clientHeight),
+      css_width: scaledMobile ? Math.ceil(css.clientWidth) : Math.round(png ? png.width / dpr : css.clientWidth),
+      css_height: scaledMobile ? Math.ceil(css.clientHeight) : Math.round(png ? png.height / dpr : css.clientHeight),
       device_pixel_ratio: Math.round(dpr * 1000) / 1000,
       ...(png ? { image_width: png.width, image_height: png.height } : {}),
     };
@@ -3776,27 +4593,27 @@ async function screenshotViewport(tabId, image, maxMs = 1500) {
 // keyUp-altid i foerste runde, men de tre hjaelpere der ogsaa sender taster gjorde ikke. Timede et
 // keyDown ud efter at det VAR landet, forlod hjaelperen funktionen foer sit keyUp, og tasten sad fast
 // for siden. Et fastsiddende Cmd goer det naeste tastetryk til en genvej.
-async function tastParAttached(tabId, ned, op) {
+async function tastParAttached(tabId, ned, op, roert) {
   let fejl = null;
-  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }); } catch (e) { fejl = e; }
+  try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...ned }, null, null, null, roert); } catch (e) { if (e?.ingenTaster) throw e; fejl = e; }
   try { await cdpSend(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...op }); } catch (e) { fejl = fejl || e; }
   if (fejl) throw fejl;
 }
 
 // Select-all + Backspace. Assumes the debugger is already attached.
-async function clearFieldAttached(tabId) {
-  await markerAltAttached(tabId);
-  await sletMarkeretAttached(tabId);
+async function clearFieldAttached(tabId, roert) {
+  await markerAltAttached(tabId, roert);
+  await sletMarkeretAttached(tabId, roert);
 }
-async function markerAltAttached(tabId) {
+async function markerAltAttached(tabId, roert) {
   // R125 (Opus, MAALT i Chrome paa macOS): cmd+a markerede ikke alt, og set_date's maskerede vej skrev datoen bag den
   // gamle ("16/10/202601/01/2000"). #68's laere: kun Chromes egen kommando markerer paa macOS.
   await tastParAttached(tabId, { key: 'a', code: 'KeyA', modifiers: SELECT_ALL_MODS, ...tastkodeFelter(65), commands: ['selectAll'] },
-    { key: 'a', code: 'KeyA', ...tastkodeFelter(65) });
+    { key: 'a', code: 'KeyA', ...tastkodeFelter(65) }, roert);
 }
-async function sletMarkeretAttached(tabId) {
+async function sletMarkeretAttached(tabId, roert) {
   await tastParAttached(tabId, { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) },
-    { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) });
+    { key: 'Backspace', code: 'Backspace', ...tastkodeFelter(8) }, roert);
 }
 
 // Clear only when the focused field has something in it. Backspace in an EMPTY
@@ -3804,7 +4621,7 @@ async function sletMarkeretAttached(tabId) {
 // react-select, MUI Autocomplete) - the same reason setCombobox never presses it on an
 // empty field. Measured 2026-10-04 on Ant Design TreeSelect: fill removed the selected
 // chip on every call. When the value cannot be read, clear as before.
-async function clearFieldIfFilledAttached(tabId) {
+async function clearFieldIfFilledAttached(tabId, roert) {
   const current = await evalAttached(tabId, `
     (function() {
       const el = document.activeElement;
@@ -3812,7 +4629,7 @@ async function clearFieldIfFilledAttached(tabId) {
     })()
   `).catch(() => null);
   if (current === '') return false;
-  await clearFieldAttached(tabId);
+  await clearFieldAttached(tabId, roert);
   return true;
 }
 
@@ -3831,14 +4648,14 @@ async function clearFieldIfFilledAttached(tabId) {
 function fyldSvar(laest, oensket, ekstra, rammeHoerte, tasterLanded, linjeskift) {
   if (laest === undefined || laest === null) {
     return { ok: true, ...ekstra, unknown: true,
-      note: 'The text was written, but the field could not be read afterwards, so it is unknown whether ' +
+      note: 'The text was sent, but the field could not be read afterwards, so it is unknown whether ' +
             'it landed. Read the field with browser_execute_script if it matters.' };
   }
   const ikkeLeveret = 'The field was empty after the write. Chrome acknowledged both the insertion and ' +
     'the keystrokes, but the field did not take them. The tab is probably in the background, where ' +
     'Chrome does not deliver keystrokes. Call browser_switch_tab and try again.';
   if (laest === '' && kunLinjeskift(oensket)) return kunLinjeskiftSvar(ekstra, linjeskift);
-  if (laest === '') {
+  if (laest === '' && String(oensket) !== '') {
     // R125: blev der skrevet tegn for tegn, afgoer leveringen raadet (tomtFeltSvar); ellers som foer.
     if (tasterLanded !== undefined) {
       return tomtFeltSvar(ekstra, tasterLanded, 'The field was empty after the write, and the tool saw no key arrive. ' +
@@ -3975,8 +4792,217 @@ function redigerbarTekst(rod) {
   }).join('\n');
 }
 
-async function debuggerFill(tabId, selector, value) {
+// Can the target take typed text? With a selector it looks at that element, without one at the focused element (also inside
+// shadow roots). null = cannot tell (a frame, a canvas, a custom element that may hide a closed shadow root): type as before.
+// point: the text branch's click. A field that had focus before the click and is not what was clicked is someone else's.
+const FYLD_DYBT_FOKUS = `const dybtFokus = (rod) => {
+    let a = rod.activeElement;
+    for (;;) {
+      let indre = a && a.shadowRoot && a.shadowRoot.activeElement;
+      if (!indre && a && /^(iframe|frame)$/i.test(a.localName || a.tagName || '')) {
+        try { indre = a.contentDocument && a.contentDocument.activeElement; } catch {}
+      }
+      if (!indre || indre === a) return a;
+      a = indre;
+    }
+  };`;
+const ER_TEKSTFELT = `const erFelt = (e) => { const n = String(e.localName || e.tagName || '').toLowerCase(); return !!e.isContentEditable || n === 'textarea' ||
+      (n === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden'].includes(String(e.type || 'text').toLowerCase())); };`;
+// Can e be brought into view by scrolling (the page, or any scroll box around it)? Only what no scrolling reaches is hidden (left:-9999px), not a field
+// further down. Coordinates count from where each box starts to scroll: right to left, reversed flex boxes and vertical text run the other way.
+// overflow:hidden counts as reachable, since focus() scrolls it. A fixed field does not follow any scrolling: it must be on the screen.
+function kanRullesTil(e) {
+  const bagud = (s) => {
+    const flex = /flex/.test(s.display) ? s.flexDirection : '', lodret = /^(vertical|sideways)/.test(s.writingMode);
+    return { x: lodret ? !/-lr$/.test(s.writingMode) : (s.direction === 'rtl') !== (flex === 'row-reverse'), y: !lodret && flex === 'column-reverse' };
+  };
+  const naas = (fra, til, laengde, omvendt) => (omvendt ? fra < laengde : til > 0);
+  const over = (x) => x.assignedSlot || x.parentElement || (x.getRootNode && x.getRootNode().host) || null;
+  const rod = document.documentElement, krop = document.body;
+  let r = e.getClientRects()[0], pos = getComputedStyle(e).position, holder = e.offsetParent;
+  for (let p = over(e); p && p !== rod && !(pos === 'fixed' && !holder); p = over(p)) {
+    const s = getComputedStyle(p);
+    // An absolute field is not moved by a scroll box that is not its containing block.
+    if ((pos === 'fixed' || (pos === 'absolute' && s.position === 'static')) && (p !== holder || p === krop)) continue;
+    const b = p.getClientRects()[0], flow = s.overflowX + ' ' + s.overflowY;
+    // The body's overflow belongs to the page itself, unless <html> has its own.
+    if (b && !(p === krop && getComputedStyle(rod).overflowX === 'visible')) {
+      if (/auto|scroll|hidden/.test(flow)) {
+        const n = bagud(s), x = p.scrollLeft - b.left - p.clientLeft, y = p.scrollTop - b.top - p.clientTop;
+        if (!naas(r.left + x, r.right + x, p.clientWidth, n.x) || !naas(r.top + y, r.bottom + y, p.clientHeight, n.y)) return false;
+        r = b;
+      } else if ((s.overflowX === 'clip' && (r.right <= b.left || r.left >= b.right)) || (s.overflowY === 'clip' && (r.bottom <= b.top || r.top >= b.bottom))) return false;
+    }
+    pos = s.position; holder = p.offsetParent;
+  }
+  if (pos === 'fixed' && !holder) return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  const n = bagud(getComputedStyle(krop || rod)), x = window.scrollX || 0, y = window.scrollY || 0;
+  return naas(r.left + x, r.right + x, rod && rod.clientWidth, n.x) && naas(r.top + y, r.bottom + y, rod && rod.clientHeight, false);
+}
+// Before fill clicks at a point: what has focus now, and the text field the click is for (the one at the point, or the one its label belongs to).
+// A label can belong to a field nobody sees, where an editor stands in its place: then the page decides where the focus goes, and that is no «moved on».
+const fyldFoerKlik = (p) => `(() => { /* bmcpFoerKlik */ ${ER_TEKSTFELT}
+    ${kanRullesTil.toString()}
+    ${FYLD_DYBT_FOKUS} let a = dybtFokus(document);
+    window.__bmcpFoer = a; window.__bmcpSkrivMaal = null; window.__bmcpOensket = null;
+    let t = document.elementFromPoint(${Number(p.x)}, ${Number(p.y)});
+    while (t && t.shadowRoot) { const i = t.shadowRoot.elementFromPoint(${Number(p.x)}, ${Number(p.y)}); if (!i || i === t) break; t = i; }
+    const l = t && t.closest && t.closest('label'), f = (l && l.control) || t;
+    const r = f && erFelt(f) ? f.getClientRects()[0] : null;
+    if (r && r.width > 1 && r.height > 1 && getComputedStyle(f).visibility !== 'hidden' &&
+        getComputedStyle(f).visibility !== 'collapse' && kanRullesTil(f)) window.__bmcpOensket = f;
+  })()`;
+function feltArtUdtryk(selector, point) {
+  return `(() => { /* bmcpFeltArt */ ${ER_TEKSTFELT}
+    const sel = ${JSON.stringify(selector || null)};
+    const punkt = ${JSON.stringify(point || null)};
+    let a = sel ? document.querySelector(sel) : document.activeElement;
+    ${FYLD_DYBT_FOKUS} if (!sel) a = dybtFokus(document);
+    if (!a) return null;
+    if (punkt) window.__bmcpSkrivMaal = a;
+    const n = String(a.localName || a.tagName || '').toLowerCase();
+    const type = n === 'input' ? String(a.type || 'text').toLowerCase() : null;
+    // Clicked o, and the page sent the focus on to a: another field, or a dialog, a frame or a list that would take the keys.
+    const o = punkt ? window.__bmcpOensket : null, videre = !!(o && o.isConnected && o !== a && !o.contains(a) && !((a.isContentEditable || a === document.body || a === document.documentElement) && a.contains(o)));
+    if (punkt && window.__bmcpFoer === a && n !== 'body' && n !== 'html') {
+      let t = document.elementFromPoint(punkt.x, punkt.y);
+      while (t && t.shadowRoot && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) && t.shadowRoot.elementFromPoint(punkt.x, punkt.y) !== t) t = t.shadowRoot.elementFromPoint(punkt.x, punkt.y);
+      if (t && t !== a && !a.contains(t) && !t.contains(a) && !(t.closest && t.closest('label') && t.closest('label').control === a)) {
+        return { writable: false, what: 'not what got focus: another field kept it' };
+      }
+    }
+    if (erFelt(a)) return videre ? { flyttet: true } : { writable: true, type };
+    if (videre) return { flyttet: true };
+    if (n === 'input') return { writable: false, what: '<input type="' + type + '">' };
+    if (n === 'select' || n === 'button') return { writable: false, what: 'a <' + n + '>' };
+    // With a selector anything else may be a wrapper that hands focus on: judged after focusing.
+    if (sel && a.shadowRoot) return { shadowHost: true };
+    if (sel || ['iframe', 'frame', 'canvas', 'object', 'embed'].includes(n) || n.includes('-')) return null;
+    if (n === 'body' || n === 'html') return { writable: false, what: 'not a field (nothing took focus)' };
+    // Anything else that took focus may listen for keys itself (a spreadsheet cell): type, and answer that it is unproven.
+    return n === 'a' ? { writable: false, what: 'a <a>' } : null;
+  })()`;
+}
+
+// The reason not to type, or null.
+function skrivAfslag(art, value) {
+  if (art && art.writable === false) return { notField: art.what };
+  if (art && art.type === 'number' && !/^\s*([-+]?(\d+([.,]\d*)?|[.,]\d+)(e[-+]?\d+)?)?\s*$/i.test(String(value))) return { notNumber: true };
+  return null;
+}
+
+function skrivAfslagSvar(afslag, method, klikket) {
+  if (afslag.notNumber) {
+    return { ok: false, method, error: 'not-a-number',
+      note: 'The field is <input type="number"> and the value is not a number, so nothing was typed. Send digits, with "." for decimals.' };
+  }
+  return { ok: false, method, error: 'not-a-text-field', target: afslag.notField,
+    note: `The target is ${afslag.notField}, so no text was typed.` +
+      (klikket ? ' The click on it was sent, so check the page. If it opens a field, call browser_fill on that field (or try ' +
+        'browser_switch_tab if the tab is in the background).' : '') +
+      ' Use browser_select_option for a <select>, browser_click for a button or checkbox.' };
+}
+
+// The page moved focus away from the field that was asked for. `trin` = how far fill had come.
+function fokusFlyttetSvar(trin) {
+  return { ok: false, method: 'debugger', error: 'focus-moved', note: {
+    start: 'The page moved focus to another element as soon as this field got it, so nothing was emptied or typed. An open dialog often does that: finish or ' +
+      'close it first. If the page opened a field of its own for the text, take a browser_snapshot and fill that one.',
+    toemning: 'The page moved focus to another field while this one was being emptied, so nothing was typed. The field you asked for may be ' +
+      'empty now, and the other one was not touched. Read the page before trying again.',
+    skrivning: 'The page moved focus to another element just before the text was typed. The field you asked for is empty, and the text may have gone ' +
+      'into the other one. Read the page before trying again.',
+  }[trin] };
+}
+
+// The focused element (a), the field fill clicked (m), and whether the page has moved focus from one to the other. m has a name of its own:
+// window.__bmcpMaal belongs to the click guard (armerMaalVagt), which refuses to click when it is empty.
+const FYLD_FOKUS = `${FYLD_DYBT_FOKUS} let a = dybtFokus(document);
+      const m = window.__bmcpSkrivMaal, flyttet = !!(m && m.isConnected && a !== m);`;
+// Empties the focused field, so that fill replaces in the text-selector branch too. false = the page moved focus to another field, which is left alone.
+// A dialog that the page opens meanwhile holds every answer back: it is thrown at once (`boks`), and nothing more is sent.
+async function rydFokusFelt(tabId, roert) {
+  await debuggerAttach(tabId);
+  const laes = async (udtryk) => {
+    const svar = evalAttached(tabId, udtryk).catch(() => null), boks = await ellerDialog(tabId, svar);
+    if (boks) throw Object.assign(new Error('The page opened a dialog while the field was being emptied'), { boks });
+    return svar;
+  };
+  try {
+    const slags = await laes(`(() => { /* bmcpRyd */ ${FYLD_FOKUS}
+      if (flyttet || !a) return null;
+      if (a.contentEditable === 'true' || a.contentEditable === 'plaintext-only') {
+        const tekst = a.textContent !== '';
+        a.ownerDocument.execCommand('selectAll', false, null); a.ownerDocument.execCommand('delete', false, null); return tekst ? 'emptied' : null;
+      }
+      return 'value' in a && a.value !== '' && !a.readOnly && !a.disabled ? 'filled' : null;
+    })()`);
+    if (slags === 'emptied') tastRoert(roert);
+    if (slags === 'filled') await clearFieldAttached(tabId, roert);
+    if (slags === 'filled') await laes(`(() => { /* bmcpRyd */ ${FYLD_FOKUS}
+      if (flyttet || !a || !a.value || a.readOnly || a.disabled || (a.matches && a.matches(':disabled'))) return false;
+      const proto = a.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(a, ''); else a.value = '';
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    return await laes(`(() => { ${FYLD_FOKUS} return !flyttet; })()`) !== false;
+  } finally {
+    await debuggerDetach(tabId);
+  }
+}
+
+// fill with a CSS selector: true = the page has moved focus from that field (m) to another element, which would take the keys and lose its own
+// text. m itself, something inside it (a web component, a label's own field) and what surrounds it (body, an editor around a paragraph) are not «another».
+const FOKUS_ANDETSTEDS = `const a = document.activeElement, andet = !!(m && a && a !== m && !(m.contains && m.contains(a)) && !((a.isContentEditable || a === document.body || a === document.documentElement) && a.contains && a.contains(m)));`;
+const fokusAndetsteds = (tabId, selector) => evalAttached(tabId, `(() => { /* bmcpFokusAndetsteds */
+    const m = document.querySelector(${JSON.stringify(selector)}); ${FOKUS_ANDETSTEDS} return andet; })()`).then((x) => x === true, () => false);
+
+// Measured in Chrome 25/12: in a tab or window without focus, el.focus() fires no focus event. The page got it with the first key instead, so a page
+// that moves focus on (a dialog) did it in the middle of Cmd+A, and another field was emptied. With focus emulated the page acts before anything is
+// touched. A key's time limit: a page whose focus handler opens an alert() holds the answer back, and fill must still answer in time.
+const fokusEmulering = (tabId, enabled) => iTastKoe(tabId, () => saetFokusEmulering(tabId, enabled));
+const saetFokusEmulering = async (tabId, enabled) => {
+  if (enabled) fokusEmuleret.add(tabId); else fokusEmuleret.delete(tabId);
+  return cdpMedFrist(tabId, 'Emulation.setFocusEmulationEnabled', { enabled }, null, CDP_FRIST_INPUT_MS);
+};
+
+// A page may open a dialog (an alert in a focus handler), and then nothing it was asked is answered until the dialog is. Resolves with that dialog as
+// soon as it stands, else with null when the promise has settled (its own error is thrown).
+async function ellerDialog(tabId, loefte) {
+  let faerdig = false;
+  const ro = loefte.then(() => { faerdig = true; }, () => { faerdig = true; });
+  for (;;) {
+    const boks = staaendeBoks(tabId);
+    if (boks) return boks;
+    if (faerdig) { await loefte; return null; }
+    let ur;
+    await Promise.race([ro, new Promise((r) => { ur = setTimeout(r, 40); })]);
+    clearTimeout(ur);
+  }
+}
+async function fyldLaesMedDialog(tabId, laes) {
+  const kendt = staaendeBoks(tabId);
+  if (kendt) throw Object.assign(new Error('Dialog open'), { boks: kendt });
+  const loefte = laes();
+  const boks = await ellerDialog(tabId, loefte);
+  if (boks) throw Object.assign(new Error('Dialog open'), { boks });
+  return loefte;
+}
+// sendt = the text may have been on its way when the dialog opened.
+function fyldDialogSvar(tabId, boks, sendt) {
+  return { ok: false, method: 'debugger', error: 'dialog-open', sent: sendt, ...(sendt ? { maybe_landed: true } : {}), tab_id: tabId, ...dialogFelter(boks),
+    note: (sendt ? 'The page opened a dialog while the field was being filled, so it is not known whether the text landed. '
+      : 'The page opened a dialog as soon as the field got focus, so no text was typed. ') + DIALOG_AABEN_RAAD +
+      (sendt ? ' Then read the field before you fill it again.' : ' Do not repeat fill automatically: focusing this field can reopen the dialog. Check the page after answering it; if it opens again, ask the user to complete that step on the page.') };
+}
+
+async function debuggerFill(tabId, selector, value, roert) {
   // Check if element is contenteditable (rich text editors: LinkedIn, Slack)
+  const art = await debuggerEval(tabId, feltArtUdtryk(selector)).catch(() => null);
+  const afslag = skrivAfslag(art, value);
+  if (afslag) return { value: null, afslag };
   const isContentEditable = await debuggerEval(tabId, `
     (function() {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -3988,17 +5014,23 @@ async function debuggerFill(tabId, selector, value) {
     // Rich text editors (Quill, ProseMirror, Slate, Draft.js) maintain internal
     // state. Key events get ignored. execCommand('insertText') fires proper
     // InputEvent that these editors handle correctly.
-    await debuggerEval(tabId, `
-      (function() {
+    // Separate commands: an alert may suspend a script until AFTER this call has answered.
+    // Never leave insertion queued behind a focus or delete handler's dialog.
+    for (const [trin, kode] of [
+      ['start', 'el.focus();'],
+      ['toemning', "document.execCommand('selectAll', false, null); document.execCommand('delete', false, null);"],
+      ['skrivning', `document.execCommand('insertText', false, ${JSON.stringify(value)});`],
+    ]) {
+      const skrivning = debuggerEval(tabId, `(() => {
         const el = document.querySelector(${JSON.stringify(selector)});
-        el.focus();
-        // Select all existing content and delete it
-        document.execCommand('selectAll', false, null);
-        document.execCommand('delete', false, null);
-        // Insert new text — fires InputEvent with inputType='insertText'
-        document.execCommand('insertText', false, ${JSON.stringify(value)});
-      })()
-    `);
+        ${trin === 'start' ? kode : ''}
+        { const m = el; ${FOKUS_ANDETSTEDS} if (andet) return 'moved'; }
+        ${trin === 'start' ? '' : kode}
+      })()`);
+      const boks = await ellerDialog(tabId, skrivning);
+      if (boks) return { value: null, dialog: boks, sendt: trin !== 'start' };
+      if (await skrivning === 'moved') return { value: null, fokusFlyttet: trin };
+    }
     // Samme form som den anden returvej, ellers faar kalderen to forskellige slags svar.
     // rammeHoerte er null her med vilje: en contenteditable (LinkedIn, Slack) har ingen
     // _valueTracker, saa teksten i elementet ER hele sandheden.
@@ -4018,10 +5050,25 @@ async function debuggerFill(tabId, selector, value) {
   if (await fieldBlocked(tabId, selector) === 'disabled') return { value: null, blocked: 'disabled' };
 
   // Standard input/textarea — focus, clear, fill
-  await debuggerFocus(tabId, selector);
+  const fokusBoks = await ellerDialog(tabId, art?.shadowHost
+    ? debuggerEval(tabId, `document.querySelector(${JSON.stringify(selector)}).focus()`)
+    : debuggerFocus(tabId, selector));
+  if (fokusBoks) return { value: null, dialog: fokusBoks };
   await debuggerAttach(tabId);
   try {
-    await clearFieldIfFilledAttached(tabId);
+    // After el.focus(), so that a page without focus sees the same focus event as from the emulation below, and before anything is emptied.
+    const vagtBoks = await ellerDialog(tabId, tastVagt(tabId, true));
+    if (vagtBoks) return { value: null, dialog: vagtBoks };
+    const emuBoks = await ellerDialog(tabId, fokusEmulering(tabId, true).catch((e) => { if (erCdpFrist(e)) throw e; }));
+    if (emuBoks) return { value: null, dialog: emuBoks };
+    if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'start' };
+    const efterFokus = skrivAfslag(await evalAttached(tabId, feltArtUdtryk(null)).catch(() => null), value);
+    if (efterFokus) return { value: null, afslag: efterFokus };
+    if (art?.shadowHost) {
+      await evalAttached(tabId, `(() => { ${FYLD_DYBT_FOKUS} window.__bmcpSkrivMaal = dybtFokus(document); })()`);
+      if (!await rydFokusFelt(tabId, roert)) return { value: null, fokusFlyttet: 'toemning' };
+    } else await clearFieldIfFilledAttached(tabId, roert);
+    if (await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'toemning' };
 
     // ── Blev feltet FAKTISK tomt? (MAALT 8/9) ────────────────────────────────
     //
@@ -4035,14 +5082,14 @@ async function debuggerFill(tabId, selector, value) {
     // tastetrykkene ikke slog igennem. Vi gaetter ikke paa hvorfor — vi tjekker.
     const restVaerdi = await evalAttached(tabId, `
       (function() {
-        const el = document.activeElement;
+        ${FYLD_DYBT_FOKUS} const el = dybtFokus(document);
         return el && 'value' in el ? el.value : '';
       })()
     `);
     if (restVaerdi) {
       await evalAttached(tabId, `
         (function() {
-          const el = document.activeElement;
+          ${FYLD_DYBT_FOKUS} const el = dybtFokus(document);
           // R50: et readonly- eller disabled-felt ryddes ikke med setteren - 875b160 slettede saadan en vaerdi.
           if (!el || !('value' in el) || el.readOnly || el.disabled || (el.matches && el.matches(':disabled'))) return false;
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -4073,7 +5120,8 @@ async function debuggerFill(tabId, selector, value) {
       else if (felt === 'linje') { indsaet = indsaet.replace(/\n/g, ' '); linjeskift.somMellemrum = antal; }
       else { indsaet = indsaet.replace(/\n/g, ''); linjeskift.udeladt = antal; }
     }
-    if (indsaet) await cdpSend(tabId, 'Input.insertText', { text: indsaet });
+    if (restVaerdi && await fokusAndetsteds(tabId, selector)) return { value: null, fokusFlyttet: 'toemning' };   // the setter's own events
+    if (indsaet) await cdpSend(tabId, 'Input.insertText', { text: indsaet }, null, null, null, roert);
 
     // Verify something actually landed. Masked inputs, maxlength enforcement and
     // autocompletes that filter per keydown can swallow an inserted string, and
@@ -4094,7 +5142,8 @@ async function debuggerFill(tabId, selector, value) {
     // og vaerdien er ude af trit.
     let laesning = await evalAttached(tabId, `
       (function() {
-        const el = document.querySelector(${JSON.stringify(selector)});
+        let el = document.querySelector(${JSON.stringify(selector)});
+        while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
         if (!el) return null;
         const v = ('value' in el) ? el.value : el.textContent;
         let ramme = null;
@@ -4113,8 +5162,12 @@ async function debuggerFill(tabId, selector, value) {
       if (nu === 'readonly' || nu === 'disabled') return { value: null, blocked: nu };
     }
     if (!landed) {
-      await clearFieldIfFilledAttached(tabId);
-      const skrevet = await skrivTegnMedBevis(tabId, value);
+      if (await fokusAndetsteds(tabId, selector)) return { value: landed, fokusFlyttet: 'skrivning' };
+      if (await mistedeTaster(tabId)) throw ingenTasterFejl(true);   // before the text is typed a second time
+      if (art?.shadowHost) {
+        if (!await rydFokusFelt(tabId, roert)) return { value: null, fokusFlyttet: 'toemning' };
+      } else await clearFieldIfFilledAttached(tabId, roert);
+      const skrevet = await skrivTegnMedBevis(tabId, value, roert);
       tasterLanded = skrevet.landed;
       // MAALT i Chrome (R130): hurtigvejens tal blev lagt til ("4 mellemrum" for 2 linjeskift); feltet holder nu kun
       // reservens skrivning, saa det er dens tal der gaelder.
@@ -4126,7 +5179,8 @@ async function debuggerFill(tabId, selector, value) {
       // Leveres tasterne heller ikke, kastes intet, og kalderen fik ok:true paa et tomt felt.
       laesning = await evalAttached(tabId, `
         (function() {
-          const el = document.querySelector(${JSON.stringify(selector)});
+          let el = document.querySelector(${JSON.stringify(selector)});
+          while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
           if (!el) return null;
           const v = ('value' in el) ? el.value : el.textContent;
           let ramme = null;
@@ -4140,8 +5194,10 @@ async function debuggerFill(tabId, selector, value) {
       landed = laesning && typeof laesning === 'object' ? laesning.v : laesning;
       rammeHoerte = laesning && typeof laesning === 'object' ? laesning.ramme : null;
     }
+    if (!landed && tasterLanded === false && await mistedeTaster(tabId)) throw ingenTasterFejl(true);
     return { value: landed, rammeHoerte: rammeHoerte, tasterLanded, linjeskift };
   } finally {
+    await fokusEmulering(tabId, false).catch(() => {});
     await debuggerDetach(tabId);
   }
 }
@@ -4196,6 +5252,21 @@ async function laesVedhaeftedeFiler(tabId, selector) {
 // skal sige det, i stedet for at gentage Chromes to ord, saa agenten ikke proever igen og igen.
 // R45 (Opus): kortet hedder «Agent360 Browser MCP» - browsermcp.io's udvidelse hedder «Browser MCP» og kan vaere installeret
 // samtidig. Og kontakten lader udvidelsen aabne enhver lokal fil som side, saa noten siger prisen, hvis brugeren skal hoere om den.
+// 1.37 (row 2.4): a wall's answer names the tab it was on ({ tab_id, url }), so the server can say which tab the desktop tool takes
+// over. A lookup that fails or is slow gives {}: the answer is then as before and never fails because of it.
+async function faneFelter(tabId, fristMs = 300) {
+  if (!Number.isInteger(tabId) || tabId < 0) return {};
+  let timer = null;
+  try {
+    const tab = await Promise.race([
+      chrome.tabs.get(tabId),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), fristMs); }),
+    ]);
+    if (!tab || typeof tab.url !== 'string' || !tab.url) return {};
+    return { tab_id: tabId, url: tab.url };
+  } catch { return {}; } finally { clearTimeout(timer); }
+}
+
 async function filAdgangsSvar(besked) {
   if (!/Not allowed/i.test(String(besked || ''))) return null;
   let tilladt = null;
@@ -4559,7 +5630,9 @@ async function armerTastBevis(tabId, forventet) {
   // Lytteren sidder paa window i capture for hele fanen, saa skriver brugeren selv mens
   // agenten trykker, overskrives `sidst` og en tast der LANDEDE meldes som ikke-leveret.
   // Nu saettes et flag naar den ventede tast ses, og det kan ikke overskrives igen.
-  const armet = await indsproejt({
+  const foer = staaendeBoks(tabId);
+  if (foer) throw Object.assign(new Error('The page opened a dialog before typing'), { boks: foer });
+  const armering = indsproejt({
     target: { tabId, allFrames: true },   // fokus kan staa i en iframe
     injectImmediately: true,
     func: (nyId, vent) => {
@@ -4571,7 +5644,10 @@ async function armerTastBevis(tabId, forventet) {
       window.addEventListener('keydown', p.fn, true);
     },
     args: [id, forventet],
-  });
+  }, () => !staaendeBoks(tabId));
+  const boks = await ellerDialog(tabId, armering);
+  if (boks) throw Object.assign(new Error('The page opened a dialog before typing'), { boks });
+  const armet = await armering;
   return { id, rammer: armet.length };
 }
 
@@ -5161,6 +6237,35 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
       // overskriften med ok:true. Foerste gennemgang tager derfor kun synlige KLIKBARE maal; ellers som foer.
       return kunSynlige ? null : toClickable(pool[0]);
     }
+    // Preserve an existing exact visible button/link match before adding field-name fallback.
+    if (!wantTag) {
+      const dlg = aabenDialog(all);
+      const exact = (t) => enRum(t) === soeg;
+      const kendt = (dlg && pick(all.filter((el) => inde(el, dlg)), exact, true)) || pick(all, exact, true);
+      if (kendt) return kendt;
+    }
+    // Named editors have no label text inside them. Keep the existing click guard and focus checks.
+    const feltNavn = (el) => {
+      const rod = el.getRootNode ? el.getRootNode() : document;
+      const ved = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map((id) => rod.getElementById?.(id)?.textContent || '').join(' ').trim();
+      if (ved) return enRum(ved);
+      const aria = el.getAttribute('aria-label');
+      if (aria) return enRum(aria.trim());
+      return enRum(Array.from(el.labels || []).map((l) => {
+        const kopi = l.cloneNode(true);
+        for (const f of kopi.querySelectorAll('input,textarea,select,[contenteditable]')) f.remove();
+        return kopi.textContent;
+      }).join(' ').trim());
+    };
+    const navngivne = all.filter((el) => tagOk(el) &&
+      (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' &&
+        ['text', 'search', 'email', 'tel', 'url', 'password', 'number'].includes(String(el.type || el.getAttribute('type') || 'text').toLowerCase())) ||
+        (el.getAttribute('contenteditable') != null && el.getAttribute('contenteditable').toLowerCase() !== 'false')) && feltNavn(el) === soeg);
+    const visteNavne = navngivne.filter(synlig);
+    if (visteNavne.length === 1) return visteNavne[0];
+    if (visteNavne.length > 1 || navngivne.length > 1) return null;
+    if (navngivne.length === 1) return navngivne[0];
     const eksakt = (t) => enRum(t) === soeg;
     const delvis = (t) => t && enLinje(t).includes(soegDelvis);
     const dlg = aabenDialog(all);
@@ -5497,7 +6602,9 @@ function klikMaal(sel, tekst, wantTag, gem, kunElement, ingenRul) {
   const x = boks.x + boks.width / 2;
   const y = boks.y + boks.height / 2;
   const daekket = daekketAf(el, x, y);
-  return { x, y, tag: el.tagName, ...txt, found: true, ...(rullet ? { rullet: true } : {}), ...(daekket ? { covered: daekket } : {}) };
+  // #106: elementets boks, som den staar nu (efter rulningen), til omridset; den indgaar ikke i noget svar.
+  const rekt = { x: r.left, y: r.top, w: r.width, h: r.height };
+  return { x, y, tag: el.tagName, ...txt, found: true, rekt, ...(rullet ? { rullet: true } : {}), ...(daekket ? { covered: daekket } : {}) };
 }
 
 // Udtrykket der finder et element ud fra tekst (bruges af proever og som tekst til Runtime.evaluate).
@@ -5537,6 +6644,18 @@ function daekketSvar(selector, el, method) {
     '(browser_dismiss_overlays knows some common banners). If that element is the one you mean - the field under a label or a ' +
     'placeholder, the card around a text, or a styled box over a hidden input - click it directly with its own selector.';
   return svar;
+}
+
+// 10.4: only a missing-tab error proves closure; another failed lookup does not.
+// Keep the press marker: a tab closing after input is not proof that nothing happened.
+async function lukketKlikSvar(tabId, sendt) {
+  const lukket = await chrome.tabs.get(tabId).then(() => false,
+    (e) => /No tab with (?:given )?id/i.test(e?.message || ''));
+  if (!lukket) return null;
+  return { ok: false, error: 'tab-closed', tab_id: tabId, landed: sendt ? null : false, maybe_landed: !!sendt,
+    note: 'The tab was closed. ' + (sendt
+      ? 'The mouse press was sent and may have landed. It is not repeated. Check the state before clicking again.'
+      : 'The mouse press was not sent.') };
 }
 
 // R64: daekningen kom frem efter opslaget. Opdagede vagten det foer afsendelsen, blev intet sendt; ellers stoppede den
@@ -5649,7 +6768,7 @@ function ugyldigSvar(selector, detalje) {
 }
 
 // The answer for a lookup that came back empty: invalid-selector when that is the reason, the caller's answer otherwise.
-async function ikkeFundet(tabId, selector, svar = { ok: false, error: 'Element not found: ' + selector }) {
+async function ikkeFundet(tabId, selector, svar = { ok: false, error: 'Element not found: ' + selector, sent: false }) {
   const fejl = await ugyldigSelector(tabId, selector);
   return fejl ? ugyldigSvar(selector, fejl) : svar;
 }
@@ -5713,18 +6832,20 @@ async function findElement(tabId, selectorStr, ingenRul = false) {
 // broen blev revet ned - med WebSocket-forbindelsen og de svar, der var paa vej. Broen erstattes derfor kun efter to mistede
 // svar i traek: svarer den foerste ping ikke inden 1,5 s, sendes en til, og et svar paa en af dem inden for 1,5 s mere taeller.
 // Et afslag (ingen modtager) er et svar: det er der ingen grund til at vente paa.
+// 10.12 (8), measured in Chrome 159: a bridge whose thread was busy for 4.5 s was replaced, and its proven connection was lost with it. Closing a
+// busy document takes effect only when its thread is free again, so the short deadline won nothing. The second ping now waits 8.5 s (10 s in all).
 async function offscreenSvarer() {
   const ping = () => chrome.runtime.sendMessage({ type: 'bmcp_ping' });
-  const frist = () => new Promise((_, afvis) => setTimeout(() => afvis(new Error('no answer')), 1500));
+  const frist = (ms) => new Promise((_, afvis) => setTimeout(() => afvis(new Error('no answer')), ms));
   try {
     const foerste = ping();
     foerste.catch(() => {});
     let svar;
     try {
-      svar = await Promise.race([foerste, frist()]);
+      svar = await Promise.race([foerste, frist(1500)]);
     } catch (e) {
       if (e?.message !== 'no answer') throw e;
-      svar = await Promise.race([Promise.any([foerste, ping()]), frist()]);
+      svar = await Promise.race([Promise.any([foerste, ping()]), frist(8500)]);
     }
     if (svar?.ok !== true) return false;
     // "Svarer den?" er ikke nok — den skal ogsaa vaere den udgave vi koerer nu.
@@ -5969,33 +7090,70 @@ async function ensureOffscreenIndre() {
 // ── Action Logging ─────────────────────────────────────────────────────────
 
 // 1.31.0: select_frame koerer ogsaa agentens JavaScript (R129-ASTRA D40) og fremhaeves som execute_script.
-const SENSITIVE = new Set(['get_cookies', 'get_local_storage', 'execute_script', 'select_frame', 'extract_token']);
+const SENSITIVE = new Set(['get_cookies', 'get_local_storage', 'execute_script', 'select_frame', 'extract_token', 'secret_to_keychain']);
 
 // MAALT 11/9 (Astra, efterproevet): her stod `params: JSON.stringify(params).slice(0, 200)`.
 // De foerste 200 tegn af ALLE parametre — ogsaa vaerdien til fill (adgangskoder), cookie-
 // vaerdier og adresser med login-tokens — laa i klartekst i chrome.storage.local. Popuppen
 // viser kun tid, vaerktoej og session, saa parametrene tjente intet. De gemmes ikke laengere,
 // og poster gemt af aeldre udgaver renses ved opdatering (rensHandlingslog i onInstalled).
+// #106 (1.36): loggens skrivninger koeres efter hinanden. logEtiket skriver ind i en post, der allerede staar, og to samtidige
+// laes-og-skriv kunne ellers tabe hinandens poster. Hver post faar sin egen tid (et millisekund senere end den forrige, hvis to
+// kald kommer i samme millisekund), saa etiketten finder netop sit kalds post. logAction svarer med den tid.
+let logKoe = Promise.resolve();
+let sidsteLogTid = 0;
+function iLogKoe(fn) {
+  const p = logKoe.then(fn);
+  logKoe = p.catch(() => {});
+  return p;
+}
+
 async function logAction(port, method) {
   const category = SENSITIVE.has(method) ? 'sensitive' : 'safe';
   const session = sessions.get(port);
+  sidsteLogTid = Math.max(Date.now(), sidsteLogTid + 1);
   const entry = {
-    time: Date.now(),
+    time: sidsteLogTid,
     method,
     category,
     session: session?.label || `Port ${port}`,
     color: session?.color || 'grey',
   };
+  await iLogKoe(async () => {
+    try {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
+      // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
+      const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
+      renset.unshift(entry);
+      if (renset.length > 50) renset.length = 50;
+      await chrome.storage.local.set({ actionLog: renset });
+    } catch (e) {
+      console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    }
+  });
+  return entry.time;
+}
+
+// #106 (1.36): designets trin-log - popuppens log faar maalets synlige navn (fx en knaps tekst, hoejst seks ord), naar kontakten
+// «Show what the agent touches» er slaaet til. omridsVis finder det; her skrives det ind i kaldets egen post, naar kaldet er slut.
+// Aldrig det, der er skrevet i et felt, og intet for et kodeordsfelt (omridsMaal). Kaster aldrig.
+async function logEtiket(kald) {
   try {
-    const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
-    // MAALT 11/9 af Astra (e2e-review): et logAction der koerte samtidig med rensHandlingslog i onInstalled, havde laest den
-    // gamle log foer oprydningen skrev - og skrev saa den gamle adgangskode tilbage. Hver skrivning renser derfor selv.
-    const renset = (Array.isArray(actionLog) ? actionLog : []).filter(Boolean).map(({ params, ...resten }) => resten);
-    renset.unshift(entry);
-    if (renset.length > 50) renset.length = 50;
-    await chrome.storage.local.set({ actionLog: renset });
-  } catch (e) {
-    console.warn('[BG] handlingslog kunne ikke skrives:', e?.message || e);
+    if (!kald || typeof kald.etiket !== 'string' || !kald.etiket || !kald.logTid) return;
+    const tid = await kald.logTid;
+    if (typeof tid !== 'number') return;
+    const etiket = kald.etiket;
+    await iLogKoe(async () => {
+      const { actionLog = [] } = await chrome.storage.local.get({ actionLog: [] });
+      if (!Array.isArray(actionLog)) return;
+      const post = actionLog.find((x) => x && x.time === tid);
+      if (!post || typeof post.label === 'string') return;   // posten er ryddet vaek, eller har allerede sit navn
+      post.label = etiket;
+      await chrome.storage.local.set({ actionLog: actionLog.filter(Boolean).map(({ params, ...resten }) => resten) });
+    });
+  } catch {
+    /* loggen fejler aldrig vaerktoejet */
   }
 }
 
@@ -6009,13 +7167,329 @@ async function rensHandlingslog() {
   }
 }
 
+// ── #106 «Show what the agent touches» (1.36) ──────────────────────────────────────────────────────────────────────────────
+// Designet, vi skrev i issuen 7/12-2026: lige foer et vaerktoej handler paa et element i siden (klik, dobbeltklik, hoejreklik, hover,
+// fill, select, dato, upload og drop af en fil), faar elementet et omrids i sessionens gruppefarve; browser_click_xy fremhaever
+// elementet under punktet. Chrome tegner det selv i sit inspektionslag (Overlay, det lag DevTools fremhaever med) gennem den
+// debugger-forbindelse, vaerktoejerne allerede har. Det er ikke en del af siden: siden kan hverken laese det, style det, daekke det
+// eller se det med en MutationObserver, og layoutet aendres ikke. OPSLAGET af elementet (css-vejen og rekt-vejens funktion) koerer
+// derimod i sidens verden: en side, der overskriver querySelector eller getBoundingClientRect, kan styre, HVAD der fremhaeves - eller
+// at intet goer - men aldrig handlingen, som slaar sit maal op selv (review 10/12, KAN-2). Handlingslogens etiket maales i udvidelsens
+// egen verden (omridsMaal). Det staar, mens handlingen koerer, og fjernes, naar trinnet
+// slutter (omridsSkjul i onMessage): normalt foer svaret gaar til agenten; aabner trinnet en dialog, svarer Chrome foerst paa
+// fjernelsen, naar dialogen er besvaret.
+// Chrome faar en NODE (Overlay.highlightNode), ikke et rektangel: highlightRect tager enhedspixels, saa omridset stod dobbelt saa
+// langt nede og til hoejre ved devicePixelRatio 2 (en Retina-Mac) og tre gange ved telefonvisningen (#132) - MAALT 10/12 i Chrome
+// for Testing 153. highlightNode lander rigtigt ved begge dele og foelger elementet, naar siden ruller.
+// Kontakten staar i popuppen og i chrome.storage.local (bmcpOmrids = { paa, pause }), saa den holder over navigation, faneskift og
+// genstart. Standard: slaaet fra, ingen pause - det, vi skrev, vi ville goere, hvis brugeren ikke svarede (GODKENDELSE-BMCP-0612).
+// Det, designet ikke afgoer, er valgt, saa siden intet ekstra ser, og handlingen ikke kan blive vaesentligt langsommere:
+//  - omridset tilslutter kun selv debuggeren i de vaerktoejer, der alligevel tilslutter lige efter (maal.tilslut): den foerste
+//    handling paa en fane faar ogsaa sit omrids. Omridset proever ÉN gang, uden gentagelser: kan fanen ikke tilsluttes, proever
+//    vaerktoejet selv bagefter, og det koster ikke handlingen et ekstra helt forsoeg (KAN-3). I de andre tegnes intet paa en fane
+//    uden forbindelse. Hver kommando gaar forbi vagten mod udvidelsens egne sider;
+//  - mens fanen optages (#133), tegnes intet: optagelsens billeder er de samme som uden omridset;
+//  - er omridset ikke tegnet inden for OMRIDS.tegnMs, venter handlingen ikke laengere paa det, og pausen springes over. Tegningen
+//    afbrydes ikke: kommer den senere, ses den under handlingen og fjernes ved trinnets slutning (S5). En fejl i tegningen fejler
+//    aldrig vaerktoejet, og fjernelsen venter hoejst OMRIDS.skjulMs;
+//  - Chrome kan ikke pege paa elementet (et skjult filfelt eller en skjult select har ingen boks, noget daekker punktet): intet
+//    tegnes, ingen pause;
+//  - ligger elementet uden for vinduet (css-vejen: et felt under folden, som vaerktoejet ruller frem bagefter), tegnes det, men pausen
+//    springes over - der er intet at se, foer handlingen ruller det frem (S1);
+//  - pausen tages ikke paa en fane, ingen kan se (en baggrundsfane, et minimeret vindue); omridset tegnes alligevel.
+const OMRIDS_NOEGLE = 'bmcpOmrids';
+const OMRIDS_PAUSER = [0, 300, 1000];   // popuppens tre valg: ingen pause, 0,3 s og 1 s
+const OMRIDS = { tegnMs: 250, skjulMs: 250, cdpMs: 1000 };   // i ét objekt, saa proeverne kan korte tiderne ned
+const OMRIDS_GRUPPE = 'bmcp-omrids';   // Runtime-objektgruppen; slippes efter hvert opslag, ogsaa naar intet blev tegnet (KAN-1)
+// Chromes egne fanegruppefarver (lyst tema), under de navne chrome.tabGroups bruger.
+const OMRIDS_FARVER = {
+  grey: [95, 99, 104], blue: [26, 115, 232], red: [217, 48, 37], yellow: [249, 171, 0], green: [24, 128, 56],
+  pink: [208, 24, 132], purple: [161, 66, 244], cyan: [0, 123, 131], orange: [250, 144, 62],
+};
+// Fyld, polstring og kant i sessionens farve; lav alfa, saa elementet kan laeses gennem fremhaevningen (set paa hvid og moerk baggrund).
+function omridsUdseende([r, g, b]) {
+  return {
+    showInfo: false,
+    contentColor: { r, g, b, a: 0.18 },
+    paddingColor: { r, g, b, a: 0.1 },
+    borderColor: { r, g, b, a: 0.35 },
+  };
+}
+
+// null = intet tegnes: kontakten er slaaet fra, «Stop all agents» staar, eller lageret kan ikke laeses.
+async function omridsIndstilling() {
+  if (pausetNu) return null;
+  try {
+    const r = await chrome.storage.local.get({ [OMRIDS_NOEGLE]: null, [PAUSE_NOEGLE]: null });
+    const p = r && r[PAUSE_NOEGLE];
+    if (p && typeof p.siden === 'number') return null;
+    const v = r && r[OMRIDS_NOEGLE];
+    if (!v || v.paa !== true) return null;
+    return { pause: OMRIDS_PAUSER.includes(v.pause) ? v.pause : 0 };
+  } catch {
+    return null;
+  }
+}
+
+// Koerer i SIDENS verden som en funktion paa noden, Chrome fandt i et punkt (Runtime.callFunctionOn; this = noden, der kan vaere en
+// tekstnode): gaar op til det foerste element, hvis boks passer med den maalte (rekt, CSS-pixels) inden for 2 px paa alle fire sider,
+// og giver det tilbage som en reference. Passer intet, ligger noget andet i punktet end det maalte, og intet tegnes. Op gennem en
+// shadow root til vaerten og ud af en iframe fra samme oprindelse til iframe-elementet (en fremmed iframe giver frameElement null: der
+// stopper den). Selvstaendig, fordi funktionen sendes som tekst, og den aendrer intet i siden.
+function omridsForfader(rekt) {
+  let n = this;   // en tekstnode springes over i loekken (nodeType 3), saa ogsaa tekst direkte i en shadow root naar vaerten
+  for (let i = 0; n && i < 64; i++) {
+    if (n.nodeType === 1 && typeof n.getBoundingClientRect === 'function') {
+      const r = n.getBoundingClientRect();
+      if (Math.abs(r.left - rekt.x) <= 2 && Math.abs(r.top - rekt.y) <= 2
+        && Math.abs(r.right - (rekt.x + rekt.w)) <= 2 && Math.abs(r.bottom - (rekt.y + rekt.h)) <= 2) return n;
+    }
+    const op = n.parentNode;
+    n = n.parentElement || (op && op.host)   // op gennem en shadow root til dens vaert
+      || (op && op.nodeType === 9 && op.defaultView ? op.defaultView.frameElement : null) || null;   // ud af en iframe
+  }
+  return undefined;
+}
+
+// ETIKETTEN til handlingsloggen (#106, privatlivssiden linje 37). Koerer i udvidelsens ISOLATED-verden (chrome.scripting): siden ser den
+// ikke koere, og den aendrer intet i siden - den ruller ikke. Selvstaendig, fordi chrome.scripting sender den som tekst. Elementet findes
+// ved CSS-vaelgeren eller ved punktet (det element, et klik paa punktet rammer). Ud kommer boksen og etiketten til loggen: elementets synlige navn - aria-label, en knaps tekst, et felts
+// label eller pladsholder - hoejst seks ord og 40 tegn. Aldrig det, der staar i et felt (value, et tekstfelts eller en redigerbar
+// flades tekst, et valgt punkt - heller ikke i en liste bygget af andre elementer, role=combobox), intet for et kodeordsfelt eller dets
+// label, og intet for et stykke broedtekst: et element, der hverken er en knap, et link eller et felt, giver kun sin tekst, naar den er kort.
+function omridsMaal(css, punkt) {
+  let el = null;
+  try { el = css != null ? document.querySelector(css) : document.elementFromPoint(punkt.x, punkt.y); } catch (e) { return null; }
+  if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+  const r = el.getBoundingClientRect();
+  let etiket = null;
+  try {
+    const kort = (s) => {
+      const hel = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+      if (!hel) return null;
+      let ud = hel.split(' ').slice(0, 6).join(' ');
+      if (ud.length > 40) ud = ud.slice(0, 40).trim();
+      return ud.length < hel.length ? ud + '\u2026' : ud;
+    };
+    const kodeord = (x) => !!x && x.tagName === 'INPUT' && String(x.type).toLowerCase() === 'password';
+    // Tekstnoderne, uden felters indhold: et tekstfelts tekst, et selects punkter og en redigerbar flade springes over.
+    const tekst = (rod) => {
+      const dele = [];
+      const gaa = document.createTreeWalker(rod, NodeFilter.SHOW_TEXT);
+      let n; let i = 0;
+      while ((n = gaa.nextNode()) && i++ < 200) {
+        const p = n.parentElement;
+        if (!p || p.isContentEditable || p.closest('script,style,noscript,template,textarea,select,[aria-hidden="true"]')) continue;
+        dele.push(n.nodeValue);
+        if (dele.join(' ').length > 120) break;
+      }
+      return dele.join(' ');
+    };
+    const kendt = el.closest('a,button,input,select,textarea,label,summary,[role="button"],[role="link"],[role="menuitem"],[role="option"],'
+      + '[role="tab"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"]');
+    const m = kendt || el;
+    const liste = m.getAttribute('role') === 'combobox';   // its text is what is chosen in it
+    const helt = (s) => { const k = kort(s); return !kendt && k && k.endsWith('\u2026') ? null : k; };
+    const tag = m.tagName;
+    const type = tag === 'INPUT' ? String(m.type).toLowerCase() : '';
+    const felt = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (!kodeord(m) && !(tag === 'LABEL' && kodeord(m.control)) && tag !== 'IFRAME') {
+      const billede = m.querySelector && m.querySelector('img[alt]');
+      etiket = kort(m.getAttribute('aria-label'))
+        || (['submit', 'button', 'reset'].includes(type) ? kort(m.value) : null)   // knappens egen tekst, ikke noget skrevet
+        || (type === 'image' ? kort(m.getAttribute('alt')) : null)
+        || (felt ? kort(m.labels && m.labels[0] ? tekst(m.labels[0]) : '') || kort(m.getAttribute('placeholder'))
+          : m.isContentEditable ? null
+          : (liste ? null : helt(tekst(m))) || kort(m.getAttribute('title')) || (liste ? null : kort(billede && billede.getAttribute('alt'))));
+    }
+  } catch (e) {
+    etiket = null;
+  }
+  return { rekt: { x: r.left, y: r.top, w: r.width, h: r.height }, etiket };
+}
+async function omridsFind(tabId, { css = null, punkt = null } = {}) {
+  const [r] = await indsproejt({ target: { tabId }, world: 'ISOLATED', func: omridsMaal, args: [css, punkt] });
+  return (r && r.result) || null;
+}
+
+// Koerer i sidens verden (Runtime.evaluate) og giver elementet tilbage som en reference - kun naar det har en boks: et skjult filfelt,
+// en skjult select bag Select2/Chosen eller et skjult datofelt (display:none) giver null, saa intet tegnes, og pausen ikke tages, mens
+// intet kan ses (review 10/12, SKAL-2; Chrome kvitterer for highlightNode paa en node uden boks uden at tegne noget). Selvstaendig,
+// fordi den sendes som tekst; en ugyldig selector giver null, ikke en fejl. Den aendrer intet i siden og ruller ikke.
+function omridsCss(selector) {
+  try {
+    const el = document.querySelector(selector);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? el : null;
+  } catch (e) { return null; }
+}
+// Koerer i sidens verden som en funktion paa elementet fra omridsCss (this): true, naar boksen ligger helt uden for vinduet (et felt
+// under folden). Saa tegnes omridset, men pausen springes over: fill og de andre css-vaerktoejer ruller foerst feltet frem bagefter (S1).
+function omridsUdenfor() {
+  const r = this.getBoundingClientRect();
+  return r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth;
+}
+// Punktet, Chrome spoerges i: click_xy's punkt, ellers vaerktoejets klikpunkt (klik), ellers boksens midte. Et link brudt over to
+// linjer klikkes i foerste linjes boks; boksens midte ligger i hullet mellem linjerne og ville ramme afsnittet (review 10/12, KAN-4).
+function omridsPunkt(maal) {
+  if (maal.punkt) return maal.punkt;
+  if (maal.klik && typeof maal.klik.x === 'number' && typeof maal.klik.y === 'number') return maal.klik;
+  return maal.rekt ? { x: maal.rekt.x + maal.rekt.w / 2, y: maal.rekt.y + maal.rekt.h / 2 } : null;
+}
+
+// Finder det, Chrome skal fremhaeve: { backendNodeId } | { objectId, udenfor? }, eller null, naar Chrome ikke kan pege paa det.
+// Opslaget aendrer intet i siden. Fejl i opslaget er «ikke fundet»: der er ikke sendt noget til Chrome, der tegner.
+async function omridsNode(send, maal) {
+  try {
+    if (maal.css != null) {
+      // IKKE DOM.getDocument: det kasserer alle nodeId'er, Chrome har givet foer (MAALT 10/12 09.34 i Chrome for Testing,
+      // b106v2/probe-nodeid.mjs: DOM.focus med et nodeId fra foer et nyt getDocument svarer «Could not find node with given id»).
+      // fill og upload_file slaar selv feltet op med getDocument/querySelector og bruger nodeId'et bagefter; en sen tegning ind
+      // imellem ville faa deres eget kald til at fejle. En reference fra Runtime.evaluate roerer ingen nodeId'er.
+      const svar = await send('Runtime.evaluate', {
+        expression: `(${omridsCss})(${JSON.stringify(String(maal.css))})`,
+        objectGroup: OMRIDS_GRUPPE, returnByValue: false, silent: true,
+      });
+      const r = svar && !svar.exceptionDetails && svar.result;
+      if (!(r && r.subtype === 'node' && r.objectId)) return null;
+      // Uden for vinduet? Et fejlet svar er «inde»: saa tages pausen, som brugeren har bedt om.
+      const ude = await send('Runtime.callFunctionOn', {
+        objectId: r.objectId, functionDeclaration: String(omridsUdenfor), returnByValue: true, silent: true,
+      }).catch(() => null);
+      return { objectId: r.objectId, udenfor: !!(ude && !ude.exceptionDetails && ude.result && ude.result.value === true) };
+    }
+    const p = omridsPunkt(maal);
+    if (!p) return null;
+    // Punktet er i vinduets CSS-pixels (getBoundingClientRect, click_xy), men DOM.getNodeForLocation tager DOKUMENTETS: Chrome
+    // traekker selv rulningen fra (DocumentToFrame). MAALT 10/12 12.29 i Chrome for Testing (b106v2/probe-tegning.mjs): punktet midt
+    // paa et element, der var rullet 747 px ned, svarede «No node found at given location», og intet blev tegnet - paa enhver rullet
+    // side. Rulningen laeses i Chrome (cssLayoutViewport, CSS-pixels), ikke sidens scrollX/scrollY, som siden selv kan aendre. Kan den
+    // ikke laeses, tegnes intet: et punkt uden rulning ville pege paa et andet element.
+    const lm = await send('Page.getLayoutMetrics', {});
+    const vp = lm && lm.cssLayoutViewport;
+    if (!vp || !Number.isFinite(vp.pageX) || !Number.isFinite(vp.pageY)) return null;
+    const sted = await send('DOM.getNodeForLocation', { x: Math.round(p.x + vp.pageX), y: Math.round(p.y + vp.pageY) });
+    if (!sted || !sted.backendNodeId) return null;
+    if (maal.punkt) return { backendNodeId: sted.backendNodeId };   // click_xy: elementet under punktet
+    const aaben = await send('DOM.resolveNode', { backendNodeId: sted.backendNodeId, objectGroup: OMRIDS_GRUPPE });
+    if (!aaben || !aaben.object || !aaben.object.objectId) return null;
+    const svar = await send('Runtime.callFunctionOn', {
+      objectId: aaben.object.objectId, functionDeclaration: String(omridsForfader), arguments: [{ value: maal.rekt }],
+      objectGroup: OMRIDS_GRUPPE, silent: true,
+    });
+    const id = svar && svar.result && svar.result.objectId;
+    return id ? { objectId: id } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Beskeder til Chrome paa den forbindelse, der allerede er der. Overlay kraever DOM-domaenet; begge er tomgang, naar de er slaaet til.
+// true = fremhaevningen er sendt; 'udenfor' = sendt, men elementet ligger uden for vinduet (ingen pause); false = intet at fremhaeve,
+// og intet er sendt til Overlay. Objektgruppen slippes efter hvert opslag, der kan have lagt en reference i den (css og rekt), ogsaa
+// naar intet tegnes - ellers holdt den fjernede noder i live til naeste tegning paa fanen (KAN-1).
+async function omridsTegn(tabId, maal, rgb) {
+  await vagtEgenSide(tabId);   // som alle andre veje til debuggeren (#188, F3)
+  const send = (metode, p) => cdpMedFrist(tabId, metode, p, null, OMRIDS.cdpMs);
+  await send('DOM.enable', {});
+  await send('Overlay.enable', {});
+  const medGruppe = maal.css != null || !maal.punkt;   // click_xy's punkt laaner ingen reference
+  try {
+    const node = await omridsNode(send, maal);
+    if (!node) return false;
+    await send('Overlay.highlightNode', { [node.objectId ? 'objectId' : 'backendNodeId']: node.objectId || node.backendNodeId, highlightConfig: omridsUdseende(rgb) });
+    return node.udenfor ? 'udenfor' : true;
+  } finally {
+    if (medGruppe) await send('Runtime.releaseObjectGroup', { objectGroup: OMRIDS_GRUPPE }).catch(() => {});
+  }
+}
+
+// Kan nogen se fanen? Nej for en baggrundsfane og for et minimeret vindue: dér tages pausen ikke (omridset tegnes alligevel).
+// Kan det ikke afgoeres, antages fanen synlig - pausen er det, brugeren har bedt om.
+async function omridsFaneSynlig(tabId) {
+  try {
+    const fane = await chrome.tabs.get(tabId);
+    if (!fane || fane.active === false) return false;
+    if (fane.windowId != null) {
+      const vindue = await chrome.windows.get(fane.windowId);
+      if (vindue && vindue.state === 'minimized') return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+// Kaldes i vaerktoejet lige foer handlingen. maal: { rekt } (vaerktoejets eget opslag har lige maalt og rullet elementet frem),
+// { css } (elementet slaas op her, uden at rulle) eller { punkt } (click_xy: elementet under punktet). tilslut: vaerktoejet
+// tilslutter alligevel lige efter, saa en fane uden forbindelse faar den nu. udenPause: tegn, men tag ikke pausen (set_combobox: kun
+// foerste vaerdi). Svarer true, naar omridset tog tid (tegning, evt. pause), saa kalderen kan maale igen; ellers false. Kaster aldrig.
+async function omridsVis(kald, tabId, port, maal) {
+  try {
+    if (!kald || !Array.isArray(kald.omrids) || !maal) return false;
+    const ind = await omridsIndstilling();
+    if (!ind || pausetNu) return false;
+    if (optagelse && !optagelse.slutter && optagelse.tabId === tabId) return false;
+    if (maal.tilslut && !debuggerAttached.has(tabId)) await debuggerAttach(tabId, { forsoeg: 1 });
+    if (!debuggerAttached.has(tabId)) return false;
+    await vagtEgenSide(tabId);   // ogsaa etikettens maaling (chrome.scripting) holdes ude af udvidelsens egne sider (#188, F3)
+    const s = sessions.get(port);
+    const rgb = OMRIDS_FARVER[s && s.color] || OMRIDS_FARVER.grey;
+    const tegning = omridsTegn(tabId, maal, rgb);
+    // Etiketten til loggen: én pr. kald, fra det foerste maal (et select med egen liste faar udloeserens), maalt i udvidelsens egen
+    // verden ved det samme element som tegningen: css-vaelgeren eller punktet (omridsPunkt). Den skrives kun, naar noget blev fremhaevet.
+    const vilEtiket = kald.etiket === undefined;
+    const punkt = omridsPunkt(maal);
+    const maaling = !vilEtiket ? Promise.resolve(null)
+      : maal.css != null ? omridsFind(tabId, { css: maal.css }) : punkt ? omridsFind(tabId, { punkt }) : Promise.resolve(null);
+    maaling.catch(() => {});
+    tegning.catch(() => {});
+    const etiketP = Promise.all([maaling, tegning])
+      .then(([f, t]) => ((t === true || t === 'udenfor') && f && typeof f.etiket === 'string' && f.etiket ? f.etiket : null), () => null);
+    kald.omrids.push({ tabId, tegning });   // fjernes ved kaldets slutning, ogsaa naar tegningen kommer efter fristen
+    const frist = Date.now() + OMRIDS.tegnMs;   // tegning og etiket deler den samme frist
+    const tegnet = await venteMedFrist(tegning.catch(() => false), OMRIDS.tegnMs);
+    if (vilEtiket) {
+      const etiket = await venteMedFrist(etiketP, frist - Date.now());
+      kald.etiket = typeof etiket === 'string' ? etiket : null;
+    }
+    if (tegnet === true && ind.pause > 0 && !maal.udenPause && !pausetNu && await omridsFaneSynlig(tabId)) {
+      await new Promise((ok) => setTimeout(ok, ind.pause));
+    }
+    return true;
+  } catch {
+    return false;   // omridset fejler aldrig vaerktoejet
+  }
+}
+
+// Ved kaldets slutning, foer svaret sendes: omridset fjernes paa hver fane, hvor det kan vaere tegnet - foerst naar tegningen er
+// afgjort, saa et sent omrids aldrig bliver staaende. Svaret venter hoejst OMRIDS.skjulMs; resten sker bagefter. Staar en dialog
+// aaben, svarer Chrome foerst paa fjernelsen, naar den er besvaret: da staar omridset, til dialogen er besvaret. Kaster aldrig.
+async function omridsSkjul(kald) {
+  try {
+    if (!kald || !Array.isArray(kald.omrids) || !kald.omrids.length) return;
+    const faner = new Map();
+    for (const o of kald.omrids) faner.set(o.tabId, [...(faner.get(o.tabId) || []), o.tegning]);
+    kald.omrids = [];
+    const skjul = [...faner].map(([tabId, tegninger]) => Promise.allSettled(tegninger).then(async (udfald) => {
+      if (udfald.every((u) => u.status === 'fulfilled' && u.value === false)) return;   // intet blev sendt til Chrome
+      await vagtEgenSide(tabId);
+      await cdpMedFrist(tabId, 'Overlay.hideHighlight', {}, null, OMRIDS.cdpMs);
+    }).catch(() => {}));
+    await venteMedFrist(Promise.all(skjul), OMRIDS.skjulMs);
+  } catch {
+    /* som ovenfor */
+  }
+}
+
 // ── Message Handler — receives commands from offscreen.js ──────────────────
 
 // 1.35.1: den version, DENNE kode hoerer til. getManifest() kan ikke bruges: skiftes filerne, mens Chrome er lukket, koerer Chrome den gamle
 // service worker videre, og dens getManifest() svarer med de NYE filers version (maalt 24/12-2026, 1.35.0 -> 1.35.1). Broen spoerger efter
 // den ved opstart og genindlaeser udvidelsen, hvis den er en anden (genindlaesGammelBaggrund i offscreen.js). Skal foelge manifestets
 // version (test/release-coherence.test.mjs).
-const BAGGRUND_KODE = '1.35.1';
+const BAGGRUND_KODE = '1.38.0';
 
 // 1.35 (#188, F8): en kommando udfoeres kun, naar den kommer fra udvidelsens EGET offscreen-dokument, uden fane. Hver anden afsender i
 // udvidelsen (en side paa en udvidelsesadresse, en indsproejtet funktion i en fane) kunne ellers koere get_cookies, execute_script
@@ -6071,6 +7545,1281 @@ function malParringsMaerke(antalBevist = 0) {
   return true;
 }
 
+// ── «Godkend login» · browser_fill_secret (1.37, row 2.5b) ───────────────────────────────────────────────────────────────────
+//
+// Design: DESIGN-HEMMELIGHED-OVERDRAGELSE.md section 4 («Godkend login») and section 5 (S1, A1, A3, A4, A6, A7). The agent names a field and a
+// short reason. A card appears in the extension's own popup; the PERSON types the value there and presses Fill; this file writes it into
+// the field. The value travels popup -> this worker (a message inside the extension) -> the field, and nowhere else:
+//  - not to the server or the agent (the answer carries `filled: true`, a field name and an origin, never the value),
+//  - not to storage, the action log or the console (nothing in this block reads or keeps it after the write),
+//  - not over the socket, so the session key of row 2.5k (parring-protokol.js) has no part in this tool: nothing is sealed because
+//    nothing leaves the extension. «Gem i nøglering» (row 2.5c) is the tool that sends a value to the server, and it will use that key.
+//
+// What the tool promises, and what it does not (design section 2): it keeps the value out of the conversation, the answers and the logs. It does
+// not stop an agent that wants the value: the page holds it until the document is left, and tools outside Browser MCP can read the page.
+//
+// The rules, each with its design line:
+//  - ONE pending request in the whole extension (section 4), not one per session; 30 s without a new card after a refusal (A7).
+//  - Only a CLEAN document (A4): if the agent's own JavaScript has run in this tab's document (execute_script, select_frame), the call is refused.
+//  - A READ LOCK on the tab from the call until the document changes (A3): page text, picture, script, network read and console are refused.
+//  - Only the page's OWN document (S5): the field is looked up in frame 0 only; a frame from another origin is never searched.
+//  - The approval is bound to the request id, the tab, the document id and the origin (A6): when any of them changes the card is withdrawn, and
+//    the Fill button is locked for a moment after a card appears. The field is held in the extension's isolated world and compared again at the write.
+//  - Only popup.html without a tab may approve (S1): erFraPopup. The extension never opens the popup itself; its own badge (KEY) tells the person.
+//  - Nothing about a request is written to disk but the ids of the lock (tab -> documents, round 3, R3: chrome.storage.local); the card itself
+//    is memory only. A restart of this worker loses the card, and the call ends as secret-restarted.
+//  - The card expires after 2 minutes. Refusal, expiry, a closed tab, a changed document, Stop all agents and a closed connection each end the
+//    call with their own error code and no value.
+// `var`, not `const`: a test shortens the times (the same arrangement as AGENTKODE_FRIST).
+var HEMMELIG = { udloebMs: 120000, spaerreMs: 800, pauseMs: 30000 };
+const HEMMELIG_MAKS = { felt: 80, grund: 160, vaerdi: 2048, selector: 500 };
+const HEMMELIG_UKENDT = 'unknown';
+// Round 3, R1x: the mark of a tab that is joined by an opener link to a tab where the agent's code ran (it opened this tab, or this tab opened it, or both hang
+// on the same chain). Code in the one can reach the other's document through window.open's handle and window.opener, so the other tab is not clean either,
+// and its documents do not stop counting when the page changes: like HEMMELIG_UKENDT it lasts until the tab closes.
+const HEMMELIG_TILKNYTTET = 'linked';
+// Part 10.11: stands in a tab's lock list until Chrome names the tab's first document. A tab that a locked page opened is locked for that document.
+const HEMMELIG_FOERSTE = 'first';
+let hemmelighed = null;          // the one pending request, or null
+let hemmeligPauseTil = 0;        // no new card before this time (after a refusal)
+// Both maps hold ids only (a tab, the documents of that tab), never anything the person typed. Every document the lock was bound to stays in
+// the list until the tab closes: a document that comes back from the back/forward cache is still the page that holds the value (round 2, N2).
+const laeseLaase = new Map();    // tabId -> Set of ids of the documents the read lock is bound to
+const agentKodeDok = new Map();  // tabId -> Set of ids of the documents the agent's own JavaScript ran in (HEMMELIG_UKENDT = unknown: unclean until the tab closes)
+// Round 4, R1x-k: the links between tabs, kept as tab ids only (never a page, a name or an address), in both directions: tab id -> the ids of the tabs it is
+// joined to by a window link (one opened the other with window.open, target=_blank or target=name). The sources are webNavigation.onCreatedNavigationTarget
+// (the tab whose page opened the new tab or window, whichever tab was active and whichever window it landed in) and the opener Chrome names when a tab is made
+// (tabs.onCreated). They live in the same store as the marks, until the tab closes; when a tab closes, what hung on it is joined directly (hemmeligLedLuk).
+const hemmeligLed = new Map();
+// The tools that read the page, take a picture of it, run code in it or show what it sent or logged, and the ones that answer with what a field
+// holds. browser_network is locked for `read`, and browser_recording for `start` (stopping or asking for status gives nothing away).
+// The tools that act are NOT in the list: they still work on a locked tab, and their answers leave out the page's own text (hemmeligRens, below).
+const LAESELAAS_METODER = new Set(['get_page_content', 'snapshot', 'extract_list', 'screenshot', 'pdf', 'recording', 'execute_script', 'select_frame',
+  'network', 'wait_for_network', 'console_logs', 'set_date', 'download', 'list_frames']);   // 2.5c: a page can put what was typed into a blob and offer it as a download
+// The tools that act and answer with text from the page, and what their answers must not carry on a locked tab: a field's text before or after a write
+// (the typed text lands next to the value), the text of the element that was clicked or that covers it, and what a list has chosen or offers.
+const HEMMELIG_RENSEDE_METODER = new Set(['fill', 'set_combobox', 'select_option', 'click', 'double_click', 'right_click', 'hover', 'click_xy', 'dismiss_overlays']);
+const HEMMELIG_RENSEDE_FELTER = ['value', 'actual', 'expected', 'text', 'selected', 'available', 'visible_errors'];
+
+// The lock and the «not clean» mark survive a restart of the service worker (round 2, N1) AND a reload or an update of the extension (round 3, R3:
+// Chrome clears storage.session on both, so they are kept in chrome.storage.local). The stored state is ids only - a tab id and the ids of its
+// documents, never anything the person typed - under one key, and it is read back before the first call that looks at it.
+//  - A read that does not answer within HEMMELIG_LAGER_MS is NOT an empty store. The state stays UNKNOWN, and the unknown counts as locked on
+//    every tab (fail closed); the read is tried again at every call that needs it.
+//  - Nothing is written while the state is unknown, and the read is tried again before a write: a worker that could not read the store never
+//    overwrites what is in it. What changed in the meantime stays in memory and is put together with the stored state when it has been read.
+//  - A tab's entry goes when the tab closes, and at start for the tabs that no longer exist (the browser was closed, or a tab closed while this
+//    worker slept: tab ids are only good for one browser session, document ids are never used twice).
+const HEMMELIG_LAGER = 'bmcpHemmeligTilstand';
+var HEMMELIG_LAGER_MS = 1500;           // `var`, not `const`: a test shortens the wait
+const HEMMELIG_MAKS_DOKUMENTER = 100;   // per tab; the oldest id goes first (a tab has a handful of documents in its history)
+let hemmeligTilstandLaest = false;      // the stored state has been read and put together with memory. false = UNKNOWN
+let hemmeligLagerForsoeg = null;        // the read in flight, if any
+let hemmeligLagerSkidt = false;         // memory holds a change that has not been stored yet
+let hemmeligGemKoe = Promise.resolve(); // the writes, one after the other
+const hemmeligLukkedeFaner = new Set(); // tabs that closed while the state was unknown: their stored entries must not come back with the read
+function hemmeligTilfoej(kort, tabId, dokId) {   // true when the id was new
+  const s = kort.get(tabId) || new Set();
+  const ny = !s.has(dokId);
+  s.add(dokId);
+  for (const x of s) { if (s.size <= HEMMELIG_MAKS_DOKUMENTER) break; if (x !== HEMMELIG_UKENDT && x !== HEMMELIG_TILKNYTTET && x !== HEMMELIG_FOERSTE) s.delete(x); }   // the oldest id goes first; «unknown», «linked» and «first» stay
+  kort.set(tabId, s);
+  return ny;
+}
+// Reads the stored state, once at a time. Answers true when the state is known (now or from before), false when the store did not answer within
+// the time or answered with something that is not an object. Never rejects.
+function hemmeligLaesLager() {
+  if (hemmeligTilstandLaest) return Promise.resolve(true);
+  if (hemmeligLagerForsoeg) return hemmeligLagerForsoeg;
+  const forsoeg = (async () => {
+    let g = null;
+    try {
+      const r = await venteMedFrist(Promise.resolve(chrome.storage.local.get({ [HEMMELIG_LAGER]: null })), HEMMELIG_LAGER_MS);
+      if (!r || r === FRIST_UDLOEB || typeof r !== 'object') return false;
+      g = r[HEMMELIG_LAGER];
+    } catch { return false; }
+    // Which tabs exist? If Chrome cannot say, every stored entry is kept (the safe direction).
+    let levende = null;
+    try {
+      const faner = await venteMedFrist(Promise.resolve(chrome.tabs.query({})), HEMMELIG_LAGER_MS);
+      if (Array.isArray(faner)) levende = new Set(faner.map((t) => t && t.id).filter((x) => typeof x === 'number'));
+    } catch { /* keep every entry */ }
+    let fjernet = false;
+    const lukkedeLaase = new Map();
+    const ind = (kort, fra) => {
+      for (const [t, ider] of Object.entries(fra && typeof fra === 'object' && !Array.isArray(fra) ? fra : {})) {
+        const tabId = Number(t);
+        if (!Array.isArray(ider) || !Number.isInteger(tabId)) continue;
+        if (hemmeligLukkedeFaner.has(tabId) || (levende && !levende.has(tabId))) {
+          if (kort === laeseLaase) lukkedeLaase.set(tabId, new Set(ider));   // part 10.11: a locked page may have opened a tab and closed before this read
+          fjernet = true;
+          continue;
+        }
+        for (const id of ider) if (typeof id === 'string' && id) hemmeligTilfoej(kort, tabId, id);
+      }
+    };
+    if (g && typeof g === 'object') { ind(laeseLaase, g.laas); ind(agentKodeDok, g.kode); }
+    // Round 4: the stored links are taken in as they are; a tab that is gone (it closed while the state was unknown or while the worker slept) is then joined past,
+    // so that what hung on it still hangs together. Only the tabs the store named are looked up in `levende`: a tab made while this read was in flight is not in it.
+    const lagretLed = g && typeof g === 'object' && g.led && typeof g.led === 'object' && !Array.isArray(g.led) ? g.led : {};
+    const lagretIder = new Set();
+    for (const [t, ider] of Object.entries(lagretLed)) {
+      const tabId = Number(t);
+      if (!Array.isArray(ider) || !Number.isInteger(tabId)) continue;
+      for (const id of ider) { hemmeligLedTilfoej(tabId, id); if (Number.isInteger(id)) { lagretIder.add(tabId); lagretIder.add(id); } }
+    }
+    const vaek = new Set(hemmeligLukkedeFaner);
+    if (levende) for (const id of lagretIder) if (!levende.has(id)) vaek.add(id);
+    for (const id of vaek) if (hemmeligLedLuk(id)) fjernet = true;
+    hemmeligLukkedeFaner.clear();
+    hemmeligTilstandLaest = true;
+    for (const a of hemmeligArvVenter.splice(0)) hemmeligArvStart(a, lukkedeLaase);   // part 10.11: tabs that were opened while the state was unknown, in order
+    if (fjernet) hemmeligLagerSkidt = true;
+    if (hemmeligLagerSkidt) hemmeligTilstandGem();   // what changed while the state was unknown (and the entries that fell away) is stored now
+    return true;
+  })().catch(() => false);
+  const p = forsoeg.finally(() => { if (hemmeligLagerForsoeg === p) hemmeligLagerForsoeg = null; });
+  hemmeligLagerForsoeg = p;
+  return p;
+}
+// Stores memory as it is now: ids only. Writes run one after the other. While the state is unknown nothing is written (the read is tried again
+// first), so a worker that could not read the store cannot overwrite it; the change stays in memory and is stored after a read that succeeds.
+function hemmeligTilstandGem() {
+  hemmeligLagerSkidt = true;
+  hemmeligGemKoe = hemmeligGemKoe.then(async () => {
+    if (!(await hemmeligLaesLager())) return;
+    if (!hemmeligLagerSkidt) return;   // an earlier write in the queue has stored it all
+    hemmeligLagerSkidt = false;
+    const ud = { laas: {}, kode: {} };
+    for (const [t, s] of laeseLaase) ud.laas[t] = [...s];
+    for (const [t, s] of agentKodeDok) ud.kode[t] = [...s];
+    if (hemmeligLed.size) { ud.led = {}; for (const [t, s] of hemmeligLed) ud.led[t] = [...s]; }   // round 4: only when there is a link, so that the stored shape is the old one until then
+    const ok = await venteMedFrist(Promise.resolve(chrome.storage.local.set({ [HEMMELIG_LAGER]: ud })).then(() => true, () => false), HEMMELIG_LAGER_MS);
+    if (ok !== true) hemmeligLagerSkidt = true;   // not stored: tried again at the next change, or at the next call that reads the lock
+  }).catch(() => { hemmeligLagerSkidt = true; });
+}
+// The lock must be STORED before the card can be filled (round 4, F4). A write that did not go through stays in memory only, and is tried again at the next
+// change or the next call that reads the lock: a reload of the extension before that would lose the lock while the value is on the page. So the store is
+// written, twice if need be, before the card is shown; if it still does not take it, the request ends without a card (the lock stays in memory and is
+// tried again like any other). True when everything in memory is stored.
+async function hemmeligGemFoerKort() {
+  for (let i = 0; i < 2; i++) {
+    hemmeligTilstandGem();
+    await hemmeligGemKoe;
+    if (!hemmeligLagerSkidt) return true;
+  }
+  return false;
+}
+hemmeligLaesLager();   // at start
+
+// Round 4, B1: what a linked refusal says about a tab that another tab opened (a sign-in pop-up). One text, used by the refusal and by the refusal at the tap.
+const HEMMELIG_AABNER_VEJ = 'If another tab opened this one (a sign-in pop-up), close both, open the first page again in a new tab (browser_navigate with new_tab: true), run no script there, and open this page from it again.';
+const HEMMELIG_NOTER = {
+  'invalid-argument': 'browser_fill_secret needs selector (a CSS selector for the field) and reason (what you need the person to fill in, up to 160 characters). Nothing was shown.',
+  'css-selector-only': 'Only a CSS selector works here, not a text selector. Nothing was shown.',
+  'invalid-selector': 'The selector is not valid CSS. Nothing was shown.',
+  'element-not-found': 'No element matches the selector in the page\'s own document. A field inside a frame (for example a 3-D Secure or MitID frame) is not supported. Nothing was shown.',
+  'not-a-text-field': 'The selector does not point to a text, password, email, phone, number, search or URL input. Nothing was shown.',
+  'field-not-editable': 'The field is disabled or read-only. Nothing was shown.',
+  'field-not-visible': 'The field is not visible. Nothing was shown.',
+  'page-not-supported': 'The tab must show a web page (http or https). Nothing was shown.',
+  'no-active-tab': 'This session has no active tab to ask on. Open or choose the page first (browser_navigate or browser_switch_tab). Nothing was shown.',
+  'document-not-clean': 'Your own JavaScript has already run in this tab\'s document (browser_execute_script or browser_select_frame), so the request is refused: that code could hook into the field. Load the page again (browser_navigate), run no script on it, and call again. Nothing was shown.',
+  // Round 4, F6: the mark that does not name a document (the extension could not say which one the agent's script ran in) does not fall with a new page.
+  'document-not-clean-unknown': 'Your own JavaScript has run in this tab (browser_execute_script or browser_select_frame), and the extension could not tell which document it ran in, so every document in this tab counts as used until the tab is closed: loading the page again does not help. Close the tab (browser_close_tab), open the page in a new tab (browser_navigate with new_tab: true), run no script on it, and call again. Nothing was shown.',
+  // Round 3, R1x: the mark that comes from a tab joined to this one by an opener link. Round 4, B1: the way on for a sign-in pop-up (HEMMELIG_AABNER_VEJ).
+  'document-not-clean-linked': 'Your own JavaScript has run in a tab that is linked to this one (it opened this tab, or this tab opened it; browser_execute_script or browser_select_frame), and code there can reach this page, so every document in this tab counts as used until the tab is closed: loading the page again does not help. Close the tab (browser_close_tab), open the page in a new tab (browser_navigate with new_tab: true), run no script on it, and call again. ' + HEMMELIG_AABNER_VEJ + ' Nothing was shown.',
+  'document-unknown': 'Chrome did not say which document the tab shows, or the extension could not read or store its own record of the documents it has locked or marked, so the request is refused. Nothing was shown. Try again.',
+  'secret-busy': 'Another request for a secret is waiting for the person; there is one at a time in the whole extension. Nothing was shown.',
+  'secret-paused': 'The person refused a request a moment ago. Wait, tell the person in the chat what you need, and ask again after retry_after_seconds. Nothing was shown.',
+  'secret-refused': 'The person refused. Nothing was filled. A new request is possible after 30 seconds.',
+  'secret-expired': 'Nobody answered the card within 2 minutes. Nothing was filled.',
+  'secret-tab-closed': 'The tab was closed while the card was open. Nothing was filled.',
+  'secret-page-changed': 'The page changed while the card was open (another document, another origin or another field). Nothing was filled.',
+  'secret-restarted': 'The connection or the extension restarted while the card was open. Nothing was filled.',
+  'paused-by-user': 'The person pressed Stop all agents while the card was open. Nothing was filled.',
+  'recording-active': 'A recording is running in this tab, and it would film the field and what the person types. Stop it first (browser_recording stop) and ask again. Nothing was shown.',
+  'tab-not-responding': 'The page did not answer: it is busy, or a dialog opened that the extension did not see. Nothing was shown. Nothing was filled. Try again in a moment. If it keeps happening, ask the user in the chat to look at the tab in Chrome.',
+  'field-rejected-value': 'The page emptied the field again after the value was written, so it did not accept the value. Check the page\'s own message once the tab\'s document changes.',
+};
+
+// What may be shown on the card as text from the agent or the page: control characters, line breaks, zero-width characters and
+// bidirectional overrides are removed, runs of space are folded, and the text is cut. Shown in the popup with textContent, never as HTML.
+const HEMMELIG_TEGN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+function hemmeligTekst(t, maks) {
+  const s = String(t ?? '').replace(HEMMELIG_TEGN, ' ').replace(/\s+/g, ' ').trim();
+  const tegn = [...s];
+  return tegn.length > maks ? tegn.slice(0, maks - 1).join('').trimEnd() + '…' : s;
+}
+
+// Is a recording running on this tab (or being started by this session, whose tab is not set yet)?
+function hemmeligOptagelseHer(port, tabId) {
+  if (!optagelse || optagelse.slutter) return false;
+  return optagelse.tabId === tabId || (optagelse.tabId == null && optagelse.session === getSession(port));
+}
+
+function hemmeligFejl(error, ekstra = {}) {
+  return { ok: false, error, filled: false, sent: false, note: HEMMELIG_NOTER[error] || '', ...ekstra };
+}
+
+// The identity of the tab's top document, as Chrome reports it: the documentId changes with every document (a reload, a new address,
+// a prerender taking over) and stays through pushState, which is also when a page's JavaScript stays alive. null = not known.
+async function hovedDokument(tabId, ms = 1000) {
+  try {
+    const f = await venteMedFrist(Promise.resolve(chrome.webNavigation.getFrame({ tabId, frameId: 0 })), ms);
+    if (!f || f === FRIST_UDLOEB || typeof f.documentId !== 'string' || !f.documentId || typeof f.url !== 'string' || f.errorOccurred) return null;
+    if (f.documentLifecycle && f.documentLifecycle !== 'active') return null;
+    let origin = null;
+    try { const u = new URL(f.url); if (/^https?:$/.test(u.protocol)) origin = u.origin; } catch { /* no origin */ }
+    return { id: f.documentId, url: f.url, origin };
+  } catch { return null; }
+}
+
+// Called by execute_script and select_frame BEFORE the agent's code is sent: this document is not clean from now on.
+async function markerAgentKode(tabId) {
+  if (typeof tabId !== 'number') return;
+  const dok = await hovedDokument(tabId, 400);   // a short wait: this runs inside the time budget of the agent's own call
+  // The mark goes into memory at once; it is stored after the stored state has been read, never over it (hemmeligTilstandGem).
+  // unknown stays unclean until the tab closes: the safe direction
+  if (hemmeligTilfoej(agentKodeDok, tabId, dok ? dok.id : HEMMELIG_UKENDT)) hemmeligTilstandGem();   // a script after the first one in a document changes nothing
+  await markerAabnerKreds(tabId);   // round 3, R1x: the tabs this one is joined to by an opener link are not clean from now on either
+}
+
+// Round 4, R1x-k: the links. A link joins two tabs both ways (code in the one can reach the other through window.open's handle and window.opener).
+// A tab id below 0 (chrome.tabs.TAB_ID_NONE) is no tab, so nothing is ever joined to it. True when the link was new.
+function hemmeligLedTilfoej(a, b) {
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a === b) return false;
+  let ny = false;
+  for (const [x, y] of [[a, b], [b, a]]) {
+    const s = hemmeligLed.get(x) || new Set();
+    if (!s.has(y)) { s.add(y); ny = true; }
+    hemmeligLed.set(x, s);
+  }
+  return ny;
+}
+// Every tab that hangs on `tabId` through the links, as far as they go (`tabId` itself is not in the answer).
+function hemmeligLedKreds(tabId) {
+  const set = new Set([tabId]);
+  const ko = [tabId];
+  while (ko.length) { const t = ko.pop(); for (const n of hemmeligLed.get(t) || []) if (!set.has(n)) { set.add(n); ko.push(n); } }
+  set.delete(tabId);
+  return set;
+}
+// A tab closes: its links go, and what hung on it (its opener and its children) is joined directly, a star on the first of them, so that the tabs that
+// hung together through it still hang together (siblings stay siblings). True when there was something to change.
+function hemmeligLedLuk(tabId) {
+  const naboer = hemmeligLed.get(tabId);
+  if (!naboer) return false;
+  hemmeligLed.delete(tabId);
+  for (const n of naboer) { const s = hemmeligLed.get(n); if (s) s.delete(tabId); }
+  const [foerste, ...resten] = [...naboer];
+  for (const n of resten) hemmeligLedTilfoej(foerste, n);
+  for (const n of naboer) if (hemmeligLed.get(n) && hemmeligLed.get(n).size === 0) hemmeligLed.delete(n);
+  return true;
+}
+// A link was made, or a tab that has links turned up: the tab and everything that hangs on it share the mark. If any of them is marked, all of them are.
+// When the stored state cannot be read the marks are unknown, and the tab is marked anyway (the safe direction; nothing is written while it is unknown).
+function hemmeligLedMaerk(tabId, laest) {
+  let skidt = false;
+  if (!laest) {
+    skidt = hemmeligTilfoej(agentKodeDok, tabId, HEMMELIG_TILKNYTTET);
+  } else {
+    const kreds = hemmeligLedKreds(tabId);
+    kreds.add(tabId);
+    if ([...kreds].some((t) => agentKodeDok.has(t))) for (const t of kreds) if (hemmeligTilfoej(agentKodeDok, t, HEMMELIG_TILKNYTTET)) skidt = true;
+  }
+  if (skidt) hemmeligTilstandGem();
+}
+
+// Round 3, R1x: the tabs that the agent's code in `tabId` can reach through a window handle (window.open's return value, window.opener): the chain of tabs
+// that opened it, the tabs it opened, and what those opened - the tabs that hang together by Chrome's `openerTabId`, in both directions. The safe direction:
+// every such tab counts, whatever its origin (a page changes address, and a handle outlives a navigation). A tab that shows an empty new-tab page is left
+// out (Cmd+T gives it the active tab as its opener, and the page has no handle to anything). The query is the main source; tabs.get on the way up is the
+// second one, in case the query does not say. A source that does not answer in `ms` is left out: what is known is still marked.
+async function hemmeligAabnerKreds(tabId, ms = 400) {
+  const kreds = new Set();
+  if (typeof tabId !== 'number') return kreds;
+  const op = new Map();     // tab id -> the id of the tab that opened it
+  const nyFane = new Set(); // tabs that show a new-tab page
+  try {
+    const alle = await venteMedFrist(Promise.resolve(chrome.tabs.query({})), ms);
+    for (const t of Array.isArray(alle) ? alle : []) {
+      if (!t || typeof t.id !== 'number') continue;
+      if (erNyFaneSide(t.pendingUrl || t.url)) { nyFane.add(t.id); continue; }
+      if (typeof t.openerTabId === 'number') op.set(t.id, t.openerTabId);
+    }
+  } catch { /* the chain below is still walked */ }
+  // Up the chain with tabs.get, as far as it goes (a loop in the data ends it too); the query's answer is the fallback for a step tabs.get does not give.
+  let nu = tabId;
+  let getSvarer = true;   // a tabs.get that does not answer in time is not asked again: the wait for it is spent once, inside the agent's own call
+  const set = new Set([tabId]);
+  for (let i = 0; i < 32; i++) {
+    let f = null;
+    if (getSvarer) {
+      try { f = await venteMedFrist(Promise.resolve(chrome.tabs.get(nu)), ms); } catch { f = null; }
+      if (f === FRIST_UDLOEB) { getSvarer = false; f = null; }
+    }
+    if (f && erNyFaneSide(f.pendingUrl || f.url) && nu !== tabId) break;
+    const o = f && typeof f.openerTabId === 'number' ? f.openerTabId : op.get(nu);
+    if (typeof o !== 'number' || set.has(o) || nyFane.has(o)) break;
+    op.set(nu, o);
+    set.add(o);
+    nu = o;
+  }
+  // Everything that hangs on the same links, both ways, to a fixed point. The links are Chrome's openerTabId as it stands now (above) AND the links the extension
+  // has kept since the tabs were made (round 4, R1x-k: Chrome's field is the tab strip's guess and is forgotten or moved; the kept links are not).
+  // The kept links are used as they are, also for a tab that shows a new-tab page now (the safe direction), and need no answer from Chrome.
+  for (let aendret = true; aendret;) {
+    aendret = false;
+    for (const [barn, aabner] of op) {
+      if (nyFane.has(barn) || nyFane.has(aabner)) continue;
+      if (set.has(barn) !== set.has(aabner)) { set.add(barn); set.add(aabner); aendret = true; }
+    }
+    for (const [a, naboer] of hemmeligLed) {
+      for (const b of naboer) if (set.has(a) !== set.has(b)) { set.add(a); set.add(b); aendret = true; }
+    }
+  }
+  for (const t of set) if (t !== tabId) kreds.add(t);
+  return kreds;
+}
+// Marks the tabs joined to `tabId` (see above) as «linked»: from now on they are not clean until they close.
+async function markerAabnerKreds(tabId) {
+  let skidt = false;
+  for (const t of await hemmeligAabnerKreds(tabId)) if (hemmeligTilfoej(agentKodeDok, t, HEMMELIG_TILKNYTTET)) skidt = true;
+  if (skidt) hemmeligTilstandGem();
+}
+// The same look from the other side, for a tab that is about to be asked about (the card, the person's tap): is a tab joined to this one marked? Then this
+// tab is marked as well (so that the sync look, which is the last one before the lock, sees it), also when the marked tab closes later. Never rejects.
+async function hemmeligAabnerMaerke(tabId) {
+  try {
+    let maerket = false;
+    for (const t of await hemmeligAabnerKreds(tabId)) if (agentKodeDok.has(t)) maerket = true;
+    if (maerket && hemmeligTilfoej(agentKodeDok, tabId, HEMMELIG_TILKNYTTET)) hemmeligTilstandGem();
+  } catch { /* the marks that are in memory still count */ }
+}
+// Part 10.11: a tab that a locked page opens is locked for its first document (its address is the page's own text, and can hold what was typed). The lock is
+// bound to that document like any other lock, and ends at the next one; about:blank does not count, because window.open('') gets its address afterwards.
+//  - Nothing is locked while the stored state is unread: the tab is remembered (hemmeligArvVenter) and settled when the read has answered. Until then
+//    every tab counts as locked anyway, but nothing is written about it.
+//  - The opener must show a LOCKED document, not only have had one: a page that comes after the login opens readable tabs. Which document it showed is asked
+//    for in the turn of the event. When that cannot be said (the opener closed or moved on at once), the new tab is locked: the safe direction, one document.
+//  - onCreatedNavigationTarget names the real opener; openerTabId is the tab strip's guess (measured in Chrome 159: a noopener link got the wrong one). The
+//    guess is used until the real one is named.
+const hemmeligArv = new Map();    // new tab id -> { barn, kilde, sikker, dok, nye, foerste, saet, laas, venter, nr }
+const hemmeligArvVenter = [];     // the ones to settle when the stored state has been read
+let hemmeligArvKoe = Promise.resolve();   // one after the other: a tab opened by a new tab needs that one settled first
+const erTomSide = (u) => !u || /^about:blank(?:[?#]|$)/.test(u);
+function hemmeligArvNy(barn, kilde, sikker) {   // no wait in here: the opener may be gone in the next turn
+  if (barn === kilde) return;
+  let a = hemmeligArv.get(barn);
+  if (a && (a.kilde === kilde || a.sikker || !sikker)) { a.sikker ||= sikker; return; }
+  if (!a) { a = { barn, foerste: null, saet: null, nr: 0 }; hemmeligArv.set(barn, a); }
+  hemmeligArvFjern(a);   // the guess was wrong
+  Object.assign(a, { kilde, sikker, dok: hovedDokument(kilde), nye: new Set(), laas: null, venter: true, nr: a.nr + 1 });
+  if (hemmeligTilstandLaest) hemmeligArvStart(a); else if (!hemmeligArvVenter.includes(a)) hemmeligArvVenter.push(a);
+}
+function hemmeligArvFjern(a) {
+  if (!a.saet || !a.saet.delete(HEMMELIG_FOERSTE)) return;
+  if (!a.saet.size && laeseLaase.get(a.barn) === a.saet) laeseLaase.delete(a.barn);
+}
+// The state is known. An opener without lock entries: nothing to do. Else the tab holds the lock while it is settled (hemmeligLaast waits for that).
+function hemmeligArvStart(a, lukkede = new Map()) {
+  a.laas = laeseLaase.get(a.kilde) || lukkede.get(a.kilde) || null;
+  if (!a.laas) { a.venter = false; return; }
+  const kort = hemmeligArv.get(a.barn) === a ? laeseLaase : lukkede;   // the new tab may have closed too, and have opened one itself
+  hemmeligTilfoej(kort, a.barn, HEMMELIG_FOERSTE);
+  a.saet = kort.get(a.barn);
+  const { nr } = a;
+  hemmeligArvKoe = hemmeligArvKoe.then(async () => {
+    const dok = await a.dok;
+    if (a.nr !== nr) return;
+    // `nye`: documents the opener went to after the tab was made. If it shows one of those, the one that opened the tab is not known.
+    const laast = !dok || erTomSide(dok.url) || a.laas.has(HEMMELIG_FOERSTE) || a.laas.has(dok.id) || a.nye.has(dok.id);
+    if (!laast) hemmeligArvFjern(a);
+    else if (a.foerste) hemmeligArvBind(a.saet, a.foerste);
+    a.venter = false;
+    hemmeligTilstandGem();
+  }).catch(() => { a.venter = false; });   // the lock stays: the safe direction
+}
+function hemmeligArvBind(saet, dokId) {   // «the first document» gets its id. True when it was open until now
+  if (!saet || !saet.delete(HEMMELIG_FOERSTE)) return false;
+  saet.add(dokId);
+  return true;
+}
+chrome.webNavigation.onCommitted.addListener((d) => hemmeligArvDokument(d).catch(() => {}));
+async function hemmeligArvDokument(d) {
+  if (!d || d.frameId !== 0 || typeof d.tabId !== 'number' || typeof d.documentId !== 'string') return;
+  for (const a of hemmeligArv.values()) if (a.venter && a.kilde === d.tabId) a.nye.add(d.documentId);
+  for (const a of hemmeligArvVenter) if (a.kilde === d.tabId) a.nye.add(d.documentId);   // a tab that has closed is only in this list
+  if (erTomSide(d.url)) return;
+  const a = hemmeligArv.get(d.tabId);
+  if (a) a.foerste ||= d.documentId;
+  if (a && a.venter) return;   // bound when it is settled
+  if (!hemmeligTilstandLaest && !(await hemmeligLaesLager())) return;   // a worker that was started by this event
+  if (hemmeligArvBind(laeseLaase.get(d.tabId), d.documentId)) hemmeligTilstandGem();
+}
+
+// A tab that is made by a tab with a mark is joined to it from the start (the second part of R1x). The state of a restarted worker is read back first; when it
+// cannot be read, the tab is marked anyway (the safe direction).
+// Round 4, R1x-k: the link is kept as well (in memory at once, before the first wait, so that a call that follows sees it), and the mark is shared along ALL the
+// links of the tab, not only the opener: a tab that hangs on a marked tab through an earlier link is marked too.
+chrome.tabs.onCreated.addListener((tab) => hemmeligNyFane(tab).catch(() => {}));
+async function hemmeligNyFane(tab) {
+  if (!tab || typeof tab.id !== 'number' || typeof tab.openerTabId !== 'number') return;
+  if (erNyFaneSide(tab.pendingUrl || tab.url)) return;
+  hemmeligArvNy(tab.id, tab.openerTabId, false);
+  if (hemmeligLedTilfoej(tab.openerTabId, tab.id)) hemmeligTilstandGem();
+  hemmeligLedMaerk(tab.id, await hemmeligLaesLager());
+}
+// Round 4, R1x-k: Chrome says which tab's page opened a new tab or window (window.open, target=_blank, target=name), whichever tab was active and whichever
+// window the new one landed in. That is the window link itself, not the tab strip's guess (openerTabId). The event can come before or after tabs.onCreated:
+// the link and the mark are made on both sides. The listener is registered in the first turn of the worker (MV3), like the others.
+// 1.38: the same event also gives a popup without an opener to its session (vinduesLedNav). One listener; the secret fields come first and on their own.
+chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => Promise.all([hemmeligNavMaal(d).catch(() => {}), vinduesLedNav(d).catch(() => {})]));
+async function hemmeligNavMaal(d) {
+  if (!d || typeof d.sourceTabId !== 'number' || typeof d.tabId !== 'number') return;
+  hemmeligArvNy(d.tabId, d.sourceTabId, true);
+  if (hemmeligLedTilfoej(d.sourceTabId, d.tabId)) hemmeligTilstandGem();
+  hemmeligLedMaerk(d.tabId, await hemmeligLaesLager());
+}
+
+// Has the agent's own JavaScript run (or is it about to run) in this tab's document? null = no. Otherwise [error code, extra fields] for the answer.
+// The mark is put in BEFORE the code is sent (markerAgentKode), so «not marked now» means that no code of the agent was sent before this look. That is
+// why the look is made again late, not only at the start: a script that was sent after the first look has marked the document by the time of the second (R1).
+function hemmeligAgentKodeBrugt(tabId, dokId) {
+  const brugt = agentKodeDok.get(tabId);
+  if (!brugt) return null;
+  if (brugt.has(HEMMELIG_UKENDT)) return ['document-not-clean', { note: HEMMELIG_NOTER['document-not-clean-unknown'] }];   // round 4, F6: a new page does not help here
+  if (brugt.has(dokId)) return ['document-not-clean', {}];
+  if (brugt.has(HEMMELIG_TILKNYTTET)) return ['document-not-clean', { note: HEMMELIG_NOTER['document-not-clean-linked'] }];   // round 3, R1x: like «unknown», a new page does not help
+  return null;
+}
+// At the person's tap: the same look, and the answer that ends the request when the document has been used since the card was made.
+function hemmeligUrentVedTryk(mit) {
+  const f = hemmeligAgentKodeBrugt(mit.tabId, mit.dokId);
+  if (!f) return null;
+  const m = agentKodeDok.get(mit.tabId);
+  const forbundet = !!m && m.has(HEMMELIG_TILKNYTTET) && !m.has(HEMMELIG_UKENDT) && !m.has(mit.dokId);   // the mark that made the refusal comes from a linked tab
+  return hemmeligSvarFraKode(f[0], { note: 'Your own JavaScript was sent to ' + (forbundet ? 'a tab linked to this one (it opened this tab, or this tab opened it)' : 'this tab')
+    + ' (browser_execute_script or browser_select_frame) while the card was open, so the request was withdrawn at the tap. '
+    + (mit.art === 'noeglering' ? 'Nothing was saved. ' : 'Nothing was filled. ')
+    + (forbundet ? 'Close the tab (browser_close_tab), open the page in a new tab (browser_navigate with new_tab: true), run no script on it, and call again. ' + HEMMELIG_AABNER_VEJ : 'Load the page again (browser_navigate), run no script on it, and call again.') });
+}
+
+// The tab a call reads from, as the tool itself picks it: the session's active tab, except browser_network read, which reads the capture
+// that `tab_id` names (a number or its text), else the one on the active tab, else the session's only one - which may be another tab (round 2, N3).
+// With no capture to read, the tab is the one named, or else the active one (the tool then answers that nothing is captured).
+function laeseMaal(port, method, params) {
+  const session = sessions.get(port);
+  const aktiv = session && typeof session.activeTabId === 'number' ? session.activeTabId : null;
+  if (method !== 'network') return aktiv;   // the other tools ignore tab_id: an id of another tab must not move the check away from the tab they read
+  if (!session) return null;
+  const oensket = params?.tab_id == null || params.tab_id === '' ? null : Number(params.tab_id);
+  if (oensket != null && !Number.isInteger(oensket)) return aktiv;
+  netRydGamle();   // as the tool does before it looks (round 3, R5): an old, broken-off capture is cleared first, and may be the one that is NOT chosen
+  const { fundet } = netFind(session, session.activeTabId, oensket);
+  return fundet ? fundet[0] : oensket ?? aktiv;
+}
+
+// Is this tab showing a document the read lock is bound to? An unknown document counts as locked (the safe direction), and so does every tab
+// while the stored lock could not be read (round 3, R3).
+async function hemmeligLaast(tabId) {
+  if (!hemmeligTilstandLaest) return true;
+  while (hemmeligArv.get(tabId)?.venter) await hemmeligArvKoe;   // part 10.11: a new tab that is being settled
+  if (typeof tabId !== 'number' || !laeseLaase.has(tabId)) return false;
+  const dok = await hovedDokument(tabId);
+  const saet = laeseLaase.get(tabId);
+  if (!saet) return !dok;   // the tab closed while Chrome was asked
+  if (!dok) return true;
+  if (saet.has(HEMMELIG_FOERSTE)) {   // no document yet, or its event was missed (the extension was reloaded)
+    if (!erTomSide(dok.url) && hemmeligArvBind(saet, dok.id)) hemmeligTilstandGem();
+    return true;
+  }
+  return saet.has(dok.id);
+}
+
+// The read lock. Returns the answer to give, or null when the call may go on. The lock ends when the tab shows another document; it
+// stays in the list, though, so the same document coming back from the back/forward cache is locked again.
+// Does the lock look at this call at all? The rule is the same before and after the call.
+function laeseLaasGaelder(method, params) {
+  if (!LAESELAAS_METODER.has(method)) return false;
+  if (method === 'network' && params?.action !== 'read') return false;
+  if (method === 'recording' && params?.action !== 'start') return false;
+  if (method === 'download' && params?.abort === true) return false;   // 2.5c: the server ending a download is not a read
+  return true;
+}
+async function laeseLaasSvar(port, method, params) {
+  if (!laeseLaasGaelder(method, params)) return null;
+  // A lock that cannot be read counts as a lock on every tab; the read is tried again here (round 3, R3).
+  const kendt = await hemmeligLaesLager();
+  if (kendt && hemmeligLagerSkidt) hemmeligTilstandGem();   // a write that did not go through is tried again
+  if (kendt && !laeseLaase.size) return null;
+  const tabId = laeseMaal(port, method, params);
+  if (kendt && !(await hemmeligLaast(tabId))) return null;
+  return { ok: false, error: 'tab-locked-for-secret', sent: false, tab_id: tabId,
+    note: kendt
+      ? 'This tab is locked for reading: browser_fill_secret was called on this document or on the page that opened this tab, and the value the person gave may be on it, so page ' +
+        'text, pictures, scripts, network reads, console logs, date fields, storage, cookies and frame lists are refused until the tab loads another ' +
+        'document (browser_navigate, or the page\'s own navigation), its title is left out and its address is cut to the origin. Clicking and typing still work, but browser_fill answers without the field\'s text. Nothing was read.'
+      : 'The extension could not read which tabs are locked for reading (browser_fill_secret was used on one), so every tab counts as locked until it can: page ' +
+        'text, pictures, scripts, network reads, console logs and date fields are refused. Clicking and typing still work, but browser_fill answers without the ' +
+        'field\'s text. Nothing was read. Try again in a moment.' };
+}
+
+// Storage is shared by every tab of an origin and cookies by the whole site: a locked document shown anywhere there refuses them.
+async function hemmeligSiteSvar(port, method, params, sendt) {
+  if (method !== 'get_local_storage' && method !== 'get_cookies') return null;
+  const afvis = (tabId) => ({ ok: false, error: 'tab-locked-for-secret', sent: sendt, tab_id: tabId,
+    note: 'A tab of this site shows a document locked for reading (browser_fill_secret was called on it or on the page that opened it, and the page may have copied the typed value ' +
+      'into storage or a cookie), so nothing from storage or cookies is passed on. Load another document in that tab (browser_navigate) first.' });
+  if (!hemmeligTilstandLaest && !(await hemmeligLaesLager())) return afvis(sessions.get(port)?.activeTabId ?? null);
+  if (!laeseLaase.size) return null;
+  const adresse = (id) => chrome.tabs.get(id).then((t) => new URL(t.url), () => null).catch(() => null);
+  const omraade = (vaert) => vaert.split('.').slice(-2).join('.');
+  const aktiv = sessions.get(port)?.activeTabId;
+  let passer;
+  if (method === 'get_local_storage') {
+    const oprindelse = (await adresse(aktiv))?.origin;
+    passer = (u) => u.origin === oprindelse;
+  } else {
+    let spurgt;
+    try { spurgt = new URL('http://' + String(params.domain).trim().replace(/^\.+/, '') + '/').hostname; } catch { return null; }
+    // get_cookies also answers for a parent of the page's host ("com"), so the same reach counts here.
+    passer = (u) => omraade(u.hostname) === omraade(spurgt) || u.hostname.endsWith('.' + spurgt);
+  }
+  for (const t of laeseLaase.keys()) {
+    if (!(await hemmeligLaast(t))) continue;
+    const u = await adresse(t);
+    if ((method === 'get_local_storage' && t === aktiv) || (u && passer(u))) return afvis(t);
+  }
+  return null;
+}
+
+async function faneTilListe(t) {   // one tab in the error without an active tab
+  if (!hemmeligTilstandLaest) await hemmeligLaesLager();
+  return await hemmeligLaast(t.id) ? `${t.id} "" ${hemmeligOprindelse(t.url)}`
+    : `${t.id} ${JSON.stringify(String(t.title || '').slice(0, 60))} ${String(t.url).slice(0, 100)}`;
+}
+const hemmeligOprindelse = (u) => { try { const a = new URL(u); return /^https?:$/.test(a.protocol) ? a.origin + '/' : ''; } catch { return ''; } };
+// A locked tab's title, address and dialog text are page text too: a page can copy the typed value into them, so every answer leaves them out.
+async function hemmeligSkjulSide(port, svar) {
+  if (!svar || typeof svar !== 'object' || Array.isArray(svar)) return svar;
+  if (!hemmeligTilstandLaest) await hemmeligLaesLager();
+  if (hemmeligTilstandLaest && !laeseLaase.size) return svar;
+  const skjul = async (o, ellers) => {
+    if (!o || typeof o !== 'object') return o;
+    const ud = { ...o };
+    let skjult = false, aendret = false;
+    const saet = (k, v) => { if (ud[k] && ud[k] !== v) { ud[k] = v; skjult = aendret = true; } };
+    if (await hemmeligLaast(typeof o.tab_id === 'number' ? o.tab_id : typeof o.id === 'number' ? o.id : ellers)) {
+      saet('title', '');
+      for (const k of ['url', 'pending_url', 'frame_url']) if (typeof ud[k] === 'string') saet(k, hemmeligOprindelse(ud[k]));
+      if (ud.dialog_type) saet('message', '');
+      for (const k of ['dialog_open', 'dialogInfo']) if (ud[k]?.message) { ud[k] = { ...ud[k], message: '' }; skjult = aendret = true; }
+      if (skjult) ud.page_text_hidden = true;
+    }
+    for (const k of ['tabs', 'earlier_new_tabs']) {
+      if (!Array.isArray(ud[k])) continue;
+      const liste = await Promise.all(ud[k].map((x) => skjul(x, null)));
+      if (liste.some((x, i) => x !== ud[k][i])) { ud[k] = liste; aendret = true; }
+    }
+    return aendret ? ud : o;
+  };
+  return skjul(svar, sessions.get(port)?.activeTabId ?? null);
+}
+
+// The id of a tab's top document, but only for a tab that has lock entries: a tab that never had a card costs no extra look. HEMMELIG_UKENDT when Chrome
+// does not say which document the tab shows. The recording (round 4, F3) and the reading tools (round 5, F1-rest) measure it before they run and compare
+// it with the same measurement afterwards: a look before and a look after are snapshots, and the locked document may have come and gone in between.
+async function laasDokumentId(tabId) {
+  if (typeof tabId !== 'number' || !laeseLaase.has(tabId)) return null;
+  const dok = await hovedDokument(tabId);
+  return dok ? dok.id : HEMMELIG_UKENDT;
+}
+
+// The lock looked at again AFTER a reading tool has answered (round 4, F1; the same rule as browser_fill's, round 3, R2). The tab may have shown
+// another document when the lock was looked at before the call, and the locked one (the back/forward cache: the person presses Back, or the agent's
+// own history.back() from a script on the open document) by the time the call took its picture or read the text. Then nothing of the answer is passed
+// on. `maal` is the tab the call read, measured before it ran; the tab the call would read now is looked at too. browser_recording start is left
+// out: its answer carries nothing from the page, and the recording loop takes no picture of a locked document (the status says so).
+// Round 5 (F1-rest): the look after the call is a snapshot. The locked document may have been shown while the call ran and be gone again (a navigation) by
+// the time of the look, and the answer would carry its picture or text. `dokFoer` is the id of the tab's top document from before the call (laasDokumentId,
+// only for a tab that has lock entries): another id afterwards refuses the answer as well, and so does an id that was not known before the call
+// (HEMMELIG_UKENDT). The two looks after the call (the lock, then the id) are two separate getFrame calls and may disagree, so one cannot stand in for the other.
+async function laeseLaasEfter(port, method, params, svar, maal, dokFoer = null) {
+  if (method === 'recording' || !laeseLaasGaelder(method, params)) return svar;
+  if (hemmeligTilstandLaest && !laeseLaase.size) return svar;   // no lock, no extra step
+  const afvis = (tabId, note) => ({ ok: false, error: 'tab-locked-for-secret', sent: true, tab_id: tabId, note });
+  for (const tabId of new Set([maal, laeseMaal(port, method, params)])) {
+    if (!(await hemmeligLaast(tabId))) continue;
+    return afvis(tabId, 'The tab showed a document locked for reading while the call ran (browser_fill_secret was called on it or on the page that opened it, and the value the person gave may be on it), ' +
+      'so nothing the call returned is passed on. The call itself may have run. Load another document (browser_navigate) before you read the page.');
+  }
+  if (dokFoer !== null && (dokFoer === HEMMELIG_UKENDT || (await laasDokumentId(maal)) !== dokFoer)) {
+    return afvis(maal, 'The tab moved to another document while the call ran, and a document of this tab is locked for reading (browser_fill_secret was called on it or on the page that opened it, and the ' +
+      'value the person gave may have been on the page for a moment), so nothing the call returned is passed on. The call itself may have run. Read again once the page has ' +
+      'settled, or load another document (browser_navigate) first.');
+  }
+  return svar;
+}
+
+// The tools that act still work on a locked tab, but their answers leave out the page's own text (HEMMELIG_RENSEDE_FELTER): browser_fill with a text= selector
+// types next to what the person gave and reads the field back, and a click on «text=…» answers with the text of the element it hit, which the page can
+// have put the value in. The flags that say whether the action landed stay, and so does what the agent itself wrote.
+async function hemmeligRens(port, method, params, svar, laastFoer = false) {
+  if (!HEMMELIG_RENSEDE_METODER.has(method) || !svar || typeof svar !== 'object') return svar;
+  if (!laastFoer && hemmeligTilstandLaest && !laeseLaase.size) return svar;   // no lock anywhere: no extra look at the page
+  // Locked before the call or after it (round 3, R2): a page that sends its form while fill reads the field back is another document by the time
+  // of this check, and the answer carries the field's text all the same.
+  if (!laastFoer && !(await hemmeligLaast(laeseMaal(port, method, params)))) return svar;
+  const ud = { ...svar };
+  let rensede = false;
+  for (const k of HEMMELIG_RENSEDE_FELTER) if (k in ud) { delete ud[k]; rensede = true; }
+  const uden = (o, felt) => { if (!o || typeof o !== 'object' || !(felt in o)) return o; const { [felt]: _vaek, ...rest } = o; rensede = true; return rest; };
+  for (const k of ['covered_by', 'blokeret']) if (ud[k]) ud[k] = uden(ud[k], 'text');   // what lies on top of the element
+  if (Array.isArray(ud.results)) ud.results = ud.results.map((r) => ['selected', 'clicked', 'field_text'].reduce(uden, r));   // browser_set_combobox: one row per value the agent asked for
+  if (Array.isArray(ud.dismissed)) ud.dismissed = ud.dismissed.map((r) => uden(r, 'label'));   // the text of the button that was pressed
+  // browser_select_option tells in its own words what the field stands on: the words stay, the field's text goes.
+  const omskriv = (k, moenster, nyt) => { if (typeof ud[k] === 'string' && moenster.test(ud[k])) { ud[k] = ud[k].replace(moenster, nyt); rensede = true; } };
+  if (method === 'select_option') {
+    omskriv('error', /: set ".*", the field is on ".*", and nothing/s, ', and nothing');
+    omskriv('note', /^The field reset itself to ".*", and the page changed/s, 'The field reset itself, and the page changed');
+  }
+  if (rensede) ud.field_text_hidden = true;
+  // The page may have sent its form: the new address can carry what was typed.
+  if (laastFoer && typeof ud.url === 'string' && ud.url !== hemmeligOprindelse(ud.url)) { ud.url = hemmeligOprindelse(ud.url); ud.page_text_hidden = true; }
+  return ud;
+}
+
+// Runs in the page's ISOLATED world (the extension's own JavaScript world: the page cannot see its variables or call it). Serialized by
+// chrome.scripting.executeScript, so it uses nothing from this file. `handling` is 'find' (look the field up and hold on to it) or
+// 'udfyld' (write the value into the field that was found, if it is still the same one).
+function hemmeligtFelt(handling, selector, kortId, forventet, vaerdi) {
+  const reg = (globalThis.__bmcpHemmelige ||= new Map());
+  const tekst = (t) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const fakta = (el) => {
+    const tag = String(el.tagName || '').toUpperCase();
+    const type = tag === 'INPUT' ? String(el.type || 'text').toLowerCase() : null;
+    let r = null; try { r = el.getBoundingClientRect(); } catch { /* no box */ }
+    let stil = null; try { stil = getComputedStyle(el); } catch { /* no style */ }
+    let label = '';
+    try {
+      const fraLabel = el.labels && el.labels[0] ? el.labels[0].textContent : '';
+      const ved = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => (document.getElementById(i) || {}).textContent || '').join(' ');
+      label = tekst(fraLabel || el.getAttribute('aria-label') || ved || el.placeholder || el.name || el.id || '');
+    } catch { /* no label */ }
+    let deaktiveret = !!el.disabled;
+    try { deaktiveret = deaktiveret || !!(el.matches && el.matches(':disabled')); } catch { /* keep */ }
+    return { tag, type, label, disabled: deaktiveret, readOnly: !!el.readOnly,
+      synlig: !!(r && r.width > 0 && r.height > 0 && stil && stil.visibility !== 'hidden' && stil.display !== 'none'), tilsluttet: !!el.isConnected };
+  };
+  if (handling === 'find') {
+    let el = null;
+    try { el = document.querySelector(selector); } catch { return { fejl: 'invalid-selector' }; }
+    if (!el) return { fejl: 'not-found' };
+    reg.clear();   // one pending request: nothing older is kept
+    reg.set(kortId, new WeakRef(el));
+    return { fakta: fakta(el), origin: String(location.origin) };
+  }
+  if (handling === 'udfyld') {
+    const ref = reg.get(kortId);
+    reg.delete(kortId);
+    const el = ref && ref.deref();
+    if (!el || !el.isConnected) return { fejl: 'field-gone' };
+    const f = fakta(el);
+    if (f.tag !== 'INPUT' || f.type !== forventet.type || f.label !== forventet.label || f.disabled || f.readOnly || !f.synlig
+      || String(location.origin) !== forventet.origin) return { fejl: 'field-changed' };
+    el.focus();
+    // The native setter of the extension's own world, then the events a user's typing would give: a framework that watches the value
+    // (React) sees a change, and nothing the page installed on the element in its own world is called to hand the page a second copy.
+    const saet = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    saet.call(el, vaerdi);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const nu = String(el.value);
+    return { landede: nu === vaerdi ? 'same' : nu === '' ? 'empty' : 'other' };
+  }
+  return { fejl: 'bad-handling' };
+}
+
+const HEMMELIGE_TYPER = new Set(['text', 'password', 'email', 'tel', 'number', 'search', 'url']);
+// What kind of field may be filled (pure: tested without a page). null = fine; otherwise the error code.
+function vurderHemmeligtFelt(f) {
+  if (!f || typeof f !== 'object' || f.tilsluttet === false) return 'element-not-found';
+  if (f.tag !== 'INPUT' || !HEMMELIGE_TYPER.has(f.type)) return 'not-a-text-field';
+  if (f.disabled || f.readOnly) return 'field-not-editable';
+  if (!f.synlig) return 'field-not-visible';
+  return null;
+}
+
+// ── «Gem i nøglering» · browser_secret_to_keychain (1.37, row 9.5) ──────────────────────────────────────────────────────────────
+// The same slot, lock, clean-document rule, 2-minute card and 30 s pause as browser_fill_secret (hemmeligAnmod with art 'noeglering'); what is
+// different is where the value comes from. The agent names an element and a keychain name, never a value. The extension reads the value ONCE, in its
+// isolated world, after the element has been vetted (what it is, not what the page says it is), and holds it in memory until the person's tap. The tap
+// stores THAT value (it is not read again). The value then leaves this file in one place, the answer to the bridge page (`__forsegl`), which seals it
+// with the session key of the pairing before it goes to the server; a bridge that has no such key answers secret-needs-pairing and nothing goes.
+const NOEGLERI_NAVN = /^[A-Za-z0-9._-]{1,64}$/;
+const PRAEFIKS_NOEGLERI = 'browser-mcp.';   // the fixed prefix of the keychain service name (mcp-server/noeglering.js, PRAEFIKS)
+// The longest text that is read, in UTF-8 bytes: the same as the server's (mcp-server/noeglering.js, VAERDI_MAKS_BYTES). `security -i` reads 4095 characters
+// of a line, and the value goes on that line as hex, so with the longest names and -U 1950 bytes still fit (K1). The sealed value itself may be 2048 (parring-protokol.js).
+const NOEGLERI_MAKS_BYTES = 1950;
+const NOEGLERI_INPUT = new Set(['text', 'search', 'url', 'tel', 'email', 'number']);
+// Elements that are never «text that is shown»: structure, controls, frames and media. Everything else that is not editable may be read.
+const NOEGLERI_FORBUDT = new Set(['HTML', 'BODY', 'HEAD', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SELECT', 'OPTION', 'BUTTON', 'IFRAME', 'FRAME', 'FRAMESET',
+  'OBJECT', 'EMBED', 'FORM', 'CANVAS', 'VIDEO', 'AUDIO', 'IMG', 'SVG', 'INPUT', 'TEXTAREA']);
+// A field that holds a password, a one-time code or a card number is refused as a second layer, whatever the page calls it.
+const NOEGLERI_AUTOCOMPLETE = /one-time-code|current-password|new-password|(^|\s)cc-/i;
+const NOEGLERI_FOELSOM = /pass(word|wd|phrase|code)|\bpin\b|\botp\b|\btotp\b|one[-_ ]?time|\b2fa\b|\bmfa\b|\bcvv\b|\bcvc\b|card[-_ ]?(number|no\b|num)|\bccnum\b|(verification|security|auth(entication)?|sms)[-_ ]?code/i;
+
+// Runs in the page's ISOLATED world, serialized by chrome.scripting.executeScript (it uses nothing from this file). 'find' looks the element up and
+// holds on to it; 'laes' reads its value, once, if it still has the facts that were vetted. The facts say what the element IS (its tag, whether it can be
+// edited, whether it holds fields), not what the page says about itself. Only 'laes' ever returns a value.
+function noegleriFelt(handling, selector, kortId, forventet) {
+  const reg = (globalThis.__bmcpHemmelige ||= new Map());
+  const tekst = (t) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const fakta = (el) => {
+    const tag = String(el.tagName || '').toUpperCase();
+    const type = tag === 'INPUT' ? String(el.type || 'text').toLowerCase() : null;
+    const att = (n) => { try { return String((el.getAttribute && el.getAttribute(n)) || ''); } catch { return ''; } };
+    let r = null; try { r = el.getBoundingClientRect(); } catch { /* no box */ }
+    let stil = null; try { stil = getComputedStyle(el); } catch { /* no style */ }
+    let label = '';
+    try {
+      const fraLabel = el.labels && el.labels[0] ? el.labels[0].textContent : '';
+      const ved = att('aria-labelledby').split(/\s+/).filter(Boolean).map((i) => (document.getElementById(i) || {}).textContent || '').join(' ');
+      label = tekst(fraLabel || att('aria-label') || ved || el.placeholder || el.name || el.id || '');
+    } catch { /* no label */ }
+    let deaktiveret = !!el.disabled;
+    try { deaktiveret = deaktiveret || !!(el.matches && el.matches(':disabled')); } catch { /* keep */ }
+    let redigerbar = !!el.isContentEditable;
+    try { redigerbar = redigerbar || !!(el.hasAttribute && el.hasAttribute('contenteditable') && att('contenteditable').toLowerCase() !== 'false'); } catch { /* keep */ }
+    let harFelter = false;
+    try { harFelter = !!(typeof el.querySelector === 'function' && el.querySelector('input,textarea,select,[contenteditable]:not([contenteditable="false"])')); } catch { /* keep */ }
+    return { tag, type, label, navn: tekst(el.name), id: tekst(el.id), auto: tekst(att('autocomplete')), disabled: deaktiveret, readOnly: !!el.readOnly,
+      redigerbar, harFelter, synlig: !!(r && r.width > 0 && r.height > 0 && stil && stil.visibility !== 'hidden' && stil.display !== 'none'), tilsluttet: !!el.isConnected };
+  };
+  if (handling === 'find') {
+    let el = null;
+    try { el = document.querySelector(selector); } catch { return { fejl: 'invalid-selector' }; }
+    if (!el) return { fejl: 'not-found' };
+    // A key split over siblings («sk_live_» in one span, the rest in the next) is read from the element that holds all of it, or not at all.
+    const styl = (n) => { try { return getComputedStyle(n).display || ''; } catch { return ''; } };
+    const txt = (n) => {
+      if (n.nodeType === 3) { const t = String(n.nodeValue || ''); return !t.trim() && /flex|grid/.test(styl(n.parentNode)) ? '' : t; }
+      return n.nodeType !== 1 || styl(n) === 'none' ? '' : String(n.textContent || '');
+    };
+    const nabo = (n, vej) => { let s = n[vej]; while (s && s.tagName !== 'BR' && !txt(s)) s = s[vej]; return s; };
+    const stykke = (n) => /^[A-Za-z0-9_\-.\/+=:]+$/.test(txt(n).trim()) && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA|LABEL)$/.test(n.tagName || '') && !(n.getAttribute && n.getAttribute('role') === 'button');
+    const roerer = (a, b) => {
+      if (/\s$/.test(txt(a)) || /^\s/.test(txt(b))) return false;
+      if (a.nodeType === 3 || b.nodeType === 3) return true;
+      if (styl(a) === 'table-cell' || styl(b) === 'table-cell') return false;
+      const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+      return Math.min(x.bottom, y.bottom) > Math.max(x.top, y.top) ? y.left - x.right <= 1.5 : styl(a).startsWith('inline') && styl(b).startsWith('inline');
+    };
+    const limet = (a, b) => !!a && !!b && stykke(a) && stykke(b) && roerer(a, b);
+    const afNoegle = (n) => !!n && /[0-9_]|-$|[a-z][A-Z]|^(AKIA|AIza)$/.test(txt(n).trim());   // «Copy» and «Reveal» are not a piece of a key
+    const foer = nabo(el, 'previousSibling'), efter = nabo(el, 'nextSibling');
+    let delt = false;
+    if ((limet(foer, el) && afNoegle(foer)) || (limet(el, efter) && afNoegle(efter))) {
+      const p = el.parentNode;
+      const boern = p && p.nodeType === 1 ? Array.from(p.childNodes).filter((n) => n.tagName === 'BR' || txt(n)) : [];
+      while (boern.length && boern[0].nodeType === 3 && !txt(boern[0]).trim()) boern.shift();
+      while (boern.length && boern.at(-1).nodeType === 3 && !txt(boern.at(-1)).trim()) boern.pop();
+      if (boern.length < 2 || !boern.every((n, i) => !i || limet(boern[i - 1], n))) return { fejl: 'field-split' };
+      el = p;
+      delt = true;
+    }
+    reg.clear();   // one pending request: nothing older is kept
+    reg.set(kortId, [new WeakRef(el), delt]);
+    return { fakta: fakta(el), origin: String(location.origin) };
+  }
+  if (handling === 'laes') {
+    const [ref, delt] = reg.get(kortId) || [];
+    reg.delete(kortId);
+    const el = ref && ref.deref();
+    if (!el || !el.isConnected) return { fejl: 'field-gone' };
+    const f = fakta(el);
+    for (const k of ['tag', 'type', 'label', 'navn', 'id', 'auto', 'disabled', 'readOnly', 'redigerbar', 'harFelter', 'synlig']) if ((f[k] ?? null) !== (forventet[k] ?? null)) return { fejl: 'field-changed' };   // Chrome leaves a null out of an object it passes in (measured 25/12)
+    if (String(location.origin) !== forventet.origin) return { fejl: 'field-changed' };
+    const form = f.tag === 'INPUT' || f.tag === 'TEXTAREA';
+    const v = form ? el.value : (typeof el.innerText === 'string' ? el.innerText : el.textContent);
+    return { vaerdi: String(v ?? '').replace(delt ? /[\r\n]+/g : /$^/, '').trim() };   // split: a flex row gives a line break between the pieces
+  }
+  return { fejl: 'bad-handling' };
+}
+
+// What kind of element may be read (pure: tested without a page). null = fine; otherwise the error code. A password field, a one-time code field and a card
+// field are refused first (the second layer); then everything that can be edited; then what is not text that is shown.
+function vurderNoegleriFelt(f) {
+  if (!f || typeof f !== 'object' || f.tilsluttet === false) return 'element-not-found';
+  const tag = String(f.tag || '');
+  if (f.type === 'password' || NOEGLERI_AUTOCOMPLETE.test(String(f.auto || '')) || [f.label, f.navn, f.id, f.auto].some((s) => NOEGLERI_FOELSOM.test(String(s || '')))) return 'field-sensitive';
+  if (f.redigerbar || f.harFelter) return 'field-editable';
+  if (tag === 'INPUT') {
+    if (!NOEGLERI_INPUT.has(f.type)) return 'not-a-text-field';
+    if (!f.readOnly && !f.disabled) return 'field-editable';
+  } else if (tag === 'TEXTAREA') {
+    if (!f.readOnly && !f.disabled) return 'field-editable';
+  } else if (!tag || NOEGLERI_FORBUDT.has(tag)) return 'not-a-text-field';
+  if (!f.synlig) return 'field-not-visible';
+  return null;
+}
+// The card shows the first and last characters: 4 at each end of a value of 16 or more, a quarter at each end of a shorter one, so never more than half of it.
+function noegleriVisning(v) {
+  const t = [...String(v)];
+  const k = Math.min(4, Math.floor(t.length / 4));
+  return k > 0 ? t.slice(0, k).join('') + '…' + t.slice(-k).join('') : '';
+}
+// Does the element's label carry (a part of) the value? The label goes to the agent as `field` and stands on the card, so it must not hold the key (F1/F1b/F2).
+// True when the label and the value share 8 characters in a row (a shorter value: all of it), or one holds the other (a label of 6 or more). Line breaks,
+// spaces and control characters are left out of both first: the label has been folded (hemmeligTekst, tekst()) and the value has not. The label tested is the
+// one that would be sent, so the cut at 80 characters is already made.
+// Round 3, F1k: compared twice, once as written (spaces and control characters left out) and once on letters and digits only, in lower case (so that capital
+// letters, groups with a hyphen, NBSP and zero-width characters between the groups do not hide the key).
+function noegleriEtiketBaererVaerdi(navn, v) {
+  const rensGammel = (t) => String(t ?? '').replace(HEMMELIG_TEGN, '').replace(/\s+/g, '');
+  const rensNy = (t) => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  for (const rens of [rensGammel, rensNy]) {
+    const n = rens(navn), w = rens(v);
+    if (w.length < 6 || n.length < 6) continue;
+    if (n.includes(w) || w.includes(n)) return true;
+    const k = Math.min(8, w.length);
+    for (let i = 0; i + k <= w.length; i++) if (n.includes(w.slice(i, i + k))) return true;
+  }
+  return false;
+}
+
+// A value that cannot be sealed: not well-formed Unicode text, or over the ceiling in UTF-8 bytes.
+const NOEGLERI_LOES_SURROGAT = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+function noegleriVaerdiFejl(v) {
+  if (typeof v !== 'string' || v.length < 1) return 'value-empty';
+  if (NOEGLERI_LOES_SURROGAT.test(v)) return 'value-unusable';
+  if (new TextEncoder().encode(v).length > NOEGLERI_MAKS_BYTES) return 'value-too-long';
+  return null;
+}
+// The notes of the keychain tool for the refusals that are about the element (the fill tool's texts talk about a field that is filled).
+const NOEGLERI_UDV_NOTER = {
+  'invalid-argument': 'browser_secret_to_keychain needs selector (a CSS selector), service and account. Nothing was shown.',
+  'invalid-keychain-name': 'service and account may only hold letters, digits, dot, hyphen and underscore, 1 to 64 characters each. Nothing was shown.',
+  'not-a-text-field': 'The selector does not point to text that is shown, or to a read-only or disabled text field. Nothing was shown.',
+  'field-editable': 'The element can be edited (an editable field, or text inside an editable area), so a page could change what it holds. Only text that is shown, or a read-only or disabled field, is read. Nothing was shown.',
+  'field-sensitive': 'The element looks like a password, a one-time code or a card number. Those are not stored with this tool. Nothing was shown.',
+  'field-split': 'The text runs on without a space into the element next to it, so this looks like a part of a key, and the element around them holds more than the key. Nothing was shown. Give the selector of an element that holds the whole key and nothing else, or ask the person to copy it.',
+  'value-empty': 'The element holds no text. Nothing was shown.',
+  'value-unusable': 'The text of the element cannot be stored (it is not well-formed text). Nothing was shown.',
+  'value-too-long': 'The text of the element is longer than 1950 bytes. Nothing was shown.',
+};
+
+function nytHemmeligId() {
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// The icon: its own mark for a secret (KEY), different from «!» for browser_ask_user and PAIR for pairing. Only the person's own click on the
+// icon opens the popup; the extension never opens it (design section 4).
+let hemmeligTitelSat = false;
+function malHemmeligMaerke() {
+  if (!hemmelighed || hemmelighed.afsluttet || hemmelighed.tilstand === 'forbereder' || pausetNu) return false;
+  try {
+    chrome.action.setBadgeText({ text: 'KEY' }); chrome.action.setBadgeBackgroundColor({ color: '#7c3aed' });
+    chrome.action.setTitle({ title: hemmelighed.art === 'noeglering'
+      ? 'Agent360 Browser MCP - an agent asks you to save a key from a page in your keychain. Open this popup to see which.'
+      : hemmelighed.art === 'basic-auth'
+        ? 'Agent360 Browser MCP - a site asks you to log in. Open this popup to type your user name and password.'
+        : 'Agent360 Browser MCP - an agent asks you to type a password or a code. Open this popup to see what for.' });
+    hemmeligTitelSat = true;
+  } catch { /* no icon in tests */ }
+  return true;
+}
+function gendanMaerke() {
+  try {
+    if (hemmeligTitelSat) { hemmeligTitelSat = false; if (!pausetNu) chrome.action.setTitle({ title: '' }); }
+    const antal = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;
+    chrome.action.setBadgeText({ text: antal > 0 ? String(antal) : '' });
+    chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
+    malPauseMaerke() || malOptagelsesMaerke();
+  } catch { /* no icon in tests */ }
+}
+// A small, non-secret flag in memory-only storage that wakes an open popup (it holds the request id, never the value).
+function hemmeligMarkering() {
+  try { Promise.resolve(chrome.storage.session.set({ bmcpHemmelig: hemmelighed && !hemmelighed.afsluttet ? hemmelighed.id : null })).catch(() => {}); } catch { /* no storage */ }
+}
+
+// Ends the pending request, once. `svar` is what the agent gets (never a value). `pause`: a refusal, which also starts the 30 s wait.
+function afsluttHemmelig(mit, svar, { pause = false } = {}) {
+  if (!mit || mit.afsluttet) return false;
+  mit.afsluttet = true;
+  clearTimeout(mit.timer);
+  if (hemmelighed === mit) hemmelighed = null;
+  if (pause) hemmeligPauseTil = Date.now() + HEMMELIG.pauseMs;
+  hemmeligMarkering();
+  if (mit.tilstand !== 'forbereder') gendanMaerke();
+  // A refusal of the keychain tool talks about saving, not about a field that was filled (the notes of the fill tool are reused for the shared reasons).
+  if (mit.art === 'noeglering' && svar && svar.ok !== true && typeof svar.error === 'string') {
+    svar = { ...svar, note: NOEGLERI_UDV_NOTER[svar.error] || String(svar.note || '').replace('Nothing was filled.', 'Nothing was saved.') };
+  }
+  // The value is held until the request ends, by any end. Only the person's tap hands it on: that answer is marked `__forsegl: true`, and here the
+  // marker becomes the value for the bridge page to seal. Every other end drops it.
+  const vaerdi = mit.vaerdi;
+  mit.vaerdi = null;
+  if (svar && svar.__forsegl) svar = vaerdi ? { ...svar, __forsegl: { vaerdi } } : { ok: false, error: 'secret-failed', sent: false };
+  mit.loes(svar);
+  if (mit.art === 'basic-auth') basicSluk(mit.tabId);   // raekke 2.4, T8: Fetch slukkes efter Chromes svar (continueWithAuth), aldrig foer
+  return true;
+}
+const hemmeligSvarFraKode = (kode, ekstra = {}) => hemmeligFejl(kode, { sent: false, ...ekstra });
+
+// The call itself (dispatch cases 'fill_secret' and 'secret_to_keychain'; `art` is 'udfyld' or 'noeglering'). Takes the one slot at once, prepares the
+// card, and answers when the request ends. The keychain call has no reason: its card shows the keychain name and the first and last characters instead.
+function hemmeligAnmod(port, kald, params, art = 'udfyld') {
+  const noegleri = art === 'noeglering';
+  const selector = typeof params?.selector === 'string' ? params.selector.trim() : '';
+  const grund = noegleri ? '' : hemmeligTekst(params?.reason, HEMMELIG_MAKS.grund);
+  if (!selector || selector.length > HEMMELIG_MAKS.selector || (!noegleri && !grund)) return Promise.resolve(hemmeligFejl('invalid-argument'));
+  if (parseSelector(selector).type !== 'css') return Promise.resolve(hemmeligFejl('css-selector-only'));
+  // The names are checked here as well as at the server: an extension that is told something else by a program that is not this server shows no card.
+  if (noegleri) {
+    if (typeof params?.service !== 'string' || typeof params?.account !== 'string' || !NOEGLERI_NAVN.test(params.service) || !NOEGLERI_NAVN.test(params.account)) {
+      return Promise.resolve(hemmeligFejl('invalid-keychain-name', { note: NOEGLERI_UDV_NOTER['invalid-keychain-name'] }));
+    }
+    if (params.exists !== 'none' && params.exists !== 'ours') return Promise.resolve(hemmeligFejl('invalid-argument', { note: NOEGLERI_UDV_NOTER['invalid-argument'] }));
+  }
+  const nu = Date.now();
+  if (nu < hemmeligPauseTil) return Promise.resolve(hemmeligFejl('secret-paused', { retry_after_seconds: Math.max(1, Math.ceil((hemmeligPauseTil - nu) / 1000)) }));
+  if (hemmelighed) return Promise.resolve(hemmeligFejl('secret-busy'));
+  const mit = { id: nytHemmeligId(), art, tilstand: 'forbereder', afsluttet: false, port, gen: kald?.gen ?? null, tabId: null, dokId: null, origin: null,
+    felt: null, type: null, grund, oprettet: nu, udloeb: 0, spaerretIndtil: 0, timer: null, loes: null,
+    vaerdi: null, service: noegleri ? params.service : null, konto: noegleri ? params.account : null, findes: noegleri ? params.exists : null, visning: '', laengde: 0 };
+  const svar = new Promise((r) => { mit.loes = r; });
+  hemmelighed = mit;   // the slot is taken before the first await: two calls cannot both pass the check above
+  (async () => {
+    const fejl = (kode, ekstra) => afsluttHemmelig(mit, hemmeligSvarFraKode(kode, ekstra));
+    // The marks of a worker that was restarted (or an extension that was reloaded) must be back before they are looked at. If the store does not
+    // answer, the marks are unknown, and the request is refused (round 3, R3).
+    if (!(await hemmeligLaesLager())) return fejl('document-unknown');
+    const tab = await getSessionTab(port);
+    if (mit.afsluttet) return;
+    if (!tab || typeof tab.id !== 'number') return fejl('page-not-supported');
+    // A recording of this tab would film the card's result and the field (round 2, N4): nothing is asked while one runs here.
+    if (hemmeligOptagelseHer(port, tab.id)) return fejl('recording-active');
+    const dok = await hovedDokument(tab.id);
+    if (mit.afsluttet) return;
+    if (!dok) return fejl('document-unknown');
+    if (!dok.origin) return fejl('page-not-supported');
+    await hemmeligAabnerMaerke(tab.id);   // round 3, R1x: a tab joined to this one by an opener link may carry a mark
+    if (mit.afsluttet) return;
+    const urent = hemmeligAgentKodeBrugt(tab.id, dok.id);
+    if (urent) return fejl(urent[0], urent[1]);
+    // 10.1: only now, after the checks above, is the page asked whether it answers at all. A page that does not can show no card.
+    const udloeb = Date.now() + TAVS_SIDE.ms;   // one clock for the question, the lookup and the reading
+    const tavs = await kortSideTavs(tab);
+    if (mit.afsluttet) return;
+    if (tavs) return fejl('tab-not-responding', { tab_id: tab.id });
+    // The field is looked up in the page's own document only (frame 0): a frame, from this or another origin, is never searched.
+    let fundet = null;
+    try {
+      const s = await kortFrist(indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleri ? noegleriFelt : hemmeligtFelt,
+        args: noegleri ? ['find', selector, mit.id, null] : ['find', selector, mit.id, null, null] }), tab.id, udloeb);
+      if (s === FRIST_UDLOEB) return fejl('tab-not-responding', { tab_id: tab.id });
+      fundet = s[0] ? s[0].result : null;
+    } catch { fundet = null; }
+    if (mit.afsluttet) return;
+    if (!fundet || fundet.fejl === 'not-found') return fejl('element-not-found');
+    if (fundet.fejl === 'invalid-selector') return fejl('invalid-selector');
+    if (fundet.fejl === 'field-split') return fejl('field-split');
+    if (fundet.fejl || !fundet.fakta) return fejl('element-not-found');
+    const afvist = noegleri ? vurderNoegleriFelt(fundet.fakta) : vurderHemmeligtFelt(fundet.fakta);
+    if (afvist) return fejl(afvist);
+    // The keychain tool reads the value NOW, once, from the element that was vetted (the facts must still be the same), before anything is shown.
+    let laest = null;
+    if (noegleri) {
+      try {
+        const s = await kortFrist(indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: noegleriFelt, args: ['laes', null, mit.id, { ...fundet.fakta, origin: dok.origin }] }), tab.id, udloeb);
+        if (s === FRIST_UDLOEB) return fejl('tab-not-responding', { tab_id: tab.id });
+        laest = s[0] ? s[0].result : null;
+      } catch { laest = null; }
+      if (mit.afsluttet) return;
+      if (!laest || laest.fejl) return fejl('secret-page-changed');
+      const vfejl = noegleriVaerdiFejl(laest.vaerdi);
+      if (vfejl) return fejl(vfejl);
+    }
+    // The document must still be the same one, and the page's own idea of its origin the one Chrome reported.
+    await hemmeligAabnerMaerke(tab.id);   // round 3, R1x: the last look at the tabs joined to this one; it comes before the last waits, so that the sync look below is the last thing before the lock
+    if (mit.afsluttet) return;
+    const igen = await hovedDokument(tab.id);
+    if (mit.afsluttet) return;
+    if (!igen || igen.id !== dok.id || igen.origin !== dok.origin || fundet.origin !== dok.origin) return fejl('secret-page-changed');
+    if (hemmeligOptagelseHer(port, tab.id)) return fejl('recording-active');   // one may have started while the field was looked up
+    // Round 2, R1: the same look at the agent's own code again, as late as it can be (no wait between here and the lock below). A script that was sent while the
+    // field was looked up, or the value read, has marked the document by now, and what was read may not be what the page showed.
+    const urentIgen = hemmeligAgentKodeBrugt(tab.id, dok.id);
+    if (urentIgen) return fejl(urentIgen[0], urentIgen[1]);
+    Object.assign(mit, { tabId: tab.id, dokId: dok.id, origin: dok.origin, type: fundet.fakta.type,
+      felt: hemmeligTekst(fundet.fakta.label, HEMMELIG_MAKS.felt) || fundet.fakta.type });
+    mit.forventet = { type: fundet.fakta.type, label: fundet.fakta.label, origin: dok.origin };
+    if (noegleri) {
+      // A label that holds the value, or a part of it (a page that puts the key in aria-label, or «Secret key sk_live_...»), is not shown and not
+      // answered: the card names the kind of element instead (round 2, F1).
+      const v = laest.vaerdi;
+      const navn = String(mit.felt || '');
+      const etiket = noegleriEtiketBaererVaerdi(navn, v) ? '' : navn;
+      mit.felt = etiket || String(fundet.fakta.type || fundet.fakta.tag).toLowerCase();
+      mit.vaerdi = v;
+      mit.visning = noegleriVisning(v);
+      mit.laengde = [...v].length;
+    }
+    hemmeligTilfoej(laeseLaase, tab.id, dok.id);   // from here on, while this document is shown (design section 4)
+    // Round 4, F4: the card is not shown before the lock is in the store (it is still `forbereder`, and the popup shows no card).
+    const gemt = await hemmeligGemFoerKort();
+    if (mit.afsluttet) return;
+    if (!gemt) return fejl('document-unknown');
+    const klar = Date.now();
+    mit.udloeb = klar + HEMMELIG.udloebMs;
+    mit.spaerretIndtil = klar + HEMMELIG.spaerreMs;
+    mit.tilstand = 'klar';
+    mit.timer = setTimeout(() => afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired')), HEMMELIG.udloebMs);
+    hemmeligMarkering();
+    malHemmeligMaerke();
+  })().catch((e) => {
+    // Any error before the card ends the request without a card. The text of Chrome's error is not passed on.
+    afsluttHemmelig(mit, hemmeligSvarFraKode(e && e.sessionSkiftet ? 'secret-page-changed' : e && e.ingenAktiv ? 'no-active-tab' : 'document-unknown'));
+  });
+  return svar;
+}
+
+// Is the card still about the same tab, document and origin? If not, it is withdrawn at once.
+async function hemmeligTjekDokument(mit) {
+  if (!mit || mit.afsluttet || mit.tilstand === 'forbereder') return;
+  const dok = await hovedDokument(mit.tabId);
+  if (mit.afsluttet) return;
+  if (!dok || dok.id !== mit.dokId || dok.origin !== mit.origin) afsluttHemmelig(mit, hemmeligSvarFraKode('secret-page-changed'));
+}
+
+// The popup's questions. Every one of them arrives through erFraPopup (below), and nothing here echoes a value back.
+async function hemmeligPopup(msg) {
+  const mit = hemmelighed;
+  if (msg.op === 'status') {
+    if (mit && !mit.afsluttet && mit.tilstand !== 'forbereder') {
+      if (Date.now() >= mit.udloeb) afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired'));
+      else if (mit.art !== 'basic-auth') await hemmeligTjekDokument(mit);   // row 2.4, T8: the tab is loading while Chrome holds the request
+    }
+    const nuMit = hemmelighed;
+    const nu = Date.now();
+    return { ok: true, nu, pauseIndtil: hemmeligPauseTil > nu ? hemmeligPauseTil : 0,
+      kort: nuMit && !nuMit.afsluttet && nuMit.tilstand !== 'forbereder'
+        ? nuMit.art === 'basic-auth' ? hemmeligBasicKort(nuMit) : { id: nuMit.id, origin: nuMit.origin, felt: nuMit.felt, grund: nuMit.grund, udloeb: nuMit.udloeb, spaerretIndtil: nuMit.spaerretIndtil, udfylder: nuMit.tilstand === 'udfylder' || nuMit.tilstand === 'gemmer',
+          ...(nuMit.art === 'noeglering' ? { art: 'noeglering', nogle: { service: PRAEFIKS_NOEGLERI + nuMit.service, konto: nuMit.konto }, findes: nuMit.findes, visning: nuMit.visning, laengde: nuMit.laengde } : {}) }
+        : null };
+  }
+  if (msg.op === 'afvis') {
+    if (!mit || mit.afsluttet || mit.id !== msg.id || mit.tilstand === 'forbereder') return { ok: false, fejl: 'stale' };
+    afsluttHemmelig(mit, hemmeligSvarFraKode('secret-refused'), { pause: true });
+    return { ok: true };
+  }
+  if (msg.op === 'gem') {
+    // «Save» / «Replace» on a keychain card: the id only, never a value (the value is the one held since before the card). A fill card has no such tap.
+    if (!mit || mit.afsluttet || mit.id !== msg.id || mit.tilstand !== 'klar' || mit.art !== 'noeglering') return { ok: false, fejl: 'stale' };
+    if (Date.now() >= mit.udloeb) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired')); return { ok: false, fejl: 'expired' }; }
+    if (Date.now() < mit.spaerretIndtil) return { ok: false, fejl: 'too-early' };   // the card stays; the popup tries again
+    mit.tilstand = 'gemmer';   // a second tap cannot start while this one runs
+    await hemmeligAabnerMaerke(mit.tabId);   // round 3, R1x: a tab joined to this one by an opener link has been marked since the card was made (before the last wait, so that the sync look below is the last thing before the answer)
+    if (mit.afsluttet) return { ok: false, fejl: 'closed' };
+    const dok = await hovedDokument(mit.tabId);
+    if (mit.afsluttet) return { ok: false, fejl: 'closed' };
+    if (!dok || dok.id !== mit.dokId || dok.origin !== mit.origin) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-page-changed')); return { ok: false, fejl: 'page-changed' }; }
+    const urentTryk = hemmeligUrentVedTryk(mit);   // round 2, R1: code of the agent that was sent after the card was made
+    if (urentTryk) { afsluttHemmelig(mit, urentTryk); return { ok: false, fejl: 'page-changed' }; }
+    afsluttHemmelig(mit, { ok: true, approved: true, field: mit.felt, origin: mit.origin, __forsegl: true });
+    return { ok: true };
+  }
+  if (msg.op === 'udfyld' && mit && mit.art === 'basic-auth') return hemmeligBasicUdfyld(mit, msg);   // row 2.4, T8: the login goes to Chrome, not into the page
+  if (msg.op === 'udfyld') {
+    if (!mit || mit.afsluttet || mit.id !== msg.id || mit.tilstand !== 'klar' || mit.art === 'noeglering') return { ok: false, fejl: 'stale' };
+    const v = msg.vaerdi;
+    if (typeof v !== 'string' || v.length < 1 || v.length > HEMMELIG_MAKS.vaerdi) return { ok: false, fejl: 'bad-value' };
+    if (Date.now() >= mit.udloeb) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired')); return { ok: false, fejl: 'expired' }; }
+    if (Date.now() < mit.spaerretIndtil) return { ok: false, fejl: 'too-early' };   // the card stays; the popup tries again
+    mit.tilstand = 'udfylder';   // a second Fill cannot start while this one runs
+    await hemmeligAabnerMaerke(mit.tabId);   // round 3, R1x in 2.5b: as for the keychain card
+    if (mit.afsluttet) return { ok: false, fejl: 'closed' };
+    const dok = await hovedDokument(mit.tabId);
+    if (mit.afsluttet) return { ok: false, fejl: 'closed' };
+    if (!dok || dok.id !== mit.dokId || dok.origin !== mit.origin) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-page-changed')); return { ok: false, fejl: 'page-changed' }; }
+    const urentTryk = hemmeligUrentVedTryk(mit);   // round 2, R1 in 2.5b: code of the agent that was sent after the card was made, before the value is typed into the page
+    if (urentTryk) { afsluttHemmelig(mit, urentTryk); return { ok: false, fejl: 'page-changed' }; }
+    let u = null;
+    try {
+      const [r] = await indsproejt({ target: { tabId: mit.tabId, frameIds: [0] }, world: 'ISOLATED', func: hemmeligtFelt,
+        args: ['udfyld', null, mit.id, mit.forventet, v] });
+      u = r ? r.result : null;
+    } catch { u = null; }
+    if (mit.afsluttet) return { ok: false, fejl: 'closed' };
+    if (!u || u.fejl) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-page-changed')); return { ok: false, fejl: 'page-changed' }; }
+    if (u.landede === 'empty') { afsluttHemmelig(mit, hemmeligFejl('field-rejected-value')); return { ok: false, fejl: 'rejected' }; }
+    afsluttHemmelig(mit, { ok: true, filled: true, ...(u.landede === 'other' ? { differs: true } : {}), field: mit.felt, origin: mit.origin,
+      note: 'The person typed the value in the extension and it was written into the field. You never see it. This tab is locked for reading until its document changes.' });
+    return { ok: true };
+  }
+  return { ok: false, fejl: 'bad-request' };
+}
+
+// The things that end a request from outside.
+function hemmeligStop() { afsluttHemmelig(hemmelighed, hemmeligFejl('paused-by-user')); }
+function hemmeligForbindelseLukket(port, gen) {
+  const mit = hemmelighed;
+  if (mit && mit.art !== 'basic-auth' && mit.port === port && (mit.gen == null || gen == null || mit.gen === gen)) afsluttHemmelig(mit, hemmeligSvarFraKode('secret-restarted'));
+}
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (hemmelighed && hemmelighed.tabId === tabId) afsluttHemmelig(hemmelighed, hemmeligSvarFraKode('secret-tab-closed'));
+  // The tab's lock and mark end with the tab, in memory and in the store. While the stored state is unknown the tab is remembered, so that its
+  // stored entry is not read back in with the rest (round 3, R3).
+  if (!hemmeligTilstandLaest) hemmeligLukkedeFaner.add(tabId);
+  hemmeligArv.delete(tabId);   // part 10.11
+  const ledAendret = hemmeligLedLuk(tabId);   // round 4: what hung on the tab is joined directly (and again after the stored links have been read, if they were not)
+  if ((laeseLaase.delete(tabId) | agentKodeDok.delete(tabId)) || ledAendret || !hemmeligTilstandLaest) hemmeligTilstandGem();
+});
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (!hemmelighed || hemmelighed.tabId !== tabId || !info || (info.status !== 'loading' && !info.url)) return;
+  if (hemmelighed.art === 'basic-auth') return;   // row 2.4, T8: the tab loads while the login waits, and the challenge may come from a frame
+  hemmeligTjekDokument(hemmelighed).catch(() => {});
+});
+
+// ── 1.37 (row 2.4, T8): HTTP Basic auth answered in the popup ──────────────────────────────────────────────────────────────────────────────
+// Chrome sends Fetch.authRequired only where Fetch is on with handleAuthRequests (the trigger is its own part, further down;
+// nothing in this block turns Fetch on). The challenge becomes a card in the same slot as 2.5's «Godkend login», with the KEY mark. The person types the
+// user name and the password in the popup, and they go to Chrome in ONE call (Fetch.continueWithAuth, ProvideCredentials) and nowhere else: not to
+// the agent (there is no agent call waiting on this card, and browser_ask_user is not used), not to a log, not to storage, not into the page.
+// Chrome gets exactly one answer per card: Fill sends ProvideCredentials, and every other end (Refuse, expiry, Stop all agents, a closed tab, a
+// detached debugger) sends CancelAuth, so the tab never hangs on a held request. A challenge that gets no card is handed back to Chrome (Default).
+function hemmeligAuthSvar(tabId, requestId, authChallengeResponse) {
+  try { Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Fetch.continueWithAuth', { requestId, authChallengeResponse })).catch(() => {}); } catch { /* the tab or the request is gone */ }
+}
+function hemmeligBasicKort(mit) {
+  return { id: mit.id, art: 'basic-auth', origin: mit.origin, realm: mit.realm, udloeb: mit.udloeb, spaerretIndtil: mit.spaerretIndtil, udfylder: mit.tilstand === 'udfylder' };
+}
+function hemmeligBasicAuth(source, params) {
+  const tabId = source && source.tabId;
+  const requestId = params && params.requestId;
+  const ch = params && params.authChallenge;
+  if (typeof tabId !== 'number' || requestId == null || !ch || typeof ch !== 'object') return;
+  const nu = Date.now();
+  if (hemmelighed || nu < hemmeligPauseTil || ch.source === 'Proxy' || String(ch.scheme || '').toLowerCase() !== 'basic') {
+    hemmeligAuthSvar(tabId, requestId, { response: 'Default' });   // Chrome's own login box, as without this part
+    return;
+  }
+  const mit = { id: nytHemmeligId(), art: 'basic-auth', tilstand: 'klar', afsluttet: false, port: null, gen: null, tabId, requestId, frameId: params.frameId, udloestAf: basicFaner.get(tabId)?.loaderId,
+    origin: String(ch.origin), realm: hemmeligTekst(ch.realm, HEMMELIG_MAKS.grund), oprettet: nu,
+    udloeb: nu + HEMMELIG.udloebMs, spaerretIndtil: nu + HEMMELIG.spaerreMs, timer: null, vaerdi: null, besvaret: false, loes: null };
+  // No agent waits on this card, so its end carries nothing anywhere: it only answers Chrome, unless Fill already did.
+  mit.loes = () => { if (!mit.besvaret) { mit.besvaret = true; hemmeligAuthSvar(mit.tabId, mit.requestId, { response: 'CancelAuth' }); } };
+  hemmelighed = mit;
+  mit.timer = setTimeout(() => afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired')), HEMMELIG.udloebMs);
+  hemmeligMarkering();
+  malHemmeligMaerke();
+}
+async function hemmeligBasicUdfyld(mit, msg) {
+  if (mit.afsluttet || mit.id !== msg.id || mit.tilstand !== 'klar') return { ok: false, fejl: 'stale' };
+  const v = msg.vaerdi;
+  const u = msg.brugernavn;
+  // RFC 7617, section 2: a user-id containing a colon character is invalid.
+  if (typeof v !== 'string' || v.length < 1 || v.length > HEMMELIG_MAKS.vaerdi || typeof u !== 'string' || u.length > HEMMELIG_MAKS.vaerdi || u.includes(':')) return { ok: false, fejl: 'bad-value' };
+  if (Date.now() >= mit.udloeb) { afsluttHemmelig(mit, hemmeligSvarFraKode('secret-expired')); return { ok: false, fejl: 'expired' }; }
+  if (Date.now() < mit.spaerretIndtil) return { ok: false, fejl: 'too-early' };   // the card stays; the popup tries again
+  mit.tilstand = 'udfylder';
+  mit.besvaret = true;   // this is the one answer Chrome gets for the card
+  let sendt = true;
+  try {
+    await chrome.debugger.sendCommand({ tabId: mit.tabId }, 'Fetch.continueWithAuth',
+      { requestId: mit.requestId, authChallengeResponse: { response: 'ProvideCredentials', username: u, password: v } });
+  } catch { sendt = false; }   // Chrome's error text is not passed on
+  afsluttHemmelig(mit, null);
+  return sendt ? { ok: true } : { ok: false, fejl: 'stale' };
+}
+chrome.debugger.onDetach.addListener((source) => {
+  const mit = hemmelighed;
+  if (mit && mit.art === 'basic-auth' && source && source.tabId === mit.tabId) afsluttHemmelig(mit, hemmeligSvarFraKode('secret-page-changed'));
+});
+
+// ── Raekke 2.4, T8: udloeseren for Basic auth ("opdag", prisen maalt 20/12, fund/2.4-T8-fetch-pris.md) ─────────────────────────────────────────
+// Almindelige sider faar aldrig Fetch: kun Network, og kun mens browser_navigate koerer (navigerSomEjer/navigerIFanen). Svarer dokumentet 401 med
+// en Basic-udfordring, slaas Fetch til med handleAuthRequests for netop den oprindelse, kun for dokumenter paa forespoergsels-trinnet (svar-trinnet
+// giver ingen login-haendelse), og dokumentet hentes én gang til. Saa sender Chrome Fetch.authRequired, og kortet ovenfor tager over.
+// Fetch slukkes, naar kortet er afsluttet (afsluttHemmelig), eller naar uret udloeber uden et kort for fanen. Slutningen af navigate slukker ikke Fetch.
+var BASIC_UDLOESER = { utenKortMs: 10000 };
+const basicFaner = new Map();   // tabId -> { origin, timer }
+function basicDlArmeret(tabId) { return Boolean(download && download.armeret && download.tabId === tabId); }
+function basicErBasic(headers) {
+  if (!headers || typeof headers !== 'object') return false;
+  for (const [navn, vaerdi] of Object.entries(headers)) {
+    if (String(navn).toLowerCase() !== 'www-authenticate') continue;
+    for (const linje of String(vaerdi).split('\n')) if (/^basic(\s|$)/i.test(linje.trim())) return true;
+  }
+  return false;
+}
+function basicSluk(tabId) {
+  const t = basicFaner.get(tabId);
+  if (!t) return;
+  clearTimeout(t.timer);
+  basicFaner.delete(tabId);
+  fetchStyr(tabId).catch(() => {});   // en armeret download beholder sit eget moenster (fetchStyr i download-blokken)
+}
+function basicUr(tabId) {
+  const t = basicFaner.get(tabId);
+  if (!t) return;
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => {
+    if (basicFaner.get(tabId) !== t) return;
+    t.timer = null;
+    if (hemmelighed && hemmelighed.art === 'basic-auth' && hemmelighed.tabId === tabId) return;   // kortets afslutning slukker
+    basicSluk(tabId);
+  }, BASIC_UDLOESER.utenKortMs);
+}
+async function basicUdfordret(tabId, params) {
+  const s = dialogFaner.get(tabId);
+  const ejer = s && s.ejer;
+  if (!ejer || !ejer.net || ejer.basicUdloest) return;
+  if (hemmelighed !== null || Date.now() < hemmeligPauseTil || basicFaner.has(tabId)) return;
+  ejer.basicUdloest = true;   // synkront, foer foerste await: hoejst én gang pr. navigate
+  let origin;
+  try { origin = new URL(params.response.url).origin; } catch { return; }
+  if (!origin || origin === 'null') return;
+  const t = { origin, timer: null, loaderId: params.loaderId };   // the 401 document that started the round
+  basicFaner.set(tabId, t);
+  try {
+    await fetchStyr(tabId);
+  } catch {
+    if (basicFaner.get(tabId) === t) basicFaner.delete(tabId);   // Chrome viser sin egen boks
+    return;
+  }
+  if (basicFaner.get(tabId) !== t) return;   // fanen lukket imens
+  try {
+    Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Page.navigate', { url: params.response.url, frameId: params.frameId })).catch(() => {});
+  } catch { /* forbindelsen er vaek; uret slukker */ }
+  basicUr(tabId);
+}
+// Ingen fast lytter her (D24d): dialogKoordinator, den eneste faste debugger.onEvent-lytter, sender Network.responseReceived og Fetch.requestPaused hertil.
+function basicHaendelse(source, method, params) {
+  try {
+    const tabId = source && source.tabId;
+    if (typeof tabId !== 'number' || !params) return;
+    if (method === 'Network.responseReceived') {
+      const r = params.response;
+      if (params.type !== 'Document' || !r || r.status !== 401 || !basicErBasic(r.headers)) return;
+      basicUdfordret(tabId, params).catch(() => {});
+    } else if (method === 'Fetch.requestPaused') {
+      if (!basicFaner.has(tabId) || basicDlArmeret(tabId)) return;   // en download-fane: dlLytter svarer pauserne
+      if (params.responseStatusCode != null || params.responseErrorReason != null) return;
+      Promise.resolve(chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId: params.requestId })).catch(() => {});
+    }
+  } catch { /* intet om udfordringen logges */ }
+}
+chrome.tabs.onRemoved.addListener((tabId) => {
+  const t = basicFaner.get(tabId);
+  if (t) { clearTimeout(t.timer); basicFaner.delete(tabId); }
+});
+
 // ── Den lokale hemmelighed (1.35.1): parringen uden et menneske ─────────────────────────────────────────────────────────────────
 // Offscreen-dokumentet har kun chrome.runtime (R106), saa hemmeligheden skrives og slettes her. Serveren, der koerer som samme bruger, laeser
 // den i lagerets fil; den sendes aldrig paa en forbindelse. S4: lageret lukkes for indholdsscripts FOER hver skrivning. Findes kaldet ikke, eller
@@ -6106,7 +8855,29 @@ function lokalOp(msg) {
   return trin;
 }
 
+// 10.12 g: the copy of the user's «Remove» outside IndexedDB, which Chrome may clear when the disk is full. { serverId: time }; no key and no secret.
+const FJERNET_NOEGLE = 'bmcpFjernet';
+let fjernetKae = Promise.resolve();
+function fjernetOp({ op, serverId }) {
+  if (!/^(saet|ryd|hent)$/.test(op) || typeof serverId !== 'string' || !/^[0-9a-f]{32}$/.test(serverId)) return Promise.resolve({ ok: false, fejl: 'bad-request' });
+  const trin = fjernetKae.then(async () => {
+    const { [FJERNET_NOEGLE]: gemt } = await chrome.storage.local.get({ [FJERNET_NOEGLE]: {} });
+    const alle = gemt && typeof gemt === 'object' ? { ...gemt } : {};
+    if (op === 'hent') return { ok: true, fjernet: Object.hasOwn(alle, serverId) };
+    if (op === 'saet') alle[serverId] = Date.now(); else delete alle[serverId];
+    await chrome.storage.local.set({ [FJERNET_NOEGLE]: alle });
+    return { ok: true };
+  });
+  fjernetKae = trin.catch(() => {});
+  return trin;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'bmcp_fjernet') {
+    if (!erFraEgetOffscreen(sender)) { sendResponse({ ok: false, fejl: 'refused' }); return; }
+    fjernetOp(msg).then(sendResponse, () => sendResponse({ ok: false, fejl: 'storage-failed' }));
+    return true;
+  }
   if (msg.type === 'bmcp_lokal') {
     if (!erFraEgetOffscreen(sender)) { sendResponse({ ok: false, fejl: 'refused' }); return; }
     lokalOp(msg).then(sendResponse, () => sendResponse({ ok: false, fejl: 'storage-failed' }));
@@ -6129,6 +8900,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // 1.37 (row 2.5b, «Godkend login»): the card in the popup. Only popup.html without a tab may ask, refuse or approve (design section 3, point 2).
+  if (msg.type === 'bmcp_hemmelighed') {
+    if (!erFraPopup(sender)) {
+      sendResponse({ ok: false, fejl: 'refused' });
+      return;
+    }
+    if (msg.op !== 'status' && msg.op !== 'udfyld' && msg.op !== 'afvis' && msg.op !== 'gem') { sendResponse({ ok: false, fejl: 'bad-request' }); return; }
+    hemmeligPopup({ op: msg.op, id: typeof msg.id === 'string' ? msg.id : null, vaerdi: msg.vaerdi, brugernavn: msg.brugernavn })
+      .then(sendResponse, () => sendResponse({ ok: false, fejl: 'internal' }));
+    return true;
+  }
+
   // 26/9: parringen er trukket tilbage i 1.30.1 - baggrunden udleverer ingen noegle.
   if (msg.type === 'mcp_command') {
     if (!erFraEgetOffscreen(sender)) {
@@ -6139,7 +8922,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // R133 (Astra): kaldets ur starter HER, naar udvidelsen modtager det - foer sessionsgendannelse og adoption.
     const modtaget = Date.now();
     kommandoFraDokument(msg.gen);   // R138: en kommando fra et nyt bro-dokument goer det gamle dokuments forbindelser lukkede
-    logAction(port, msg.method);
+    // #106: kaldets omrids (omridsVis) fjernes, foer svaret sendes; maalets navn skrives bagefter i kaldets post i loggen (logEtiket).
+    // 1.37 (row 8.1): the tab guard asks tab_metrics every minute; that is not something the agent did, and it would push the person's own
+    // entries out of the 50 the popup keeps. No post for it (the guard's own close_tab does get one).
+    const kald = { omrids: [], logTid: msg.method === 'tab_metrics' ? null : logAction(port, msg.method), gen: msg.gen };
     // R134: agentkodens to vaerktoejer svarer altid inden for budgettet (se AGENTKODE_FRIST). Kun det foerste svar sendes.
     const vagt = AGENTKODE_METODER.has(msg.method) ? { sendt: false, lukket: false } : null;
     let svaret = false;
@@ -6163,10 +8949,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Stempl pid'en ÉT sted, foer dispatch. De fem nedstroems getSession(port)-kald
         // arver den derfra, saa ingen af dem behoever at kende til pid-begrebet.
         // #95 review: en server uden feltet (aeldre end 1.35) slaar kontakten FRA - ellers arvede den et «behold».
-        getSession(port, msg.pid, msg.gen, msg.keepTabs === true);
-        return dispatch(port, msg.method, msg.params, modtaget, vagt);
+        getSession(port, msg.pid, msg.gen, msg.keepTabs === true, msg.klient);
+        return dispatch(port, msg.method, msg.params, modtaget, vagt, kald).finally(() => { logEtiket(kald); return omridsSkjul(kald); });
       });
-    arbejde.then((r) => svar(r)).catch((err) => svar({ __error: err.message || String(err) })); // ogsaa en afvist sessionsgendannelse svares
+    // 1.37 (row 2.4): a wall that comes as an error carries the session's active tab ({ tab_id, url }), so the server can name it in a
+    // handover. The lookup has a short deadline and never makes the error answer fail or wait longer.
+    arbejde.then((r) => svar(r)).catch(async (err) => {   // ogsaa en afvist sessionsgendannelse svares
+      let fane = {};
+      try { fane = await hemmeligSkjulSide(port, await faneFelter(sessions.get(port)?.activeTabId, 300)); } catch { fane = {}; }
+      svar({ __error: err.message || String(err), ...fane });
+    });
     kommandoStart();   // 28/11: en ventende butiksopdatering genindlaeser kun udvidelsen, naar ingen kommando koerer
     arbejde.then(kommandoSlut, kommandoSlut);
     if (vagt) {
@@ -6186,6 +8978,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'session_disconnect') {
     forbindelsenLukket(msg.port, msg.gen);
     releaseSession(msg.port, msg.gen);
+    hemmeligForbindelseLukket(msg.port, msg.gen);   // 1.37: a card for this connection ends (secret-restarted)
     return;
   }
 
@@ -6228,6 +9021,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     parringVenter = Number(msg.venter) || 0;
     chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
     if (malPauseMaerke()) { /* «Stop all agents» staar: ikonet viser det, ikke antallet */ } else
+    if (malHemmeligMaerke()) { /* 1.37: a secret waits for the person: KEY on the icon */ } else
     if (malOptagelsesMaerke()) { /* #133: en optagelse koerer: REC, medmindre et spoergsmaal (!) staar */ } else
     if (malParringsMaerke(count)) { /* en parring venter paa en kode og ingen forbindelse er bevist: PAIR i stedet for antallet */ } else
     if (count > 0) {
@@ -6279,6 +9073,7 @@ function renderAskPrompt(spec, replay) {
   const send = (msg) => chrome.runtime.sendMessage({ ...msg, askId: spec.askId }).catch(() => {});
   // Sidens egen frist (R48, Opus: efter et workerstop stod en foraeldreloes prompt tilbage efter fristen).
   if (Number.isFinite(spec.deadline) && spec.deadline <= Date.now()) return;
+  if (Number.isFinite(spec.tegnSenest) && spec.tegnSenest <= Date.now()) return;   // 10.1: the call gave up while the page was silent
 
   // Notification sound — short pleasant chime. Not again when the prompt is redrawn after a
   // navigation: the user is already looking at it.
@@ -6714,7 +9509,32 @@ function erInput(metode) { return INPUT_METODER.has(metode); }
 function noterInput(port) { const s = sessions.get(port); if (s) s.inputNr = (s.inputNr || 0) + 1; }
 // R184 (Opus, LAEST i Chromium tab_strip_model.cc): Cmd+T og plus-knappen arver den AKTIVE fane som aabner. Er agentens fane aktiv,
 // blev brugerens nye fane ellers sessionens. En side kan ikke selv aabne chrome://newtab.
-const erNyFaneSide = (url) => /^(chrome|edge|brave):\/\/(newtab|new-tab-page)\b/i.test(String(url || ''));
+// MEASURED 26/12 (Ctrl+T): Opera's new tab is chrome://startpageshared/, with the agent's tab as its opener. So no list of names: every «scheme://»
+// that a page cannot open itself is the browser's own page, and a new tab with it is the person's. What a page opens has no address yet in onCreated.
+const erNyFaneSide = (url) => /^(?!(?:https?|file|ftp|data|javascript|chrome-extension):)[a-z][a-z0-9+.-]*:\/\//i.test(String(url || ''));
+
+// MEASURED 26/12: Edge gives a popup window no openerTabId in onCreated; it comes a moment later, so the agent never got a login popup. For such a tab
+// webNavigation.onCreatedNavigationTarget is the proof: it names the tab whose page opened it. The two events can come in either order, so the first one
+// waits here for the second, and the pair is used up once. A tab that has an address from birth was not opened by a page and is never taken this way.
+// The tab is only offered (browser_get_new_tab): the agent stays on its own tab, also for a login domain, as in the other browsers.
+const vinduesLed = new Map();   // tab id -> { kilde, url } (the link came first) or { foedt: true } (the tab came first)
+function vinduesLedVent(id, v) { vinduesLed.set(id, v); if (vinduesLed.size > 500) vinduesLed.delete(vinduesLed.keys().next().value); }
+function vinduesLedTilbyd(tabId, kilde, url) {
+  vinduesLed.delete(tabId);
+  const s = [...sessions.values()].find((x) => x.tabIds.has(kilde));
+  if (!s || erNyFaneSide(url)) return;
+  nyeFaner.set(tabId, { session: s, input: s.inputNr || 0 });
+  if (nyeFaner.size > 500) nyeFaner.delete(nyeFaner.keys().next().value);
+}
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.openerTabId != null || tab.pendingUrl || tab.url) return;   // the listener below decides
+  const led = vinduesLed.get(tab.id);
+  if (led) vinduesLedTilbyd(tab.id, led.kilde, led.url); else vinduesLedVent(tab.id, { foedt: true });
+});
+async function vinduesLedNav(d) {   // called by the one listener on the event, see hemmeligNavMaal
+  if (!d || typeof d.sourceTabId !== 'number' || typeof d.tabId !== 'number') return;
+  if (vinduesLed.get(d.tabId)?.foedt) vinduesLedTilbyd(d.tabId, d.sourceTabId, d.url); else vinduesLedVent(d.tabId, { kilde: d.sourceTabId, url: d.url });
+}
 
 chrome.tabs.onCreated.addListener(async (tab) => {
   let ejer = null;
@@ -6734,7 +9554,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
     if (isOAuth) {
       for (const [port, session] of sessions) {
         if (tab.openerTabId && session.tabIds.has(tab.openerTabId)) {
-          await addTabToSession(port, tab.id);
+          await addTabToSession(port, tab.id, { egen: false });
           skiftAktiv(session, tab.id);
           // R173 (Opus, MAALT i modellen): skiftet til popuppen er udvidelsens eget. Lukker popuppen sig selv (et vellykket
           // login), gaar sessionen tilbage til aabneren - se onRemoved. Uden det stod agenten uden aktiv fane (no-active-tab).
@@ -6748,7 +9568,7 @@ chrome.tabs.onCreated.addListener(async (tab) => {
 });
 
 // 1.35 (#89): en lukket ny fane er ikke laengere et svar.
-chrome.tabs.onRemoved.addListener((tabId) => { nyeFaner.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { tastSkift(tabId); tastVerden.delete(tabId); fokusEmuleret.delete(tabId); nyeFaner.delete(tabId); vinduesLed.delete(tabId); });
 
 // ── Deep Shadow DOM Query ────────────────────────────────────────────────────
 // querySelectorDeep: finds elements inside shadow DOMs (Shopify, Salesforce, etc.)
@@ -6879,6 +9699,8 @@ async function getDateInputInfo(tabId, selector) {
       found: true,
       tag: el.tagName,
       inputType: (el.type || '').toLowerCase(),
+      min: el.getAttribute('min') || '',
+      max: el.getAttribute('max') || '',
       readOnly: !!el.readOnly,
       disabled: !!el.disabled,
       placeholder: el.placeholder || '',
@@ -6975,12 +9797,13 @@ async function feltAendringer(tabId, selector, noegle) {
   return Array.isArray(r) ? r : null;
 }
 
-async function setDateMaskedTyping(tabId, selector, iso, format) {
+async function setDateMaskedTyping(tabId, selector, iso, format, roert) {
   const formatted = isoToFormat(iso, format);
   await debuggerFocus(tabId, selector);
   await debuggerAttach(tabId);
   let noegle = null;
   try {
+    await tastVagt(tabId, true);
     // R126 + R127 (Astra i model, Opus i Chrome): et datofelt, hvis fokushaandtering flytter fokus til et andet felt, fik det
     // andet felts tekst slettet og datoen skrevet dér. Fokus tjekkes nu foer HVER skrivende handling (marker alt, slet,
     // indsaet); er det flyttet eller ukendt, stoppes der straks, og svaret siger hvad der naaede at blive aendret og hvor.
@@ -6994,14 +9817,14 @@ async function setDateMaskedTyping(tabId, selector, iso, format) {
     };
     let s;
     if ((s = await stop('select-all'))) return s;
-    await markerAltAttached(tabId);
+    await markerAltAttached(tabId, roert);
     if ((s = await stop('delete'))) return s;
-    await sletMarkeretAttached(tabId);
+    await sletMarkeretAttached(tabId, roert);
     if ((s = await stop('typing'))) return s;
-    await cdpSend(tabId, 'Input.insertText', { text: formatted });
+    await cdpSend(tabId, 'Input.insertText', { text: formatted }, null, null, null, roert);
     // Tab flytter blot fokus videre. Har siden selv flyttet fokus efter datoen (et felt, der hopper videre), sendes den ikke.
     if ((await fokusPaaFelt(tabId, selector)).status === 'ja') {
-      await tastParAttached(tabId, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) });
+      await tastParAttached(tabId, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, { key: 'Tab', code: 'Tab', ...tastkodeFelter(9) }, roert);
     }
   } finally {
     if (noegle) await evalAttached(tabId, `delete window[${JSON.stringify(noegle)}]`).catch(() => {});
@@ -7030,7 +9853,7 @@ async function isPickerOpen(tabId) {
   })()`);
 }
 
-async function setDatePicker(tabId, selector, iso) {
+async function setDatePicker(tabId, selector, iso, roert) {
   const [yStr, mStr, dStr] = iso.split('-');
   const targetYear = parseInt(yStr, 10);
   const targetMonth = parseInt(mStr, 10);
@@ -7038,6 +9861,7 @@ async function setDatePicker(tabId, selector, iso) {
 
   const inputEl = await resolveElement(tabId, selector);
   if (!inputEl) return { ok: false, error: 'input-not-found' };
+  await tastVagt(tabId);   // PageUp and PageDown may be needed; before the click, so that a refused call has touched nothing
   await debuggerClick(tabId, inputEl.x, inputEl.y);
 
   let opened = false;
@@ -7082,11 +9906,11 @@ async function setDatePicker(tabId, selector, iso) {
   // ser kun det der sker i fanen. Det er den ENE af vores 26 vaegge der aerligt ligger uden for
   // browseren, og derfor det ene sted en henvisning til et skrivebords-vaerktoej er sand.
   if (!opened) return { ok: false, error: 'picker-did-not-open',
-    note: 'The file picker never opened in the page. Either the trigger does not open one, ' +
+    note: 'The date picker never opened in the page. Either the trigger does not open one, ' +
           'or it opened as an operating-system dialog outside the page - which no browser ' +
           'extension can reach, this one included. If you have desktop-level tools in this ' +
           'session (an OS automation MCP server such as computer-mcp), that dialog is theirs ' +
-          'to drive. Otherwise ask the user to pick the file.' };
+          'to drive. Otherwise ask the user to pick the date.' };
 
   const MAX_NAV = 36;
   let navAttempts = 0;
@@ -7171,7 +9995,7 @@ async function setDatePicker(tabId, selector, iso) {
       await debuggerAttach(tabId);
       try {
         const key = delta > 0 ? 'PageDown' : 'PageUp';
-        await tastParAttached(tabId, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) });
+        await tastParAttached(tabId, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, { key, code: key, ...tastkodeFelter(fysiskTast(key).vk) }, roert);
       } finally {
         await debuggerDetach(tabId);
       }
@@ -7451,13 +10275,26 @@ async function dismissOverlays(tabId, scope = 'non_critical', maxPasses = 3) {
 
         // Inspect for editable form fields
         const editableTextInputs = overlay.querySelectorAll(
-          'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), [contenteditable="true"]'
+          'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), [contenteditable]:not([contenteditable="false"])'
         );
         const allEditableInputs = overlay.querySelectorAll(
-          'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), [contenteditable="true"]'
+          'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), [contenteditable]:not([contenteditable="false"])'
         );
         const hasTextFields = editableTextInputs.length > 0;
+        // An editor may keep its text in a frame of its own (TinyMCE, CKEditor).
+        const tekstIRamme = [...overlay.querySelectorAll('iframe')].some((r) => {
+          try { const d = r.contentDocument; return (d.body.isContentEditable || d.designMode === 'on') && d.body.textContent.trim() !== ''; } catch { return false; }
+        });
         const hasOnlyCheckboxRadios = !hasTextFields && allEditableInputs.length > 0;
+        // Closing throws away what is typed, so a dialog with text in a field stays (not in aggressive).
+        const typed = s !== 'aggressive' && (tekstIRamme || [...editableTextInputs].some((f) => isVisible(f) &&
+          (f.tagName === 'TEXTAREA' || (f.tagName === 'INPUT' && /^(text|search|email|url|tel|password|number)$/.test(f.type))
+            ? String(f.value || '').trim() !== ''
+            : f.tagName !== 'INPUT' && String(f.textContent || '').trim() !== '')));
+        if (typed) {
+          skipped.push({ role, reason: 'text-typed-in-a-field', hasTextFields: true, hasOnlyCheckboxRadios });
+          continue;
+        }
 
         // Determine if ambiguous keywords (Skip/Cancel/Afvis) are allowed
         let allowAmbiguous;
@@ -7506,6 +10343,58 @@ async function dismissOverlays(tabId, scope = 'non_critical', maxPasses = 3) {
 
 // ── Combobox / Autocomplete Helper ──────────────────────────────────────────
 
+// set_combobox's look at the page. 'find': the best enabled option, marked, and how often its text already stands as a chip.
+// 'check': what the field and the chips hold. 'synth': the mouse events on the marked option. 'unmark'. Self-contained.
+function comboSide(mode, selector, val, valgt) {
+  const maerket = () => document.querySelector('[data-bmcp-opt]');
+  const fjern = () => { const m = maerket(); if (m) m.removeAttribute('data-bmcp-opt'); };
+  if (mode === 'unmark') { fjern(); return true; }
+  if (mode === 'synth') {
+    const o = maerket();
+    if (!o) return false;
+    const P = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      o.dispatchEvent(new (t.startsWith('pointer') ? P : MouseEvent)(t, { bubbles: true, cancelable: true, button: 0 }));
+    }
+    o.click();
+    return true;
+  }
+  const felt = document.querySelector(selector);
+  const tekst = (o) => (o.textContent || '').trim();
+  const valg = () => {
+    const alle = [];
+    for (const lb of [...document.querySelectorAll('[role="listbox"], [role="grid"][aria-label*="suggest" i], [class*="autocomplete" i], [class*="menu" i][role]:not([aria-hidden="true"])')]
+      .filter(lb => lb.offsetHeight > 0)) {
+      const opts = [...lb.querySelectorAll('[role="option"], [role="menuitem"], [data-option-index]')];
+      if (opts.length === 0) opts.push(...lb.querySelectorAll('li, [class*="option" i]:not([class*="optgroup" i])'));
+      alle.push(...opts.filter(o => o.getAttribute('aria-disabled') !== 'true' && !o.classList.contains('disabled') && o.offsetHeight > 0));
+    }
+    return alle;
+  };
+  const chips = (t) => {
+    let rod = felt;
+    for (let i = 0; i < 3 && rod && rod.parentElement && rod.parentElement !== document.body; i++) rod = rod.parentElement;
+    if (!rod) return 0;
+    return [...rod.querySelectorAll('*')].filter(n => n !== felt && (n.textContent || '').replace(/[×✕✖]/g, '').trim() === t &&
+      !(n.closest && n.closest('[role="listbox"], [role="option"], [data-option-index], [data-bmcp-opt]'))).length;
+  };
+  if (mode === 'check') {
+    const o = maerket();
+    return { value: felt && 'value' in felt ? String(felt.value) : null, open: valg().some(x => tekst(x) === valgt),
+      marked: !!(o && o.getAttribute('aria-selected') === 'true' && o.closest('[aria-multiselectable="true"]')), chips: chips(valgt) };
+  }
+  fjern();
+  const alle = valg();
+  const q = String(val).toLowerCase();
+  let method = null, o = null;
+  for (const [navn, passer] of [['exact', (t) => t === q], ['startsWith', (t) => t.startsWith(q)], ['contains', (t) => t.includes(q)]]) {
+    o = alle.find(x => passer(tekst(x).toLowerCase()));
+    if (o) { method = navn; break; }
+  }
+  if (o) o.setAttribute('data-bmcp-opt', '1');
+  return { count: alle.length, sig: alle.map(tekst).join('\n'), method, text: o ? tekst(o) : null, chips: o ? chips(tekst(o)) : 0 };
+}
+
 async function setCombobox(tabId, selector, values, opts = {}) {
   const valueList = Array.isArray(values) ? values : [values];
   const multi = !!opts.multi;
@@ -7513,6 +10402,28 @@ async function setCombobox(tabId, selector, values, opts = {}) {
   const waitMs = opts.wait_ms || 3000;
   const waitIterations = Math.max(1, Math.ceil(waitMs / 100));
   const results = [];
+
+  // Bind text selectors once, then use CSS for every read and write. A label's control
+  // is the combobox; the label itself cannot hold the search text.
+  const originalSelector = selector;
+  const marker = 'c' + Math.random().toString(36).slice(2);
+  const rootSelector = `[data-bmcp-combo="${marker}"]`;
+  const fieldSelector = `[data-bmcp-combo-field="${marker}"]`;
+  const parsed = parseSelector(selector);
+  try {
+    const invalid = await ugyldigSelector(tabId, selector);
+    if (invalid) return ugyldigSvar(selector, invalid);
+    const bound = await debuggerEval(tabId, `(() => {
+      let el = ${parsed.type === 'text'
+        ? `(${klikMaal})(null, ${JSON.stringify(parsed.text)}, ${JSON.stringify(parsed.tag)}, false, true, true)`
+        : `document.querySelector(${JSON.stringify(selector)})`};
+      if (el?.tagName === 'LABEL' && el.control) el = el.control;
+      if (!el) return false;
+      el.setAttribute('data-bmcp-combo', ${JSON.stringify(marker)});
+      return true;
+    })()`);
+    if (!bound) return { ok: false, error: 'input-not-found', selector: originalSelector };
+    selector = rootSelector;
 
   // MAALT 9/9-2026: paa en aegte <select> brugte den her 8,5 sekunder paa at sige nej.
   // Den klikkede feltet, forsoegte at tomme det med en input-vaerdisaetter (en <select>
@@ -7534,9 +10445,12 @@ async function setCombobox(tabId, selector, values, opts = {}) {
     };
   }
 
+  let roert = { ja: false }, foerRoert = false;   // this value, and the ones before it
+  let omridsPauseTaget = false;   // #106 (S2): pausen tages kun ved den foerste vaerdi
   for (const val of valueList) {
     // Review 30/11: «Stop all agents» midt i en raekke vaerdier - resten vaelges ikke.
     if (pausetNu) { results.push({ value: val, ok: false, error: 'paused-by-user', sent: false }); continue; }
+    foerRoert ||= roert.ja; roert = { ja: false };
     try {
       const inputEl = await resolveElement(tabId, selector);
       if (!inputEl) {
@@ -7549,7 +10463,37 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       // Landede klikket ikke, gik soegeteksten i det felt der HAVDE fokus, og vi ventede
       // wait_ms for saa at sige 'no-options-rendered'. En bivirkning i et fremmed felt,
       // meldt som sidens skyld. Et UVIST klik stopper os ikke - kun et maalt nej.
-      const aabneKlik = await debuggerClick(tabId, inputEl.x, inputEl.y);
+      // #106 (S2): omridset og dets pause lader op til 1,25 s gaa mellem maalingen og klikket - og dette klik har ingen maalvagt. Et
+      // banner, der skubber siden ned, eller en navigation lader saa klikket (og soegeteksten) lande i et andet felt. Derfor maales
+      // feltet igen, naar omridset tog tid: har midtpunktet flyttet sig mere end 1 px, eller er feltet vaek, klikkes der ikke.
+      // Kun den foerste vaerdi tager pausen; de naeste tegner omridset igen uden.
+      const tog = opts.omrids ? await opts.omrids(inputEl, omridsPauseTaget) : false;
+      if (opts.omrids) omridsPauseTaget = true;
+      if (tog) {
+        const igen = await findElement(tabId, selector, true).catch(() => null);
+        if (!igen || igen.found !== true || Math.abs(igen.x - inputEl.x) > 1 || Math.abs(igen.y - inputEl.y) > 1) {
+          results.push({ value: val, ok: false, error: 'field-moved-before-click', sent: false,
+            note: 'The field moved or disappeared while the highlight was shown (a banner, a navigation, a page that re-rendered), ' +
+                  'so nothing was clicked and no text was typed. Call browser_set_combobox again.' });
+          continue;
+        }
+      }
+      if (inputEl.covered) { results.push({ value: val, ...daekketSvar(originalSelector, inputEl) }); continue; }
+      if (inputEl.hidden) { results.push({ value: val, ok: false, error: 'input-not-visible', sent: false }); continue; }
+      const visible = await debuggerEval(tabId, 'document.visibilityState === "visible"');
+      // In a hidden tab Chrome does not deliver mouse input. Choose the script path
+      // BEFORE sending anything, so a timeout can never cause a duplicate click.
+      const aabneKlik = visible ? await debuggerClick(tabId, inputEl.x, inputEl.y) : await debuggerEval(tabId, `(() => {
+        const el = document.querySelector(${JSON.stringify(rootSelector)});
+        if (!el) return { landed: false };
+        el.focus();
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+          const EventType = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+          el.dispatchEvent(new EventType(type, { bubbles: true, cancelable: true, button: 0 }));
+        }
+        el.click();
+        return { landed: true };
+      })()`);
       if (aabneKlik && aabneKlik.landed === false && !klikLandede(aabneKlik)) {
         results.push({ value: val, ok: false, error: 'click-did-not-open-list',
           note: 'The click meant to open the dropdown never reached the page, so the list cannot ' +
@@ -7560,25 +10504,55 @@ async function setCombobox(tabId, selector, values, opts = {}) {
       }
       await new Promise(r => setTimeout(r, 120));
 
-      // Clear input only if non-empty. Backspace on empty multi-select deletes the previous chip
-      // (react-select, MUI Autocomplete, Meta combobox all behave this way) — so we use native
-      // value-setter to clear cleanly without ever pressing Backspace on an empty field.
-      const currentValue = await readBackValue(tabId, selector);
-      if (currentValue) {
-        await safeExecuteScript(tabId, (sel) => {
-          const el = document.querySelector(sel);
-          if (!el) return;
-          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-          if (setter) setter.call(el, ''); else el.value = '';
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        }, [selector]);
+      // A combobox may open its own search field, either inside its wrapper or in
+      // an explicitly controlled popup. An unrelated focused field is never ours.
+      const search = await debuggerEval(tabId, `(() => {
+        const root = document.querySelector(${JSON.stringify(rootSelector)});
+        const a = document.activeElement;
+        if (!root || !a) return false;
+        const ids = ((root.getAttribute('aria-controls') || '') + ' ' + (root.getAttribute('aria-owns') || '')).trim().split(/\\s+/);
+        const related = a === root || root.contains(a) || ids.some(id => {
+          const popup = document.getElementById(id); return popup && popup.contains(a);
+        });
+        if (!related || !['INPUT', 'TEXTAREA'].includes(a.tagName)) return false;
+        if (a.disabled || a.readOnly) return false;
+        a.setAttribute('data-bmcp-combo-field', ${JSON.stringify(marker)});
+        return true;
+      })()`);
+      if (!search) {
+        results.push({ value: val, ok: false, error: 'focus-moved',
+          note: 'The requested combobox did not keep focus or open an identifiable search field. Nothing was emptied or typed. Read the page and use the selector of its search field.' });
+        continue;
       }
-
-      // Type partial query via Input.insertText (bypasses per-keystroke validators)
+      selector = fieldSelector;
+      await tastVagt(tabId);
+      // Check and clear the SAME node in one page turn. Empty multi-select fields
+      // receive no Backspace, which would delete an existing chip.
+      const cleared = await debuggerEval(tabId, `(() => {
+        const el = document.querySelector(${JSON.stringify(fieldSelector)});
+        if (!el || el !== document.activeElement) return false;
+        const tekst = !!el.value;
+        if (tekst) {
+          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (!tekst) return el.isConnected && el === document.activeElement;
+        return el.isConnected && el === document.activeElement ? 'emptied' : 'emptied, focus moved';
+      })()`);
+      if (typeof cleared !== 'boolean') tastRoert(roert);   // no answer: it may be emptied
+      if (cleared !== true && cleared !== 'emptied') {
+        results.push({ value: val, ok: false, error: 'focus-moved',
+          note: 'Focus moved while the search field was being emptied. No search text was sent; the requested field may now be empty. Read the page before trying again.' });
+        continue;
+      }
       const query = val.slice(0, Math.min(queryPrefixLen, val.length));
       await debuggerAttach(tabId);
-      await cdpSend(tabId, 'Input.insertText', { text: query });
+      if (await evalAttached(tabId, `document.activeElement === document.querySelector(${JSON.stringify(fieldSelector)})`) !== true) {
+        results.push({ value: val, ok: false, error: 'focus-moved', note: 'Focus moved before typing. No search text was sent; read the page before trying again.' });
+        continue;
+      }
+      await cdpSend(tabId, 'Input.insertText', { text: query }, null, null, null, roert);
 
       // FUNDET 13/9 af Astra: naar listen ikke kom, svarede vi 'no-options-rendered' - som
       // peger paa siden. Men vejen hertil gaar gennem to CDP-kommandoer der KVITTERER uden
@@ -7594,6 +10568,7 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         return el.value;
       })()`).catch(() => null);
       if (efterSkrift === '') {
+        if (await mistedeTaster(tabId)) throw ingenTasterFejl(true);
         results.push({ value: val, ok: false, error: 'search-text-not-delivered', query,
           note: 'The field was empty after the search text was sent, so it never arrived. ' +
                 'The page is not missing options - it was never asked. The tab may be in the ' +
@@ -7602,86 +10577,98 @@ async function setCombobox(tabId, selector, values, opts = {}) {
         continue;
       }
 
-      // Wait for listbox/options to appear
-      let ready = false;
+      // Wait until the list answers the typed text: the best match, unchanged since the last look (one look more for a
+      // partial match). A list that is still the old one is not yet a "no match".
+      const paaSiden = (mode, valgt) => debuggerEval(tabId,
+        `(${comboSide.toString()})(${JSON.stringify(mode)}, ${JSON.stringify(selector)}, ${JSON.stringify(val)}, ${JSON.stringify(valgt || null)})`)
+        .catch(() => null);
+      let fundet = null, forrige = null, ens = 0, antal = 0;
       for (let i = 0; i < waitIterations; i++) {
         await new Promise(r => setTimeout(r, 100));
-        const found = await debuggerEval(tabId, `(() => {
-          const lbs = document.querySelectorAll('[role="listbox"], [role="grid"][aria-label*="suggest" i], [class*="autocomplete" i] [class*="option" i], [class*="menu" i][role]:not([aria-hidden="true"])');
-          for (const lb of lbs) {
-            if (lb.offsetHeight === 0) continue;
-            const opts = lb.querySelectorAll('[role="option"], [role="menuitem"], [data-option-index], [class*="option" i]:not([class*="optgroup" i])');
-            if (opts.length > 0) return true;
-          }
-          return false;
-        })()`);
-        if (found) { ready = true; break; }
+        const f = await paaSiden('find');
+        fundet = f || null;
+        if (f && f.count) antal = f.count;
+        ens = f && f.sig === forrige ? ens + 1 : 0;
+        forrige = f ? f.sig : null;
+        if (f && f.method && ens >= (f.method === 'exact' ? 1 : 2)) break;
       }
 
-      if (!ready) {
-        results.push({ value: val, ok: false, error: 'no-options-rendered', query, waitMs });
+      // The search text stays in the field when nothing is chosen: say so.
+      const iFeltet = async () => {
+        const s = await paaSiden('check');
+        return s && typeof s.value === 'string' && s.value ? { field_text: s.value } : {};
+      };
+      if (!fundet || !fundet.method) {
+        results.push(antal ? { value: val, ok: false, error: 'no-match-found', optionCount: antal, ...await iFeltet() }
+          : { value: val, ok: false, error: 'no-options-rendered', query, waitMs, ...await iFeltet() });
         continue;
       }
 
-      // Find and click matching option
-      const click = await safeExecuteScript(tabId, (query) => {
-        const lbs = [...document.querySelectorAll('[role="listbox"], [role="grid"][aria-label*="suggest" i], [class*="autocomplete" i], [class*="menu" i][role]:not([aria-hidden="true"])')]
-          .filter(lb => lb.offsetHeight > 0);
-
-        const queryLower = query.toLowerCase();
-        const allOptions = [];
-        for (const lb of lbs) {
-          const opts = [...lb.querySelectorAll('[role="option"], [role="menuitem"], [data-option-index]')];
-          if (opts.length === 0) {
-            opts.push(...lb.querySelectorAll('li, [class*="option" i]:not([class*="optgroup" i])'));
-          }
-          const enabled = opts.filter(o =>
-            o.getAttribute('aria-disabled') !== 'true' &&
-            !o.classList.contains('disabled') &&
-            o.offsetHeight > 0
-          );
-          allOptions.push(...enabled);
+      // A real mouse click in a visible tab (many lists choose on mousedown); where Chrome delivers no mouse input, or
+      // nothing could be sent, the same events from inside the page. Never both.
+      let sendt = false;
+      if (await debuggerEval(tabId, 'document.visibilityState === "visible"').catch(() => false) === true) {
+        const mal = await resolveElement(tabId, '[data-bmcp-opt]').catch(() => null);
+        if (mal && mal.found !== false && !mal.covered) {
+          try {
+            const k = await debuggerClick(tabId, mal.x, mal.y, true);
+            sendt = !(k && (k.vaek || k.ikkeArmeret || (k.blokeret && k.foerSendt)));
+          } catch (e) { sendt = true; }
         }
+      }
+      if (!sendt) await paaSiden('synth');
 
-        for (const o of allOptions) {
-          const text = (o.textContent || '').trim().toLowerCase();
-          if (text === queryLower) {
-            o.click();
-            return { ok: true, method: 'exact', text: o.textContent.trim() };
-          }
-        }
-        for (const o of allOptions) {
-          const text = (o.textContent || '').trim().toLowerCase();
-          if (text.startsWith(queryLower)) {
-            o.click();
-            return { ok: true, method: 'startsWith', text: o.textContent.trim() };
-          }
-        }
-        for (const o of allOptions) {
-          const text = (o.textContent || '').trim().toLowerCase();
-          if (text.includes(queryLower)) {
-            o.click();
-            return { ok: true, method: 'contains', text: o.textContent.trim() };
-          }
-        }
+      // Read back what is chosen: the field, a new chip, or aria-selected in a multi-select list.
+      const chosen = fundet.text;
+      const lav = (t) => String(t ?? '').trim().toLowerCase();
+      let nu = null, bevist = false;
+      for (let i = 0; i < 5 && !bevist; i++) {
+        await new Promise(r => setTimeout(r, 100));
+        nu = await paaSiden('check', chosen);
+        if (!nu) continue;
+        const v = lav(nu.value), c = lav(chosen);
+        const passer = !!v && (v === c || (v.length >= 3 && (c.includes(v) || v.includes(c))));
+        bevist = nu.marked || nu.chips > fundet.chips || (passer && v !== lav(query));
+      }
+      await paaSiden('unmark');
 
-        return { ok: false, error: 'no-match-found', optionCount: allOptions.length };
-      }, [val]);
-
-      if (click.result?.ok) {
-        results.push({ value: val, ok: true, method: click.result.method, selected: click.result.text });
+      if (bevist) {
+        results.push({ value: val, ok: true, method: fundet.method, selected: chosen });
         if (multi) {
           await new Promise(r => setTimeout(r, 250));
         }
+      } else if (nu && typeof nu.value === 'string' && lav(nu.value) === lav(query) && lav(query) !== lav(chosen)) {
+        results.push({ value: val, ok: false, error: 'not-selected', clicked: chosen, field_text: nu.value,
+          note: 'The option was clicked, but the field still holds only the search text. Take a browser_snapshot and pick the ' +
+                'option with browser_click, or with browser_press_key ArrowDown and Enter.' });
       } else {
-        results.push({ value: val, ok: false, error: click.result?.error || 'click-failed' });
+        results.push({ value: val, ok: true, method: fundet.method, selected: chosen, verified: false,
+          note: 'The option was clicked, but neither the field nor a chip shows it, so the selection is not proven. ' +
+                'Check the page before moving on.' });
       }
     } catch (e) {
-      results.push({ value: val, ok: false, error: e?.message || String(e) });
+      if (e?.ingenTaster) return { ...ingenTasterSvar(tabId, {}, foerRoert || roert.ja), results: [...results, { value: val, ok: false, error: 'tab-gets-no-keys', ...(roert.ja ? {} : { sent: false }) }] };
+      results.push({ value: val, ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
+        note: 'The combobox operation could not finish. A click or text may already have reached the page. Read the field and list before trying again.' });
+    } finally {
+      // Re-open the original control for the next value, never the popup's search field.
+      selector = rootSelector;
+      await debuggerEval(tabId, `document.querySelector(${JSON.stringify(fieldSelector)})?.removeAttribute('data-bmcp-combo-field')`).catch(() => {});
     }
   }
 
-  return { ok: results.every(r => r.ok), results };
+  const uvis = results.find((r) => r.verified === false);
+  return { ok: results.every(r => r.ok), ...(uvis ? { unverified: true, note: uvis.note } : {}), results };
+  } catch (e) {
+    return { ok: false, error: erCdpFrist(e) ? 'combobox-interrupted' : 'combobox-failed',
+      note: 'The combobox could not be inspected. Read the page before trying again.' };
+  } finally {
+    await debuggerEval(tabId, `(() => {
+      document.querySelector(${JSON.stringify(rootSelector)})?.removeAttribute('data-bmcp-combo');
+      document.querySelector(${JSON.stringify(fieldSelector)})?.removeAttribute('data-bmcp-combo-field');
+      document.querySelector('[data-bmcp-opt]')?.removeAttribute('data-bmcp-opt');
+    })()`).catch(() => {});
+  }
 }
 
 // ── File Drop Helper (for drop-zones without <input type="file">) ───────────
@@ -7707,6 +10694,64 @@ async function filVaelger(tabId, selector, ikkeFundetFejl) {
 async function fjernFilMaerke(tabId, v) {
   if (!v || !v.merke) return;
   await debuggerEval(tabId, `(() => { const el = document.querySelector(${JSON.stringify(v.css)}); if (el) el.removeAttribute('data-bmcp-fil-sel'); })()`).catch(() => {});
+}
+
+// Runs in the page with a detached file input as `this`. A browser only fires drop where dragover was cancelled, so we do the same.
+function slipFilerISiden(sel) {
+  const el = document.querySelector(sel);
+  if (!el || !this.files.length) return false;
+  const dt = new DataTransfer();
+  for (const f of this.files) dt.items.add(f);
+  const r = el.getBoundingClientRect();
+  const o = { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+  const send = (type) => { const e = new DragEvent(type, o); el.dispatchEvent(e); return e.defaultPrevented; };
+  send('dragenter');
+  if (!send('dragover')) { send('dragleave'); return false; }
+  send('drop');
+  return true;
+}
+
+// null = nothing on the target took the drag (or it could not be tried): the caller answers no-file-input-found.
+async function slipFiler(tabId, selector, fileList) {
+  try {
+    const felt = await cdpSend(tabId, 'Runtime.evaluate', { returnByValue: false,
+      expression: `Object.assign(document.createElement('input'), { type: 'file', multiple: true })` });
+    const objectId = felt?.result?.objectId;
+    if (!objectId) return null;
+    await cdpSend(tabId, 'DOM.setFileInputFiles', { objectId, files: fileList });
+    const r = await cdpSend(tabId, 'Runtime.callFunctionOn', { objectId, returnByValue: true,
+      functionDeclaration: slipFilerISiden.toString(), arguments: [{ value: selector }] });
+    if (r?.result?.value !== true) return null;
+    return { ok: true, method: 'synthetic-drop', files: fileList, unverified: true,
+      note: 'No file input and no file chooser, so a drag and drop was simulated on the target and something on the page took it (this can also be a ' +
+        'page-wide guard against stray drops). Check that the file shows up before going on; if it did not, ask the user to drag it in.' };
+  } catch (e) {
+    const filAdgang = await filAdgangsSvar(e?.message || String(e));
+    return filAdgang ? { ok: false, method: 'synthetic-drop', ...filAdgang, ...await faneFelter(tabId) } : null;
+  }
+}
+
+// select_option: a text= selector is not CSS. If it points at a visible native <select> (its label or one of its options),
+// that one is marked; otherwise css is null and the custom-dropdown path looks the text up itself. A width is not enough: a
+// visibility:hidden twin (or one in a closed <details>) keeps its box, and it took the choice from the field on screen with ok:true
+// (seen twice in real Chrome, 25/12). opacity 0 still counts: a page puts the real <select> there, over a box it draws itself.
+async function selectVaelger(tabId, selector) {
+  const p = parseSelector(selector);
+  if (p.type !== 'text') return { css: selector, merke: null };
+  const merke = '__bmcp_valg_sel_' + Math.random().toString(36).slice(2, 10);
+  const fundet = await debuggerEval(tabId, `(() => { const lav = (t) => String(t || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const t = lav(${JSON.stringify(p.text)}), tag = ${JSON.stringify(p.tag)};
+    const navn = (x) => [x.getAttribute('aria-label'), ...[...(x.labels || [])].map((l) => [...l.childNodes].filter((n) => !n.contains(x)).map((n) => n.textContent).join(' '))]
+      .some((n) => lav(n).replace(/[\\s:*]+$/, '') === t.replace(/[\\s:*]+$/, ''));
+    const ses = (x) => { const cs = getComputedStyle(x); return x.getBoundingClientRect().width > 0 && cs.visibility !== 'hidden' && cs.visibility !== 'collapse' &&
+      !(x.checkVisibility && !x.checkVisibility()); };
+    const synlige = !tag || tag === 'select' ? [...document.querySelectorAll('select')].filter(ses) : [];
+    const el = synlige.find(navn) || synlige.find((x) => lav(x.selectedOptions[0]?.text) === t) || synlige.find((x) => [...x.options].some((o) => lav(o.text) === t)) ||
+      (${klikMaal})(null, ${JSON.stringify(p.text)}, tag, false, true, true);
+    const s = el && el.closest && (el.closest('select') || el.control || el.closest('label')?.control);
+    if (!s || s.tagName !== 'SELECT' || !ses(s)) return false;
+    s.setAttribute('data-bmcp-fil-sel', ${JSON.stringify(merke)}); return true; })()`);
+  return fundet === true ? { css: `[data-bmcp-fil-sel="${merke}"]`, merke } : { css: null, merke: null };
 }
 
 async function dropFileOnTarget(tabId, selector, files) {
@@ -7783,7 +10828,7 @@ async function dropFileOnTarget(tabId, selector, files) {
     if (result) return result;
     if (caughtError) {
       const filAdgang = await filAdgangsSvar(caughtError);
-      if (filAdgang) return { ok: false, method: 'hidden-input', ...filAdgang };
+      if (filAdgang) return { ok: false, method: 'hidden-input', ...filAdgang, ...await faneFelter(tabId) };
       return {
         ok: false,
         error: 'setFileInputFiles-failed',
@@ -7803,8 +10848,18 @@ async function dropFileOnTarget(tabId, selector, files) {
   //
   // Order matters: interception must be armed BEFORE the click that opens the
   // chooser, otherwise the OS dialog is already up and the event never fires.
+  const dokFoer = await hovedLoader(tabId);
   const chooserResult = await interceptFileChooser(tabId, selector, fileList);
   if (chooserResult) return chooserResult;
+  const dokNu = dokFoer && await hovedLoader(tabId);
+  if (dokNu && dokNu !== dokFoer) {
+    return { ok: false, error: 'page-changed', maybe_landed: true, ...await faneFelter(tabId),
+      note: 'The click on the target opened another page instead of a file chooser, so the file was not given to anything. Read the page before going on.' };
+  }
+
+  // A drop zone with no file input and no chooser: simulate the drop. Only reached for files the server has already allowed.
+  const drop = await slipFiler(tabId, selector, fileList);
+  if (drop) return drop;
 
   // #67: filfelterne andre steder paa siden naevnes, men faar ikke filen - kun agenten kan vide, om et af dem er det rigtige.
   const andre = await debuggerEval(tabId, `JSON.stringify([...document.querySelectorAll('input[type="file"]')].slice(0, 10).map(${filFeltNavn.toString()}))`)
@@ -7812,7 +10867,7 @@ async function dropFileOnTarget(tabId, selector, files) {
   return {
     ok: false,
     error: 'no-file-input-found',
-    hint: 'No <input type="file"> at the target, and clicking the target opened no file chooser. The trigger element may not open a file dialog at all — check the selector.' +
+    hint: 'No <input type="file"> at the target, and clicking the target opened no file chooser. A simulated drag and drop was not accepted either (nothing handled dragover there). Check the selector, or ask the user to drag the file in.' +
       (andre.length ? ' The page has other file inputs, listed in other_file_inputs. None of them got the file, because nothing ties them to this target. If one is the right field, pass its `selector` - a CSS selector that matched that field alone when the tool looked, or null when none did.' : ''),
     ...(andre.length ? { other_file_inputs: andre } : {}),
   };
@@ -7865,7 +10920,7 @@ async function interceptFileChooser(tabId, selector, fileList) {
 
   try {
     return await new Promise((resolve) => {
-      let settled = false;
+      let settled = false, timer;
       const finish = (value) => {
         if (settled) return;
         settled = true;
@@ -7876,9 +10931,15 @@ async function interceptFileChooser(tabId, selector, fileList) {
 
       const listener = (source, method, eventParams) => {
         if (source.tabId !== tabId || method !== 'Page.fileChooserOpened') return;
+        // The files are on their way in: from here a deadline answers unknown, and the caller must not try another way (null).
+        const uvist = () => finish({ ok: false, error: 'file-chooser-unconfirmed', maybe_landed: true, method: 'native-chooser-intercepted',
+          note: 'The page opened its file chooser and the files were sent to it, but Chrome did not confirm in time. They may be attached: check the page ' +
+            'before trying again.' });
+        clearTimeout(timer);
+        timer = setTimeout(uvist, 12000);
         const backendNodeId = eventParams?.backendNodeId;
         if (!backendNodeId) {
-          finish({ ok: false, error: 'file-chooser-without-node', detail: 'Chrome fired fileChooserOpened but supplied no backendNodeId.', note: 'The dialog exists, but not as an element in the page, so it cannot be filled from here. If you have desktop-level tools in this session (an OS automation MCP server such as computer-mcp), that dialog is theirs to drive.' });
+          faneFelter(tabId).then((f) => finish({ ok: false, error: 'file-chooser-without-node', detail: 'Chrome fired fileChooserOpened but supplied no backendNodeId.', note: 'The dialog exists, but not as an element in the page, so it cannot be filled from here. If you have desktop-level tools in this session (an OS automation MCP server such as computer-mcp), that dialog is theirs to drive.', ...f }));
           return;
         }
         // #67: ogsaa her afgoer feltet svaret, ikke kvitteringen - og en side, der laeser filen og rydder feltet, ses.
@@ -7903,16 +10964,17 @@ async function interceptFileChooser(tabId, selector, fileList) {
               laest && laest.skift));
           })
           .catch(async e => {
+            if (erCdpFrist(e)) return uvist();
             const m = e?.message || String(e);
             const filAdgang = await filAdgangsSvar(m);
-            finish(filAdgang ? { ok: false, method: 'native-chooser-intercepted', ...filAdgang } : { ok: false, error: 'setFileInputFiles-failed', detail: m });
+            finish(filAdgang ? { ok: false, method: 'native-chooser-intercepted', ...filAdgang, ...await faneFelter(tabId) } :{ ok: false, error: 'setFileInputFiles-failed', detail: m });
           });
       };
       chrome.debugger.onEvent.addListener(listener);
 
       // 8s: the click is local, so the chooser opens within a frame or two.
       // A longer wait would just stall the caller when the element opens no dialog.
-      const timer = setTimeout(() => finish(null), 8000);
+      timer = setTimeout(() => finish(null), 8000);
 
       // Click the trigger so the page asks for the chooser. Real mouse events —
       // a synthetic .click() does not always reach the file-picker code path.
@@ -7983,13 +11045,30 @@ async function koerAgentKode(tabId, kode, { sessionId = null, uniqueContextId = 
     try {
       await debuggerAttach(tabId);
       if (slut != null && slut - Date.now() <= 0) { fejl = 'the call had used its time before the code could be sent'; break; }
-      raw = await cdpSend(tabId, 'Runtime.evaluate', p, sessionId, slut, v);
+      // The code itself may open a dialog (confirm): Chrome then holds the answer until it is answered, so look for the box meanwhile.
+      const foer = dialogFaner.get(tabId)?.boks || null;
+      let faerdig = false;
+      const kald = cdpSend(tabId, 'Runtime.evaluate', p, sessionId, slut, v).finally(() => { faerdig = true; });
+      const ro = kald.catch(() => {});
+      while (!faerdig) {
+        const boks = v.sendt ? nyUbesvaretBoks(tabId, foer) : null;
+        if (boks) {
+          return { ok: false, error: 'dialog-open', sent: true, maybe_landed: true, tab_id: tabId, ...dialogFelter(boks),
+            dialog_open: { type: boks.type, message: boks.message },
+            note: 'The code was sent and a dialog opened while it ran. The page and the code are paused until it is answered: ' +
+              'call browser_handle_dialog (accept or dismiss) now, then check the page. Do not run the code again blindly.' };
+        }
+        let ur;
+        await Promise.race([ro, new Promise((r) => { ur = setTimeout(r, 40); })]);
+        clearTimeout(ur);
+      }
+      raw = await kald;
       break;
     } catch (e) {
       fejl = String(e?.message || e);
       // R132 (maalt i Opus' karrusel): forsvandt konteksten, foer Chrome slog den op, er udtrykket aldrig oversat eller
       // koert - V8 afviser kaldet ved opslaget. Saa er intet koert, og kalderen maa gerne proeve igen.
-      if (/Cannot find context with specified id|uniqueContextId not found/i.test(fejl)) { v.sendt = false; break; }
+      if (/uniqueContextId not found/i.test(fejl)) { v.sendt = false; break; }
       // MAALT 10/9 af Astra: faldt debuggeren af EFTER at koden var sendt, koerte en gentagelse BRUGERENS kode igen - op til
       // fire gange. Vi kan ikke se, om et vilkaarligt script muterer. Er det sendt, gentages det ikke; kun en fejl FOER
       // afsendelsen proeves igen. (Samme regel som for Runtime.evaluate i cdpSend.)
@@ -8191,8 +11270,659 @@ async function findFrameKontekst(tabId, frames, valgt, slut = null) {
   }
 }
 
-async function dispatch(port, method, params, modtaget = Date.now(), vagt = null) {
+// 1.37 (row 8.1, MAC-M24): what the tab guard in the server (mcp-server/fane-loft.js) asks about this session's own tabs, and nothing
+// else. A tab is read only when Chrome says it sits in the session's own tab group NOW (tab.groupId === session.groupId, read from Chrome
+// for each tab) and the session lists it. `session.tabIds` alone is not enough: nothing removes a tab from it when the person drags the tab
+// out of the group, and after a Chrome restart a stored id can be one of the person's own tabs. Round 2b: a tab in a window the session
+// opened ITSELF (browser_navigate with eget_vindue; such a tab is in no group, see addTabToSession) counts too, as long as the session lists
+// it and Chrome still shows it in that window (faneErSessionens); a tab the person has dragged out to another window does not. A session
+// with neither a group nor a window of its own is not looked at, and neither is a tab where the person has cancelled the debugger bar
+// (annulleretAfBrugeren). 1.38: where the browser made no group, a tab the session opened itself counts as well (faneUdenGruppe).
+// Per tab: ProcessTime (CPU seconds of its renderer process, which the server matches to Chrome's process list) and JSHeapUsedSize, both
+// from Performance.getMetrics through chrome.debugger. No new permission. MEASURED 14/12: Runtime.getHeapUsage is refused for an
+// extension, and getMetrics sees the JavaScript heap only (not pictures, canvas or video), which is why the server reads the renderer's
+// memory itself and the heap here is only the fallback where it cannot.
+const FANE_MAAL_FRIST_MS = 3000;
+const FANE_MAAL_MAKS = 30;
+// Is this tab the session's own, as Chrome shows it NOW? In the session's tab group, or (a tab in a window the session opened itself) listed
+// by the session and in one of those windows. Used by the guard's question AND by its close (require_group), so both agree.
+function faneErSessionens(session, tabId, fane) {
+  if (session.overtagne?.has(tabId)) return false;   // 1.38: taken over, not opened by the session
+  if (session.groupId != null && fane.groupId === session.groupId) return true;
+  return session.tabIds.has(tabId) && !!session.egneVinduer && session.egneVinduer.has(fane.windowId);
+}
+async function faneMaal(port) {
+  const session = getSession(port);
+  const tabs = [];
+  await udenGruppeKlar;
+  if (session.groupId == null && !session.egneVinduer.size && ![...session.tabIds].some((id) => udenGruppe.has(id))) return { ok: true, tabs };
+  await annulleretKlar;
+  const egne = [...session.tabIds].filter((id) => !session.overtagne?.has(id));   // 1.38: a tab taken over is never measured and takes no place
+  await Promise.all(egne.slice(0, FANE_MAAL_MAKS).map(async (tabId) => {
+    let fane;
+    try { fane = await chrome.tabs.get(tabId); } catch { return; }   // gone: list_tabs is the one that forgets it
+    if (!faneErSessionens(session, tabId, fane) && !await faneUdenGruppe(session, tabId)) return;   // not in the session's own group or window: not ours to read, whatever the list says
+    if (annulleretAfBrugeren.has(tabId) && !debuggerAttached.has(tabId)) return;   // the person said no to the debugger bar
+    const post = { tab_id: tabId, title: String(fane.title || '').slice(0, 200), url: String(fane.url || '').slice(0, 500) };
+    try {
+      await debuggerAttach(tabId, { forsoeg: 1 });
+      await cdpMedFrist(tabId, 'Performance.enable', {}, null, FANE_MAAL_FRIST_MS);
+      let svar;
+      try { svar = await cdpMedFrist(tabId, 'Performance.getMetrics', {}, null, FANE_MAAL_FRIST_MS); }
+      finally { cdpMedFrist(tabId, 'Performance.disable', {}, null, FANE_MAAL_FRIST_MS).catch(() => {}); }
+      const maal = new Map((svar?.metrics || []).map((m) => [m.name, m.value]));
+      if (Number.isFinite(maal.get('ProcessTime'))) post.process_time = maal.get('ProcessTime');
+      if (Number.isFinite(maal.get('JSHeapUsedSize'))) post.js_heap_used = maal.get('JSHeapUsedSize');
+    } catch (e) {
+      post.error = String(e?.message || e).slice(0, 200);
+    }
+    tabs.push(post);
+  }));
+  tabs.sort((a, b) => a.tab_id - b.tab_id);
+  return { ok: true, tabs };
+}
+
+// ── The map of the page · browser_snapshot (1.37, row 2.5a) ────────────────────────────────────────────────────────────────────────
+// A list of what an agent can act on in the page's own document (frame 0): per element a role, a name and a CSS selector that browser_click resolves to
+// exactly that element (it is checked in the page before it is handed out). Read only, and the extension's own code: it runs in the ISOLATED world (the page
+// cannot see it or change what it reads) and the agent's own JavaScript is not involved, so it does NOT mark the document as used (agentKodeDok) and a
+// card for a secret can still be asked for afterwards. A tab that browser_fill_secret or browser_secret_to_keychain has locked is refused before this runs
+// (LAESELAAS_METODER), so nothing is read from it. On top of that, a field that looks like a password, a one-time code or a card number (the same two patterns the
+// keychain tool uses, plus SNAPSHOT_FOELSOM_EKSTRA) is listed with sensitive: true and its value is not even read; a value is read only from an ordinary field.
+// A value that has the shape of a key is not handed out whatever the field is called (round 2, F1), and neither is a name, an address or a selector that has one. The
+// shapes are the ones the network reader above hides, and no list of the map's own (round 3, N1): NET_KENDT_NOEGLE, NET_JWT, NET_BEARER, a password in an address and
+// a long segment after /reset/, /verify/, /magic/ and the like. Those are the shapes. The reader also hides by NAME (SECRET_KEY=…, password: …, ?token= in an address, a
+// Cookie: line, ;jsessionid=), and the map takes that from the reader itself and not from a list of its own either: every value, name, address and selector it keeps is
+// handed to netRensFritekst (snapshotEfterpas), and what that changes is not handed out (round 4, P1). A code typed one character per box is sensitive in every box, two
+// characters only as a group of three or more boxes with no names of their own, and a box next to one that says one-time-code is one too (F4, N2, K1). A selector never
+// carries the query, the fragment or the path parameters of an address (F2), and a label never hands out the text that stands in the field inside it (F3).
+const SNAPSHOT_STD = 200;
+// Words of other languages and shorter forms than the two patterns of the keychain tool: «kode», «engangskode», «CPR», «MitID», «key», «pass», «lösenord».
+// A false hit only hides a value.
+const SNAPSHOT_FOELSOM_EKSTRA = /kode|code|engangs|\bcpr\b|mitid|nemid|n[øo]gle|token|secret|\bpin\b|cvv|cvc|kort|card|iban|konto|passw|pwd|key(?!words?|board)|pass\b|\bpw\b|\bmdp\b|cc[-_]?num|\bpan\b|l[öo]sen|wachtwoord|contrase|mot de passe|passord/i;
+// The shapes of a key, as [source, flags] pairs for the page function (a RegExp does not survive being sent to a page): the network reader's own constants, not copies.
+const SNAPSHOT_NOEGLEFORMER = [NET_KENDT_NOEGLE, NET_JWT, NET_BEARER, NET_BRUGER_KODE, NET_STI_LED].map((re) => [re.source, re.flags.replace(/[gy]/g, '')]);
+
+// The second look (round 4, P1), in the service worker, where the network reader is: every text the page function kept is given to netRensFritekst, the same function
+// that cleans a network answer. What it changes is not handed out: a value becomes sensitive and is dropped, a name gets the reader's own cleaned text, an address is
+// dropped, and a selector becomes null (counted: the return value). A selector holds its texts in quotes (aria-label="…", data-testid="…"), which the reader reads as
+// one pair, so each quoted text is tried by itself as well. A value with line breaks is also looked at as it stood in the page (raa), because the reader reads line by line.
+// Cost (K4): a page can make an id or an address as long as it likes, and the reader costs about 60 steps for each character. A text it cannot afford is not looked at and
+// not handed out: a selector over 400 characters (the length the page function itself stops at), an address over 2000 (the window of the shapes) and the lines of values
+// beyond 20000 characters in all.
+function snapshotEfterpas(elementer) {
+  const aendrer = (t, maks = 2000) => typeof t === 'string' && t !== '' && (t.length > maks || netRensFritekst(t) !== t);
+  const iSelector = (sel) => typeof sel === 'string'
+    && (aendrer(sel, 400) || [...sel.matchAll(/=\x22((?:\\.|[^\x22\\])*)\x22\]/g)].some((m) => aendrer(m[1].replace(/\\(.)/g, '$1'))));
+  let raaRest = 20000, nulstillet = 0;
+  for (const e of elementer) {
+    const raa = e.raa;   // the value with its line breaks, from the page function (see there): looked at as well, never handed out
+    delete e.raa;
+    const raaAendrer = typeof raa === 'string' && ((raaRest -= raa.length) < 0 || aendrer(raa));
+    if (aendrer(e.value) || raaAendrer) { delete e.value; e.sensitive = true; }
+    if (aendrer(e.name)) e.name = netRensFritekst(e.name);
+    if (aendrer(e.href)) delete e.href;
+    if (iSelector(e.selector)) { e.selector = null; nulstillet += 1; }
+  }
+  return nulstillet;
+}
+
+// Runs in the page's ISOLATED world, serialized by chrome.scripting.executeScript (it uses nothing from this file; the patterns come as text).
+function snapshotSide(maks, rodVaelger, foelsomKilde, autoKilde, ekstraKilde, noegleFormer) {
+  const foelsomRe = new RegExp(foelsomKilde, 'i'), autoRe = new RegExp(autoKilde, 'i'), ekstraRe = new RegExp(ekstraKilde, 'i');
+  // The shapes of a key, as [source, flags] pairs (a lone pattern as text is one pair): what has one is never handed out. A shape is looked for in the first 2000
+  // characters of a text only, so a hostile page cannot make the map slow (round 3, K4); the shapes themselves have no backtracking that grows with the length.
+  const noegleRe = (Array.isArray(noegleFormer) ? noegleFormer : noegleFormer ? [[String(noegleFormer), '']] : []).map(([kilde, flag]) => new RegExp(kilde, flag));
+  // Row 9.5b: the known prefixes that the network reader's shapes do not all have (xapp-, shpat_, shpss_, pat-, AKIA ...) stand here, so a text, a name, an address and a
+  // selector that starts with one is looked at like the others; and the shape of a key with no prefix at all (noegleOrd below). ONE word (no space at all) of 20 or more
+  // characters from A-Z a-z 0-9 _ - . / + = : with letters AND digits, or a word of 12 or more that starts with a prefix. A sentence has spaces, a long word has no digit
+  // and a number has no letter. A false hit costs a value or a name that is not shown (a long id); a miss puts a key in the answer.
+  // An ordinary file name is not a key (almFil): «faktura_2026_12_24_kunde.pdf» on a link is what the agent must read to pick the right file. It ends in a well-known
+  // ending of a document, and everything between its _ - . is a word, a number of at most 8 digits, or one short part of both (v2, Q4). A key is letters and digits mixed.
+  const PRAEFIKSER = 'sk_live_|sk_test_|rk_live_|rk_test_|ghp_|github_pat_|gho_|xoxb-|xoxp-|xapp-|shpat_|shpss_|AKIA|AIza|eyJ|pat-|glpat-';
+  const praefiksRe = new RegExp('(?<![A-Za-z0-9_-])(?:' + PRAEFIKSER + ')[A-Za-z0-9_\\-.\\/+=:]{8,}');
+  const erNoegle = (s) => { if (!s) return false; const t = String(s).slice(0, 2000); return noegleRe.some((re) => re.test(t)) || praefiksRe.test(t); };
+  const NOEGLE_ORD = /^[A-Za-z0-9_\-.\/+=:]+$/;
+  const NOEGLE_PRAEFIKS = new RegExp('^(?:' + PRAEFIKSER + ')');
+  const FIL_ENDELSE = /\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|md|png|jpe?g|gif|svg|webp|zip|mp[34]|mov|json|xml|html?|ics)$/i;
+  const almFil = (t) => {
+    if (t.length > 120 || /[\/+=:]/.test(t) || !FIL_ENDELSE.test(t)) return false;
+    let blandet = 0, ord = 0;
+    for (const d of t.replace(FIL_ENDELSE, '').split(/[-_.]+/)) {
+      if (!d || /^[0-9]{1,8}$/.test(d)) continue;
+      if (d.length <= 24 && /^(?:[A-Z]?[a-z]+|[A-Z]+|(?:[A-Z][a-z]{2,}){2,4})$/.test(d)) { if (d.length >= 3) ord += 1; continue; }
+      if (d.length <= 4 && blandet === 0) { blandet += 1; continue; }
+      return false;
+    }
+    return ord > 0;
+  };
+  const noegleOrd = (s) => {
+    const t = String(s ?? '').trim();
+    if (t.length < 12 || !NOEGLE_ORD.test(t)) return false;
+    return NOEGLE_PRAEFIKS.test(t) || (t.length >= 20 && /[A-Za-z]/.test(t) && /[0-9]/.test(t) && !almFil(t));
+  };
+  const ligner = (s) => erNoegle(s) || noegleOrd(s);
+  // ── ONE guard over every text the map hands out (round 2, F1 and F4) ──────────────────────────────────────────────────────────────────────────
+  // The shapes above are looked for in each WORD of a text, not only when the whole text is a key: a word is a run of 12 or more characters from the alphabet of keys, and
+  // a word with the shape of a key becomes [hidden] (a name, a label, a title, the text of a link or a button). A value with such a word is not read at all, an address with
+  // one in its path has no href, and a selector with one is not used (the path of the element is). An address or a path is looked at part by part (the secret of a Slack
+  // webhook is the last part of its path). A sensitive NAME=value in a name is masked in place: SECRET_KEY=REDACTED.
+  // A key in groups («9f86 d081 …») is found by letters and digits alone: every key an element of the page shows is kept (at most 20), and a text that has 8 characters in a
+  // row of one is not handed out. LIMIT: a key of under 12 characters, a key of under 20 with no known prefix, and a key that stands in the page's own address or title.
+  const ORD_RE = /[A-Za-z0-9_\-.\/+=:]{12,}/g;
+  const norm = (x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const kendteGram = new Set();
+  let kendteTal = 0;
+  const kendNoegle = (k) => { const n = norm(k).slice(0, 600); if (n.length < 8 || kendteTal >= 20) return; kendteTal += 1; for (let i = 0; i + 8 <= n.length; i++) kendteGram.add(n.substr(i, 8)); };
+  const baererKendt = (t) => { if (!kendteGram.size || !t) return false; const s = norm(String(t).slice(0, 2000)); for (let i = 0; i + 8 <= s.length; i++) if (kendteGram.has(s.substr(i, 8))) return true; return false; };
+  // 8 characters in a row of the key stand in the text (letters and digits alone, so a key in groups counts): the text carries (a part of) the key.
+  const baererNoegle = (t, n) => { const k = norm(n); if (k.length < 8 || !t) return false; const s = norm(String(t).slice(0, 2000)); for (let i = 0; i + 8 <= k.length && i < 600; i++) if (s.includes(k.slice(i, i + 8))) return true; return false; };
+  const tildeling = /^([A-Za-z_][A-Za-z0-9_.-]*)=(.+)$/;
+  const foelsomtNavn = (n) => foelsomRe.test(n) || ekstraRe.test(n) || autoRe.test(n);
+  const foelsomTildeling = (ord) => {
+    const m = tildeling.exec(ord);
+    return m && foelsomtNavn(m[1]) ? m[1] : '';
+  };
+  const ordNoegle = (o) => {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(o) || o.charAt(0) === '/') return o.split(/[\/:]/).some((d) => d.length >= 12 && ligner(d));
+    const m = tildeling.exec(o);
+    if (m) return !foelsomtNavn(m[1]) && ordNoegle(m[2]);
+    return ligner(o);
+  };
+  // A name or handle that is itself a key.
+  const noegleNavn = (s) => { const t = String(s ?? '').trim(); return t.length >= 12 && NOEGLE_ORD.test(t) && ordNoegle(t); };
+  const harNoegle = (s) => {
+    if (s == null || s === '') return false;
+    const t = String(s).slice(0, 2000);
+    if (erNoegle(t) || baererKendt(t)) return true;
+    for (const o of t.match(ORD_RE) || []) if (ordNoegle(o)) return true;
+    return false;
+  };
+  // The text with each word that has the shape of a key replaced by [hidden]. A text that is nothing but hidden words is no text at all.
+  const rens = (s) => {
+    const t = String(s).slice(0, 2000);
+    if (erNoegle(t)) return '';   // a key with a known shape (a prefix, Bearer …, a password in an address): this source of the text is given up and the next is tried
+    const ud = t.replace(ORD_RE, (o) => {
+      const navn = foelsomTildeling(o);
+      if (navn) return navn + '=REDACTED';
+      return ordNoegle(o) ? '[hidden]' : o;
+    });
+    if (baererKendt(ud)) return '';   // a key in groups
+    return ud !== t && !ud.replace(/\[hidden\]/g, '').replace(/[^A-Za-z0-9]/g, '') ? '' : ud;
+  };
+  // Every text the map hands out passes here. A text with the shape of a key is looked at WHOLE (before it is cut to a name's or a value's length), so a token that
+  // starts inside the cut and ends outside it is not handed out as its first part: the source is given up and the next way of naming the element is tried.
+  // raa: the text is only compared with (the text of a field a name must not copy), never handed out.
+  const tekst = (t, n, raa) => { let s = String(t ?? '').replace(/\s+/g, ' ').trim(); if (!raa) s = rens(s); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  const att = (el, n) => { try { return el.getAttribute ? el.getAttribute(n) : null; } catch { return null; } };
+  const navnPaa = (el) => String(el.localName || el.tagName || '').toLowerCase();
+  const typeAf = (el) => String(el.type || att(el, 'type') || 'text').toLowerCase();
+  const esc = (s) => String(s).replace(/[^a-zA-Z0-9_\u00a0-\uffff-]/g, (c) => '\\' + c).replace(/^(-?)(\d)/, (m, d, n) => d + '\\3' + n + ' ');
+  const aesc = (s) => String(s).replace(/[\u0022\\]/g, '\\$&').replace(/\n/g, '\\a ');
+  const dyb = (r, s) => {   // the same lookup browser_click makes for a CSS selector: the document first, then the open shadow roots in order
+    const e = r.querySelector(s);
+    if (e) return e;
+    for (const n of r.querySelectorAll('*')) if (n.shadowRoot) { const f = dyb(n.shadowRoot, s); if (f) return f; }
+    return null;
+  };
+  const virker = (s, el) => { try { return dyb(document, s) === el; } catch { return false; } };
+  const inde = (n, maal) => { for (let i = 0; n && i < 1000; i++) { if (n === maal) return true; n = n.assignedSlot || n.parentNode || n.host; } return false; };
+  const erFelt = (n) => {
+    if (!n || n.nodeType !== 1) return false;
+    const t = navnPaa(n);
+    if (t === 'textarea' || t === 'select' || t === 'input') return true;
+    const ce = att(n, 'contenteditable');
+    return ce !== null && String(ce).toLowerCase() !== 'false';
+  };
+  // The text of a label (or of the box aria-labelledby points to) WITHOUT what stands inside the fields in it: a textarea's text is part of its parent's
+  // textContent, and the text of a field is its value, never its name (round 2, F3).
+  const udenFelter = (rod0) => {
+    if (!rod0 || erFelt(rod0)) return '';
+    let ud = '';
+    const gaa = (n, dybde) => {
+      if (ud.length > 400 || dybde > 30) return;
+      for (const c of n.childNodes || []) {
+        if (c.nodeType === 3) ud += c.nodeValue || '';
+        else if (c.nodeType === 1 && !erFelt(c)) gaa(c, dybde + 1);
+      }
+    };
+    gaa(rod0, 0);
+    return ud;
+  };
+
+  let rod = null;
+  if (rodVaelger) {
+    try { rod = document.querySelector(rodVaelger); } catch { return { fejl: 'invalid-selector' }; }
+    if (!rod) return { fejl: 'not-found' };
+  }
+  const alle = [];
+  let skaaret = false;
+  const saml = (r) => {
+    for (const el of r.querySelectorAll('*')) {
+      if (alle.length >= 30000) { skaaret = true; return; }
+      alle.push(el);
+      if (el.shadowRoot) saml(el.shadowRoot);
+    }
+  };
+  if (rod) { alle.push(rod); if (rod.shadowRoot) saml(rod.shadowRoot); saml(rod); } else saml(document);
+
+  const ROLLER = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
+    'option', 'combobox', 'listbox', 'slider', 'spinbutton', 'treeitem']);
+  const FELT_ROLLER = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'spinbutton', 'slider', 'file-input']);
+  const rolleFor = (el) => {
+    const tag = navnPaa(el);
+    const eks = String(att(el, 'role') || '').trim().split(/\s+/)[0].toLowerCase();
+    if (eks && ROLLER.has(eks)) return eks;
+    if (tag === 'a' || tag === 'area') return att(el, 'href') != null ? 'link' : null;
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'input') {
+      const t = typeAf(el);
+      if (t === 'hidden') return null;
+      if (t === 'button' || t === 'submit' || t === 'reset' || t === 'image' || t === 'color') return 'button';
+      if (t === 'checkbox' || t === 'radio') return t;
+      if (t === 'range') return 'slider';
+      if (t === 'number') return 'spinbutton';
+      if (t === 'search') return 'searchbox';
+      if (t === 'file') return 'file-input';
+      return 'textbox';
+    }
+    if (tag === 'select') return el.multiple || Number(el.size) > 1 ? 'listbox' : 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    const ce = att(el, 'contenteditable');
+    if (ce !== null && String(ce).toLowerCase() !== 'false') {
+      const f = el.parentNode;
+      const fce = f && f.nodeType === 1 ? att(f, 'contenteditable') : null;
+      return fce !== null && String(fce).toLowerCase() !== 'false' ? null : 'textbox';
+    }
+    const ti = att(el, 'tabindex');
+    if (att(el, 'onclick') != null || (ti != null && ti !== '' && Number(ti) >= 0)) {
+      // a wrapper around a real control is not a second thing to press
+      try { if (el.querySelector('a[href],button,input,select,textarea,[role="button"],[role="link"]')) return null; } catch { /* keep */ }
+      return 'clickable';
+    }
+    return null;
+  };
+  const synlig = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    try { if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true })) return false; } catch { /* keep */ }
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const cs = getComputedStyle(el);
+    return !(cs.visibility === 'hidden' || cs.visibility === 'collapse');
+  };
+  const daekket = (el) => {
+    try {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;   // outside the window: the click scrolls it into view first
+      let h = document.elementFromPoint(x, y);
+      for (let i = 0; h && h.shadowRoot && h.shadowRoot.elementFromPoint && i < 20; i++) { const d = h.shadowRoot.elementFromPoint(x, y); if (!d || d === h) break; h = d; }
+      return !!h && !inde(h, el) && !inde(el, h);
+    } catch { return false; }
+  };
+  const navnFor = (el, rolle) => {
+    let n = tekst((att(el, 'aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => udenFelter(document.getElementById(i))).join(' '), 80);
+    if (n) return n;
+    n = tekst(att(el, 'aria-label'), 80);
+    if (n) return n;
+    const tag = navnPaa(el), type = tag === 'input' ? typeAf(el) : '';
+    try { if (el.labels && el.labels.length) { n = tekst(Array.from(el.labels).map((l) => udenFelter(l)).join(' '), 80); if (n) return n; } } catch { /* keep */ }
+    if (type === 'button' || type === 'submit' || type === 'reset') { n = tekst(el.value || att(el, 'value'), 80) || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : ''); if (n) return n; }
+    if (type === 'image') { n = tekst(att(el, 'alt') || att(el, 'title'), 80); if (n) return n; }
+    n = tekst(att(el, 'placeholder') || att(el, 'title'), 80);
+    if (n) return n;
+    if (!FELT_ROLLER.has(rolle) && tag !== 'input') {   // a field's own content is its value, never its name
+      n = tekst(typeof el.innerText === 'string' && el.innerText ? el.innerText : el.textContent, 80);
+      if (n) return n;
+      try { const b = el.querySelector('img[alt],svg title,[aria-label]'); if (b) n = tekst(att(b, 'alt') || att(b, 'aria-label') || b.textContent, 80); } catch { /* keep */ }
+      if (n) return n;
+    }
+    return tekst(att(el, 'name') || el.id, 80);
+  };
+  let forbudtNoegle = '';   // the key an element shows: no selector, name or address of that element may carry 8 characters of it (row 9.5b)
+  const kandidater = (el) => {
+    const tag = navnPaa(el), ud = [];
+    const kort = (v) => v && String(v).length <= 80 && !noegleNavn(v);   // 9.5b: an attribute that is a key is not a handle (a false hit only gives a path selector)
+    if (el.id && !noegleNavn(el.id)) ud.push('#' + esc(el.id));
+    for (const a of ['data-testid', 'data-test', 'data-test-id', 'data-qa', 'data-cy']) { const v = att(el, a); if (kort(v)) ud.push(`[${a}="${aesc(v)}"]`); }
+    const nm = att(el, 'name'); if (kort(nm)) ud.push(`${tag}[name="${aesc(nm)}"]`);
+    const al = att(el, 'aria-label'); if (kort(al)) ud.push(`${tag}[aria-label="${aesc(al)}"]`);
+    const ph = att(el, 'placeholder'); if (kort(ph)) ud.push(`${tag}[placeholder="${aesc(ph)}"]`);
+    // The raw address stands in a selector, so one with a query, a fragment or a path parameter (a token, a magic link, ;jsessionid=) is not used: the path of the element is (round 2, F2).
+    const hr = tag === 'a' ? att(el, 'href') : null; if (kort(hr) && !/[?#;]/.test(hr) && !erNoegle(hr)) ud.push(`a[href="${aesc(hr)}"]`);
+    return ud.filter((c) => !harNoegle(c) && !baererNoegle(c, forbudtNoegle));   // round 2 (F4): no selector carries a word with the shape of a key, nor a key the page shows
+  };
+  const entydig = (s, el) => {
+    if (!virker(s, el)) return false;
+    try { return el.getRootNode && el.getRootNode() !== document ? true : document.querySelectorAll(s).length === 1; } catch { return false; }
+  };
+  const vaelgerFor = (el) => {
+    const tag = navnPaa(el);
+    const tekstFelt = tag === 'textarea' || (tag === 'input' && ['text', 'search', 'email', 'tel', 'url', 'password', 'number'].includes(typeAf(el)))
+      || (att(el, 'contenteditable') !== null && String(att(el, 'contenteditable')).toLowerCase() !== 'false');
+    if (tekstFelt && el.getRootNode && el.getRootNode() !== document) {
+      if (!/^\w+$/.test(tag)) return null;   // parseSelector's tag:text form only accepts a word tag
+      const feltNavn = (f) => {
+        const rod = f.getRootNode();
+        const ved = (att(f, 'aria-labelledby') || '').split(/\s+/).filter(Boolean)
+          .map((id) => udenFelter(rod.getElementById?.(id))).join(' ').trim();
+        return (ved || att(f, 'aria-label') || Array.from(f.labels || []).map(udenFelter).join(' ')).replace(/\s+/g, ' ').trim();
+      };
+      const n = feltNavn(el);
+      if (!n || n.length > 80 || harNoegle(n) || baererNoegle(n, forbudtNoegle)) return null;
+      // Count in the whole page, even when snapshot was limited to a subtree.
+      let antal = 0, besog = 0;
+      const tael = (rod) => {
+        for (const f of rod.querySelectorAll('*')) {
+          if (++besog > 20000) return;
+          if (navnPaa(f) === tag && erFelt(f) && feltNavn(f) === n) antal++;
+          if (f.shadowRoot) tael(f.shadowRoot);
+        }
+      };
+      tael(document);
+      return antal === 1 && besog <= 20000 ? `${tag}:text(${n})` : null;
+    }
+    for (const c of kandidater(el)) if (entydig(c, el)) return c;
+    const dele = [];
+    let n = el;
+    for (let i = 0; n && n.nodeType === 1 && i < 30; i++) {
+      if (i > 0) { const anker = kandidater(n).find((c) => entydig(c, n)); if (anker) { dele.unshift(anker); break; } }
+      const tag = navnPaa(n), foraeldre = n.parentNode;
+      let seg = tag;
+      if (foraeldre && foraeldre.children) {
+        const sam = Array.from(foraeldre.children).filter((c) => navnPaa(c) === tag);
+        if (sam.length > 1) seg += `:nth-of-type(${sam.indexOf(n) + 1})`;
+      }
+      dele.unshift(seg);
+      if (!foraeldre || foraeldre.nodeType !== 1) break;   // the document or a shadow root: the path starts here
+      n = foraeldre;
+    }
+    const s = dele.join(' > ');
+    return s.length <= 400 && virker(s, el) ? s : null;
+  };
+  // A field that takes digits, by what it says about itself: a numeric keyboard, a number or tel field, a pattern that starts with a digit class.
+  const talHint = (f) => {
+    const im = String(att(f, 'inputmode') || '').toLowerCase(), pm = String(att(f, 'pattern') || ''), t = navnPaa(f) === 'input' ? typeAf(f) : '';
+    return im === 'numeric' || im === 'decimal' || im === 'tel' || t === 'number' || t === 'tel' || /^\s*(\[0-9\]|\\d)/.test(pm);
+  };
+  const sider = (f) => (f.parentNode && f.parentNode.children ? Array.from(f.parentNode.children).slice(0, 60) : []);
+  // One box of a code that is typed one character per box (the digits of an SMS code): F4. Two characters per box (the pairs of a six-digit code) count only as a
+  // group: three or more such boxes side by side that are not told apart by names of their own. Day, month, hour, minute, guests and MM/YY each have a name, a code's
+  // boxes do not (K1).
+  const talKasse = (f) => {
+    const ml = Number(att(f, 'maxlength'));
+    if (!(ml === 1 || ml === 2) || !talHint(f)) return false;
+    if (ml === 1) return true;
+    const gruppe = sider(f).filter((sk) => navnPaa(sk) === 'input' && Number(att(sk, 'maxlength')) === 2 && talHint(sk));
+    if (gruppe.length < 3 || !gruppe.includes(f)) return false;
+    const navne = gruppe.map((sk) => String(navnFor(sk, rolleFor(sk) || 'textbox')).toLowerCase().replace(/\d+/g, '').trim());
+    return new Set(navne).size < gruppe.length;
+  };
+  // By what a field says about itself. It never reads the value.
+  const feltFoelsomt = (f, navnF) => {
+    const a = String(att(f, 'autocomplete') || '');
+    return (navnPaa(f) === 'input' && typeAf(f) === 'password') || autoRe.test(a) || talKasse(f)
+      || [navnF, att(f, 'name'), f.id, a, att(f, 'placeholder'), att(f, 'aria-label'), att(f, 'data-testid')].some((s) => s && (foelsomRe.test(String(s)) || ekstraRe.test(String(s)) || erNoegle(s)));
+  };
+  // A box of a code whose sibling says more than it does itself (N2): (1) a box of up to four characters next to a sensitive box of the same size (autocomplete
+  // one-time-code stands on the first box only), and (2) a digit field with no limit of its own, or a small one, next to a box that says one-time-code (the boxes of a
+  // code that JavaScript cuts to one character have no maxlength). A text field with no digit hint next to such a box (a username) is an ordinary field.
+  const ligeKasse = (f) => {
+    const ml = att(f, 'maxlength'), n = Number(ml);
+    const lige = !!ml && n >= 1 && n <= 4, kode = navnPaa(f) === 'input' && !(n > 8) && talHint(f);
+    if (!lige && !kode) return false;
+    for (const sk of sider(f)) {
+      if (sk === f || navnPaa(sk) !== 'input') continue;
+      if (kode && /(^|\s)one-time-code(\s|$)/i.test(String(att(sk, 'autocomplete') || ''))) return true;
+      if (lige && att(sk, 'maxlength') === ml && feltFoelsomt(sk, navnFor(sk, rolleFor(sk) || 'textbox'))) return true;
+    }
+    return false;
+  };
+  // The address of a link, without its query and fragment. Only a web address has an origin: for a mailto: or tel: link URL.origin is the word «null», so those are
+  // written with their scheme, and any other scheme (javascript:, data:, blob:, an app's own) gets no address. The link itself keeps its name and selector.
+  const afHref = (h) => {
+    try {
+      const u = new URL(h, document.baseURI || location.href);
+      if (/^https?:$/.test(u.protocol)) return u.origin + u.pathname;
+      return /^(mailto|tel|sms):$/.test(u.protocol) && u.pathname ? u.protocol + u.pathname : null;
+    } catch { return null; }
+  };
+
+  const elementer = [];
+  let total = 0, utilgaengelige = 0;
+  // Row 9.5b: an element whose OWN text (its text nodes, not its children's) is a key is on the map with role «secret», so the agent can have its selector without
+  // reading the page: get_page_content and screenshots show the key, the map never does. An element that can be acted on (a button, a link) and shows a key keeps its
+  // role and is sensitive. A field is not looked at here: its value is (below). The text must be ONE word (see noegleOrd): a sentence that mentions a key is a sentence.
+  const egenTekstAf = (el) => { let ud = ''; for (const c of el.childNodes || []) { if (c.nodeType === 3) { ud += ' ' + String(c.nodeValue || '').slice(0, 600); if (ud.length > 600) break; } } return ud.trim(); };
+  const noegleEnkelt = (t) => !!t && !/\s/.test(t) && (erNoegle(t) || (t.length >= 12 && NOEGLE_ORD.test(t) && ordNoegle(t)));   // an address or a path is a key only by a part of its path
+  // The name of such an element comes from its own labels or attributes.
+  // Never from its own text, and never a text with 8 characters of the key in it.
+  const udenEl = (rod0, skip) => {
+    let ud = '';
+    const gaa = (n, dybde) => {
+      if (ud.length > 400 || dybde > 30) return;
+      for (const c of n.childNodes || []) {
+        if (c === skip) continue;
+        if (c.nodeType === 3) ud += (c.nodeValue || '') + ' ';
+        else if (c.nodeType === 1 && !erFelt(c)) gaa(c, dybde + 1);
+      }
+    };
+    gaa(rod0, 0);
+    return ud;
+  };
+  const omgivelsesNavn = (el, nk) => {
+    const ok = (t) => { const s = tekst(t, 80); return s && !baererNoegle(s, nk) ? s : ''; };
+    let n = ok((att(el, 'aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => udenFelter(document.getElementById(i))).join(' '));
+    if (n) return n;
+    n = ok(att(el, 'aria-label'));
+    if (n) return n;
+    if (el.id) { try { for (const l of document.querySelectorAll('label')) if (att(l, 'for') === el.id) { n = ok(udenFelter(l)); if (n) return n; } } catch { /* keep */ } }
+    for (let p = el.parentNode, i = 0; p && p.nodeType === 1 && i < 6; p = p.parentNode, i++) {
+      if (navnPaa(p) === 'label') { n = ok(udenEl(p, el)); if (n) return n; break; }
+    }
+    n = ok(att(el, 'title'));
+    if (n) return n;
+    return ok(att(el, 'name') || el.id);
+  };
+
+  // First every element is looked at for the key it shows (round 2, F1): the keys of the page are known before any element is named, so a copy of a key in another
+  // element's name (in groups, «9f86 d081 …») is found too. A button around <code>key</code> shows a key too.
+  const roller = new Array(alle.length), egner = new Array(alle.length);
+  for (let i = 0; i < alle.length; i++) {
+    const el = alle[i];
+    const rolle = rolleFor(el);
+    let egen = '';
+    if (!rolle || !FELT_ROLLER.has(rolle)) {
+      const eg = egenTekstAf(el);
+      if (noegleEnkelt(eg)) egen = eg;
+      else if (rolle) { const hele = String(el.textContent ?? '').slice(0, 600).trim(); if (noegleEnkelt(hele)) egen = hele; }   // a button around <code>key</code>
+    }
+    roller[i] = rolle; egner[i] = egen;
+    if (egen) kendNoegle(egen);
+  }
+  let handlebare = 0, hemmelige = 0;
+  const SECRET_MAKS = 20;   // round 2 (F2): an element that shows a key and has no role of its own (a cell, a code) has a small limit of its own, so a table of ids never pushes the buttons off the map
+  for (let i = 0; i < alle.length; i++) {
+    const el = alle[i];
+    let rolle = roller[i];
+    const egen = egner[i];
+    if (!rolle) { if (!egen) continue; rolle = 'secret'; }
+    const tag = navnPaa(el), type = tag === 'input' ? typeAf(el) : null;
+    let mal = el, skjult = false;
+    if (!synlig(el)) {
+      // a custom checkbox: the box itself is hidden and its label is what is pressed
+      const lab = (rolle === 'checkbox' || rolle === 'radio') && el.labels && el.labels[0] && synlig(el.labels[0]) ? el.labels[0] : null;
+      if (lab) mal = lab;
+      else if (rolle === 'file-input') skjult = true;   // browser_upload_file works on a file field that is not shown
+      else continue;
+    }
+    total += 1;
+    if (rolle === 'secret' ? hemmelige >= SECRET_MAKS : handlebare >= maks) continue;
+    if (rolle === 'secret') hemmelige += 1; else handlebare += 1;
+    const navn = rolle === 'secret' ? omgivelsesNavn(el, egen) : navnFor(el, rolle);
+    forbudtNoegle = egen;
+    const post = { role: rolle, name: navn, selector: vaelgerFor(mal) };
+    forbudtNoegle = '';
+    if (egen) post.sensitive = true;   // it shows a key: its text is never read into the answer
+    if (post.selector === null) utilgaengelige += 1;
+    if (skjult) post.hidden = true;
+    else if (daekket(mal)) post.covered = true;
+    if (tag === 'input' && type !== 'text' && type !== 'checkbox' && type !== 'radio' && type !== 'button' && type !== 'submit' && type !== 'reset' && type !== 'file' && type !== 'search') post.type = type;
+    if (el.disabled === true || att(el, 'aria-disabled') === 'true') post.disabled = true;
+    if (el.readOnly === true || att(el, 'aria-readonly') === 'true') post.readonly = true;
+    if (rolle === 'checkbox' || rolle === 'radio' || rolle === 'switch' || rolle === 'menuitemcheckbox' || rolle === 'menuitemradio') {
+      const ac = att(el, 'aria-checked');
+      post.checked = ac === 'mixed' ? 'mixed' : ac != null ? ac === 'true' : el.checked === true;
+    }
+    const ae = att(el, 'aria-expanded');
+    if (ae === 'true' || ae === 'false') post.expanded = ae === 'true';
+    else if (tag === 'summary' && el.parentNode && el.parentNode.open !== undefined) post.expanded = el.parentNode.open === true;
+    const asel = att(el, 'aria-selected');
+    if (asel === 'true' || asel === 'false') post.selected = asel === 'true';
+    const ap = att(el, 'aria-pressed');
+    if (ap === 'true' || ap === 'false' || ap === 'mixed') post.pressed = ap === 'mixed' ? 'mixed' : ap === 'true';
+    if (rolle === 'link') { const raa = att(el, 'href'), h = afHref(raa); if (h && !erNoegle(raa) && !harNoegle(h) && !baererNoegle(h, egen)) post.href = h; }   // an address with a key in it, or a part of its path that has the shape of one, is not handed out (N1, round 2 F1)
+    const holderVaerdi = tag === 'select' || tag === 'textarea' || (tag === 'input' && !['password', 'hidden', 'file', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'color'].includes(type))
+      || (rolle === 'textbox' && tag !== 'input' && tag !== 'textarea');
+    if (holderVaerdi) {
+      if (feltFoelsomt(el, navn) || ligeKasse(el)) post.sensitive = true;   // nothing of it is read
+      else {
+        let v = '';
+        try {
+          if (tag === 'select') v = Array.from(el.selectedOptions || []).map((o) => o.text).join(', ');
+          else if (tag === 'input' || tag === 'textarea') v = el.value;
+          else v = typeof el.innerText === 'string' ? el.innerText : el.textContent;
+        } catch { v = ''; }
+        if (harNoegle(v) || (String(v).slice(0, 2000).match(ORD_RE) || []).some(foelsomTildeling)) post.sensitive = true;   // a word of the value has the shape of a key (9.5b: also one with no known prefix, also in a sentence or a code): it is not handed out whatever the field is called
+        else {
+          // The network reader reads line by line (a YAML or .env editor), and tekst() joins the lines: a text with line breaks goes on, whole up to 2000 characters, for the
+          // second look in the service worker (snapshotEfterpas), which removes it again. It is never part of the answer (round 4, P1).
+          const raa = /[\r\n]/.test(v) ? String(v).slice(0, 2000) : null;
+          v = tekst(v, 100);
+          if (v) { post.value = v; if (raa) post.raa = raa; }
+        }
+      }
+    } else if (type === 'password') post.sensitive = true;
+    // A name that is a key itself, or that carries the text of the field it names, is not handed out: the name attribute or the id stands in (or nothing).
+    const egenTekst = egen || (post.sensitive === true ? tekst(el.textContent, 300, true) : '');   // the text of a sensitive field in the page (a textarea's own text), or the key an element shows: its name must not carry it
+    const uden = (t) => String(t).replace(/\u2026$/, '');   // a text cut by tekst() ends with the ellipsis
+    const baerer = (t) => !!t && (erNoegle(t) || noegleNavn(t) || baererNoegle(t, egen) || (uden(egenTekst).length >= 3 && (uden(t).includes(uden(egenTekst)) || (uden(t).length >= 8 && uden(egenTekst).includes(uden(t))))));
+    if (baerer(post.name)) { const reserve = tekst(att(el, 'name') || el.id, 80); post.name = baerer(reserve) ? '' : reserve; }
+    elementer.push(post);
+  }
+  return { elementer, total, afkortet: total > elementer.length, utilgaengelige, skaaret };
+}
+
+// kald (#106): kaldets egen tilstand fra onMessage - de omrids, kaldet har tegnet. Uden (proever, der kalder dispatch direkte) tegnes intet.
+async function dispatch(port, method, params, modtaget = Date.now(), vagt = null, kald = null) {
   if (erInput(method)) noterInput(port);   // 1.35 (#89): foer kaldet koerer - en fane, det aabner, er «ny» for get_new_tab
+  // 1.37 (row 2.5b): a tab that browser_fill_secret was called on is locked for reading while it shows that document (design section 4).
+  const laast = hemmeligTilstandLaest && !laeseLaase.size ? null : await laeseLaasSvar(port, method, params);   // no lock, no extra step
+  if (laast) return laast;
+  const siteLaast = await hemmeligSiteSvar(port, method, params, false);
+  if (siteLaast) return siteLaast;
+  // #159: a tool that talks to the page cannot be answered while a known dialog holds it. After the secret lock: a locked tab never gets the message.
+  const boksSvar = aabenBoksSvar(port, method);
+  if (boksSvar) return hemmeligSkjulSide(port, boksSvar);
+  const tavsSvar = await tavsSideSvar(port, method, params);
+  if (tavsSvar) return hemmeligSkjulSide(port, tavsSvar);
+  // The tools that act answer without the page's text on a locked tab. The lock is measured BEFORE the call as well as after it (round 3, R2): a page
+  // that moves on while fill reads the field back is another document by the time of the second look. A lock that cannot be read counts as locked.
+  let laastFoer = false;
+  if (HEMMELIG_RENSEDE_METODER.has(method)) {
+    if (!hemmeligTilstandLaest) await hemmeligLaesLager();
+    laastFoer = hemmeligTilstandLaest && !laeseLaase.size ? false : await hemmeligLaast(laeseMaal(port, method, params));
+  }
+  // The reading tools are looked at after the call as well (round 4, F1): the tab they read is measured before it runs, and so is the id of its top
+  // document when the tab has lock entries (round 5, F1-rest: the locked document may have come and gone again while the call ran).
+  const maal = laeseLaasGaelder(method, params) ? laeseMaal(port, method, params) : null;
+  const dokFoer = maal != null && method !== 'recording' ? await laasDokumentId(maal) : null;
+  const svar = await dispatchMetode(port, method, params, modtaget, vagt, kald).catch((e) => {
+    if (e && fejlsideRaad(e.message) !== e.message) throw new Error(fejlsideRaad(e.message));
+    throw e;
+  });
+  if (svar && typeof svar.error === 'string') svar.error = fejlsideRaad(svar.error);
+  if (HEMMELIG_RENSEDE_METODER.has(method)) return await hemmeligSkjulSide(port, await hemmeligRens(port, method, params, svar, laastFoer));
+  return await hemmeligSiteSvar(port, method, params, true) ?? await hemmeligSkjulSide(port, await laeseLaasEfter(port, method, params, svar, maal, dokFoer));
+}
+
+// #159 (finding 2): the tools that talk to the page of the session's active tab. Not here: the tools that must work under a dialog
+// (handle_dialog, list_tabs, close_tab, switch_tab), those that never ask the page (cookies, fetch, network, frames) and those that
+// answer from the box themselves (navigate, emulate, pdf, download, recording).
+const SIDE_METODER = new Set(['get_page_content', 'snapshot', 'extract_list', 'screenshot', 'click', 'fill', 'set_date', 'dismiss_overlays',
+  'set_combobox', 'drop_file', 'wait', 'press_key', 'scroll', 'double_click', 'right_click', 'click_xy', 'hover', 'select_option',
+  'get_local_storage', 'set_local_storage', 'console_logs', 'ask_user', 'select_frame', 'solve_captcha', 'upload_file', 'fill_secret',
+  'secret_to_keychain', 'execute_script']);
+function aabenBoksSvar(port, method) {
+  if (!SIDE_METODER.has(method)) return null;
+  const tabId = sessions.get(port)?.activeTabId;
+  // Only a box that STANDS: after dialog-unconfirmed the advice is to look at the tab (browser_screenshot, browser_ask_user), so they must get through.
+  const boks = tabId != null ? staaendeBoks(tabId) : null;
+  if (!boks) return null;
+  return { ok: false, error: 'dialog-open', sent: false, tab_id: tabId, ...dialogFelter(boks),
+    note: 'JavaScript dialog open: call not run (nothing was sent); the page cannot answer. ' +
+      DIALOG_AABEN_RAAD + ' Then call again.' };
+}
+
+// The same tools when a dialog may have opened unseen: ask the page first, so the call is not sent into a page that cannot answer.
+// Left out: the secret tools (they must not touch the page before their own checks) and ask_user (it waits for a person). Those three ask with
+// kortSideTavs, after their own checks and before anything is shown.
+const TAVS_METODER = new Set([...SIDE_METODER, 'emulate', 'pdf'].filter((m) => !['fill_secret', 'secret_to_keychain', 'ask_user'].includes(m)));
+// These use the debugger anyway, and are asked with the Page.enable that attaching sends (it hangs behind a dialog). The agent's own code never
+// comes near chrome.scripting. The rest work without the debugger and must not attach it just for the question.
+const TAVS_DEBUGGER = new Set(['execute_script', 'select_frame', 'click', 'double_click', 'right_click', 'click_xy', 'hover', 'press_key', 'fill', 'set_date',
+  'set_combobox', 'screenshot', 'pdf']);
+const EMU_PARAMETRE = ['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'];
+function sideSvarer() { return true; }   // runs in the page
+// Settles when Page.enable has answered on the present connection. The one sent when attaching gives up after its own deadline while the page is
+// still silent; that is no answer, so it is asked again.
+async function sidePortSvar(tabId) {
+  await debuggerAttach(tabId);
+  if (sideLytter.has(tabId) || await sideSpurgt.get(tabId)) return;
+  await cdpMedFrist(tabId, 'Page.enable', {});
+  sideLytter.add(tabId);
+}
+// The tools that show a card (ask_user, fill_secret, secret_to_keychain): is the page silent, so that no card can be prepared or drawn? This bounds
+// the question to the page only, never a card that is shown. Any answer counts, a refusal too; a tab that sleeps is left to the tool.
+async function kortSideTavs(fane) {
+  if (!kanHaveUkendtBoks(fane.id) || fane.discarded || fane.frozen) return false;
+  const spurgt = indsproejt({ target: { tabId: fane.id, frameIds: [0] }, world: 'ISOLATED', func: sideSvarer, injectImmediately: true }).then(() => true, () => true);
+  return await venteMedFrist(spurgt, TAVS_SIDE.ms) === FRIST_UDLOEB;
+}
+// The rest of the preparation (the lookup, the reading, the drawing) shares the clock that the question started: the page can open a dialog right after
+// it has answered. FRIST_UDLOEB = give up. A tab we have listened to all along is only busy, and is waited for, unless a dialog is seen to stand on it.
+async function kortFrist(loefte, tabId, udloeb) {
+  for (;;) {
+    const r = await venteMedFrist(loefte, udloeb - Date.now());
+    if (r !== FRIST_UDLOEB || kanHaveUkendtBoks(tabId) || staaendeBoks(tabId)) return r;
+    udloeb = Date.now() + TAVS_SIDE.ms;
+  }
+}
+async function tavsSideSvar(port, method, params) {
+  if (!TAVS_METODER.has(method)) return null;
+  if (method === 'emulate' && (params?.reset != null || !EMU_PARAMETRE.some((k) => params?.[k] != null))) return null;   // status and reset ask no page
+  const tabId = sessions.get(port)?.activeTabId;
+  if (tabId == null || !kanHaveUkendtBoks(tabId)) return null;
+  // Any answer counts, a refusal too (the store): only silence stops the call. A page that is not the web's, or a tab asleep, is left to the tool.
+  const spurgt = chrome.tabs.get(tabId).then((fane) => {
+    if (!/^(https?|file):/i.test(fane?.url || '') || fane.discarded || fane.frozen) return null;
+    return TAVS_DEBUGGER.has(method) ? sidePortSvar(tabId)
+      : indsproejt({ target: { tabId }, func: sideSvarer, injectImmediately: true });
+  }).then(() => true, () => true);
+  const svar = await venteMedFrist(spurgt, TAVS_SIDE.ms);
+  // The call was meant for the tab it began on: after a switch meanwhile it must not go on in another one.
+  if (sessions.get(port)?.activeTabId !== tabId) throw sessionSkiftetFejl();
+  if (svar !== FRIST_UDLOEB) return null;
+  if (staaendeBoks(tabId)) return aabenBoksSvar(port, method);   // seen while we waited; emulate and pdf answer from the box themselves
+  return { ok: false, error: 'tab-not-responding', sent: false, tab_id: tabId,
+    note: (TAVS_DEBUGGER.has(method)
+      ? 'Nothing was sent; the page has not answered since the extension attached: it is busy, or a dialog opened before that. '
+      : 'Nothing was sent; the page did not answer: it is busy, or a dialog opened that the extension did not see. ') +
+      'Try again in a moment. If it keeps happening, ask the user in the chat to look at the tab in Chrome.' };
+}
+
+// The methods themselves (one `case` per tool of the server; the sweep test of «Godkend login» reads this list).
+async function dispatchMetode(port, method, params, modtaget, vagt, kald) {
   switch (method) {
     case 'navigate': {
       // Review 30/11: et script paa udvidelsens EGEN side koerer med adgang til dens lager og kunne fjerne «Stop all agents».
@@ -8303,6 +12033,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           const vindue = await chrome.windows.create(spec);
           tab = vindue.tabs && vindue.tabs[0];
           if (!tab) return { ok: false, error: 'eget_vindue: Chrome created a window with no tab' };
+          // 1.37 (row 8.1, round 2b): the session made this window itself. The tab guard reads (and may close) a session tab that sits in it,
+          // although the tab is in no group (see the R57 note above and faneErSessionens). Kept with the other session data (persisted below).
+          getSession(port).egneVinduer.add(vindue.id);
           await addTabToSession(port, tab.id, { gruppe: false });
           skiftAktiv(getSession(port), tab.id);
           persistSessions();
@@ -8362,8 +12095,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
               : (params.fokuser
                 ? 'You asked for focus and Chrome did not give it. Whether Chrome delivers mouse and keyboard input '
                   + 'to a window without focus is unmeasured in desktop Chrome; read landed in each input tool\'s answer.'
-                : 'The window has no focus. Whether Chrome delivers mouse and keyboard input to it is unmeasured in '
-                  + 'desktop Chrome; read landed in each input tool\'s answer. Pass fokuser:true, and place it with vindue_x.'),
+                : 'No window focus. Mouse/keyboard delivery is unmeasured in desktop Chrome; read landed in each input answer. Set fokuser:true and position with vindue_x.'),
           };
         }
         // getSessionTab() above hands a fresh session its empty about:blank placeholder.
@@ -8445,6 +12177,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           url: nu && nu !== FRIST_UDLOEB ? nu.url ?? null : null, note: NAV_NOTER['navigation-unconfirmed'] };
       }
       const updated = somSendt ? bevisFane : await chrome.tabs.get(tab.id);
+      const fejlet = await ikkeIndlaest(tab.id, String(params.url), updated?.url, Math.max(0, navSlut - Date.now()) || NAV_FRISTER.port);
+      if (fejlet) return fejlet;
 
       // Check for CAPTCHA after navigation (for a tab created with the address: inside the limit, like the current tab)
       const captcha = somSendt ? await venteMedFrist(captchaEfterBevis(tab.id, updated), Math.max(0, navSlut - Date.now())) : await detectCaptcha(tab.id);
@@ -8458,8 +12192,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // (Hertil naar kun en ny fane: navigate i den aktive fane svarer fra navigerIFanen.)
       if (updated && updated.active === false) {
         result.active = false;
-        result.active_note = 'The new tab opened in the background: it is not the active tab in its window. Call ' +
-          'browser_switch_tab before key presses, hover, the mouse wheel or coordinate clicks; read landed in their answers.';
+        result.active_note = 'New tab is inactive in its window (background). Call browser_switch_tab before keys, hover, mouse wheel or coordinate clicks; read landed.';
       }
       return result;
     }
@@ -8503,12 +12236,31 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (tekst.length > maxTegn) {
         return {
           content: tekst.slice(0, maxTegn), url: tab.url, title: tab.title, ...metode,
-          afkortet: true, tegn_i_alt: tekst.length,
+          truncated: true, total_chars: tekst.length, afkortet: true, tegn_i_alt: tekst.length,
           note: `The page is ${tekst.length} characters; here are the first ${maxTegn}. Fetch the part you need ` +
                 'with `selector`, or raise `max_chars` if you really need all of it.',
         };
       }
       return { content: tekst, url: tab.url, title: tab.title, ...metode };
+    }
+
+    // 1.37 (row 2.5a): the map of the page. See snapshotSide. A locked tab never gets here (LAESELAAS_METODER, in dispatch).
+    case 'snapshot': {
+      const tab = await getSessionTab(port);
+      if (tab.url.startsWith('chrome://')) throw new Error('Cannot access chrome:// pages');
+      const rod = typeof params.selector === 'string' && params.selector ? params.selector : null;
+      const [r] = await indsproejt({ target: { tabId: tab.id, frameIds: [0] }, world: 'ISOLATED', func: snapshotSide,
+        args: [SNAPSHOT_STD, rod, NOEGLERI_FOELSOM.source, NOEGLERI_AUTOCOMPLETE.source, SNAPSHOT_FOELSOM_EKSTRA.source, SNAPSHOT_NOEGLEFORMER] });
+      const x = r ? r.result : null;
+      if (!x || typeof x !== 'object') return { ok: false, error: 'snapshot-failed', sent: false, note: 'The page gave no answer (it may have closed or moved on). Nothing was changed. Try again.' };
+      if (x.fejl === 'invalid-selector') return { ok: false, error: 'invalid-selector', selector: rod, sent: false, note: 'selector must be a CSS selector (not a text selector). Nothing was read.' };
+      if (x.fejl === 'not-found') return { ok: false, error: 'Element not found: ' + rod, sent: false, note: 'Without a match the map would cover the whole page, and you would think it was the part you asked for.' };
+      x.utilgaengelige = (x.utilgaengelige || 0) + snapshotEfterpas(x.elementer);   // the second look (round 4, P1): what the network reader hides is not handed out
+      const svar = { ok: true, url: tab.url, title: tab.title, tab_id: tab.id, count: x.elementer.length, total: x.total, elements: x.elementer };
+      if (x.afkortet) { svar.truncated = true; svar.note = `Showing ${x.elementer.length} of ${x.total} elements. Pass selector to map one part of the page.`; }
+      if (x.utilgaengelige) svar.no_selector = x.utilgaengelige;
+      if (x.skaaret) svar.scan_cut = true;
+      return svar;
     }
 
     // Read EVERY row of a virtualised list by scrolling its container until the set stops
@@ -8540,11 +12292,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R62 (Opus, maalt i Chrome): en skjult side (en baggrundsfane) faar hverken scroll-events, IntersectionObserver-kald
       // eller animation frames. Script-rulningen flytter siden, men intet hentes eller tegnes - en virtualiseret liste gav 20
       // af 300 raekker med reached_end:true. Var siden skjult i en runde, kan enden ikke vaere naaet.
-      const SKJULT = 'The page was hidden (a background tab or a minimized window), and a hidden page gets no scroll events, IntersectionObserver ' +
-        'callbacks or animation frames. Lists that load or render rows while you scroll stop at what is already there, so ' +
-        'reached_end is false. Call browser_switch_tab and run again. If its answer still says visibility: hidden, the ' +
-        'window is covered or minimized and switching tabs cannot fix it: ask the user (browser_ask_user), and only then ' +
-        'call browser_switch_tab with bring_to_front: true.';
+      const SKJULT = 'Hidden page (background tab/minimized window): no scroll events, IntersectionObserver or animation frames; scrolling lists may miss loaded/rendered rows. reached_end is false. Call browser_switch_tab and retry. Still visibility: hidden means covered/minimized; switching cannot fix it. Ask the user (browser_ask_user) before browser_switch_tab with bring_to_front: true.';
       let varSkjult = false;
       const seen = new Set();
       let stable = 0, rounds = 0, atEnd = false, bundRunder = 0, stilleHjul = 0;
@@ -8552,11 +12300,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const MAX_ROUNDS = 300; // backstop: a list that never stabilises must not spin forever
 
       let stoppetAfBruger = false;
+      // Rows above where the list stood must be read too: rewind to the top first, and put the position back afterwards.
+      let udgang = null, proevToppen = true, manglerOver = false, rulRunde = null;
+      try {
       while (seen.size < maxRows && rounds < MAX_ROUNDS) {
         // Review 30/11: listen blev rullet i op til to minutter efter «Stop all agents». Maerket ses mellem runderne.
         if (pausetNu) { stoppetAfBruger = true; break; }
         rounds++;
-        const r = await safeExecuteScript(tab.id, (rs, cs, keep, medScript) => {
+        const r = await safeExecuteScript(tab.id, rulRunde = (rs, cs, keep, medScript, gaaTil) => {
           const rows = Array.from(document.querySelectorAll(rs));
           const texts = rows
             .map(el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim())
@@ -8584,6 +12335,31 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
               p = p.parentElement;
             }
           }
+          if (gaaTil) {
+            const nu = c ? c.scrollTop : window.scrollY;
+            const saet = (y) => { const m = c || window; if (m.scrollTo) m.scrollTo({ top: y, behavior: 'instant' }); else if (c) c.scrollTop = y; else window.scrollBy(0, y - window.scrollY); };
+            // A chat that loads older rows at the top grows above the reader, so the number alone is another place: remember the first row in view.
+            const tekst = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+            const kant = () => (c ? c.getBoundingClientRect().top : 0);
+            if (gaaTil.tilbage) {
+              const k = window.__bmcpListeRaekke;
+              delete window.__bmcpListeRaekke;
+              if (!!c !== gaaTil.iBoks) return {};
+              saet(gaaTil.y);
+              if (!k) return {};
+              const ens = rows.filter((el) => tekst(el) === k.tekst);
+              const raekke = k.el.isConnected && tekst(k.el) === k.tekst ? k.el : ens.length === 1 ? ens[0] : null;
+              const skred = raekke ? raekke.getBoundingClientRect().top - kant() - k.top : 0;
+              if (Math.abs(skred) > 1) saet((c ? c.scrollTop : window.scrollY) + skred);
+              return {};
+            }
+            if (rows.length) {
+              const el = rows.find((r) => r.getBoundingClientRect && r.getBoundingClientRect().bottom > kant() + 1);
+              window.__bmcpListeRaekke = el ? { el, tekst: tekst(el), top: el.getBoundingClientRect().top - kant() } : null;
+              saet(0);
+              return { flyttet: { y: nu, iBoks: !!c, tilbage: true } };
+            }
+          }
           const step = keep || (c ? c.clientHeight : window.innerHeight) * 0.85;
           const pos = c ? c.scrollTop : window.scrollY;
           const height = c ? c.scrollHeight : document.documentElement.scrollHeight;
@@ -8600,10 +12376,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           }
           if (medScript) { if (c) c.scrollTop = pos + step; else window.scrollBy(0, step); }
           return { texts, pos, height, atBottom, step, point, container: !!c, skjult: document.visibilityState === 'hidden' };
-        }, [rowSel, containerSel, params.scroll_step || 0, !hjul]);
+        }, [rowSel, containerSel, params.scroll_step || 0, !hjul, proevToppen ? {} : null]);
+        proevToppen = false;
 
         if (r.cspBlocked) throw new Error('extract_list: this page blocks script injection — use screenshots instead');
         const data = r.result || { texts: [] };
+        if (data.flyttet) { udgang = data.flyttet; rounds--; await new Promise(res => setTimeout(res, waitMs)); continue; }
+        if (udgang && lastPos === null && data.pos > 4) manglerOver = true;
         if (data.skjult) varSkjult = true;
         metoder.add(hjul ? 'wheel' : 'script');
         const before = seen.size;
@@ -8657,6 +12436,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         }
         await new Promise(res => setTimeout(res, waitMs));
       }
+      } finally {
+        if (udgang) await safeExecuteScript(tab.id, rulRunde, [rowSel, containerSel, 0, false, udgang]).catch(() => {});
+      }
 
       // R62 (Opus): max_rows skar ikke raekkerne til - den sidste runde kunne laegge flere til.
       const raekker = [...seen].slice(0, maxRows);
@@ -8665,14 +12447,20 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { rows: [], count: 0, rounds, reached_end: false, truncated: false,
           error: 'no-rows', note: `The selector ${rowSel} matched no rows with text on the page. Check the selector.` };
       }
+      if (seen.size >= maxRows || rounds >= MAX_ROUNDS) {
+        // Raising max_rows only helps when max_rows is what stopped the reading.
+        note = [note, seen.size >= maxRows && maxRows < 5000 ? `Every call reads from the top again: for more rows, raise max_rows (${maxRows} now, at most 5000).`
+          : `${seen.size >= maxRows ? 'One call returns at most 5000 rows' : `The reading stopped after ${MAX_ROUNDS} scroll rounds, and a higher max_rows does not change that`}. ` +
+            'Every call reads from the top again, so filter or search the list on the page to reach the rest.'].filter(Boolean).join(' ');
+      }
       return {
         rows: raekker,
         count: raekker.length,
         rounds,
-        reached_end: atEnd && !varSkjult,
+        reached_end: atEnd && !varSkjult && !manglerOver,
         truncated: seen.size >= maxRows,
         scroll_method: metoder.size > 1 ? 'wheel, then script' : [...metoder][0] || (hjul ? 'wheel' : 'script'),
-        ...(varSkjult ? { note: SKJULT } : note ? { note } : {}),
+        ...(varSkjult ? { note: SKJULT } : manglerOver ? { note: 'The list could not be scrolled to its top, so rows above where it stood may be missing.' } : note ? { note } : {}),
         ...(stoppetAfBruger ? { reached_end: false, stopped_by_user: true,
           note: 'The user stopped all agents while the list was being read. These are the rows read until then; the list was not read to its end. Do not call again until the user resumes.' } : {}),
       };
@@ -8738,6 +12526,22 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // Tilslutningen skal ogsaa ligge inde i budgettet: en gentilslutning kan tage lang tid paa et haevet vindue.
         await medFrist(debuggerAttach(tab.id), budgetSlut - reserveret - Date.now());
         const standard = optag({ format: 'png' });
+        let standardFejl = null;
+        standard.catch((e) => { standardFejl = e; });
+        // Chrome 159 headless, measured 26/12: a background tab that has been still for some seconds often draws no frame, and the capture
+        // waits for one. A screencast makes Chrome draw. Only after 1.5 s of silence, and never on a tab that is being recorded.
+        const visning = (metode, p = {}) => Promise.resolve().then(() => chrome.debugger.sendCommand({ tabId: tab.id }, metode, p)).catch(() => {});
+        let skubbet = false, faerdig = false;
+        // Only in a window that has focus: that one is neither covered nor minimized, so window-covered means what it did before.
+        const skub = setTimeout(async () => {
+          const vindue = await chrome.windows.get(tab.windowId).catch(() => null);
+          if (faerdig || !vindue?.focused || vindue.state === 'minimized' || optagelse?.tabId === tab.id) return;
+          skubbet = true;
+          visning('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16 });
+        }, 1500);
+        // A recording that started meanwhile and has its own screencast running stops it itself; a video has none, so ours is stopped here.
+        const skubSlut = () => { faerdig = true; clearTimeout(skub); if (skubbet && !(optagelse?.tabId === tab.id && optagelse.stroem)) visning('Page.stopScreencast'); skubbet = false; };
+        standard.then(skubSlut, skubSlut);
         try {
           const shot = await medFrist(standard, Math.min(foersteMs, budgetSlut - reserveret - Date.now()));
           return { image: 'data:image/png;base64,' + shot.data };
@@ -8770,8 +12574,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             return { image: 'data:image/png;base64,' + shot.data,
               ...(aeldreBillede ? { stale: true, note: 'This picture was taken before the window was raised, because a new ' +
                 'one did not arrive in time. The page may have changed since; take another screenshot if it matters.' } : {}) };
-          } catch (andenFejl) {
-            const fejl = andenFejl instanceof AggregateError ? andenFejl.errors[andenFejl.errors.length - 1] : andenFejl;
+          } catch {
+            // 1.38: Chrome 159 afviser altid reserven («Only screenshots from surface are allowed.»). Reserven afgoer derfor aldrig
+            // svaret; det goer standardoptagelsens egen fejl, eller dens frist, hvis den stadig ikke har svaret.
+            const fejl = standardFejl || foersteFejl;
             if (foersteFejl?.ingenNyRunde && fejl && typeof fejl === 'object') fejl.ingenNyRunde = true;
             throw fejl;
           }
@@ -8802,6 +12608,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           if (!(erCdpFrist(firstErr) || /image readback failed/i.test(String(firstErr?.message || '')))) throw firstErr;
           return {
             ok: false, error: 'window-covered', detail: String(firstErr?.message || firstErr),
+            ...(Number.isInteger(tab.id) && typeof tab.url === 'string' && tab.url ? { tab_id: tab.id, url: tab.url } : {}),
             note: 'Chrome produced no picture, which usually means its window is covered by other windows or minimized. ' +
               'The screenshot was not taken, so as not to pull Chrome in front of the user. Read the page with ' +
               'browser_get_page_content instead. Only if the user agrees (ask with browser_ask_user), call again with ' +
@@ -8845,6 +12652,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot execute scripts on chrome:// pages');
+      await markerAgentKode(tab.id);   // 1.37: the agent's own code runs in this document from now on: browser_fill_secret refuses it
       // 1.31.0: kun gennem debuggeren, i hovedsidens standardkontekst (sidens egne globale variabler, som MAIN foer).
       // Til og med 1.30.3 stod her to forsoeg gennem chrome.scripting med strengkompilering (ISOLATED og MAIN) foer
       // debuggeren - se koerAgentKode for hvorfor de er vaek, og for beskyttelsen mod at koere koden to gange.
@@ -8875,8 +12683,20 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // R57: et andet element ligger over maalets midtpunkt (overlay, backdrop, en anden dialog) - musen ville ramme det.
         if (el.covered) return daekketSvar(params.selector, el);
 
+        // #106 (P1): pausen lader siden flytte sig foer klikket (rulning, et banner, en animation). Uden fremhaevningen var klikket gaaet
+        // til elementet, hvor det staar nu - saa maales det igen, naar fremhaevningen tog tid, og klikket gaar dertil; er det vaek, skjult
+        // eller daekket nu, svares som uden pause. MAALT 10/12 i Chrome for Testing (flowproevens trin 2): siden rullet 40 px under pausen
+        // gav «covered» af BODY og intet klik. (set_combobox skriver tekst uden maalvagt og afviser i stedet: S2.)
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106 (N3: debuggerClick tilslutter lige efter)
+          el = await resolveElement(tab.id, params.selector);
+          if (!el) return await ikkeFundet(tab.id, params.selector);
+          if (el.hidden) {
+            return { ok: false, error: 'Element found but not visible (0x0) - a click would hit the page corner: ' + params.selector, hidden: true, tag: el.tag };
+          }
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
         // Primary path: debugger mouse events (isTrusted=true, works on React/Angular SPAs)
-        const clickResult = await debuggerClick(tab.id, el.x, el.y, true);
+        const clickResult = await debuggerClick(tab.id, el.x, el.y, true, true);
         if (clickResult && clickResult.blokeret) return vagtSvar(params.selector, el, clickResult);
         if (clickResult && clickResult.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: clickResult.fremmedRamme, iFremmedRamme: true, trykNaaet: clickResult.trykNaaet });
         if (clickResult && clickResult.vaek) return vaekSvar(params.selector, el);
@@ -8900,6 +12720,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           ...(uvisVurdering(clickResult) || {}),
         };
       } catch (e) {
+        const lukket = await lukketKlikSvar(tab.id, !!e?.trykSendt);
+        if (lukket) return lukket;
         // Fallback: synthetic click via chrome.scripting for anti-automation sites
         // (Apple ASC etc.) OR user-blocked-debugger scenarios.
         //
@@ -9011,11 +12833,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             // the third outcome, as in the debugger-blocked branch above (⛔ not ok:false).
             return {
               ok: true, method: 'scripting-fallback', tag: r.tag, landed: null, maybe_landed: true,
-              note: 'The tab was in the background, so mouse events did not arrive and the click was sent with a script. ' +
-                    'The page showed no change at the moment of the click - which is also what a page that reacts a moment ' +
-                    'later looks like (a form that starts a request, a framework that renders after the event), so it is ' +
-                    'unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing ' +
-                    'happened, the page may need a real click - call browser_switch_tab and click once more.',
+              note: 'Mouse input timed out, as in a background tab; a script sent the click. No immediate page change; a later reaction is possible, so it is unknown whether it worked. Check the page before clicking again: a second click can submit twice. If nothing happened, the page may need a real click: call browser_switch_tab and click once more.',
             };
           }
         }
@@ -9030,38 +12848,87 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
 
       // For text-based selectors, click the element first then type
       if (parsed.type === 'text') {
-        let el = await resolveElement(tab.id, params.selector);
-        if (!el) return { ok: false, error: 'Element not found: ' + params.selector };
+        let el, fillKlik;
+        try {
+        el = await fyldLaesMedDialog(tab.id, () => resolveElement(tab.id, params.selector));
+        if (!el) return { ok: false, error: 'Element not found: ' + params.selector, sent: false };
         // R61 (Opus, maalt i Chrome): fill text= klikkede paa overlayet og svarede ok:true.
         if (el.covered) return daekketSvar(params.selector, el);
-        const fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
+        // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+        if (await omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true })) {   // #106
+          el = await fyldLaesMedDialog(tab.id, () => resolveElement(tab.id, params.selector));
+          if (!el) return { ok: false, error: 'Element not found: ' + params.selector, sent: false };
+          if (el.covered) return daekketSvar(params.selector, el);
+        }
+        await fyldLaesMedDialog(tab.id, () => tastVagt(tab.id));   // before the click, so that a refused call has touched nothing
+        await fyldLaesMedDialog(tab.id, () => debuggerEval(tab.id, fyldFoerKlik(el)).catch(() => {}));
+        fillKlik = await debuggerClick(tab.id, el.x, el.y, true);
+        } catch (e) {
+          if (e?.boks) return fyldDialogSvar(tab.id, e.boks, false);
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, false);
+          throw e;
+        }
         if (fillKlik && fillKlik.blokeret) return vagtSvar(params.selector, el, fillKlik);
         if (fillKlik && fillKlik.fremmedRamme) return vagtSvar(params.selector, el, { blokeret: fillKlik.fremmedRamme, iFremmedRamme: true, trykNaaet: fillKlik.trykNaaet });
         if (fillKlik && fillKlik.vaek) return vaekSvar(params.selector, el);
         if (fillKlik && fillKlik.ikkeArmeret) return ikkeArmeretSvar(params.selector, el);
         await new Promise(r => setTimeout(r, 100));
-        // R50: kun disabled foer skrivningen; readonly kan forsvinde ved fokus (se debuggerFill).
-        if (await fieldBlocked(tab.id, null) === 'disabled') return fieldBlockedAnswer('disabled', 'debugger');
-        const levering = await debuggerType(tab.id, params.value);
+        const klikBoks = staaendeBoks(tab.id);
+        if (klikBoks) return fyldDialogSvar(tab.id, klikBoks, false);
+        try {
+          // These reads may be held by a dialog opened after the 100 ms focus check.
+          if (await fyldLaesMedDialog(tab.id, () => fieldBlocked(tab.id, null)) === 'disabled') return fieldBlockedAnswer('disabled', 'debugger');
+          const art = await fyldLaesMedDialog(tab.id, () => debuggerEval(tab.id, feltArtUdtryk(null, { x: el.x, y: el.y })).catch(() => null));
+          if (art && art.flyttet === true) return fokusFlyttetSvar('start');
+          const afslag = skrivAfslag(art, params.value);
+          if (afslag) return skrivAfslagSvar(afslag, 'debugger', true);
+        } catch (e) {
+          if (e?.boks) return fyldDialogSvar(tab.id, e.boks, false);
+          throw e;
+        }
+        let levering;
+        const roert = { ja: false };
+        try {
+          if (!await rydFokusFelt(tab.id, roert)) return fokusFlyttetSvar('toemning');
+          levering = await debuggerType(tab.id, params.value, roert);
+        } catch (e) {
+          // The field may be emptied by now (a page can also answer that with an alert), so a time limit here is not «nothing happened».
+          const boks = (e && e.boks) || staaendeBoks(tab.id);
+          if (boks) return fyldDialogSvar(tab.id, boks, true);
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, roert.ja);
+          if (!erCdpFrist(e)) throw e;
+          return { ok: false, method: 'debugger', error: 'typing-interrupted', maybe_landed: true,
+            note: `${e.message}. The field may be empty or hold only part of the text now, and keys that were on their way may still land: read it before you fill it again.` };
+        }
         // MAALT 13/9 (Astras hul-audit): her stod `ok:true` uden at nogen havde set feltet.
         // Css-grenen laeser allerede vaerdien tilbage og skelner tomt fra fordoblet fra
         // formateret; tekst-grenen gjorde ikke. Et klik der landede paa noget andet end et
         // felt, eller en baggrundsfane der slugte tasterne, gav samme ja.
         const efterTekst = await debuggerEval(tab.id,
-          '(() => { const a = document.activeElement; return a && "value" in a ? String(a.value) : null; })()')
+          `(() => { ${FYLD_FOKUS}
+            const rig = (e) => e.contentEditable === 'true' || e.contentEditable === 'plaintext-only';
+            if (flyttet && ('value' in m || rig(m))) a = m;
+            if (a && rig(a)) return (${redigerbarTekst.toString()})(a);
+            return a && "value" in a ? String(a.value) : null; })()`)
           .catch(() => undefined);
         if (efterTekst === undefined || efterTekst === null) {
           // R139 (Opus, MAALT): ogsaa et ulaeseligt felt faar at vide, hvordan linjeskiftene blev skrevet (udeladt eller mellemrum).
           return medLinjeskift({ ok: true, method: 'debugger', unknown: true,
-            note: 'The text was written, but the field could not be read afterwards, so it is unknown whether ' +
+            note: 'The text was sent, but the field could not be read afterwards, so it is unknown whether ' +
                   'it landed. Read the field with browser_execute_script if it matters.' }, params.value, levering ? levering.linjeskift : null);
         }
         if (efterTekst === String(params.value)) return { ok: true, method: 'debugger', value: efterTekst, actual: efterTekst };
+        const ls = levering ? levering.linjeskift : null;
+        if (await debuggerEval(tab.id, `(() => { ${FYLD_FOKUS} return flyttet; })()`).catch(() => null) === true) {
+          return medLinjeskift({ ok: true, method: 'debugger', differs: true, focus_moved: true, value: efterTekst, actual: efterTekst,
+            note: 'The page moved focus to another field while the text was being typed (the boxes for a code do that), so part of it went there. ' +
+              'Read the page before going on.' }, params.value, ls);
+        }
         const spaerret = await fieldBlocked(tab.id, null);
         if (spaerret) return fieldBlockedAnswer(spaerret, 'debugger');
-        const ls = levering ? levering.linjeskift : null;
         if (efterTekst === '' && kunLinjeskift(params.value)) return kunLinjeskiftSvar({ method: 'debugger' }, ls);
         if (efterTekst === '') {
+          if (levering?.landed !== true && await mistedeTaster(tab.id)) return ingenTasterSvar(tab.id, { method: 'debugger' }, true);
           return medLinjeskift(tomtFeltSvar({ method: 'debugger' }, levering ? levering.landed : null,
             'The field was empty after the write, and the tool saw no key arrive. The click may not have hit a field, or the ' +
             'tab is in the background, where Chrome does not deliver keystrokes. Check the page before typing again (an ' +
@@ -9073,12 +12940,21 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
 
       // Always use debugger for input/textarea — React/Angular/Vue need real keyboard events
+      const roert = { ja: false };
       try {
-        const efterFyld = await debuggerFill(tab.id, parsed.selector, params.value);
+        await omridsVis(kald, tab.id, port, { css: parsed.selector, tilslut: true });   // #106
+        const efterFyld = await debuggerFill(tab.id, parsed.selector, params.value, roert);
+        if (efterFyld?.dialog) return fyldDialogSvar(tab.id, efterFyld.dialog, efterFyld.sendt === true);
         if (efterFyld?.blocked) return fieldBlockedAnswer(efterFyld.blocked, 'debugger');
+        if (efterFyld?.afslag) return skrivAfslagSvar(efterFyld.afslag, 'debugger');
+        if (efterFyld?.fokusFlyttet) return fokusFlyttetSvar(efterFyld.fokusFlyttet);
         return medLinjeskift(fyldSvar(efterFyld?.value, params.value, { method: 'debugger' },
                         efterFyld?.rammeHoerte, efterFyld?.tasterLanded, efterFyld?.linjeskift), params.value, efterFyld?.linjeskift);
       } catch (e) {
+        // A page behind a dialog answers nothing: the fallback below would wait for it until the server gave up (measured 25/12: 25-30 s).
+        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'debugger' }, roert.ja);
+        const midt = (e && e.boks) || staaendeBoks(tab.id);
+        if (midt) return fyldDialogSvar(tab.id, midt, true);
         // MAALT 10/9 af Astra: debugger-vejen timede ud, og reserveloesningen skrev saa hele
         // vaerdien med den native setter. Men Promise.race afbryder ikke — tastetrykkene fra
         // debugger-forsoeget kan lande BAGEFTER. Reproduceret: "X" blev til "XX", og kaldet
@@ -9114,6 +12990,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           // R50 (Astra, MAALT): reservevejen skrev med setteren i et readonly-felt og svarede ok:true.
           if (el.disabled || (el.matches && el.matches(':disabled'))) return { ok: false, blocked: 'disabled' };
           if (el.readOnly) return { ok: false, blocked: 'readonly' };
+          // A <div> would take `value` as a plain property and read it back as written.
+          const navn = String(el.localName || el.tagName || '').toLowerCase();
+          if (navn && navn !== 'input' && navn !== 'textarea' && !el.isContentEditable && !navn.includes('-')) return { ok: false, notField: 'a <' + navn + '>' };
           // Use nativeInputValueSetter to bypass React controlled input
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
@@ -9124,8 +13003,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         }, [parsed.selector, params.value]);
         if (scriptResult.cspBlocked) return { ok: false, error: e.message, method: 'debugger' };
         if (scriptResult.result?.blocked) return fieldBlockedAnswer(scriptResult.result.blocked, 'fallback');
+        if (scriptResult.result?.notField) return skrivAfslagSvar(scriptResult.result, 'fallback');
         // Never a bare null: a fallback that threw has no result at all.
         if (!scriptResult.result?.ok) {
+          // The debugger path threw before it typed: the element was never there.
+          if (/^Element not found/.test(scriptResult.result?.error) && /^Element not found/.test(e?.message)) return { ...scriptResult.result, sent: false };
           return scriptResult.result || { ok: false, error: 'fill failed on both paths: ' + (e?.message || e), method: 'fallback' };
         }
         await new Promise((r) => setTimeout(r, 300));
@@ -9188,6 +13070,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
         return { ok: false, error: 'date must be ISO format YYYY-MM-DD, got: ' + params.date };
       }
+      // Date() rolls 30 February over to March; a native field is emptied by it.
+      const dag = new Date(params.date + 'T00:00:00Z');
+      if (Number.isNaN(dag.getTime()) || dag.toISOString().slice(0, 10) !== params.date) {
+        return { ok: false, error: 'invalid-date', note: `${params.date} is not a calendar date, so nothing was written.` };
+      }
 
       // An invalid selector made the lookup itself throw, and the answer was a bare "Uncaught" (2026-10-22).
       let info;
@@ -9199,16 +13086,22 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         throw e;
       }
       if (!info.found) return await ikkeFundet(tab.id, params.selector);
+      await omridsVis(kald, tab.id, port, { css: params.selector });   // #106
 
-      const tried = [];
+      const tried = [], roert = { ja: false };
       const iso = params.date;
+      const [min, max] = [info.min, info.max].map((g) => /^\d{4}-\d\d-\d\d/.exec(g || '')?.[0] || '');
+      if (/^date/.test(info.inputType) && ((min && iso < min) || (max && iso > max))) {
+        return { ok: false, error: 'date-out-of-range', ...(min ? { min } : {}), ...(max ? { max } : {}), current_value: info.value,
+          note: 'The date is outside the range the field accepts (min/max), so nothing was written.' };
+      }
 
       // Path A: native <input type="date"> or <input type="datetime-local">
       if (info.tag === 'INPUT' && (info.inputType === 'date' || info.inputType === 'datetime-local')) {
-        await setDateNative(tab.id, params.selector, iso);
+        const skrevet = await setDateNative(tab.id, params.selector, iso);
         await new Promise(r => setTimeout(r, 200));
         const v = await readBackValue(tab.id, params.selector);
-        tried.push({ path: 'native', value: v });
+        tried.push({ path: 'native', value: v, ...(skrevet.error === 'not-found' ? { error: skrevet.error } : {}) });
         if (v && v.startsWith(iso)) return { ok: true, method: 'native', value: v };
       }
 
@@ -9217,7 +13110,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         const fmt = parsePlaceholderFormat(info.placeholder) || parsePlaceholderFormat(info.ariaLabel);
         if (fmt) {
           try {
-            const maskeret = await setDateMaskedTyping(tab.id, params.selector, iso, fmt);
+            const maskeret = await setDateMaskedTyping(tab.id, params.selector, iso, fmt, roert);
             if (maskeret && (maskeret.focusMoved || maskeret.focusUnknown)) {
               const v0 = await readBackValue(tab.id, params.selector).catch(() => null);
               const trin = { 'select-all': 'selecting the field\'s text', delete: 'deleting it', typing: 'typing the date' }[maskeret.step] || maskeret.step;
@@ -9243,6 +13136,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             tried.push({ path: 'masked', format: fmt.order.join(fmt.sep), value: v });
             if (valueLooksLikeIso(v, iso, fmt)) return { ok: true, method: 'masked', value: v, format: fmt.order.join(fmt.sep) };
           } catch (e) {
+            if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'masked' }, roert.ja || tried.some((t) => t.path === 'native' && t.error !== 'not-found'));   // the native way may have written
             // MAALT 10/9 af Astra: en frist her betyder ikke at intet skete. Tastetrykkene kan
             // allerede staa i feltet, og saa ville kalender-vejen nedenfor saette datoen EN GANG
             // TIL. Laes feltet foer vi proever noget andet.
@@ -9276,7 +13170,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // R125 (Opus, MAALT i Chrome): kalenderens klik kunne kaste (frist paa en skjult fane), og kaldet endte som en raa
         // fejl - mens den maskerede vej allerede havde skrevet i feltet. Fejlen er nu et svar, der siger hvad feltet indeholder.
         let r;
-        try { r = await setDatePicker(tab.id, params.selector, iso); } catch (e) { r = { ok: false, error: e.message }; }
+        try { r = await setDatePicker(tab.id, params.selector, iso, roert); } catch (e) {
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { method: 'picker' }, roert.ja || tried.some((t) => t.path === 'native' && t.error !== 'not-found'));   // an earlier way may have written in the field
+          r = { ok: false, error: e.message };
+        }
         await new Promise(r2 => setTimeout(r2, 200));
         const v = await readBackValue(tab.id, params.selector).catch(() => null);
         tried.push({ path: 'picker', ...r, value: v });
@@ -9293,6 +13190,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         tried,
         current_value: finalValue,
         value_before: info.value,
+        hint: 'If the field takes typed text, send the date in the field\'s own format with browser_fill. A datetime-local ' +
+          'field needs a time too: set YYYY-MM-DDTHH:mm with browser_execute_script and read it back.',
         ...(aendret ? { field_changed: true,
           note: `No path set the date, but the field no longer holds what it did before (before: ${JSON.stringify(info.value)}, ` +
                 `now: ${JSON.stringify(finalValue)}): a path wrote part of a value. Correct the field before trying again.` } : {}),
@@ -9305,6 +13204,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       const scope = params.scope || 'non_critical';
+      if (scope !== 'non_critical' && scope !== 'aggressive') {
+        return { ok: false, error: 'invalid-scope', sent: false, note: 'scope must be "non_critical" (default) or "aggressive". Nothing was clicked.' };
+      }
       const maxPasses = params.max_passes ?? 3;
       const r = await dismissOverlays(tab.id, scope, maxPasses);
       return { ok: true, dismissed: r.dismissed, skipped: r.skipped, count: r.dismissed.length };
@@ -9331,8 +13233,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         // ventetiden stod altid paa standarden 3000 ms. En agent der bad om laengere
         // tid til en langsom liste fik den ikke, og fik ingen besked om det.
         wait_ms: params.wait_ms,
+        // #106: foer hvert klik paa feltet. Kun den foerste vaerdi tager pausen (S2); tilslut: debuggerClick tilslutter lige efter (N3).
+        omrids: (el, udenPause) => omridsVis(kald, tab.id, port, { rekt: el.rekt, klik: { x: el.x, y: el.y }, tilslut: true, udenPause: !!udenPause }),
       });
-      const visibleErrors = r.ok ? [] : await collectVisibleErrors(tab.id, params.selector);
+      const visibleErrors = r.ok ? [] : await collectVisibleErrors(tab.id,
+        parseSelector(params.selector).type === 'css' ? params.selector : 'body').catch(() => []);
       return r.ok ? r : { ...r, visible_errors: visibleErrors };
     }
 
@@ -9344,7 +13249,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!files[0]) return { ok: false, error: 'files or file required' };
       const v = await filVaelger(tab.id, params.selector || 'body', 'trigger-not-found');   // #131
       if (v.svar) return v.svar;
-      try { return await dropFileOnTarget(tab.id, v.css, files); } finally { await fjernFilMaerke(tab.id, v); }
+      try {
+        await omridsVis(kald, tab.id, port, { css: v.css, tilslut: true });   // #106
+        return await dropFileOnTarget(tab.id, v.css, files);
+      } finally { await fjernFilMaerke(tab.id, v); }
     }
 
     case 'wait': {
@@ -9414,7 +13322,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R125 (Opus, MAALT i Chrome): "Space" er ikke en DOM-key - siden fik e.key "", leveringsbeviset ventede paa "Space", og
       // svaret var key-not-delivered, selv om keydown 32 landede. Mellemrumstasten er " " (code "Space"), som paa et tastatur:
       // i et felt skriver den et mellemrum.
-      const key = params.key === 'Space' ? ' ' : params.key; // e.g. "Enter", "Tab", "Escape", "ArrowDown"
+      const navn = tastNavn(params.key);
+      if (navn === null) {
+        return { ok: false, key: params.key ?? null, landed: false, error: params.key ? 'unknown-key' : 'missing-key',
+          note: 'Nothing sent. `key`: one character or Enter, Tab, Escape, Space, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, F1-F24. Set modifiers separately: ctrl, shift, alt, meta: true.' };
+      }
+      const key = navn === 'Space' ? ' ' : navn;
       let modifiers = (params.ctrl ? 2 : 0) | (params.alt ? 1 : 0) | (params.shift ? 8 : 0) | (params.meta ? 4 : 0);
 
       // v1.22: Chrome requires windowsVirtualKeyCode for navigation/system keys to trigger scroll/form-submit behavior.
@@ -9449,6 +13362,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // sendt. En tast der kun er trykket ned, er en tast der haenger. Nu sendes keyUp altid,
       // og svaret siger om nedtrykket fejlede i stedet for at kaste raat.
       await debuggerAttach(tab.id);
+      try { await tastVagt(tab.id, true); } catch (e) {
+        if (e?.ingenTaster) return ingenTasterSvar(tab.id, { key, landed: false }, false);
+        if (erCdpFrist(e)) return { ok: false, key, landed: false, sent: false, error: e.message, note: 'The page did not answer whether it gets keys, so no key was sent.' };
+        throw e;
+      }
       // Armeres FOER trykket. Fejler injektionen, bliver svaret unknown - aldrig et falskt ja.
       const bevisId = await armerTastBevis(tab.id, key).catch(() => null);
       let tastFejl = null;
@@ -9464,7 +13382,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             ...vkParams,
             ...(kommando ? { commands: [kommando] } : {}),
           });
-        } catch (e) { tastFejl = e; }
+        } catch (e) {
+          if (e?.ingenTaster) return ingenTasterSvar(tab.id, { key, landed: false }, false);   // refused before keyDown: no keyUp either
+          tastFejl = e;
+        }
         try {
           await cdpSend(tab.id, 'Input.dispatchKeyEvent', {
             type: 'keyUp',
@@ -9497,6 +13418,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           note: 'The key was sent, but whether the page received it could not be read. ' +
                 'Check the page before pressing again.' };
       }
+      if (await mistedeTaster(tab.id)) return ingenTasterSvar(tab.id, { key, landed: false }, true);
       return { ok: false, key, landed: false, error: 'key-not-delivered',
         note: 'Chrome acknowledged the keystroke, but no listener in the tab received it. The tab is ' +
               'probably in the background, and Chrome does not deliver mouse or keyboard input to a tab that is not ' +
@@ -9662,17 +13584,26 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'double_click': {
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
+      try {
+      if (await debuggerEval(tab.id, 'document.visibilityState === "hidden"') === true) {
+        return { ok: false, error: 'double-click-not-delivered', double_clicked: false, landed: false, sent: false,
+          note: 'This tab is in the background, where Chrome does not deliver a double-click. Nothing was sent. Use browser_switch_tab before trying again.' };
+      }
       let el = await resolveElement(tab.id, params.selector);
       if (!el) return await ikkeFundet(tab.id, params.selector);
       if (el.covered) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
       await debuggerAttach(tab.id);
+      await omridsVis(kald, tab.id, port, { rekt: el.rekt });   // #106
       const { x, y } = el;
       // R64: vagten binder haendelserne til maalet; kan den ikke armeres, bruges fanebeviset som foer.
       const vagtD = await armerMaalVagt(tab.id, x, y, VAGT_KLIK);
       if (vagtD && vagtD.daekket) return vagtSvar(params.selector, el, { blokeret: vagtD.daekket, foerSendt: true });
       if (vagtD && vagtD.vaek) return vaekSvar(params.selector, el);
       if (!vagtD || !vagtD.armet) { await debuggerDetach(tab.id); return ikkeArmeretSvar(params.selector, el); }
-      let laestD = null;
+      let laestD = null, andetHoldtTilbage = false;
+      // The guard lives in this document only: a second click on the next page is judged by nobody.
+      const dokD = await hovedRamme(tab.id);
+      const navD = navNr(tab.id);
       try {
         await cdpSend(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         await new Promise(r => setTimeout(r, 30));
@@ -9680,16 +13611,29 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         await dispatchTaalmodigt(tab.id, { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
         await dispatchTaalmodigt(tab.id, { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
         await new Promise(r => setTimeout(r, 40));
-        await dispatchTaalmodigt(tab.id, { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 2 });
-        await dispatchTaalmodigt(tab.id, { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 2 });
-        if (vagtD && vagtD.armet) laestD = await laesMaalVagt(tab.id, x, y);
+        andetHoldtTilbage = navSiden(tab.id, navD).some((n) => n.nytDokument || !dokD || n.frameId === dokD.id);
+        if (!andetHoldtTilbage) {
+          await dispatchTaalmodigt(tab.id, { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 2 });
+          await dispatchTaalmodigt(tab.id, { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 2 });
+          if (vagtD && vagtD.armet) laestD = await laesMaalVagt(tab.id, x, y);
+        }
       } finally {
         if (vagtD && vagtD.armet && !laestD) await laesMaalVagt(tab.id);   // R65: aldrig en efterladt vagt
+      }
+      if (andetHoldtTilbage) {
+        return { ok: false, error: 'second-click-not-sent', double_clicked: false, landed: null, maybe_landed: true, tag: el.tag, text: el.text,
+          note: 'The first click started loading a page, so the second click was not sent (it could have hit that page). ' +
+                'No double-click happened; the first click may have acted. Read the page before doing anything else.' };
       }
       const db = vagtBevis(laestD, ['dblclick']);
       if (db.blokeret) return vagtSvar(params.selector, el, db);
       return haendelsesSvar(db, 'double-click-not-delivered',
         { double_clicked: db.landed === true, tag: el.tag, text: el.text });
+      } catch (e) {
+        if (!erCdpFrist(e)) throw e;
+        return { ok: false, error: 'double-click-interrupted', double_clicked: false, landed: null, maybe_landed: true,
+          note: 'Chrome stopped answering during the double-click. Part of the click may have reached the page. Read the page before trying again; no replacement click was sent.' };
+      }
     }
 
     case 'right_click': {
@@ -9700,6 +13644,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R66 (Opus, maalt i Chrome): et hoejreklik klikker ikke en kontrol inde i maalet - contextmenu bobler gennem maalet.
       if (el.covered && !el.covered.inside) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
       await debuggerAttach(tab.id);
+      await omridsVis(kald, tab.id, port, { rekt: el.rekt });   // #106
       const { x, y } = el;
       const vagtR = await armerMaalVagt(tab.id, x, y, VAGT_KLIK, 10000, true);   // R64, som double_click
       if (vagtR && vagtR.daekket) return vagtSvar(params.selector, el, { blokeret: vagtR.daekket, foerSendt: true });
@@ -9737,8 +13682,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // `ok: true` stod hardkodet — samme fejl som `click` havde (issue #19). Samme regel her.
       let klik;
       try {
+        await omridsVis(kald, tab.id, port, { punkt: { x: params.x, y: params.y }, tilslut: true });   // #106: elementet under punktet
         klik = await debuggerClick(tab.id, params.x, params.y);
       } catch (e) {
+        const lukket = await lukketKlikSvar(tab.id, !!e?.trykSendt);
+        if (lukket) return { ...lukket, clicked_at: { x: params.x, y: params.y } };
         // Samme regel som click (Astra, tredje runde): er museknappen sendt, kan klikket vaere landet -
         // og en kastet fejl mister markeringen over forbindelsen.
         if (e?.trykSendt) {
@@ -9750,6 +13698,11 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         }
         throw e;
       }
+      if (klik?.intetMaal) return {
+        ...klik, ok: false, error: 'no-target-at-point', clicked_at: { x: params.x, y: params.y },
+        note: 'No element was found at these coordinates; the point may be outside the visible viewport. ' +
+          'Use CSS pixels relative to the viewport, and check the page with browser_screenshot before choosing a new point.',
+      };
       return {
         clicked_at: { x: params.x, y: params.y },
         ...(klik || {}),
@@ -9764,6 +13717,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       // R109 (Opus 2e): en kendt, aaben boks kan ikke besvares af vaerktoejerne efter frakoblingen (Chrome viser den ikke
       // til en ny debugger, maalt F7) - svaret siger det.
+      const staaende = staaendeBoks(tab.id);
+      if (staaende && !dialogFaner.get(tab.id)?.udestaaende.size) {   // an earlier answer Chrome never confirmed blocks a new one: then let go
+        return { ok: false, error: 'dialog-open', sent: false, tab_id: tab.id, ...dialogFelter(staaende),
+          note: 'A JavaScript dialog is open on this tab, so the debugger was not reattached: that would remove the only way to answer it. ' +
+            DIALOG_AABEN_RAAD };
+      }
       const kendtBoks = dialogFaner.get(tab.id)?.boks || null;
       optFrakoblet(tab.id);   // #133 (review F3): en optagelse af fanen slutter (debugger-detached), som beskrivelsen siger
       try { await chrome.debugger.detach({ tabId: tab.id }); } catch {}
@@ -9789,6 +13748,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // billedlink) - mouseover og :hover gaelder ogsaa maalet. Kun noget foran maalet er en daekning.
       if (el.covered && !el.covered.inside) return daekketSvar(params.selector, el);   // R57: musen ville ramme det der ligger oeverst
       await debuggerAttach(tab.id);
+      await omridsVis(kald, tab.id, port, { rekt: el.rekt });   // #106
       // ANTAGET 13/9 af Fable, MAALT 18/9 i flow-spaerren: Blink fyrer `mouseover` KUN naar
       // elementet under markoeren SKIFTER. Hover to gange paa det samme, eller klik og hover
       // saa det samme, og anden gang giver kun `mousemove`. Beviset lyttede kun paa mouseover,
@@ -9821,14 +13781,6 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
 
-      // Strategy: handle native <select> and custom dropdowns differently
-      const isNativeSelect = await debuggerEval(tab.id, `
-        (function() {
-          const el = document.querySelector(${JSON.stringify(params.selector)});
-          return el?.tagName === 'SELECT';
-        })()
-      `);
-
       // `value` og `label` accepteres som alias for `option`. Uden dem gav et forkert
       // navn "undefined" som soegetekst — og vaerktoejet svarede alligevel ok:true.
       const oensket = params.option ?? params.value ?? params.label;
@@ -9836,7 +13788,16 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, error: 'Missing `option` (the text or the value of the choice to select).' };
       }
 
-      if (isNativeSelect) {
+      // Strategy: handle native <select> and custom dropdowns differently
+      const v = await selectVaelger(tab.id, params.selector);
+      const isNativeSelect = v.css !== null && await debuggerEval(tab.id, `
+        (function() {
+          const el = document.querySelector(${JSON.stringify(v.css)});
+          return el?.tagName === 'SELECT';
+        })()
+      `);
+
+      if (isNativeSelect) try {
         // MAALT 21/8: her blev resultatet af evalueringen — `return !!opt` — kastet vaek,
         // og handleren svarede ubetinget ok:true. Blev muligheden ikke fundet, skete der
         // INTET, og svaret sagde stadig at det var lykkedes. Samme fejlklasse som klikket
@@ -9861,11 +13822,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           let h = 2166136261;
           for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); }
           return el.options.length + '|' + (h >>> 0);
-        })(document.querySelector(${JSON.stringify(params.selector)}))`;
+        })(document.querySelector(${JSON.stringify(v.css)}))`;
 
+        await omridsVis(kald, tab.id, port, { css: v.css, tilslut: true });   // #106
         const valg = await debuggerEval(tab.id, `
           (function() {
-            const sel = document.querySelector(${JSON.stringify(params.selector)});
+            const sel = document.querySelector(${JSON.stringify(v.css)});
             if (!sel) return JSON.stringify({ found: false, error: 'select not found' });
             const oensket = ${JSON.stringify(oensket)};
             const opt = Array.from(sel.options).find(o => o.value === oensket)
@@ -9907,7 +13869,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         const laesEfter = async () => {
           const efter = await debuggerEval(tab.id, `
             (function() {
-              const sel = document.querySelector(${JSON.stringify(params.selector)});
+              const sel = document.querySelector(${JSON.stringify(v.css)});
               if (!sel) return JSON.stringify({ value: null, aftryk: null });
               return JSON.stringify({ value: sel.value, aftryk: ${aftryk} });
             })()
@@ -9948,7 +13910,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, type: 'native_select', landed: false,
           error: `The selection was rolled back: set "${r.wanted}", the field is on "${e ? e.value: r.actual}", ` +
                  'and nothing else on the page changed.' };
-      }
+      } finally { await fjernFilMaerke(tab.id, v); }
 
       // Custom dropdown (Angular Material, React Select, etc.)
       // Step 1: Click the trigger to open
@@ -9956,6 +13918,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
       // R61 (Opus, maalt i Chrome): select_option klikkede paa overlayet og svarede selected.
       if (trigger.covered) return daekketSvar(params.selector, trigger);
+      // #106 (P1): maales igen efter fremhaevningens pause, som i click.
+      if (await omridsVis(kald, tab.id, port, { rekt: trigger.rekt, klik: { x: trigger.x, y: trigger.y }, tilslut: true })) {   // #106
+        trigger = await resolveElement(tab.id, params.selector);
+        if (!trigger) return { ok: false, error: 'Dropdown trigger not found: ' + params.selector };
+        if (trigger.covered) return daekketSvar(params.selector, trigger);
+      }
       const udloeserKlik = await debuggerClick(tab.id, trigger.x, trigger.y, true);
       // R66 (Opus, maalt i Chrome): en dropdown, der aabner paa mousedown med en usynlig backdrop (MUI), fik slippet paa
       // backdroppen, og svaret var covered, mens listen stod aaben. Naaede trykket udloeseren, fortsaettes til valget.
@@ -10004,6 +13972,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         svar.note = 'The dropdown was opened, but its option is covered: ' + svar.note + ' The list may still be open.';
         return { ...svar, trigger_clicked: true };
       }
+      await omridsVis(kald, tab.id, port, { rekt: option.rekt });   // #106: omridset flytter til valget
       const valgKlik = await debuggerClick(tab.id, option.x, option.y, true);
       if (valgKlik && valgKlik.vaek) return { ...vaekSvar(`text=${oensket}`, option), trigger_clicked: true };
       // R71 (Astra): udloeseren ER klikket - noten maa ikke sige, at intet blev gjort.
@@ -10040,6 +14009,10 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     }
 
     case 'handle_dialog': {
+      if (params.action !== undefined && params.action !== 'accept' && params.action !== 'dismiss') {
+        return { ok: false, error: 'invalid-action', sent: false, armed: false,
+          note: 'action must be "accept" or "dismiss". Nothing was answered or armed.' };
+      }
       // R175 (Astra, MAALT): bindingen gjaldt fra efter faneopslaget - en genindlaesning, mens det foerste opslag ventede, og et
       // skift vaek og tilbage, mens Page.enable ventede, slap igennem. Fanens dokumentgeneration tages nu FOER foerste ventetid,
       // og sessionens skifttaeller skal vaere uaendret, naar der armeres eller svares.
@@ -10055,6 +14028,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const skiftEfterOpslag = tab.id === aktivFoer ? skiftFoer : (sessFoer.skiftNr || 0);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot interact with chrome:// pages');
       const action = params.action === 'dismiss' ? 'dismiss' : 'accept';
+      // Without a choice, confirm and prompt must remain open.
+      const valgt = params.action === 'accept' || params.action === 'dismiss';
       const promptText = params.text || '';
       const vent = params.wait === true;              // gammel, blokerende adfaerd
       // 1.33 (privat rapport 4.2): 60 s uden loft blev til 10 s som standard og hoejst 30 s. En armering er til klikket lige
@@ -10076,12 +14051,13 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             note: 'The page in this tab changed while this call waited, so nothing was answered or armed. Read the tab, then ' +
               'arm again right before the action that opens the dialog.' });
       const foerKendt = tab.id === aktivFoer ? kendtFoer : null;   // en boks, der stod aaben, da kaldet kom, hoerer til siden, agenten saa
-      const svarAaben = (boks) => (boks !== foerKendt && sideSkiftet() ? sideSvar(null) : besvarAabenBoks(tab.id, boks, action, promptText, forlad));
+      const svarAaben = (boks) => (boks !== foerKendt && sideSkiftet() ? sideSvar(null) : besvarAabenBoks(tab.id, boks, action, promptText, forlad, valgt));
 
       // #69 (1.30.3): en SET boks, der staar aaben, besvares straks gennem koordinatoren - uden Page.enable, som haenger,
       // mens en boks staar aaben (maalt F4). Dommen kommer fra Closed.
       if (s.boks) return await svarAaben(s.boks);
 
+      const portMs = portFrist(tab.id);
       await debuggerAttach(tab.id);
       // R108 (Astra 5): en boks, koordinatoren saa aabne under tilknytningen, besvares nu - porten ville haenge bag den.
       if (s.boks) return await svarAaben(s.boks);
@@ -10091,8 +14067,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       let portFejl = null;
       try {
         // 1.30.3: samme port som navigate - Page.enable inden for NAV_FRISTER.port, ellers svarer fanen ikke.
-        const r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), NAV_FRISTER.port);
-        if (r === FRIST_UDLOEB) throw cdpFristFejl(`CDP did not respond within ${NAV_FRISTER.port} ms: Page.enable`);
+        const r = await venteMedFrist(cdpSend(tab.id, 'Page.enable', {}), portMs);
+        if (r === FRIST_UDLOEB) throw cdpFristFejl(`CDP did not respond within ${portMs} ms: Page.enable`);
       } catch (e) {
         if (!erCdpFrist(e)) throw e;
         portFejl = e;
@@ -10130,8 +14106,9 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }, levetid);
 
       // Koordinatoren forbruger armeringen, naar boksen aabner, og opfylder loeftet, naar Chrome melder boksen lukket.
+      // #90: udenAction - armeringen svarer ikke en confirm eller prompt (se dialogKoordinator).
       armeredeDialoger.set(tab.id, { timer, action, accept: action === 'accept', text: promptText, leave: forlad,
-        udloeb: Date.now() + levetid, opfyld, loader });
+        udloeb: Date.now() + levetid, opfyld, loader, udenAction: !valgt });
       dialogLoefter.set(tab.id, svar);
 
       if (vent) return await svar;
@@ -10144,7 +14121,15 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         expires_in_ms: levetid,
         ...(oensket > levetid ? { timeout_capped_from: oensket } : {}),
         ...(action === 'accept' ? { leave_page: forlad } : {}),
-        note: (action === 'accept' && !forlad
+        ...(!valgt ? { action_required_for: ['confirm', 'prompt'] } : {}),
+        note: (!valgt
+          ? `No action was given, so only the next alert${forlad ? ' or "Leave site?"' : ''} on this tab is accepted ` +
+            'automatically. A confirm or prompt is not answered: to have it answered, arm again with action "accept" or ' +
+            '"dismiss" before the click (ask the user first, with browser_ask_user, when the choice matters - for example ' +
+            '"Delete this item?"). One that opens anyway stays open until browser_handle_dialog is called with an action, and this ' +
+            `arming is dropped, so an alert${forlad ? ' or "Leave site?"' : ''} after it is not answered either. ` +
+            (forlad ? '' : 'A "Leave site?" is not answered either. ')
+          : action === 'accept' && !forlad
           ? 'The next alert, confirm or prompt on this tab is accepted automatically. A "Leave site?" is not: the page may ' +
             'hold unsaved work, so ask the user (browser_ask_user) and arm again with leave_page: true if they agree. '
           : 'The next dialog on this tab is handled automatically. ') +
@@ -10171,10 +14156,24 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
             resolve({ ok: false, error: 'No matching request within timeout' });
           }, timeout);
 
+          // The method is only in requestWillBeSent; a request sent before this call started is never seen there.
+          const metoder = new Map();
+          const metodeFelter = (id) => metoder.has(id) ? { method: metoder.get(id) }
+            : { method: null, method_note: 'Method unknown: the request was sent before this call started listening. To see methods, use browser_network (action "start") before the action.' };
+
           const listener = (source, method, eventParams) => {
             if (source.tabId !== tab.id) return;
 
-            if (method === 'Network.responseReceived') {
+            if (method === 'Network.requestWillBeSent') {
+              const m = eventParams.request?.method;
+              if (typeof m === 'string' && m) {
+                metoder.set(eventParams.requestId, m.slice(0, 20));
+                if (metoder.size > 1000) metoder.delete(metoder.keys().next().value);
+              }
+              return;
+            }
+
+            if (method === 'Network.responseReceived' && eventParams.type !== 'Preflight') {
               const url = eventParams.response?.url || '';
               const status = eventParams.response?.status;
               // Match by pattern (substring match) or return any if no pattern
@@ -10209,7 +14208,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
                     ok: true,
                     url: netRensUrl(url),
                     status,
-                    method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
+                    ...metodeFelter(eventParams.requestId),
                     body,
                     ...(bodyNote ? { body_note: bodyNote } : {}),
                     note: 'Secret-looking values in the URL and the body are shown as REDACTED (the same rules as browser_network: by name and shape).',
@@ -10219,7 +14218,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
                     ok: true,
                     url: netRensUrl(url),
                     status,
-                    method: eventParams.response?.requestHeaders?.[':method'] || 'GET',
+                    ...metodeFelter(eventParams.requestId),
                     body: null,
                   });
                 });
@@ -10242,32 +14241,64 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'emulate': {
       // #132 (1.35): se emuleringsblokken ved EMU_FORVALG. Kun sessionens egen fane.
       await emuleringKlar;
-      const SLUT = 'It stays on this tab until reset: true, until the tab closes, until this chat\'s connection ends, or until the user stops all agents.';
+      const SLUT = 'Kept until reset: true, tab close, chat disconnect or Stop all agents.';
       const session = getSession(port);
-      const ingenParametre = !['preset', 'width', 'height', 'device_scale_factor', 'mobile', 'touch', 'user_agent', 'color_scheme'].some((k) => params[k] != null);
+      const ingenParametre = !EMU_PARAMETRE.some((k) => params[k] != null);
       if (params.reset != null && typeof params.reset !== 'boolean') return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset is true or false.' };
       if (params.reset === true || ingenParametre) {
         // Status og nulstilling slaar ikke fanen op (det kan oprette en tom fane): de gaelder sessionens aktive fane, som den er
         // - og er der ingen aktiv fane, alle sessionens faner med en emulering.
         const tabId = session.activeTabId != null && session.tabIds.has(session.activeTabId) ? session.activeTabId : null;
         const andre = tabId != null ? [] : [...session.tabIds].filter((id) => emulering.has(id));
+        const uryddede = tabId != null ? [] : [...session.tabIds].filter((id) => emuUryddet.has(id) && !emulering.has(id));
         if (params.reset === true) {
           if (!ingenParametre) return { ok: false, error: 'invalid-value', field: 'reset', note: 'reset: true stands alone: call once to clear, then again with the new emulation.' };
           if (tabId == null) {
-            for (const id of andre) await emuRyd(id, true, true);
-            return { ok: true, tab_id: null, emulating: null, was_emulating: andre.length > 0, ...(andre.length ? { cleared_tabs: andre } : {}),
-              note: andre.length ? `No tab is active; the emulation was cleared on tab ${andre.join(' and ')}.` : 'This session has no active tab, and none of its tabs was being emulated.' };
+            const ryddet = [], nej = [];
+            for (const id of [...andre, ...uryddede]) {
+              const f = [];
+              await emuRyd(id, true, true, f);
+              if (f.length) { emuUryddet.add(id); nej.push(id); } else { emuUryddet.delete(id); ryddet.push(id); }
+            }
+            const felter = { tab_id: null, emulating: null, was_emulating: ryddet.length + nej.length > 0, ...(ryddet.length ? { cleared_tabs: ryddet } : {}) };
+            if (nej.length) {
+              return { ok: false, error: 'emulation-failed', ...felter, not_cleared_tabs: nej,
+                note: `No tab is active, and Chrome did not accept clearing tab ${nej.join(' and ')}. The page may still be emulated: call reset again, or close the tab.` };
+            }
+            return { ok: true, ...felter,
+              note: ryddet.length ? `No tab is active; the emulation was cleared on tab ${ryddet.join(' and ')}. A page in the background can keep the old size until its tab is shown.` : 'This session has no active tab, and none of its tabs was being emulated.' };
           }
-          const havde = await emuRyd(tabId, true, true);
-          return { ok: true, tab_id: tabId, emulating: null, was_emulating: havde,
-            note: havde ? 'The emulation was cleared: the tab shows the page at its own size again.' : 'Nothing was being emulated on this tab.' };
+          const stoerrelse = emulering.get(tabId)?.width != null;
+          const foer = stoerrelse ? await emuSideMaal(tabId) : null;
+          const fejlet = [];
+          const havde = await emuRyd(tabId, true, true, fejlet);
+          const svar = { ok: true, tab_id: tabId, emulating: null, was_emulating: havde };
+          const uryddet = emuUryddet.delete(tabId);
+          if (!havde && !uryddet) return { ...svar, note: 'Nothing was being emulated on this tab.' };
+          if (fejlet.length) {
+            emuUryddet.add(tabId);
+            return { ...svar, ok: false, error: 'emulation-failed', note: `Chrome did not accept clearing: ${fejlet.join(', ')}. ` +
+              'The page may still be emulated: call reset again, or close the tab.' };
+          }
+          if (!stoerrelse) return { ...svar, note: 'The emulation was cleared.' };
+          // The page's size is read back: Chrome can accept the clear while the page keeps the old size.
+          let efter = await emuSideMaal(tabId);
+          for (let i = 0; i < 10 && efter && foer && efter.width === foer.width && efter.height === foer.height; i++) {
+            await new Promise((r) => setTimeout(r, 50));
+            efter = await emuSideMaal(tabId);
+          }
+          if (!efter) return { ...svar, note: 'The emulation was cleared. The page\'s size could not be read back.' };
+          const maal = `${efter.width}x${efter.height}`;
+          return { ...svar, viewport: efter, note: foer && efter.width === foer.width && efter.height === foer.height
+            ? `The emulation was cleared, but the page still reports ${maal}, as before the reset. Reload it (browser_navigate) if that is the emulated size.`
+            : `The emulation was cleared: the page now reports ${maal}.` };
         }
         if (tabId == null) {
           return { ok: true, tab_id: null, emulating: null, ...(andre.length ? { emulating_tabs: andre.map((id) => ({ tab_id: id, emulating: emuUd(emulering.get(id)) })) } : {}),
             note: andre.length ? `No tab is active; tab ${andre.join(' and ')} of this session ${andre.length > 1 ? 'are' : 'is'} emulated (emulating_tabs).` : 'This session has no active tab, and none of its tabs is being emulated.' };
         }
         const nu = emuUd(emulering.get(tabId));
-        return { ok: true, tab_id: tabId, emulating: nu, note: !nu ? 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.'
+        return { ok: true, tab_id: tabId, emulating: nu, note: !nu && emuUryddet.has(tabId) ? 'Chrome refused the last reset, so the page may still be emulated: call reset again, or close the tab.' : !nu ? 'Nothing is being emulated on this tab. Pass a preset ("phone", "tablet", "desktop") or width and height.'
           : nu.applied === false ? 'This tab has an emulation, but it is not on right now (Chrome detached the debugger, or putting it back did not finish). It is put back by the next tool that uses the debugger on this tab (browser_navigate, browser_screenshot, browser_click …). ' + SLUT
             : 'This tab is being emulated. ' + SLUT };
       }
@@ -10305,9 +14336,15 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       if (!udfald.beholdt) return { ...RYDDET, emulating: emuUd(emulering.get(tab.id)) };
       return { ok: true, tab_id: tab.id, emulating: emuUd(ind),
-        note: 'The tab now shows the page this way; this call replaced any earlier emulation on it. ' + SLUT +
-          (ind.user_agent ? ' The user agent is sent from the next request: reload the page (browser_navigate) to get what the site serves to it.' : '') +
-          ' browser_screenshot shows the emulated view, and coordinates for browser_click_xy are in its CSS pixels.' };
+        note: 'Emulation is on; this call replaced any earlier emulation on this tab. ' + SLUT +
+          (ind.user_agent ? ' User agent applies from the next request; reload the page (browser_navigate) for its content.' : '') +
+          ' browser_screenshot shows it; browser_click_xy uses its CSS pixels.' };
+    }
+
+    case 'download': {
+      // 2.5c browser_download: see dlKoer. `abort` is the server ending a download it has refused (size, disk, bad data).
+      if (params && params.abort === true) return dlAfbrydKommando(params);
+      return await dlKoer(port, params || {}, modtaget, vagt, kald);
     }
 
     case 'recording': {
@@ -10389,7 +14426,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         return { ok: false, error: 'invalid-action', action: handling == null ? null : String(handling).slice(0, 40), note: 'action is "start", "read" or "stop".' };
       }
       // read og stop slaar optagelsen op, ikke fanen: det sete skal kunne laeses, ogsaa naar fanen er lukket eller endt paa
-      // en chrome://-side - og et opslag maa ikke oprette en tom fane (getSessionTab goer det, naar den aktive er chrome://).
+      // en chrome://-side - og et opslag maa ikke oprette en tom fane. getSessionTab is not called here: with a chrome:// active tab
+      // it creates a placeholder only when the session has no tab with content and no blank tab of its own.
       const tabIdOensket = params.tab_id == null || params.tab_id === '' ? null : Number(params.tab_id);
       if (tabIdOensket != null && !Number.isInteger(tabIdOensket)) {
         return { ok: false, error: 'invalid-tab-id', note: 'tab_id is the number that action "start" answered with.' };
@@ -10439,13 +14477,30 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         try {
           const tab = await chrome.tabs.get(tabId);
           const emu = emuUd(emulering.get(tab.id));   // #132: saa agenten kan se, at fanen stadig vises som en telefon
-          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(emu ? { emulating: emu } : {}) });
+          tabs.push({ id: tab.id, url: tab.url, title: tab.title, active: tab.active, ...(session.overtagne?.has(tabId) ? { adopted: true } : {}), ...(emu ? { emulating: emu } : {}) });
         } catch {
           session.tabIds.delete(tabId);
         }
       }
-      return { tabs, session: session.label, color: session.color };
+      // During partition close, confirm which remembered tabs no longer exist.
+      let closed_tabs, replaced_tabs;
+      if (Array.isArray(params.check_closed)) {
+        await fanebytte;
+        const { bmcpFanebytte = {} } = await chrome.storage.session.get({ bmcpFanebytte: {} });
+        closed_tabs = []; replaced_tabs = [];
+        for (const id of params.check_closed.filter(Number.isInteger)) {
+          let nu = id;
+          for (const set = new Set(); Number.isInteger(bmcpFanebytte[nu]) && !set.has(nu); nu = bmcpFanebytte[nu]) set.add(nu);
+          // Asked by its own id, never for a list of every tab. Another failure is no answer: the server keeps the tab on its list.
+          try { await chrome.tabs.get(nu); } catch (e) { if (/^No tab with id/.test(String(e?.message || e))) { closed_tabs.push(id); continue; } }
+          if (nu !== id) replaced_tabs.push({ from: id, to: nu });
+        }
+      }
+      return { tabs, session: session.label, color: session.color, ...(closed_tabs ? { closed_tabs, replaced_tabs } : {}) };
     }
+
+    case 'tab_metrics':
+      return await faneMaal(port);   // 1.37 (row 8.1): see faneMaal
 
     case 'get_cookies': {
       // MAALT 10/9, reproduceret i selen: uden `domain` blev filteret {} — altsaa INTET
@@ -10652,48 +14707,49 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'console_logs': {
       const tab = await getSessionTab(port);
       const count = params.count || 50;
+      // Runtime.enable replays the current document's messages and uncaught errors, but only when the domain was off:
+      // listen first, then switch it off and on.
+      const raa = [];
+      const handler = (source, method, ep) => {
+        if (source.tabId !== tab.id || source.sessionId) return;
+        if (konsolLinje(method, ep)) { raa.push([method, ep]); if (raa.length > 200) raa.shift(); }
+      };
+      // A replayed line has no preview of its objects, only their ids: ask for the content while Runtime is still on.
+      const indhold = async (a) => {
+        if (!a || a.type !== 'object' || a.value !== undefined || (a.preview && !['map', 'set', 'node'].includes(a.subtype)) || !a.objectId || (a.subtype && !['array', 'map', 'set', 'node'].includes(a.subtype))) return;
+        const r = await cdpSend(tab.id, 'Runtime.callFunctionOn', { objectId: a.objectId, returnByValue: true,
+          functionDeclaration: konsolObjekt.toString() }).catch(() => null);
+        if (typeof r?.result?.value === 'string') a.somTekst = r.result.value;
+      };
       try {
         await debuggerAttach(tab.id);
-        await cdpSend(tab.id, 'Runtime.enable');
-        // Collect console messages for a brief period
-        const logs = [];
-        const handler = (source, method, eventParams) => {
-          if (source.tabId === tab.id && method === 'Runtime.consoleAPICalled') {
-            logs.push({
-              type: eventParams.type,
-              text: eventParams.args?.map(a => a.value || a.description || '').join(' '),
-              timestamp: eventParams.timestamp,
-            });
-          }
-        };
         chrome.debugger.onEvent.addListener(handler);
-        // Also grab existing console via page JS
-        const { result } = await cdpSend(tab.id, 'Runtime.evaluate', {
-          expression: `(() => {
-            if (!window.__mcpConsoleLogs) {
-              window.__mcpConsoleLogs = [];
-              const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
-              for (const [type, fn] of Object.entries(orig)) {
-                console[type] = (...args) => {
-                  window.__mcpConsoleLogs.push({ type, text: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '), ts: Date.now() });
-                  if (window.__mcpConsoleLogs.length > 200) window.__mcpConsoleLogs.shift();
-                  fn.apply(console, args);
-                };
-              }
-            }
-            return JSON.stringify(window.__mcpConsoleLogs.slice(-${count}));
-          })()`,
-          returnByValue: true,
-        });
-        chrome.debugger.onEvent.removeListener(handler);
-        await debuggerDetach(tab.id);
-        const existing = JSON.parse(result.value || '[]');
-        return { logs: [...existing, ...logs].slice(-count) };
+        await cdpSend(tab.id, 'Runtime.disable').catch(() => {});
+        await cdpSend(tab.id, 'Runtime.enable');
+        // Chrome does not promise that the replay arrives before the answer: wait until no more lines come.
+        for (let i = 0, foer = -1; i < 10 && raa.length !== foer; i++) { foer = raa.length; await new Promise((r) => setTimeout(r, 50)); }
+        const start = await cdpSend(tab.id, 'Runtime.evaluate', { expression: 'performance.timeOrigin', returnByValue: true }).catch(() => null);
+        const t0 = start?.result?.value;
+        const sidste = raa.slice(-count);
+        await Promise.all(sidste.flatMap(([, ep]) => ep.args || []).map(indhold));
+        return { logs: sidste.map(([m, ep]) => konsolLinje(m, ep)), ...(Number.isFinite(t0) ? { since: new Date(t0).toISOString() } : {}),
+          note: 'Console messages and uncaught errors of the current page since it loaded (since). Not included: earlier pages, ' +
+            'what console.clear() removed, network and security messages of the browser itself, and frames from other sites.' };
       } catch (e) {
-        try { await debuggerDetach(tab.id); } catch {}
         return { logs: [], error: e.message };
+      } finally {
+        chrome.debugger.onEvent.removeListener(handler);
+        cdpSend(tab.id, 'Runtime.disable').catch(() => {});
       }
     }
+
+    case 'fill_secret':
+      // 1.37 (row 2.5b, «Godkend login»): see the block «Godkend login» above the message handler.
+      return hemmeligAnmod(port, kald, params);
+
+    case 'secret_to_keychain':
+      // 1.37 (row 9.5, «Gem i nøglering»): the same block; the card is the keychain variant, and the value leaves only sealed (offscreen.js).
+      return hemmeligAnmod(port, kald, params, 'noeglering');
 
     case 'ask_user': {
       // R57 (Opus, maalt i Chrome): paa Chromes fejlside og paa sider udvidelsen ikke maa tegne paa (about:blank,
@@ -10723,6 +14779,15 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         `not load, so the question cannot be drawn there. Navigate to a page that loads, then ask again. ${vist2}`);
       const rammer = await chrome.webNavigation.getAllFrames({ tabId: tab0.id }).catch(() => null);
       if (Array.isArray(rammer) && rammer.some((f) => f.frameId === 0 && f.errorOccurred)) throw fejlside();
+      // 10.1: before the tab is made active and before the mark, the notification and the end of an older question: a silent page can show no card.
+      const udloeb = Date.now() + TAVS_SIDE.ms;   // one clock for the question to the page and the drawing
+      const tavs = await kortSideTavs(tab0);
+      if (session.activeTabId !== tab0.id) throw sessionSkiftetFejl();   // the checks above were made on tab0
+      if (tavs) {
+        return { ok: false, error: 'tab-not-responding', sent: false, acknowledged: false, tab_id: tab0.id,
+          note: 'The page did not answer: it is busy, or a dialog opened that the extension did not see. The question cannot be drawn there. ' +
+            'Nothing was shown to the user. Ask the user in the chat to look at the tab in Chrome, then try again.' };
+      }
       const tab = await getSessionTab(port, true);
 
       // Activate tab + alert badge
@@ -10787,7 +14852,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           const count = [...sessions].filter(([k, s]) => Number(k) > 0 && s.beholdt !== true).length;   // #95: beholdte taeller ikke
           chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
           chrome.action.setBadgeBackgroundColor({ color: '#22c55e' });
-          malPauseMaerke() || malOptagelsesMaerke();   // #133: REC vender tilbage, naar spoergsmaalet er besvaret
+          malPauseMaerke() || malHemmeligMaerke() || malOptagelsesMaerke();   // #133: KEY eller REC vender tilbage, naar spoergsmaalet er besvaret
           notifKlar.then(() => chrome.notifications.clear(notifId)).catch(() => {});
           resolve(result);
         };
@@ -10798,7 +14863,18 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       optAskSkiftede(tab.id);   // #133 (review F2): en fangst i luften nu kasseres
 
       try {
-        await drawAskPrompt(ask, false);
+        if (kanHaveUkendtBoks(tab.id)) spec.tegnSenest = udloeb;   // a drawing that is still queued in the page then does nothing
+        // The question's own end releases the call too, also when the page never drew it.
+        const tegnet = await kortFrist(Promise.race([drawAskPrompt(ask, false), answered.then(() => FRIST_UDLOEB)]), tab.id, udloeb);
+        if (tegnet === FRIST_UDLOEB) {
+          finish({ acknowledged: false, action: 'timeout', values: {} });   // cleans up; nothing happens when the question has already ended
+          const slut = await answered;
+          if (slut.action !== 'timeout') return slut;
+          return { ok: false, error: 'tab-not-responding', sent: false, acknowledged: false, tab_id: tab.id,
+            note: 'The page stopped answering before the question was drawn: it is busy, or a dialog is open on it. The user has not seen the question in the page. ' +
+              'The tab had already been made active and a notification posted; the notification is removed. Ask the user in the chat to look at the tab in Chrome, then try again.' };
+        }
+        delete spec.tegnSenest;   // shown: a later drawing in a new document has only the question's own deadline
       } catch (e) {
         finish({ acknowledged: false, action: 'error', values: {} });
         // Fejlsiden kan ogsaa opstaa mellem tjekket og tegningen.
@@ -10815,12 +14891,31 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const slut = agentKodeSlut(start);
       const tab = await getSessionTab(port);
       if (tab.url.startsWith('chrome://')) throw new Error('Cannot access chrome:// pages');
+      await markerAgentKode(tab.id);   // 1.37: as in execute_script
       const frameIndex = params.frame_index ?? 0;
       const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id });
-      if (!frames || frameIndex >= frames.length) {
-        return { error: `Frame ${frameIndex} not found. Available: ${frames?.length || 0} frames`, frames: frames?.map((f, i) => ({ index: i, url: f.url })) };
+      const session = getSession(port);
+      // Keep the listed identity across service-worker sleep as well. A new connection does not inherit another one's indices.
+      const noegle = `bmcpFrameList:${port}:${tab.id}`;
+      const gemt = (await chrome.storage.session.get(noegle))?.[noegle];
+      if (gemt && gemt.gen !== session.gen) return { ok: false, error: 'frame-list-stale', sent: false,
+        note: 'The connection changed. Call browser_list_frames before choosing an index again. Nothing was run.' };
+      const liste = gemt?.frames || null;
+      if (!Number.isInteger(frameIndex) || frameIndex < 0 || !frames || !(liste || frames)[frameIndex]) {
+        return { error: `Frame ${frameIndex} not found. Available: ${(liste || frames)?.length || 0} frames`, sent: false,
+          frames: (liste || frames)?.map((f, i) => ({ index: i,
+            url: frames?.find((n) => n.frameId === f.frameId && n.documentId === f.documentId)?.url || '' })) };
       }
-      const valgt = frames[frameIndex];
+      let valgt = frames[frameIndex];
+      if (liste) {
+        const foer = liste[frameIndex];
+        valgt = frames.find((f) => f.frameId === foer.frameId && f.documentId === foer.documentId);
+        if (!valgt) return { ok: false, error: 'frame-list-stale', sent: false,
+          note: 'The listed frame changed or disappeared. Nothing was run. Call browser_list_frames and choose its index again.' };
+      } else {
+        // A first select without list_frames keeps the old API; subsequent selects use that same map.
+        await chrome.storage.session.set({ [noegle]: { gen: session.gen, frames: frames.map(({ frameId, documentId }) => ({ frameId, documentId })) } });
+      }
       // Som i execute_script (v1.26): accepter `script` som alias for `code`. Samme navne-uoverensstemmelse har foer
       // faaet vaerktoejer til at se brudte ud i tavshed.
       if (params.code == null && typeof params.script === 'string') params.code = params.script;
@@ -10830,7 +14925,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       let maal;
       try {
         maal = await findFrameKontekst(tab.id, frames, valgt, slut);
+        const nu = valgt.documentId ? await inden(chrome.webNavigation.getFrame({ tabId: tab.id, frameId: valgt.frameId }), slut, 'checking the listed document') : valgt;
+        if (!nu || nu.documentId !== valgt.documentId) {
+          maal.ryd().catch(() => {});
+          return { ok: false, error: 'frame-list-stale', sent: false,
+            note: 'The listed document changed before the code could be sent. Call browser_list_frames and choose again.' };
+        }
       } catch (e) {
+        if (maal) maal.ryd().catch(() => {});
         // Er framen vaek i mellemtiden, er fejlen forbigaaende, uanset hvad opslaget sagde. Opslaget er ogsaa bundet af tiden.
         const findes = !!(e && e.varig) && await inden(Promise.resolve().then(() => chrome.webNavigation.getFrame({ tabId: tab.id, frameId: valgt.frameId })),
           Math.min(slut, Date.now() + 300), 'checking the frame').catch(() => null);
@@ -10864,6 +14966,8 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
     case 'list_frames': {
       const tab = await getSessionTab(port);
       const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id });
+      const session = getSession(port);
+      await chrome.storage.session.set({ [`bmcpFrameList:${port}:${tab.id}`]: { gen: session.gen, frames: (frames || []).map(({ frameId, documentId }) => ({ frameId, documentId })) } });
       return { frames: frames?.map((f, i) => ({ index: i, url: f.url, frame_id: f.frameId, parent_frame_id: f.parentFrameId })) || [] };
     }
 
@@ -10875,7 +14979,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const giv = async (id) => {
         let tab;
         try { tab = await chrome.tabs.get(id); } catch { nyeFaner.delete(id); return null; }
-        await addTabToSession(port, id);
+        await addTabToSession(port, id, { egen: false });
         nyeFaner.delete(id);
         return { id: tab.id, url: tab.url, title: tab.title };
       };
@@ -10928,11 +15032,12 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // R186: formattegn (retningsskift, nulbredde) fjernes, styretegn og blanktegn bliver ét mellemrum, og der klippes efter 30 TEGN -
       // ikke 30 UTF-16-enheder, saa en emoji aldrig deles midt over.
       const renset = Array.from(String(params.label ?? '').replace(/[\p{Cf}\p{Cs}]+/gu, '').replace(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, 30).join('').trim();
-      const standardform = /^claude\s*\d+$/i.test(renset);
+      const standardform = STANDARDFORM.test(renset);
       // R186: «Claude N» er standardnavnene, brugeren skelner sessionerne paa - et eget navn maa ikke ligne en anden sessions.
-      if (standardform && renset.replace(/\s+/g, '').toLowerCase() !== `claude${session.nummer}`) {
-        return { ok: false, error: 'reserved-label', note: '"Claude N" is how the user tells sessions apart. Name the group after the task, ' +
-          'or send an empty label to get your own default back. Nothing was changed.' };
+      // 1.36: det gaelder alle standardnavne («Codex N», «Agent N» …), og sessionens eget er det, dens program giver.
+      if (standardform && renset.replace(/\s+/g, '').toLowerCase() !== standardNavn(session).replace(/\s+/g, '').toLowerCase()) {
+        return { ok: false, error: 'reserved-label', note: '"Claude N", "Codex N" and the other default names are how the user tells ' +
+          'sessions apart. Name the group after the task, or send an empty label to get your own default back. Nothing was changed.' };
       }
       // R187: sessionens eget «Claude N» er standardnavnet, ikke et eget navn. Gemt som eget navn gendannes det ordret, ogsaa naar
       // gendannelsen giver sessionen et andet nummer - og saa hedder to grupper «Claude 1» i samme farve igen (22/8).
@@ -10942,7 +15047,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
         session.egetNavn = true;
         if (farve) session.color = farve;
       } else {
-        session.label = `Claude ${session.nummer}`;
+        session.label = standardNavn(session);
         session.egetNavn = false;
         session.color = SESSION_COLORS[((session.nummer || 1) - 1) % SESSION_COLORS.length];
       }
@@ -10950,15 +15055,41 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       if (session.groupId != null) {
         try { await chrome.tabGroups.update(session.groupId, { title: gruppeTitel(session), color: session.color }); anvendt = true; }
         catch { /* gruppen er vaek; naeste gruppe tegnes med navnet */ }
+        // MEASURED 26/12: Vivaldi says yes to naming a group that does not exist, so the list of groups decides.
+        const grupper = await chrome.tabGroups.query({}).catch(() => null);
+        if (!Array.isArray(grupper)) {
+          persistSessions();
+          return { ok: true, label: session.label, color: session.color, applied: false,
+            note: 'The browser did not confirm the tab group name. The name is kept; try again in a moment.' };
+        }
+        if (!grupper.some((g) => g.id === session.groupId)) { session.groupId = null; anvendt = false; }
+      }
+      let note = null;
+      if (!anvendt) {
+        // Asked of the tabs NOW, never of the browser's name or a kept mark. MEASURED 26/12: Opera and Vivaldi make no group for one tab,
+        // make one at two and dissolve it again at one; in every browser the person can dissolve the group.
+        const faner = await chrome.tabs.query({}).catch(() => null);
+        if (!Array.isArray(faner)) {
+          persistSessions();
+          return { ok: true, label: session.label, color: session.color, applied: false,
+            note: 'The browser did not confirm which tabs are open. The name is kept; try again in a moment.' };
+        }
+        const aabne = faner.filter((t) => session.tabIds.has(t.id));   // not tabs.get: in Vivaldi it always says -1
+        note = !aabne.length ? 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
+            '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.'
+          : session.groupId == null && aabne.some((t) => t.groupId === -1) ? 'Your tab is open, but it is not in a tab group, so the name is not shown. ' +
+            'Do not open another tab to get a group: go on in the tab you have.'
+          : 'The browser did not change the name of the tab group just now. The name is kept: call again in a moment.';
       }
       persistSessions();
-      return { ok: true, label: session.label, color: session.color, applied: anvendt,
-        ...(anvendt ? {} : { note: 'Your session has no tab group yet. The name is used when its first tab is grouped - open a tab first ' +
-          '(browser_navigate), because a session without tabs is not kept when Chrome restarts the extension.' }) };
+      return { ok: true, label: session.label, color: session.color, applied: anvendt, ...(note ? { note } : {}) };
     }
 
     case 'switch_tab': {
       const session = getSession(port);
+      if (!Number.isInteger(params.tab_id)) {
+        throw new Error(`browser_switch_tab needs tab_id, a tab id number from browser_list_tabs (got ${JSON.stringify(params.tab_id) ?? 'none'}). Nothing was switched.`);
+      }
       if (!session.tabIds.has(params.tab_id)) {
         throw new Error(`Tab ${params.tab_id} does not belong to this session (${session.label})`);
       }
@@ -10985,26 +15116,43 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       }
       skiftAktiv(session, tab.id);
       persistSessions();
+      // #159 (fund 2): en side bag en aaben boks svarer ikke - spoergsmaalet om synlighed blev ved at vente, til serveren gav op efter 30 s.
+      // En kendt boks spoerges der slet ikke bag; en boks, vi ikke saa aabne, afsloeres af at siden ikke svarer inden navigates port.
       let synlighed = null;
-      try {
-        const [r] = await indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState });
-        synlighed = r?.result ?? null;
-      } catch { /* en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt */ }
-      const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed };
+      let aabenBoks = dialogFaner.get(tab.id)?.boks || null;
+      let sideTav = false;
+      const portMs = portFrist(tab.id);
+      if (!aabenBoks) {
+        const probe = await venteMedFrist(
+          indsproejt({ target: { tabId: tab.id }, func: () => document.visibilityState })
+            .then(([r]) => r?.result ?? null, () => null),   // en side scripts ikke maa naa (chrome://, butikken): synligheden er ukendt
+          portMs);
+        if (probe === FRIST_UDLOEB) {
+          aabenBoks = dialogFaner.get(tab.id)?.boks || null;   // koordinatoren kan have set den aabne, mens vi ventede
+          sideTav = !aabenBoks;
+        } else {
+          synlighed = probe;
+        }
+      }
+      const svar = { id: tab.id, url: tab.url, title: tab.title, windowFocused: vinduesFokus, visibility: synlighed,
+        ...(aabenBoks ? { dialog_open: { type: aabenBoks.type, message: aabenBoks.message } } : {}) };
       // Husets maaling (README «The agent keeps pulling a tab in front of me»): taster, hover, koordinatklik og udfyldning
       // af et felt fundet ved tekst lander kun, naar Chrome har styresystemets fokus. Uden den saetning sender vaerktoejernes
       // «call browser_switch_tab and try again» agenten i ring.
       if (vinduesFokus !== true) {
         svar.note = (synlighed === 'hidden'
-          ? 'The page is hidden (its window is covered or minimized), and Chrome slows timers in hidden pages, so a page ' +
-            'that is still building can be read half-done: wait for the content you need with browser_wait. A list that ' +
-            'loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask ' +
-            'the user (browser_ask_user) and only then call again with bring_to_front: true. '
+          ? 'Hidden page (covered/minimized window): Chrome slows timers, so content may be incomplete. Use browser_wait for needed content. A list that loads while scrolling (browser_extract_list) stops early in a hidden page; if the page has to be visible, ask the user (browser_ask_user) before bring_to_front: true. '
           : '') +
-          'Chrome was left where it is, not brought in front of the user. Navigating, reading, screenshots, scripts and ' +
-          'clicks by selector work like this. Key presses, hover, coordinate clicks and fields found by text may not land ' +
-          'while Chrome is not in front: read landed in their answers. If one of them answers that nothing landed, ask the ' +
-          'user (browser_ask_user) and only then call again with bring_to_front: true.';
+          'Chrome was not brought forward. Navigation, reading, screenshots, scripts and selector clicks work. Key presses, hover, coordinate clicks and fields found by text may not land: read landed. If nothing landed, ask the user (browser_ask_user) before bring_to_front: true.';
+      }
+      if (aabenBoks) {
+        svar.note = `A JavaScript dialog (${aabenBoks.type}) is open on this tab. The tab is your active tab now, but the page behind a dialog ` +
+          'answers nothing, so its visibility was not asked and a script would not run. ' + DIALOG_AABEN_RAAD + (svar.note ? ' ' + svar.note : '');
+      } else if (sideTav) {
+        svar.note = `The page did not answer within ${portMs / 1000} s, so its visibility is unknown: it is busy, or a dialog ` +
+          'is open that the extension did not see open (one that opened before anything listened). The tab is your active tab now. ' +
+          'Ask the user (browser_ask_user) to look at the tab, or answer a dialog with browser_handle_dialog.' +
+          (svar.note ? ' ' + svar.note : '');
       }
       return svar;
     }
@@ -11014,6 +15162,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const tabId = params.tab_id;
       if (!session.tabIds.has(tabId)) {
         throw new Error(`Tab ${tabId} does not belong to this session (${session.label})`);
+      }
+      // 1.38: release = the server closes a whole partition, the agent did not ask for this tab. One the session took over stays open.
+      if (params.release === true && session.overtagne?.has(tabId)) {
+        debuggerForceDetach(tabId);
+        session.tabIds.delete(tabId);
+        if (session.activeTabId === tabId) session.activeTabId = null;
+        persistSessions();
+        return { ok: true, left_open: true, remaining: session.tabIds.size };
       }
       // Maerk lukningen som agentens egen. Ellers laeser onRemoved den tomme session som
       // "brugeren er faerdig" og lukker serveren ned midt i samtalen (MAALT 22/8).
@@ -11027,8 +15183,14 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       // én faelles koe stoppede én saadan lukning alle close_tab i alle sessioner. Koeen daekker nu kun tjekket af vinduet og den
       // tomme fane og slippes, saa snart fjernelsen er SENDT; faner under lukning taelles ikke med som tilbage i vinduet.
       const forbered = async () => {
+        const afvist = await fanelukVagt(tabId, params.require_group === true);
+        if (afvist) return { afvist };
         let holdtAaben = false;
         const fane = await chrome.tabs.get(tabId);
+        // 1.37 (row 8.1): the tab guard of the server asks for the close with require_group. Looked at HERE, right before the tab is removed
+        // (and after the closes that were queued before it): only a tab that sits in this session's own tab group, or in a window the
+        // session opened itself (round 2b), is closed.
+        if (params.require_group === true && !faneErSessionens(session, tabId, fane) && !await faneUdenGruppe(session, tabId)) return { udenforGruppen: true };
         // R173 (Opus, MAALT i rigtig Chrome): et popup- eller app-vindue holder ogsaa Chrome i live, ikke kun et normalt.
         const vinduer = await chrome.windows.getAll({ populate: true, windowTypes: ['normal', 'popup', 'app'] });
         const andre = (w) => (w.tabs || []).some((t) => t.id !== tabId && !fanerUnderLukning.has(t.id));
@@ -11039,26 +15201,33 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
           holdtAaben = (mit && (mit.tabs || []).some((t) => t.id !== tabId && fanerUnderLukning.has(t.id))) ? 'ventende' : true;
         }
         agentLukkedeFaner.add(tabId);
-        fanerUnderLukning.add(tabId);
-        const fjern = chrome.tabs.remove(tabId);
-        const ryd = () => fanerUnderLukning.delete(tabId);
-        fjern.then(ryd, ryd);
+        const { fjern } = await begyndFanelukning(tabId);
         return { holdtAaben, fjern };
       };
       // R176 (Astra, MAALT): fristen begyndte efter forberedelsen, saa et kald kunne vare laengere end serverens 5 s.
       const slut = Date.now() + LUK_FANE.ms;
+      // Check inside the queue, including after any earlier close has been sent.
       const tur = fanelukninger.then(forbered);
       fanelukninger = tur.catch(() => {});
-      const { holdtAaben, fjern } = await tur;
-      if (await venteMedFrist(fjern, Math.max(0, slut - Date.now())) === FRIST_UDLOEB) {
+      const udfald = await tur;
+      if (udfald.afvist) return udfald.afvist;
+      if (udfald.udenforGruppen) {
+        return { ok: false, error: 'tab-not-in-group', tab_id: tabId,
+          note: 'The tab is no longer where this session keeps its own tabs (it may have been dragged out), so it was not closed.' };
+      }
+      const { holdtAaben, fjern } = udfald;
+      if (await afventFanelukning(tabId, fjern, Math.max(0, slut - Date.now())) === FRIST_UDLOEB) {
         // R176 (Astra, MAALT i modellen): en udloebet frist er ikke bevis for, at lukningen er opgivet - fjernelsen gik igennem
         // 400 ms senere, og en lukning af den anden fane imens havde regnet med, at denne holdt vinduet aabent: nul faner.
         // Fanen bliver derfor «under lukning», til Chrome svarer. Prisen er i hoejst en unoedig tom fane (R175, Opus), aldrig et
         // lukket Chrome.
-        return { ok: false, error: 'tab-not-closed', tab_id: tabId, ...(holdtAaben ? { kept_window_open: true } : {}),
-          note: `Chrome did not close the tab within ${LUK_FANE.ms} ms: the page may be asking "Leave site?" (it may hold ` +
+        const spoerger = staaendeBoks(tabId);
+        return { ok: false, error: 'tab-not-closed', tab_id: tabId, ...(spoerger ? dialogFelter(spoerger) : {}), ...(holdtAaben ? { kept_window_open: true } : {}),
+          note: (spoerger?.type === 'beforeunload' ? 'The page asks "Leave site?" (it may hold unsaved work), and the tab is still open. Do not close it again: ' +
+              'a second close closes it without an answer. If this is not your active tab, call browser_switch_tab first. ' + DIALOG_AABEN_RAAD
+            : `Chrome did not close the tab within ${LUK_FANE.ms} ms: the page may be asking "Leave site?" (it may hold ` +
             'unsaved work) or be busy, and the tab is still open. The close may still happen later, if the prompt is answered ' +
-            'with Leave. Ask the user (browser_ask_user) to look at the tab.' +
+            'with Leave. Ask the user (browser_ask_user) to look at the tab.') +
             (holdtAaben ? ' An empty tab was already left in the window, because this looked like the last tab.' : '') };
       }
       session.tabIds.delete(tabId);
@@ -11067,8 +15236,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       persistSessions();
       // R173 (Opus): efter at agenten lukkede sin aktive fane, svarer naeste kald no-active-tab - det skal staa i svaret.
       return { ok: true, remaining: session.tabIds.size, ...(varAktiv && session.tabIds.size ? { active_tab: null,
-        active_note: 'This was the session\'s active tab, so the session has no active tab now: call browser_switch_tab ' +
-          'with the tab to continue in (browser_list_tabs lists them) before the next call.' } : {}),
+        active_note: 'Active tab closed; the session has none now. Before the next call, use browser_switch_tab to choose one from browser_list_tabs.' } : {}),
         ...(holdtAaben ? { kept_window_open: true,
         note: holdtAaben === 'ventende'
           ? 'An empty tab was left in this window: the only other tab in Chrome is still being closed (its close has not ' +
@@ -11121,6 +15289,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       const selector = fv.css;
       try {
         await debuggerAttach(tab.id);
+        await omridsVis(kald, tab.id, port, { css: selector });   // #106 (et skjult filfelt har ingen boks og faar intet omrids)
         // Find the file input element
         const { result: nodeResult } = await cdpSend(tab.id, 'Runtime.evaluate', {
           expression: `(() => {
@@ -11186,7 +15355,7 @@ async function dispatch(port, method, params, modtaget = Date.now(), vagt = null
       } catch (e) {
         try { await debuggerDetach(tab.id); } catch {}
         const filAdgang = await filAdgangsSvar(e.message);
-        if (filAdgang) return { ok: false, ...filAdgang };
+        if (filAdgang) return { ok: false, ...filAdgang, ...await faneFelter(tab.id) };
         return { ok: false, error: e.message };
       } finally {
         await fjernFilMaerke(tab.id, fv);   // #131
@@ -11368,6 +15537,9 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
   if (grid !== undefined && grid !== 3 && grid !== 4) {
     return { clicked: false, error: `grid must be 3 or 4 (the size of the image grid you see), not ${JSON.stringify(grid)}` };
   }
+  const clicked = [];
+  let uncertainCell = null;
+  let stoppedCell = null;
   try {
     await debuggerAttach(tabId);
     // Find the challenge iframe position and dimensions
@@ -11408,8 +15580,29 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
       return { clicked: false, error: `All cell indices out of bounds. Grid is ${cols}x${rows}, valid range: 0-${maxCell}` };
     }
 
-    const clicked = [];
+    // Check the actual randomized point, including clipping/overlays, before sending input.
+    // Do not scroll or switch tabs: a fresh screenshot must still describe the same grid.
+    const checkPoint = async (x, y) => {
+      const check = await cdpSend(tabId, 'Runtime.evaluate', {
+        expression: `(() => {
+          const iframe = document.querySelector('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"]');
+          if (!iframe || document.visibilityState !== 'visible') return false;
+          const rect = iframe.getBoundingClientRect();
+          const before = ${JSON.stringify(frame)};
+          return rect.width > 28 && rect.height > 100 &&
+            ['x', 'y', 'width', 'height'].every(k => rect[k] === before[k]) &&
+            Number.isFinite(${x}) && Number.isFinite(${y}) &&
+            ${x} >= 0 && ${y} >= 0 && ${x} < innerWidth && ${y} < innerHeight &&
+            document.elementFromPoint(${x}, ${y}) === iframe;
+        })()`,
+        returnByValue: true,
+      });
+      if (check.exceptionDetails || check.result?.value !== true) {
+        throw new Error('The cell cannot be clicked at its measured position: the tab or cell is hidden, covered, outside the viewport, or the challenge moved. Show the tab and take a new screenshot before continuing.');
+      }
+    };
     for (const cell of validCells) {
+      stoppedCell = cell;
       const row = Math.floor(cell / cols);
       const col = cell % cols;
       const x = Math.round(gridLeft + col * cellSize + cellSize / 2);
@@ -11419,18 +15612,25 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
       const ox = x + Math.round((Math.random() - 0.5) * cellSize * 0.3);
       const oy = y + Math.round((Math.random() - 0.5) * cellSize * 0.3);
 
+      await checkPoint(ox, oy);
       await cdpSend(tabId, 'Input.dispatchMouseEvent', {
         type: 'mouseMoved', x: ox, y: oy,
       });
       await new Promise(r => setTimeout(r, 150 + Math.random() * 300));
-      await dispatchTaalmodigt(tabId, {
+      await checkPoint(ox, oy); // The tab or layout may have changed during the delay.
+      uncertainCell = cell; // A missing acknowledgement does not mean input never landed.
+      const pressed = await dispatchTaalmodigt(tabId, {
         type: 'mousePressed', x: ox, y: oy, button: 'left', clickCount: 1,
       });
-      await dispatchTaalmodigt(tabId, {
+      if (pressed?.__dialogBlokerede) throw new Error('A dialog interrupted the cell click.');
+      const released = await dispatchTaalmodigt(tabId, {
         type: 'mouseReleased', x: ox, y: oy, button: 'left', clickCount: 1,
       });
-      await new Promise(r => setTimeout(r, 200 + Math.random() * 400));
+      if (released?.__dialogBlokerede) throw new Error('A dialog interrupted the cell click.');
       clicked.push({ cell, row, col, x: ox, y: oy });
+      uncertainCell = null;
+      stoppedCell = null;
+      await new Promise(r => setTimeout(r, 200 + Math.random() * 400));
     }
 
     await debuggerDetach(tabId);
@@ -11443,7 +15643,10 @@ async function clickCaptchaGridCells(tabId, cells, grid) {
     };
   } catch (e) {
     try { await debuggerDetach(tabId); } catch {}
-    return { clicked: false, error: e.message };
+    return { clicked: false, cells: clicked, error: e.message,
+      ...(stoppedCell !== null ? { stopped_cell: stoppedCell } : {}),
+      ...(uncertainCell !== null ? { maybe_landed: true, uncertain_cell: uncertainCell } : {}),
+      note: 'Only cells in the cells list completed. When present, stopped_cell is the 0-indexed cell where processing stopped. An uncertain_cell may also have been clicked. Take a screenshot before continuing; do not blindly repeat completed or uncertain cells.' };
   }
 }
 
@@ -11456,6 +15659,7 @@ chrome.runtime.onStartup.addListener(() => ensureOffscreen().catch(console.error
 // overlevende bro er per definition forældet — uanset hvor villigt den svarer paa ping.
 // MAALT 22/8: uden tvangen slog en genindlaesning aldrig igennem til broen, og
 // udvikling krævede en fuld genstart af Chrome hver gang.
+const VELKOMST_SIDE = 'https://browsermcp.dev/welcome/';
 chrome.runtime.onInstalled.addListener(async (detaljer) => {
   // Foerst: aeldre udgaver gemte parametre (adgangskoder, cookie-vaerdier) i historikken.
   await rensHandlingslog();
@@ -11464,6 +15668,10 @@ chrome.runtime.onInstalled.addListener(async (detaljer) => {
   // halvdoed for en ny bruger (maalt 24/9). Saa ved installation: vent paa den, og faerdig.
   if (detaljer?.reason === 'install') {
     await ensureOffscreen().catch(console.error);
+    // Stoetter-trappen: velkomstsiden aabnes EN gang, ved installation, og aldrig ellers (ikke ved opdatering, genindlaesning eller start, ikke mens en agent
+    // arbejder). «See what's new» i popuppen peger paa udgivelsessiden paa GitHub (7.6), ikke hertil. Velkomstsiden er en almindelig side paa browsermcp.dev, og udvidelsen sender den
+    // intet (ingen parametre i adressen). Lykkes det ikke, er det ligegyldigt for broen.
+    try { await chrome.tabs.create({ url: VELKOMST_SIDE }); } catch (e) { console.warn('[BG] velkomstsiden kunne ikke aabnes:', e?.message || e); }
     return;
   }
   // Ved opdatering og genindlaesning ER den gamle bro foraeldet. Luk og byg gaar gennem koeen,
@@ -11478,6 +15686,657 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg?.type !== 'bmcp_rec_ended' || !erFraEgetOffscreen(sender)) return;
   if (optagelse && optagelse.id === msg.id) optagelseSlut(typeof msg.reason === 'string' ? msg.reason : 'ended', { fraOffscreen: true });
 });
+
+// ── 2.5c browser_download (start) ─────────────────────────────────────────────────────────────────────────────────────────────
+// browser_download: one file out of the session's tab, written by the SERVER. The extension reads it out of Chrome in pieces and pushes each piece
+// to the server (bmcp_dl_chunk -> offscreen -> `download_data`), so no copy of the file lives here. Four ways to the bytes:
+//  - response: the tab's own request. Fetch is switched on for Document responses on THIS tab only while the call waits. A 2xx response (not 204/205) is taken
+//    as a stream (Fetch.takeResponseBodyAsStream, IO.read in 1 MB pieces) when Chrome would save it itself (an attachment, a type it does not show, a click on an
+//    <a download>), or when it is the tab's own navigation and a file: by address (url) whatever it is, like «Save link as»; by click (selector) when it is not a
+//    page (text/html), like a PDF or an image the click opens in the tab. Every other response, and every redirect, goes on at once (Fetch.continueResponse).
+//    After the last piece: IO.close, then Page.stopLoading for a main-frame navigation (otherwise it stays stuck), or Fetch.failRequest for a child frame, then Fetch.disable.
+//  - data: and blob:. Chrome announces them with Page.downloadWillBegin (a data: address is decoded here; a blob is read inside the page, 1 MB at a time).
+//    Chrome also saves its own copy of these in its download folder: the tool cannot stop that.
+//  - What Chrome does without a word is refused with its own code: a download in a NEW tab (download-new-tab), a response Chrome starts to save without
+//    pausing it (download-not-captured), a blob the page already revoked (blob-revoked).
+// One download at a time in the browser. The armed state is kept in chrome.storage.session, so a restarted service worker switches Fetch off for the tab
+// (a paused response would otherwise wait for ever), and every paused response has a hard deadline (DL.pauseFristMs).
+const DL = {
+  klikFristMs: 2000,      // after the clean-up: the call's own click is given this long to finish its check in the page
+  stykke: 1048576,        // one IO.read, and one piece of a blob or a data: file
+  loft: 104857600,        // 100 MB
+  standardMs: 30000,      // timeout_ms default
+  maksMs: 120000,         // timeout_ms at most
+  pauseFristMs: 15000,    // a paused response is answered by then, or Fetch is switched off
+  ioFristMs: 20000,       // one IO.read
+  sendFristMs: 20000,     // one piece handed to the bridge (it waits for the socket itself for 15 s)
+  nyFaneMs: 3000,         // a tab the page opened, and nothing taken meanwhile: download-new-tab
+  naaedeMs: 300,          // Chrome started a download we did not get: wait this long for a paused response before saying so
+  oprydMs: 4000,          // the clean-up at the end is given this long in all
+};
+const DL_NOEGLE = 'bmcpDownloadArmeret';
+let download = null;      // the one download in the browser: { id, port, tabId, ... }
+
+// The media types Chrome shows itself (net/base/mime_util.cc), with the text types it does NOT show. Everything else is a file.
+const DL_IKKE_VIST_TEKST = new Set(['text/calendar', 'text/x-calendar', 'text/x-vcalendar', 'text/vcalendar', 'text/vcard', 'text/x-vcard', 'text/directory',
+  'text/ldif', 'text/qif', 'text/x-qif', 'text/x-csv', 'text/x-vcf', 'text/rtf', 'text/comma-separated-values', 'text/csv', 'text/tab-separated-values',
+  'text/tsv', 'text/ofx', 'text/vnd.sun.j2me.app-descriptor']);
+const DL_IKKE_VIST_BILLEDE = new Set(['image/tiff', 'image/tif', 'image/x-tiff', 'image/heic', 'image/heif', 'image/vnd.adobe.photoshop', 'image/x-photoshop',
+  'image/psd', 'image/x-icns', 'image/jxl']);
+const DL_VIST_PROGRAM = /^application\/(?:json|xml|xhtml\+xml|pdf|javascript|x-javascript|ecmascript|x-ecmascript)$/;
+
+// The response header called `navn`, or null. Headers come as [{ name, value }].
+function dlHoved(headers, navn) {
+  const n = String(navn).toLowerCase();
+  for (const h of Array.isArray(headers) ? headers : []) if (h && String(h.name).toLowerCase() === n) return String(h.value ?? '');
+  return null;
+}
+// type/subtype in small letters, no parameters, or null.
+function dlTypeAf(ct) {
+  if (typeof ct !== 'string') return null;
+  const t = ct.split(';')[0].trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(t) ? t : null;
+}
+// Does Chrome show this type itself? A response without a type is left to Chrome (it sniffs).
+function dlErVisbar(typ) {
+  if (!typ) return true;
+  if (typ.startsWith('text/')) return !DL_IKKE_VIST_TEKST.has(typ);
+  if (typ.startsWith('image/')) return !DL_IKKE_VIST_BILLEDE.has(typ);
+  if (typ.startsWith('audio/') || typ.startsWith('video/')) return true;
+  if (typ === 'multipart/x-mixed-replace') return true;
+  return DL_VIST_PROGRAM.test(typ) || /\+(?:json|xml)$/.test(typ);
+}
+// A page: what a click that ends in it navigates to, so it is not a file. No type counts as a page (Chrome sniffs, and a page is the likelier).
+function dlErSide(typ) {
+  return !typ || typ === 'text/html' || typ === 'application/xhtml+xml' || typ === 'multipart/x-mixed-replace';
+}
+// The number of bytes the stream must give, or null. Chrome ends the stream with eof also when the connection dies, so only this shows a cut file.
+// Content-Length counts the body as it is sent: with a Content-Encoding it is not what IO.read gives, and with a Transfer-Encoding it does not count.
+function dlKendtLaengde(headers) {
+  const laengde = (dlHoved(headers, 'content-length') || '').trim();
+  const pakket = (dlHoved(headers, 'content-encoding') || '').trim().toLowerCase();
+  if (!/^\d+$/.test(laengde) || (pakket && pakket !== 'identity') || dlHoved(headers, 'transfer-encoding') !== null) return null;
+  return Number(laengde);
+}
+// Content-Disposition cut at the ';' that are not inside quotes.
+function dlCdDel(s) {
+  const dele = [];
+  let nu = '';
+  let citat = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (citat) {
+      if (c === '\\' && i + 1 < s.length) { nu += c + s[++i]; continue; }
+      if (c === '"') citat = false;
+      nu += c;
+      continue;
+    }
+    if (c === '"') { citat = true; nu += c; continue; }
+    if (c === ';') { dele.push(nu); nu = ''; continue; }
+    nu += c;
+  }
+  dele.push(nu);
+  return dele;
+}
+function dlCitatAfpak(v) {
+  const t = String(v).trim();
+  if (!t.startsWith('"')) return t.split(/\s/)[0];
+  let ud = '';
+  for (let i = 1; i < t.length; i++) {
+    if (t[i] === '\\' && i + 1 < t.length) { ud += t[++i]; continue; }
+    if (t[i] === '"') break;
+    ud += t[i];
+  }
+  return ud;
+}
+// filename* (RFC 8187): charset'language'percent-encoded. UTF-8 and ISO-8859-1 only; anything else is not used.
+function dlRfc5987(v) {
+  // (the quote and back-tick characters are written as \x27, \x22 and \x60 so that a source reader that looks for strings is not thrown off)
+  const m = /^([A-Za-z0-9!#$%&+^_\x60{}~-]+)\x27[^\x27]*\x27(.*)$/.exec(String(v).trim().replace(/^\x22|\x22$/g, ''));
+  if (!m) return null;
+  const saet = m[1].toLowerCase();
+  if (saet !== 'utf-8' && saet !== 'iso-8859-1') return null;
+  const bytes = [];
+  const r = m[2];
+  for (let i = 0; i < r.length; i++) {
+    if (r[i] === '%') {
+      if (!/^[0-9A-Fa-f]{2}$/.test(r.slice(i + 1, i + 3))) return null;
+      bytes.push(parseInt(r.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else if (r.charCodeAt(i) < 128) bytes.push(r.charCodeAt(i));
+    else return null;
+  }
+  try { return new TextDecoder(saet === 'utf-8' ? 'utf-8' : 'iso-8859-1', { fatal: true }).decode(new Uint8Array(bytes)); } catch { return null; }
+}
+// { attachment, navn }: is it an attachment, and which file name does it carry (filename* before filename)? Chrome treats every disposition type
+// except `inline` as an attachment, and so does this.
+function dlCdNavn(cd) {
+  if (typeof cd !== 'string' || !cd.trim()) return { attachment: false, navn: null };
+  const dele = dlCdDel(cd);
+  const typ = (dele.shift() || '').trim().toLowerCase();
+  let stjerne = null;
+  let almindelig = null;
+  for (const d of dele) {
+    const eq = d.indexOf('=');
+    if (eq < 0) continue;
+    const n = d.slice(0, eq).trim().toLowerCase();
+    const v = d.slice(eq + 1);
+    if (n === 'filename*' && stjerne === null) stjerne = dlRfc5987(v);
+    else if (n === 'filename' && almindelig === null) almindelig = dlCitatAfpak(v);
+  }
+  return { attachment: typ !== '' && typ !== 'inline', navn: stjerne || almindelig || null };
+}
+// The last path segment of the response's address, percent-decoded: the name of last resort.
+function dlUrlStump(adresse) {
+  try {
+    const sti = new URL(String(adresse)).pathname.split('/').filter(Boolean).pop() || '';
+    try { return decodeURIComponent(sti); } catch { return sti; }
+  } catch { return ''; }
+}
+function dlTekstTilB64(tekst) {
+  const bytes = new TextEncoder().encode(String(tekst));
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 24576) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 24576));
+  return btoa(s);
+}
+function dlBytesTilB64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 24576) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 24576));
+  return btoa(s);
+}
+// The bytes behind a base64 text.
+function dlB64Laengde(b64) {
+  const t = String(b64);
+  return Math.floor(t.length * 3 / 4) - (t.endsWith('==') ? 2 : t.endsWith('=') ? 1 : 0);
+}
+// A data: address: { type, base64, krop }. `krop` is the payload as it stands (still percent-encoded).
+function dlDataAdresse(adresse) {
+  const komma = adresse.indexOf(',');
+  if (komma < 0) return null;
+  const dele = adresse.slice(5, komma).split(';');
+  return { type: (dele[0] || '').trim().toLowerCase() || 'text/plain', base64: dele.slice(1).some((x) => x.trim().toLowerCase() === 'base64'), krop: adresse.slice(komma + 1) };
+}
+// Percent-decoded bytes of a data: payload (what is not %XX is taken as UTF-8).
+function dlProcentBytes(s) {
+  const ud = [];
+  const kodning = new TextEncoder();
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '%' && /^[0-9A-Fa-f]{2}$/.test(s.slice(i + 1, i + 3))) { ud.push(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; continue; }
+    const cp = s.codePointAt(i);
+    if (cp > 0xffff) i++;
+    for (const b of kodning.encode(String.fromCodePoint(cp))) ud.push(b);
+  }
+  return Uint8Array.from(ud);
+}
+
+// ── answers ──
+function dlFejl(kode, note, ekstra = {}) {
+  const e = new Error(note);
+  e.dlKode = kode;
+  e.dlEkstra = ekstra;
+  return e;
+}
+function dlAfslag(d, kode, note, ekstra = {}) {
+  const ud = { ok: false, error: kode, sent: d && d.sendt ? true : false, note };
+  if (d && d.sidste) {
+    if (Number.isInteger(d.sidste.status)) ud.status = d.sidste.status;
+    if (d.sidste.type) ud.content_type = d.sidste.type;
+  }
+  if (d && d.tabId != null) ud.tab_id = d.tabId;
+  return { ...ud, ...ekstra };
+}
+function dlFejlSvar(d, e) {
+  if (e && e.dlKode) return dlAfslag(d, e.dlKode, e.message, e.dlEkstra || {});
+  const t = String(e?.message || e);
+  if (/detach|not attached|No tab with given id|Debugger is gone/i.test(t)) {
+    return dlAfslag(d, 'debugger-detached', 'The debugger let go of the tab while the file came in (the person cancelled it, or the tab closed).');
+  }
+  return dlAfslag(d, 'download-failed', `Chrome could not hand over the file (${t.slice(0, 200)}).`);
+}
+function dlSlut(d, svar) {
+  if (d.svar) return false;
+  d.svar = svar;
+  clearTimeout(d.ur);
+  if (d.faerdigFn) d.faerdigFn(svar);
+  return true;
+}
+function dlTidsfristSvar(d) {
+  if (d.tager || d.dataVej) {
+    return dlAfslag(d, 'download-timeout', `The file did not finish within the time given (${d.bytes || 0} bytes had come in). This tool saved nothing. Raise timeout_ms (at most ${DL.maksMs / 1000} s) for a slow server.`);
+  }
+  if (d.nyFane) return dlNyFaneSvar(d);
+  const sidste = d.sidste ? ` The last response was ${d.sidste.status}${d.sidste.type ? ' ' + d.sidste.type : ''}${d.url === null && d.sidste.status >= 200 && d.sidste.status < 300 && d.sidste.status !== 204 && d.sidste.status !== 205 && dlErSide(d.sidste.type) ? ': a click that opens a page is a navigation, not a file' : ''}.` : '';
+  const ramme = d.rammeFejl ? ` A frame in the page failed (${d.rammeFejl}); if the click sends the file into that frame, this is why.` : '';
+  const bygget = d.selector !== null && !d.sidste
+    ? ' A file the page builds itself (blob: or data:) may be saved by Chrome without telling this tool: check the download folder with the user, or read the data with browser_execute_script.' : '';
+  return dlAfslag(d, 'no-download', `No file started to download within the time given.${sidste}${ramme}${bygget}`);
+}
+function dlNyFaneSvar(d) {
+  return dlAfslag(d, 'download-new-tab', 'The page opened a new tab (new_tab_id in the answer is its id) for the file. Chrome saves a download in a new tab itself, in its download folder, ' +
+    'and this tool cannot read that. Use a link or button that downloads in the same tab.', { new_tab_id: d.nyFane.tab_id });
+}
+
+// ── Chrome ──
+// Straight to chrome.debugger (never through cdpSend, which attaches again): when the debugger lets go, the download ends.
+function dlCdp(d, metode, params, fristMs) {
+  return cdpMedFrist(d.tabId, metode, params, null, fristMs);
+}
+function dlCdpGlem(d, metode, params) {
+  return Promise.resolve(dlCdp(d, metode, params, 5000)).catch(() => null);
+}
+// The one owner of Fetch on a tab (D24d). Switching Fetch on replaces the patterns already set and switching it off lets every pause go, so browser_download
+// and the Basic auth login (basicUdfordret/basicSluk) never switch it themselves: each asks here, and this sends what the tab needs now, in one CDP call.
+// Stateless: it looks at an armed download (not yet let go: fetchFri) and a login on the tab (basicFaner). No await before the send, so the call goes out
+// at once and keeps its place in the order. Errors are thrown on; the caller decides whether to swallow them.
+async function fetchStyr(tabId, fristMs = null) {
+  const dl = basicDlArmeret(tabId) && !download.fetchFri;
+  const login = basicFaner.get(tabId);
+  if (!dl && !login) return cdpMedFrist(tabId, 'Fetch.disable', {}, null, fristMs);
+  const dlMoenster = { resourceType: 'Document', requestStage: 'Response' };
+  let params;
+  if (login) {
+    const patterns = [{ urlPattern: login.origin + '/*', resourceType: 'Document', requestStage: 'Request' }];
+    if (dl) patterns.push(dlMoenster);
+    params = { handleAuthRequests: true, patterns };
+  } else {
+    params = { patterns: [dlMoenster] };
+  }
+  return cdpMedFrist(tabId, 'Fetch.enable', params, null, fristMs);
+}
+function dlGemArmeret(d) {
+  try { Promise.resolve(chrome.storage.session.set({ [DL_NOEGLE]: { id: d.id, tabId: d.tabId, siden: Date.now() } })).catch(() => {}); } catch { /* no session storage */ }
+}
+function dlGlemArmeret() {
+  try { Promise.resolve(chrome.storage.session.set({ [DL_NOEGLE]: null })).catch(() => {}); } catch { /* no session storage */ }
+}
+
+// One piece to the server, through the bridge. The bridge answers when the socket has room again (it waits while more than 4 MB is queued), so this call
+// IS the wait the design asks for. The first piece that cannot be delivered ends the download.
+async function dlSend(d, o) {
+  let ur;
+  let r;
+  try {
+    r = await Promise.race([
+      chrome.runtime.sendMessage({ type: 'bmcp_dl_chunk', id: d.id, port: d.port, gen: d.gen, seq: o.seq, data: o.data, end: o.end }),
+      new Promise((ok) => { ur = setTimeout(() => ok({ ok: false, error: 'server-not-keeping-up' }), DL.sendFristMs); }),
+    ]);
+  } catch { r = { ok: false, error: 'connection-closed' }; } finally { clearTimeout(ur); }
+  if (!r || r.ok !== true) {
+    if (r && r.error === 'server-not-keeping-up') throw dlFejl('server-not-keeping-up', 'The server did not take the file as fast as it came in, so the download was stopped.');
+    throw dlFejl('connection-closed', 'The connection to the server closed while the file came in, so the download was stopped.');
+  }
+}
+
+// ── the response path ──
+// Called for every Fetch.requestPaused on the tab while the call waits. The decision is made WITHOUT an await before d.tager is set, so two paused
+// responses can never both be taken.
+function dlPauset(d, p) {
+  const rid = p && typeof p.requestId === 'string' ? p.requestId : null;
+  if (!rid) return;
+  const svar = (metode, params) => dlSvarPaaPause(d, rid, metode, params);
+  if (d.svar || d.tager || d.dataVej) { svar('Fetch.continueResponse', { requestId: rid }); return; }
+  const status = p.responseStatusCode;
+  const adresse = p.request && typeof p.request.url === 'string' ? p.request.url : '';
+  const linkSvar = d.link !== null && (adresse.split('#')[0] === d.link || (d.linkHop !== null && p.redirectedRequestId === d.linkHop));
+  const hoved = d.hovedRamme == null || p.frameId == null || p.frameId === d.hovedRamme;
+  // Only the download's own response (the main frame, or the link the call follows) may end the call with an error. Another frame's failure (an ad, a tracker)
+  // goes on; it is kept for the time-out answer, because it may also be the hidden frame the click sent the download into.
+  if (typeof p.responseErrorReason === 'string' && p.responseErrorReason) {
+    svar('Fetch.continueRequest', { requestId: rid });
+    if (!hoved && !linkSvar) { d.rammeFejl = p.responseErrorReason.slice(0, 80); return; }
+    dlSlut(d, dlAfslag(d, 'navigation-failed', `The page could not be loaded (${p.responseErrorReason.slice(0, 80)}).`));
+    return;
+  }
+  if (!Number.isInteger(status)) { svar('Fetch.continueRequest', { requestId: rid }); return; }   // a request-stage event: not asked for, let it through
+  const typ = dlTypeAf(dlHoved(p.responseHeaders, 'content-type'));
+  if (status >= 400 && !hoved && !linkSvar) { d.rammeFejl = status; svar('Fetch.continueResponse', { requestId: rid }); return; }
+  d.sidste = { status, type: typ };
+  if (status >= 400) {
+    // By url the error page is not the person's choice: the response is dropped so the tab does not move to it.
+    const behold = d.url !== null && hoved;
+    if (behold) svar('Fetch.failRequest', { requestId: rid, errorReason: 'Aborted' }); else svar('Fetch.continueResponse', { requestId: rid });
+    dlSlut(d, dlAfslag(d, 'http-error', `The server answered ${status} instead of a file.${behold ? ' The response was dropped, so the tab should stay on its page.' : ''}`));
+    return;
+  }
+  if (linkSvar && status >= 300 && status < 400) d.linkHop = rid;
+  if (status === 204 || status === 205) {
+    svar('Fetch.continueResponse', { requestId: rid });
+    if ((d.url !== null && hoved) || linkSvar) dlSlut(d, dlAfslag(d, 'no-download', `The server answered ${status} without a file. This tool saved nothing.`));
+    return;
+  }
+  if (status < 200 || status >= 300) { svar('Fetch.continueResponse', { requestId: rid }); return; }
+  const cd = dlCdNavn(dlHoved(p.responseHeaders, 'content-disposition'));
+  // An attachment or a type Chrome saves can come from any frame. The anchor's attribute applies only to its own response or the main frame.
+  const ankerSvar = d.attr !== null && (linkSvar || (d.hovedRamme != null && p.frameId === d.hovedRamme));
+  const gemmesAfChrome = cd.attachment || !dlErVisbar(typ) || ankerSvar;
+  if (!gemmesAfChrome && !(hoved && (d.url !== null || !dlErSide(typ)))) { svar('Fetch.continueResponse', { requestId: rid }); return; }
+  // 206 is a part of a file. It is taken only when the part is the whole of it (bytes 0 to the last of the total).
+  if (status === 206) {
+    const del = /^bytes 0-(\d+)\/(\d+)$/.exec((dlHoved(p.responseHeaders, 'content-range') || '').trim());
+    if (!del || Number(del[1]) + 1 !== Number(del[2])) {
+      svar('Fetch.continueResponse', { requestId: rid });
+      dlSlut(d, dlAfslag(d, 'download-incomplete', 'The server sent only a part of the file (206 Partial Content), so this tool saved nothing.'));
+      return;
+    }
+  }
+  const laengde = Number(dlHoved(p.responseHeaders, 'content-length'));
+  if (Number.isFinite(laengde) && laengde > DL.loft) {
+    svar('Fetch.continueResponse', { requestId: rid });
+    dlSlut(d, dlAfslag(d, 'download-too-large', `The file is ${Math.round(laengde / 1048576)} MB, over the ${DL.loft / 1048576} MB this tool carries. Chrome carries on with it itself ` +
+      '(it saves it, see its download list, or shows it in the tab); this tool did not read it.', { bytes: laengde }));
+    return;
+  }
+  d.tager = rid;
+  d.tagerHoved = hoved;
+  d.cdNavn = cd.navn;
+  if (!ankerSvar) d.attr = null;
+  d.adresse = adresse;
+  d.laengde = dlKendtLaengde(p.responseHeaders);
+  d.forloeb = dlStroem(d, rid).catch((e) => { dlSlut(d, dlFejlSvar(d, e)); });
+}
+// Answers a paused response, with the hard deadline: when the answer does not come, Fetch is switched off (which lets every paused response go on).
+function dlSvarPaaPause(d, rid, metode, params) {
+  const ur = setTimeout(() => {
+    d.fetchFri = true; fetchStyr(d.tabId, 5000).catch(() => null);
+    dlSlut(d, dlAfslag(d, 'download-failed', 'Chrome did not take an answer for a paused response in time, so Fetch was switched off.'));
+  }, DL.pauseFristMs);
+  return Promise.resolve(dlCdp(d, metode, params, DL.pauseFristMs)).catch((e) => {
+    if (metode === 'Fetch.continueResponse') return dlCdp(d, 'Fetch.continueRequest', { requestId: rid }, DL.pauseFristMs).catch(() => null);
+    return null;
+  }).finally(() => clearTimeout(ur));
+}
+async function dlStroem(d, rid) {
+  const t = await dlCdp(d, 'Fetch.takeResponseBodyAsStream', { requestId: rid }, DL.pauseFristMs);
+  const strom = t && typeof t.stream === 'string' ? t.stream : '';
+  if (!strom) throw dlFejl('download-failed', 'Chrome gave no stream for the response.');
+  d.stroem = strom;
+  let seq = 0;
+  let bytes = 0;
+  for (;;) {
+    if (d.svar) return;   // ended meanwhile (time, the person, the server, the debugger)
+    const r = await dlCdp(d, 'IO.read', { handle: strom, size: DL.stykke }, DL.ioFristMs);
+    if (d.svar) return;
+    const b64 = r && r.base64Encoded === false ? dlTekstTilB64(r.data ?? '') : String((r && r.data) ?? '');
+    const n = dlB64Laengde(b64);
+    if (bytes + n > DL.loft) {
+      throw dlFejl('download-too-large', `The file is over the ${DL.loft / 1048576} MB this tool carries (measured while reading the file), so the download was stopped.`, { bytes: bytes + n });
+    }
+    bytes += n;
+    d.bytes = bytes;
+    const eof = !!(r && r.eof === true);
+    if (eof && d.laengde !== null && bytes !== d.laengde) {
+      throw dlFejl('download-incomplete', `The website promised ${d.laengde} bytes and ${bytes} came (the connection ended early), so the download was stopped.`, { bytes });
+    }
+    if (n > 0 || eof) await dlSend(d, { seq: ++seq, data: n > 0 ? b64 : undefined, end: eof ? 'eof' : undefined });
+    if (eof) break;
+  }
+  const navn = d.cdNavn || (d.attr ? d.attr : '') || dlUrlStump(d.adresse);
+  dlSlut(d, { ok: true, bytes, filename: navn || null, content_type: (d.sidste && d.sidste.type) || 'application/octet-stream', source: 'response', status: d.sidste ? d.sidste.status : null, ...(d.laengde === null ? { length_checked: false } : {}) });
+}
+
+// ── data: and blob: ──
+// Page.downloadWillBegin: Chrome has started a download. A response we took never gets here (measured); data: and blob: do; an http(s) one that
+// we did not take is one Chrome started without pausing it.
+function dlDownloadBegynder(d, p) {
+  if (d.svar || d.tager || d.dataVej) return;
+  const adresse = String(p && p.url ? p.url : '');
+  if (/^data:/i.test(adresse)) { d.dataVej = true; d.forloeb = dlData(d, adresse, p).catch((e) => { dlSlut(d, dlFejlSvar(d, e)); }); return; }
+  if (/^blob:/i.test(adresse)) { d.dataVej = true; d.forloeb = dlBlob(d, adresse, p).catch((e) => { dlSlut(d, dlFejlSvar(d, e)); }); return; }
+  setTimeout(() => {
+    if (d.svar || d.tager || d.dataVej) return;
+    dlSlut(d, dlAfslag(d, 'download-not-captured', 'Chrome started a download that this tool could not take (it did not pause the response: a file the page shows itself, or a ' +
+      'download with no document request). Chrome saves it in its download folder; this tool cannot read that.'));
+  }, DL.naaedeMs);
+}
+async function dlData(d, adresse, p) {
+  const a = dlDataAdresse(adresse);
+  if (!a) throw dlFejl('download-failed', 'The data: address has no data.');
+  const navn = (p && typeof p.suggestedFilename === 'string' && p.suggestedFilename) || d.attr || '';
+  let sendt = 0;
+  let seq = 0;
+  if (a.base64) {
+    let krop = a.krop;
+    if (krop.includes('%')) krop = dlProcentBytes(krop).reduce((s, b) => s + String.fromCharCode(b), '');
+    krop = krop.replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(krop) || krop.length % 4 === 1) throw dlFejl('download-failed', 'The data: address is not valid base64.');
+    krop = krop.replace(/-/g, '+').replace(/_/g, '/');
+    while (krop.length % 4) krop += '=';
+    if (dlB64Laengde(krop) > DL.loft) throw dlFejl('download-too-large', `The data: file is over the ${DL.loft / 1048576} MB this tool carries. Chrome saved its own copy; this tool did not read it.`);
+    const bid = Math.floor(DL.stykke / 3) * 4;
+    for (let i = 0; i < krop.length || (i === 0 && !krop.length); i += bid) {
+      if (d.svar) return;
+      const del = krop.slice(i, i + bid);
+      const sidst = i + bid >= krop.length;
+      if (del) sendt += dlB64Laengde(del);
+      d.bytes = sendt;
+      await dlSend(d, { seq: ++seq, data: del || undefined, end: sidst ? 'eof' : undefined });
+      if (sidst) break;
+    }
+  } else {
+    const bytes = dlProcentBytes(a.krop);
+    if (bytes.length > DL.loft) throw dlFejl('download-too-large', `The data: file is over the ${DL.loft / 1048576} MB this tool carries. Chrome saved its own copy; this tool did not read it.`);
+    for (let i = 0; i < bytes.length || i === 0; i += DL.stykke) {
+      if (d.svar) return;
+      const del = bytes.subarray(i, i + DL.stykke);
+      const sidst = i + DL.stykke >= bytes.length;
+      sendt += del.length;
+      d.bytes = sendt;
+      await dlSend(d, { seq: ++seq, data: del.length ? dlBytesTilB64(del) : undefined, end: sidst ? 'eof' : undefined });
+      if (sidst) break;
+    }
+  }
+  dlSlut(d, { ok: true, bytes: sendt, filename: navn || null, content_type: a.type, source: 'data', ...(d.fraLink ? { from_link: true } : {}) });
+}
+async function dlBlob(d, adresse, p) {
+  const noegle = '__bmcp' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+  d.blobNoegle = noegle;
+  const hent = `(async () => { try { const r = await fetch(${JSON.stringify(adresse)}); const b = await r.blob(); ` +
+    `Object.defineProperty(window, ${JSON.stringify(noegle)}, { value: b, configurable: true }); return { ok: true, size: b.size, type: b.type }; } ` +
+    'catch (e) { return { ok: false }; } })()';
+  const r = await dlCdp(d, 'Runtime.evaluate', { expression: hent, awaitPromise: true, returnByValue: true }, DL.ioFristMs);
+  const v = r && r.result && r.result.value;
+  if (!v || v.ok !== true) {
+    throw dlFejl('blob-revoked', 'The page revoked the blob (or it could not be fetched) before it could be read. Chrome may have saved a copy, but this tool has not checked its download folder. ' +
+      'Ask the page for the file in another way, or read it with browser_execute_script.');
+  }
+  if (!Number.isFinite(v.size) || v.size < 0) {
+    throw dlFejl('download-failed', 'Chrome did not give a usable blob size. This tool did not read it.');
+  }
+  if (v.size > DL.loft) {
+    throw dlFejl('download-too-large', `The blob is ${Math.round(Number(v.size) / 1048576)} MB, over the ${DL.loft / 1048576} MB this tool carries. Chrome saved it itself; this tool did not read it.`, { bytes: Number(v.size) });
+  }
+  let seq = 0;
+  let sendt = 0;
+  for (let off = 0; off < v.size || off === 0; off += DL.stykke) {
+    if (d.svar) return;
+    let del = '';
+    if (v.size > 0) {
+      const les = `new Promise((ok) => { const b = window[${JSON.stringify(noegle)}]; if (!b) return ok(null); const fr = new FileReader(); ` +
+        `fr.onload = () => { const s = String(fr.result); ok(s.slice(s.indexOf(',') + 1)); }; fr.onerror = () => ok(null); fr.readAsDataURL(b.slice(${off}, ${off + DL.stykke})); })`;
+      const s = await dlCdp(d, 'Runtime.evaluate', { expression: les, awaitPromise: true, returnByValue: true }, DL.ioFristMs);
+      const t = s && s.result && s.result.value;
+      if (typeof t !== 'string') throw dlFejl('download-failed', 'The blob could not be read in pieces.');
+      del = t;
+    }
+    sendt += del ? dlB64Laengde(del) : 0;
+    d.bytes = sendt;
+    const sidst = off + DL.stykke >= v.size;
+    await dlSend(d, { seq: ++seq, data: del || undefined, end: sidst ? 'eof' : undefined });
+    if (sidst) break;
+  }
+  dlSlut(d, { ok: true, bytes: sendt, filename: (p && typeof p.suggestedFilename === 'string' && p.suggestedFilename) || d.attr || null,
+    content_type: dlTypeAf(v.type) || 'application/octet-stream', source: 'blob', ...(d.fraLink ? { from_link: true } : {}) });
+}
+
+// ── the call ──
+// The `download` command. `params`: id (the server's), selector or url, timeout_ms. Everything the call armed is undone in the finally, whatever the end.
+async function dlKoer(port, params, modtaget, vagt, kald) {
+  const id = typeof params.id === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(params.id) ? params.id : null;
+  const selector = typeof params.selector === 'string' && params.selector.trim() ? params.selector : null;
+  const url = typeof params.url === 'string' && params.url ? params.url : null;
+  const ugyldig = (note) => ({ ok: false, error: 'invalid-argument', sent: false, note });
+  if (!id) return ugyldig('The download has no valid id.');
+  if ((selector === null) === (url === null)) return ugyldig('Give exactly one of selector or url.');
+  if (url !== null && !/^https?:\/\//i.test(url)) return ugyldig('url must be an http or https address.');
+  if (download) {
+    return { ok: false, error: 'download-running', sent: false, note: 'A download is already running in this browser. One download at a time: wait for it to answer.' };
+  }
+  const tal = Number(params.timeout_ms);
+  const ms = Number.isFinite(tal) ? Math.min(DL.maksMs, Math.max(1000, tal)) : DL.standardMs;
+  const session = getSession(port);
+  // The place is taken here, before the first await, so two starts never both get it.
+  const d = { id, port, session, gen: session.gen ?? null, tabId: null, selector, url, attr: null, link: null, linkHop: null, sendt: false, tager: null, dataVej: false, svar: null, sidste: null, rammeFejl: null,
+    nyFane: null, armeret: false, bytes: 0, stroem: null, blobNoegle: null, forloeb: null, cdNavn: null, adresse: '', ur: null, nyFaneUr: null, faerdigFn: null, klik: null, hovedRamme: null };
+  d.faerdig = new Promise((ok) => { d.faerdigFn = ok; });
+  download = d;
+  try {
+    let tab = null;
+    if (selector !== null) {
+      const aktiv = session.activeTabId;
+      tab = aktiv != null && session.tabIds.has(aktiv) ? await chrome.tabs.get(aktiv).catch(() => null) : null;
+      if (!tab) return dlAfslag(d, 'no-active-tab', 'This session has no active tab to click in. Open the page with browser_navigate first.', { sent: false });
+      const adresse = String(tab.url || tab.pendingUrl || '');
+      if (!adresse || OPT_IKKE_OPTAGBAR.test(adresse)) {
+        return dlAfslag(d, 'page-not-downloadable', `This tab shows ${adresse ? adresse.split(':')[0] : 'an empty'}: page, which has nothing to click for a file. Open the page with browser_navigate first.`, { sent: false });
+      }
+    } else {
+      tab = await getSessionTab(port, false);
+    }
+    d.tabId = tab.id;
+    if (dialogFaner.get(tab.id)?.boks) {
+      return dlAfslag(d, 'dialog-open', 'A JavaScript dialog is open on this tab. Answer it with browser_handle_dialog first.', { sent: false });
+    }
+    d.ur = setTimeout(() => dlSlut(d, dlTidsfristSvar(d)), Math.max(1000, ms - (Date.now() - modtaget)));
+    dlLytterTil();
+    try {
+      await debuggerAttach(tab.id);
+      if (d.svar) return d.svar;
+      if (selector !== null) {
+        const anker = await Promise.race([dlAttr(d, selector).catch(() => null), d.faerdig]);
+        if (d.svar) return d.svar;
+        if (anker) { d.attr = anker.navn; d.link = anker.href.split('#')[0]; }
+      }
+      // A file Chrome would show normally has to come from the main frame. If CDP provides no frame information, keep the existing fallback.
+      d.hovedRamme = await Promise.resolve(dlCdp(d, 'Page.getFrameTree', {}, 2000)).then((r) => (r && r.frameTree && r.frameTree.frame && typeof r.frameTree.frame.id === 'string' ? r.frameTree.frame.id : null), () => null);
+      if (d.svar) return d.svar;
+      d.armeret = true;
+      dlGemArmeret(d);
+      await fetchStyr(d.tabId, DL.pauseFristMs);
+    } catch (e) {
+      return dlFejlSvar(d, e);
+    }
+    if (d.svar) return d.svar;
+    if (selector !== null) {
+      d.sendt = true;
+      noterInput(port);   // a tab the click opens is «new» for browser_get_new_tab
+      d.klik = Promise.resolve().then(() => dlKlik(port, selector, modtaget, vagt, kald)).then((r) => {
+        // The click did not happen (no such element, covered, hidden ...): the answer says so. A click that went out and changed nothing is not this.
+        if (r && r.ok === false && typeof r.error === 'string' && r.maybe_landed !== true && !d.tager && !d.dataVej && !d.sidste) {
+          dlSlut(d, dlAfslag(d, 'click-failed', `The click did not happen: ${r.error.slice(0, 300)}`, { sent: false }));
+        }
+      }, (e) => {
+        if (!d.tager && !d.dataVej && !d.sidste) dlSlut(d, dlAfslag(d, 'click-failed', `The click did not happen: ${String(e?.message || e).slice(0, 300)}`, { sent: false }));
+      });
+    } else {
+      d.sendt = true;
+      Promise.resolve(dlCdp(d, 'Page.navigate', { url }, DL.maksMs + 5000)).then((r) => {
+        const t = r && typeof r.errorText === 'string' ? r.errorText : '';
+        if (t && !/ERR_ABORTED/.test(t) && !d.tager && !d.dataVej && !d.svar) dlSlut(d, dlAfslag(d, 'navigation-failed', `The page could not be loaded (${t.slice(0, 80)}).`));
+      }).catch(() => {});
+    }
+    return await d.faerdig;
+  } finally {
+    await dlRyd(d);
+    // The click of this call is still being checked in the page for a moment after the file was taken. That check clears the click guard's marks in the
+    // page, so an answer before it is over lets it take the marks of the NEXT click (measured: «the guard was gone» in 15 of 15). It ends after the clean-up.
+    if (d.klik) {
+      let ur = null;
+      await Promise.race([d.klik, new Promise((ok) => { ur = setTimeout(ok, DL.klikFristMs); })]);
+      clearTimeout(ur);
+    }
+    dlLytterFra();
+    if (download === d) download = null;
+  }
+}
+// A pre-click href is not evidence of the file the page downloaded. Wait for Chrome's response or download event.
+function dlKlik(port, selector, modtaget, vagt, kald) {
+  return dispatchMetode(port, 'click', { selector }, modtaget, vagt, kald);
+}
+// The enclosing <a download> of the element the click will hit: its suggested name and the resolved address of its first request.
+async function dlAttr(d, selector) {
+  const el = await resolveElement(d.tabId, selector);
+  if (!el || el.hidden || el.covered || !Number.isFinite(el.x) || !Number.isFinite(el.y)) return null;
+  const v = await debuggerEval(d.tabId, `(() => { const e = document.elementFromPoint(${Number(el.x)}, ${Number(el.y)}); const a = e && e.closest ? e.closest('a[download]') : null; return a ? { navn: String(a.getAttribute('download') || ''), href: a.href } : null; })()`);
+  return typeof v?.navn === 'string' && typeof v.href === 'string' ? v : null;
+}
+// What the call undoes at its end: close the stream, end the taken request, drop the blob copy and release Fetch, within DL.oprydMs.
+// A main-frame navigation needs Page.stopLoading. For a child frame, cancel only its request: stopping the page also aborts unrelated fetches.
+async function dlRyd(d) {
+  clearTimeout(d.ur);
+  clearTimeout(d.nyFaneUr);
+  if (d.tabId == null || !d.armeret) return;
+  const slut = Date.now() + DL.oprydMs;
+  const frist = () => Math.max(300, slut - Date.now());
+  const gem = (p) => Promise.resolve(p).catch(() => null);
+  if (d.forloeb) await Promise.race([gem(d.forloeb), new Promise((ok) => setTimeout(ok, 500))]);
+  if (d.stroem) await gem(dlCdp(d, 'IO.close', { handle: d.stroem }, frist()));
+  if (d.tager) {
+    if (d.tagerHoved) await gem(dlCdp(d, 'Page.stopLoading', {}, frist()));
+    else await gem(dlCdp(d, 'Fetch.failRequest', { requestId: d.tager, errorReason: 'Aborted' }, frist()));
+  }
+  if (d.blobNoegle) await gem(dlCdp(d, 'Runtime.evaluate', { expression: `delete window[${JSON.stringify(d.blobNoegle)}]` }, frist()));
+  d.fetchFri = true;
+  await gem(fetchStyr(d.tabId, frist()));
+  dlGlemArmeret();
+}
+// An abort from the server (it ended the download: size, disk, bad data, a connection that closed) or a stop from the person.
+function dlAfbrydKommando(params) {
+  const d = download;
+  if (!d || (typeof params.id === 'string' && params.id !== d.id)) return { ok: true, running: false };
+  const grund = typeof params.reason === 'string' && /^[a-z0-9-]{1,40}$/.test(params.reason) ? params.reason : 'stopped-by-server';
+  dlSlut(d, dlAfslag(d, grund, 'The server ended the download (' + grund + ').'));
+  return { ok: true, running: true };
+}
+// The debugger let go of a tab (Chrome did, or we did).
+function dlFrakoblet(tabId, grund) {
+  const d = download;
+  if (!d || d.tabId !== tabId) return;
+  dlSlut(d, grund === 'target_closed'
+    ? dlAfslag(d, 'tab-closed', 'The tab closed while the file came in.')
+    : dlAfslag(d, 'debugger-detached', 'The debugger let go of the tab while the file came in (the person cancelled it, or Chrome detached it).'));
+}
+// The person pressed «Stop all agents».
+function dlStands() {
+  if (download) dlSlut(download, dlAfslag(download, 'stopped-by-user', 'The person stopped all agents while the file came in.'));
+}
+// The listener is on only while a download call waits (it is added at the start of the call and taken off at the end), so the extension has one listener
+// less for the debugger's events than it would with this one standing for good.
+function dlLytter(source, metode, p) {
+  const d = download;
+  if (!d || !d.armeret || !source || source.tabId !== d.tabId || source.sessionId) return;
+  if (metode === 'Fetch.requestPaused') dlPauset(d, p);
+  else if (metode === 'Page.downloadWillBegin') dlDownloadBegynder(d, p);
+}
+function dlLytterTil() {
+  if (!chrome.debugger.onEvent.hasListener(dlLytter)) chrome.debugger.onEvent.addListener(dlLytter);
+}
+function dlLytterFra() {
+  try { chrome.debugger.onEvent.removeListener(dlLytter); } catch { /* nothing to take off */ }
+}
+// A tab the page opened while the call waits: Chrome saves a download there without an event the tool can see.
+chrome.tabs.onCreated.addListener((tab) => {
+  const d = download;
+  if (!d || d.svar || d.nyFane || !tab || tab.openerTabId == null || tab.openerTabId !== d.tabId) return;
+  d.nyFane = { tab_id: tab.id };
+  d.nyFaneUr = setTimeout(() => { if (!d.svar && !d.tager && !d.dataVej) dlSlut(d, dlNyFaneSvar(d)); }, DL.nyFaneMs);
+});
+// A restarted service worker has no download in memory, but Chrome may still hold paused responses on the tab it armed: Fetch is switched off there.
+Promise.resolve().then(() => chrome.storage.session.get(DL_NOEGLE)).then((r) => {
+  const a = r && r[DL_NOEGLE];
+  if (!a || typeof a.tabId !== 'number') return null;
+  return Promise.resolve(chrome.debugger.sendCommand({ tabId: a.tabId }, 'Fetch.disable', {})).catch(() => {}).then(() => chrome.storage.session.set({ [DL_NOEGLE]: null }));
+}).catch(() => {});
+// ── 2.5c browser_download (slut) ──────────────────────────────────────────────────────────────────────────────────────────────
 
 // ── Butiksopdatering, der venter paa tomgang ────────────────────────────────
 // MAALT 28/11-2026 i en rigtig Chrome: butikken udleverede 1.33.0 fra 06.15, Chrome hentede den 07.18.35 og lagde den i

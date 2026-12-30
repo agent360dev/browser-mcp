@@ -70,6 +70,17 @@ test('alle versionsfelter oplyser det samme tal', () => {
   assert.match(unikke[0], /^\d+\.\d+\.\d+$/);
 });
 
+// The mirror test accepts two equal copies, also with the same mistake in both, so a field Chrome shows people (version_name) is looked at here.
+test('the manifests have no version field nobody checks: an unknown one, or a version_name that is not the version, is refused', () => {
+  const wrong = (m) => Object.keys(m).filter((k) => /version/i.test(k) && !['manifest_version', 'version', 'minimum_chrome_version'].includes(k)
+    && !(k === 'version_name' && m[k] === m.version));
+  for (const p of ['extension/manifest.json', 'mcp-server/extension/manifest.json']) assert.deepEqual(wrong(json(p)), [], p);
+  const m = json('extension/manifest.json');
+  assert.deepEqual(wrong({ ...m, version_name: '9.9.9' }), ['version_name'], 'a wrong version_name is seen');
+  assert.deepEqual(wrong({ ...m, build_version: m.version }), ['build_version'], 'an unknown version field is seen');
+  assert.deepEqual(wrong({ ...m, version_name: m.version }), [], 'the same version is fine');
+});
+
   test('npm-pakken bundter HVER fil serveren faktisk importerer', () => {
     // MAALT 23/8 - og det er praecis den fejl den her test fandtes for at fange:
     // `vagt.js` blev oprettet, importeret af index.js, og glemt i `files`. Pakken var
@@ -227,10 +238,12 @@ test('gemini-manifestet baerer samme version og vaerktoejstal som resten', () =>
   assert.equal(g.version, pkg.version,
     `gemini-manifestet siger ${g.version}, pakken siger ${pkg.version} - galleriet ville vise en version der ikke findes`);
   const antal = (readFileSync(join(rod, 'mcp-server/tools.js'), 'utf8').match(/name: ['"]browser_/g) || []).length;
+  // 7.1b: the description is now the approved short sentence (BMCP-R1) and carries no count; test/beskrivelse-ens-71.test.mjs
+  // holds that wording against ONE source. A count may come back in some later wording - then it must still be right.
   const paastand = /(\d+) tools/.exec(g.description || '');
-  assert.ok(paastand, 'manifestets beskrivelse naevner intet vaerktoejstal - saa kan intet holde det i takt');
-  assert.equal(Number(paastand[1]), antal,
+  if (paastand) assert.equal(Number(paastand[1]), antal,
     `manifestet lover ${paastand[1]} vaerktoejer, serveren har ${antal}`);
+  assert.equal(typeof g.description, 'string', 'gemini-manifestet har ingen beskrivelse');
   assert.equal(g.mcpServers?.['browser-mcp']?.args?.[0], '@agent360/browser-mcp@latest',
     'manifestet peger ikke paa den udgivne pakke');
 });

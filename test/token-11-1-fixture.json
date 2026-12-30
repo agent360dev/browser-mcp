@@ -1,0 +1,1868 @@
+{
+  "source": "d55654bd3596c650117cd6e83d90c03a32d0e8e1",
+  "contract": [
+    {
+      "name": "browser_navigate",
+      "annotations": {
+        "title": "Navigate to a URL",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "eget_vindue": {
+            "type": "boolean"
+          },
+          "fokuser": {
+            "type": "boolean"
+          },
+          "vindue_x": {
+            "type": "number"
+          },
+          "vindue_y": {
+            "type": "number"
+          },
+          "vindue_bredde": {
+            "type": "number"
+          },
+          "vindue_hoejde": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "new_tab": {
+            "type": "boolean"
+          },
+          "leave_page": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "browser_get_page_content",
+      "annotations": {
+        "title": "Read page content",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "html"
+            ]
+          },
+          "selector": {
+            "type": "string"
+          },
+          "max_chars": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_snapshot",
+      "annotations": {
+        "title": "Map page elements",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_extract_list",
+      "annotations": {
+        "title": "Read a scrolling list",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "container": {
+            "type": "string"
+          },
+          "max_rows": {
+            "type": "number"
+          },
+          "stable_rounds": {
+            "type": "number"
+          },
+          "scroll_step": {
+            "type": "number"
+          },
+          "wait_ms": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_screenshot",
+      "annotations": {
+        "title": "Take a screenshot",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "bring_to_front": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_execute_script",
+      "annotations": {
+        "title": "Run JavaScript in page",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "name": "browser_double_click",
+      "annotations": {
+        "title": "Double-click an element",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_right_click",
+      "annotations": {
+        "title": "Right-click an element",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_click_xy",
+      "annotations": {
+        "title": "Click at page coordinates",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "name": "browser_reattach_debugger",
+      "annotations": {
+        "title": "Reattach the debugger",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_click",
+      "annotations": {
+        "title": "Click an element",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_fill",
+      "annotations": {
+        "title": "Fill a form field",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "browser_fill_secret",
+      "annotations": {
+        "title": "Ask user for secret",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "browser_secret_to_keychain",
+      "annotations": {
+        "title": "Save value to Keychain",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "service",
+          "account"
+        ]
+      }
+    },
+    {
+      "name": "browser_press_key",
+      "annotations": {
+        "title": "Press a key",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "ctrl": {
+            "type": "boolean"
+          },
+          "alt": {
+            "type": "boolean"
+          },
+          "shift": {
+            "type": "boolean"
+          },
+          "meta": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "browser_scroll",
+      "annotations": {
+        "title": "Scroll the page",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_wait",
+      "annotations": {
+        "title": "Wait for element or text",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "visible",
+              "attached"
+            ]
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_hover",
+      "annotations": {
+        "title": "Hover over an element",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_select_option",
+      "annotations": {
+        "title": "Select a dropdown option",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "option": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "option"
+        ]
+      }
+    },
+    {
+      "name": "browser_dismiss_overlays",
+      "annotations": {
+        "title": "Dismiss popups and overlays",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "non_critical",
+              "aggressive"
+            ]
+          },
+          "max_passes": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_set_combobox",
+      "annotations": {
+        "title": "Set a combobox value",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "multi": {
+            "type": "boolean"
+          },
+          "query_chars": {
+            "type": "number"
+          },
+          "wait_ms": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_drop_file",
+      "annotations": {
+        "title": "Drop a file on page",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_set_date",
+      "annotations": {
+        "title": "Set a date field",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "skip_picker": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selector",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "browser_handle_dialog",
+      "annotations": {
+        "title": "Answer a browser dialog",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "dismiss"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "leave_page": {
+            "type": "boolean"
+          },
+          "wait": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_wait_for_network",
+      "annotations": {
+        "title": "Wait for network response",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url_pattern": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_network",
+      "annotations": {
+        "title": "Inspect network requests",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "read",
+              "stop"
+            ]
+          },
+          "tab_id": {
+            "type": "integer"
+          },
+          "url_contains": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "resource_type": {
+            "type": "string"
+          },
+          "since_id": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "include_headers": {
+            "type": "boolean"
+          },
+          "include_body": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "browser_emulate",
+      "annotations": {
+        "title": "Emulate a device view",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "device_scale_factor": {
+            "type": "number"
+          },
+          "mobile": {
+            "type": "boolean"
+          },
+          "touch": {
+            "type": "boolean"
+          },
+          "user_agent": {
+            "type": "string"
+          },
+          "color_scheme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
+          "reset": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_pdf",
+      "annotations": {
+        "title": "Save page as PDF",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "A4",
+              "Letter",
+              "Legal",
+              "A3"
+            ]
+          },
+          "landscape": {
+            "type": "boolean"
+          },
+          "print_background": {
+            "type": "boolean"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "page_ranges": {
+            "type": "string"
+          },
+          "prefer_css_page_size": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "browser_recording",
+      "annotations": {
+        "title": "Record tab as video",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "status"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "video",
+              "frames"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "max_fps": {
+            "type": "number"
+          },
+          "max_width": {
+            "type": "number"
+          },
+          "max_duration_s": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "browser_download",
+      "annotations": {
+        "title": "Download a file",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "timeout_ms": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "browser_fetch",
+      "annotations": {
+        "title": "Send an HTTPS request",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "object"
+          },
+          "body": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "browser_list_tabs",
+      "annotations": {
+        "title": "List session tabs",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_get_cookies",
+      "annotations": {
+        "title": "Read site cookies",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "browser_get_local_storage",
+      "annotations": {
+        "title": "Read local storage",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_set_cookies",
+      "annotations": {
+        "title": "Set cookies",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "secure": {
+            "type": "boolean"
+          },
+          "httpOnly": {
+            "type": "boolean"
+          },
+          "sameSite": {
+            "type": "string",
+            "enum": [
+              "no_restriction",
+              "lax",
+              "strict"
+            ]
+          },
+          "cookies": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "secure": {
+                  "type": "boolean"
+                },
+                "httpOnly": {
+                  "type": "boolean"
+                },
+                "sameSite": {
+                  "type": "string",
+                  "enum": [
+                    "no_restriction",
+                    "lax",
+                    "strict"
+                  ]
+                }
+              }
+            }
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "name",
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "cookies"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_set_local_storage",
+      "annotations": {
+        "title": "Set local storage item",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "browser_console_logs",
+      "annotations": {
+        "title": "Read console messages",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_ask_user",
+      "annotations": {
+        "title": "Ask the user",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "title": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "password",
+                    "email",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "label"
+              ]
+            }
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      }
+    },
+    {
+      "name": "browser_list_frames",
+      "annotations": {
+        "title": "List page frames",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_select_frame",
+      "annotations": {
+        "title": "Run JavaScript in frame",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "frame_index": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "frame_index"
+        ]
+      }
+    },
+    {
+      "name": "browser_get_new_tab",
+      "annotations": {
+        "title": "Get newly opened tab",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wait_ms": {
+            "type": "number"
+          },
+          "tab_id": {
+            "type": "integer"
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_switch_tab",
+      "annotations": {
+        "title": "Switch to a tab",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer"
+          },
+          "bring_to_front": {
+            "type": "boolean"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id"
+        ]
+      }
+    },
+    {
+      "name": "browser_close_tab",
+      "annotations": {
+        "title": "Close a tab",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab_id"
+        ]
+      }
+    },
+    {
+      "name": "browser_set_group_label",
+      "annotations": {
+        "title": "Name the tab group",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "grey",
+              "blue",
+              "red",
+              "yellow",
+              "green",
+              "pink",
+              "purple",
+              "cyan",
+              "orange"
+            ]
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ]
+      }
+    },
+    {
+      "name": "browser_upload_file",
+      "annotations": {
+        "title": "Upload a file",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "file_path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "files"
+            ]
+          },
+          {
+            "required": [
+              "file"
+            ]
+          },
+          {
+            "required": [
+              "file_path"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "browser_extract_token",
+      "annotations": {
+        "title": "Open API credentials page",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ]
+      }
+    },
+    {
+      "name": "browser_solve_captcha",
+      "annotations": {
+        "title": "Detect or click CAPTCHA",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "detect",
+              "click_checkbox",
+              "click_grid",
+              "ask_human"
+            ]
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "grid": {
+            "type": "number",
+            "enum": [
+              3,
+              4
+            ]
+          },
+          "partition": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_about",
+      "annotations": {
+        "title": "Show Browser MCP info",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "wish",
+              "use_case",
+              "bug",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_provide_feedback",
+      "annotations": {
+        "title": "Check install, log feedback",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "what_happened": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "blocked",
+              "broken",
+              "missing",
+              "wish",
+              "use_case"
+            ]
+          },
+          "tool": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "attempted": {
+            "type": "string"
+          },
+          "worked": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "what_happened"
+        ]
+      }
+    },
+    {
+      "name": "browser_partition",
+      "annotations": {
+        "title": "Manage browser partitions",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "new",
+              "close"
+            ]
+          },
+          "profile": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "browser_batch",
+      "annotations": {
+        "title": "Run several browser steps",
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            }
+          },
+          "budget_ms": {
+            "type": "number"
+          },
+          "partition": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      }
+    }
+  ],
+  "security": {
+    "browser_ask_user": [
+      "ask only for secrets that belong to the page the tab is on",
+      "can see the keystrokes",
+      "The page cannot read the field values"
+    ],
+    "browser_navigate": [
+      "ask the user (browser_ask_user)",
+      "beforeunload-blocked",
+      "may hold unsaved work",
+      "leave_page:true",
+      "Only after the user has agreed (browser_ask_user)",
+      "focus is exclusive",
+      "Use that only on a machine nobody is typing on",
+      "unmeasured in desktop Chrome",
+      "new_tab: true"
+    ],
+    "browser_handle_dialog": [
+      "ask the user first (browser_ask_user)",
+      "Delete this item?",
+      "leave_page",
+      "loses anything unsaved on it",
+      "Ask the user first.",
+      "extension-too-old-for-leave-page",
+      "leave-page-required",
+      "action-required",
+      "dialog-being-answered",
+      "nothing was armed",
+      "An extension older than 1.37.0 accepts a confirm without action, so the server sends it no call without action (error action-required, sent: false).",
+      "An extension older than 1.33.0 (its store update can lag a release) does not enforce leave_page when accepting dialogs, so the server does not send it an accept without leave_page: true (error extension-too-old-for-leave-page); an arming it is sent is capped at 30 s but survives a page or tab change.",
+      "With extension 1.33.0 or newer, an arming is dropped when a new document loads or becomes active in the tab (a reload or a prerendered page too; not an address change within the page) or the session moves to another tab."
+    ],
+    "browser_execute_script": [
+      "MAY have run",
+      "it is not repeated",
+      "only if it is safe to run twice",
+      "dialog-open"
+    ],
+    "browser_select_frame": [
+      "MAY have run",
+      "only if it is safe to run twice",
+      "frame-not-reachable"
+    ],
+    "browser_network": [
+      "REDACTED",
+      "Request bodies are not captured",
+      "a secret under another name is not caught",
+      "read a body before you paste it anywhere public",
+      "not a wall",
+      "a value given for a secret-named field",
+      "Authorization, Cookie, Set-Cookie",
+      "be a passphrase",
+      "at most 2 tabs",
+      "Needs extension 1.35 or newer."
+    ],
+    "browser_wait_for_network": [
+      "REDACTED",
+      "a binary body or one over 400,000 characters is not shown"
+    ],
+    "browser_batch": [
+      "Not allowed as steps: browser_ask_user, browser_solve_captcha, browser_batch, browser_provide_feedback, browser_about, browser_partition, browser_extract_token, browser_recording, browser_fill_secret, browser_secret_to_keychain, and browser_handle_dialog with wait: true",
+      "checked BEFORE anything runs",
+      "nothing is sent to the browser (sent: false)",
+      "at most 25 steps and at most 2 screenshots",
+      "lane-busy",
+      "do not resend them",
+      "Stop all agents",
+      "file path rules",
+      "only reading steps still run",
+      "partition goes at the top level of browser_batch only",
+      "are replaced by a marker",
+      "Needs the Browser MCP extension 1.35 or newer; with an older one the answer is batch-not-supported (sent: false) and nothing runs."
+    ],
+    "browser_recording": [
+      "password fields show as dots",
+      "is in the video, as in a screenshot",
+      "user's own tabs are never recorded",
+      "only that tab",
+      "Stop all agents",
+      "unless overwrite is true",
+      "inside the working directory",
+      "anything that can read the working folder",
+      "Chrome shows a notification",
+      "extension-too-old-for-recording (update the extension)"
+    ],
+    "browser_partition": [
+      "and never another one",
+      "Nothing is sent to the default partition instead",
+      "partition-limit",
+      "profile-not-connected",
+      "profile-not-chosen",
+      "partition-closed",
+      "partition-not-found",
+      "The default partition cannot be closed",
+      "no partition is created"
+    ],
+    "browser_upload_file": [
+      "Allow access to file URLs",
+      "whether to turn it on is the user's call",
+      "file-access-off",
+      "symlinks and hardlinks that point outside it are refused",
+      "cleared_by_page"
+    ],
+    "browser_drop_file": [
+      "Allow access to file URLs",
+      "whether to turn it on is the user's call",
+      "file-access-off",
+      "symlinks and hardlinks that point outside it are refused",
+      "cleared_by_page",
+      "Other file inputs on the page do not get the file",
+      "other_file_inputs"
+    ],
+    "browser_pdf": [
+      "inside the working directory",
+      "overwrite is true",
+      "something that is not a regular file is never written to",
+      "begins and ends as a PDF",
+      "Needs extension 1.35 or newer."
+    ],
+    "browser_screenshot": [
+      "only after the user agreed (browser_ask_user)",
+      "window-covered",
+      "inside the working directory",
+      "unless overwrite is true"
+    ],
+    "browser_switch_tab": [
+      "only after the user agreed (browser_ask_user)"
+    ],
+    "browser_fetch": [
+      "Your browser cookies are not sent"
+    ],
+    "browser_get_cookies": [
+      "cookies for sites the session is not working on are refused"
+    ],
+    "browser_extract_token": [
+      "reads nothing itself",
+      "Unknown provider"
+    ],
+    "browser_solve_captcha": [
+      "returns no image",
+      "browser_ask_user"
+    ],
+    "browser_provide_feedback": [
+      "It uploads nothing",
+      "replaced with [email] and [number]"
+    ],
+    "browser_dismiss_overlays": [
+      "preserves user data"
+    ],
+    "browser_close_tab": [
+      "Only tabs owned by the current session can be closed"
+    ],
+    "browser_emulate": [
+      "never the user's tabs",
+      "until the user stops all agents",
+      "Needs extension 1.35 or newer."
+    ],
+    "browser_click": [
+      "\"covered\"",
+      "maybe_landed",
+      "answer it with browser_handle_dialog",
+      "do not answer it again"
+    ],
+    "browser_double_click": [
+      "\"covered\"",
+      "maybe_landed"
+    ],
+    "browser_right_click": [
+      "\"covered\"",
+      "maybe_landed"
+    ],
+    "browser_hover": [
+      "\"covered\"",
+      "maybe_landed"
+    ],
+    "browser_fill": [
+      "\"covered\""
+    ],
+    "browser_fill_secret": [
+      "never the value",
+      "tab-locked-for-secret",
+      "Needs extension 1.38 or newer."
+    ],
+    "browser_snapshot": [
+      "resolves to that element (checked in the page)",
+      "href (no query or fragment)",
+      "has sensitive: true and its value is not read",
+      "tab-locked-for-secret",
+      "Needs extension 1.38 or newer."
+    ],
+    "browser_secret_to_keychain": [
+      "Keeps the value out of this conversation and out of Browser MCP's answers and logs. It does not stop an agent that wants the value: it stays on the page until you leave it, and any program running as you, a terminal agent included, can read the keychain item.",
+      "tab-locked-for-secret",
+      "exists-not-ours",
+      "unsupported-platform",
+      "Browser MCP did not create is never replaced",
+      "Needs extension 1.38 or newer."
+    ],
+    "browser_download": [
+      "exactly one of selector or url",
+      "inside the working directory",
+      "only when it arrived whole",
+      "only with overwrite: true",
+      "never the file",
+      "like Save link as",
+      "whatever its type",
+      "a click that opens a page ends in no-download",
+      "download-new-tab",
+      "Needs extension 1.38 or newer."
+    ],
+    "browser_select_option": [
+      "\"covered\"",
+      "maybe_landed"
+    ],
+    "browser_press_key": [
+      "Paste inserts the user's real clipboard into the page",
+      "copy and cut replace what is on it",
+      "press Enter only when that is what you want"
+    ],
+    "browser_set_group_label": [
+      "reserved-label",
+      "Needs extension 1.35 or newer."
+    ],
+    "browser_list_tabs": [
+      "Tabs of other sessions are not included"
+    ],
+    "browser_get_new_tab": [
+      "are never returned",
+      "Waiting, earlier_new_tabs, tab_id and the since-your-last-input rule need extension 1.35 or newer; an older extension answers at once with the most recent new tab, or not-ours."
+    ],
+    "browser_wait": [
+      "With a Chrome extension older than 1.33 (the Chrome Web Store may still serve one) visibility is not checked",
+      "with an extension older than 1.33: until it exists, see visible in the answer"
+    ]
+  }
+}

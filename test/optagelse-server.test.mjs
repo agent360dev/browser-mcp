@@ -340,6 +340,13 @@ test('F7: uden en skrivning i gang lukkes filen med det samme (processen gaar 30
   assert.equal(fs.existsSync(join(m, 'tom.mp4')), false, 'en tom optagelse efterlod en fil');
 });
 
+test('COD-R1: afviser sti-reglerne stien, oprettes der heller ingen mapper', () => {
+  const m = mappe();
+  const { o } = lav();
+  assert.throws(() => o.aabn({ sti: join(m, 'ny', 'dyb', 'r.mp4'), rodReel: m, tjekSti: () => { throw new Error('refused'); } }), /refused/);
+  assert.equal(fs.existsSync(join(m, 'ny')), false, 'en afvist sti efterlod tomme mapper');
+});
+
 test('F14: byttes en mappe ud med et link ud af arbejdsmappen lige foer mapperne oprettes, oprettes intet udenfor, og start afvises', () => {
   // Foer koerte mkdir (rekursivt, gennem links) foer det nye tjek, saa et bytte i mellemtiden kunne lave tomme mapper udenfor.
   const m = mappe();

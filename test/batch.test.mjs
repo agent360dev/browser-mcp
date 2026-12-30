@@ -47,10 +47,10 @@ test('valider: et gyldigt kald giver trin, budget og partition - positiv kontrol
   assert.deepEqual(r.trin[1].args, {}, 'args der mangler, er et tomt objekt');
 });
 
-test('valider: de otte udelukkede vaerktoejer og handle_dialog med wait:true afvises, og hvert afslag nævner hvilket trin', () => {
+test('valider: de ti udelukkede vaerktoejer og handle_dialog med wait:true afvises, og hvert afslag nævner hvilket trin', () => {
   // #133: browser_recording er udelukket - en optagelse lever laenger end batchen, og en fejlet batch ville aldrig naa stop.
   assert.deepEqual(Object.keys(UDELUKKEDE).sort(), ['browser_about', 'browser_ask_user', 'browser_batch', 'browser_extract_token',
-    'browser_partition', 'browser_provide_feedback', 'browser_recording', 'browser_solve_captcha']);
+    'browser_fill_secret', 'browser_partition', 'browser_provide_feedback', 'browser_recording', 'browser_secret_to_keychain', 'browser_solve_captcha']);
   for (const tool of Object.keys(UDELUKKEDE)) {
     const r = valider(trin(['browser_list_tabs', {}], [tool, {}]), hj);
     assert.equal(r.ok, false, `${tool} blev godtaget`);
@@ -202,7 +202,7 @@ test('vurder: positive svar pr. vaerktoej, og hvert andet svar stopper - en tabe
 
 test('erLaesende: den eksplicitte liste - laesninger ja, handlinger, execute_script, fetch og network start/stop nej', () => {
   for (const t of ['browser_wait', 'browser_get_page_content', 'browser_screenshot', 'browser_list_tabs', 'browser_console_logs', 'browser_list_frames',
-    'browser_get_cookies', 'browser_get_local_storage', 'browser_wait_for_network']) assert.equal(erLaesende(t, {}), true, t);
+    'browser_get_cookies', 'browser_get_local_storage', 'browser_wait_for_network', 'browser_snapshot']) assert.equal(erLaesende(t, {}), true, t);
   assert.equal(erLaesende('browser_network', { action: 'read' }), true);
   for (const [t, a] of [['browser_click', {}], ['browser_fill', {}], ['browser_navigate', {}], ['browser_execute_script', {}], ['browser_fetch', {}], ['browser_extract_list', {}],
     ['browser_network', { action: 'start' }], ['browser_network', { action: 'stop' }], ['browser_handle_dialog', {}], ['browser_set_cookies', {}], ['browser_pdf', {}]]) {
@@ -907,7 +907,7 @@ async function opgivBatch(S, ext, trinListe) {
     kaldet.then((x) => { svaret = x; }, () => {});
     await ventPaa(() => ext.sendt.length > foer || svaret !== null, `det foerste trin (${metode}) hos udvidelsen`);
     if (ext.sendt.length > foer) break;
-    if (!(svaret.isError && /"error": "lane-busy"/.test(txt(svaret))) || forsoeg >= 200) throw new Error(`batchen blev afvist foer det foerste trin: ${txt(svaret).slice(0, 300)}`);
+    if (!(svaret.isError && /"error": ?"lane-busy"/.test(txt(svaret))) || forsoeg >= 200) throw new Error(`batchen blev afvist foer det foerste trin: ${txt(svaret).slice(0, 300)}`);
     await vent(25);
   }
   S.annuller(kaldet.id);
@@ -921,7 +921,7 @@ async function opgivBatch(S, ext, trinListe) {
 async function naesteSvarPaaBanen(S, tool = 'browser_list_tabs', args = {}) {
   for (let i = 0; i < 100; i++) {
     const svar = await S.kald(tool, args);
-    if (!(svar.isError && /"error": "lane-busy"/.test(txt(svar)))) return svar;
+    if (!(svar.isError && /"error": ?"lane-busy"/.test(txt(svar)))) return svar;
     await vent(25);
   }
   throw new Error('banen blev ved med at vaere optaget');
@@ -938,7 +938,7 @@ const batch = (steps, ekstra = {}) => ({ steps: steps.map(([tool, args]) => ({ t
  * saa banen varmes op, som en agent goer efter serverens eget raad («try the command again in a moment»): hoejst tre forsoeg, og kun
  * paa de to svar. Ethvert andet svar gaar direkte videre til proevens tjek.
  */
-const IKKE_FORBUNDET_ENDNU = /has not connected yet|"error": "profile-not-connected"/;
+const IKKE_FORBUNDET_ENDNU = /has not connected yet|"error": ?"profile-not-connected"/;
 async function varmOp(kald, forsoeg = 3) {
   let svar;
   for (let i = 0; i < forsoeg; i++) {
@@ -1119,7 +1119,7 @@ test('server: stopsignaler - hvert svar stopper batchen, trinnet efter naar ALDR
     // det stoppende svar staar sidst; kun fill's vaerdi-felter (value, actual, expected) er skjult (F4), alt andet uaendret
     const sidste = svar.content.at(-1).text;
     const forventet = tool === 'browser_fill' && 'actual' in svarFraUdvidelsen ? { ...svarFraUdvidelsen, actual: SKJULT } : svarFraUdvidelsen;
-    assert.equal(sidste, JSON.stringify(forventet, null, 2), `${navn}: det stoppende svar er ikke uaendret`);
+    assert.equal(sidste, JSON.stringify(forventet), `${navn}: det stoppende svar er ikke uaendret`);   // packed: the same JSON without indentation
     assert.equal(svar.content.at(-2).text, tool === 'browser_fill' ? `Full answer of step 1 (${tool}), with the values you sent hidden:` : `Full answer of step 1 (${tool}), unchanged:`, navn);
   }
   // Positiv kontrol: samme tre trin med normale svar koerer alle (ellers beviser ovenstaaende intet om stopreglerne).
@@ -1352,7 +1352,7 @@ test('server (review F2): et stoppende trin med sent:false koerte aldrig - «ran
   assert.match(t, /^Steps 1-1 ran - do not resend them\.$/m, 'trin 2 blev aldrig sendt, men staar som koert');
   assert.match(t, /^Steps 2-3 not run \(step 2 answered navigation-in-progress and sent nothing\)\.$/m);
   assert.match(t, /^✗ 2 browser_navigate https:\/\/x\.dk\/2 - navigation-in-progress$/m, 'linjen for trinnet staar stadig');
-  assert.equal(svar.content.at(-1).text, JSON.stringify(hel, null, 2), 'det fulde svar staar stadig til sidst');
+  assert.equal(svar.content.at(-1).text, JSON.stringify(hel), 'det fulde svar staar stadig til sidst');
   // sent:true og sent:'unknown' er sendt: de taeller som koert (der er intet bevis for, at de ikke naaede siden)
   for (const sendt of [true, 'unknown']) {
     extA.nulstil();
@@ -1468,7 +1468,7 @@ test('server (review F4): de vaerdier, agenten selv sendte, staar ikke i trinlin
   const klik = { ok: false, error: 'covered', actual: 'staar-der', value: 'og-der' };
   extA.handlers.click = () => klik;
   const k = await A.kald('browser_batch', batch([['browser_click', { selector: 'a' }]]));
-  assert.equal(k.content.at(-1).text, JSON.stringify(klik, null, 2));
+  assert.equal(k.content.at(-1).text, JSON.stringify(klik));
   assert.equal(k.content.at(-2).text, 'Full answer of step 1 (browser_click), unchanged:');
 
   // Den note, der gemmes, naar klienten opgiver kaldet, er uden de sendte vaerdier
@@ -1614,6 +1614,30 @@ test('hilsenen: den fulde hilsen i offscreen.js melder batch_safe (kun ét sted 
   assert.equal(readFileSync(join(rod, 'mcp-server/extension/offscreen.js'), 'utf8'), kilde, 'npm-pakkens kopi af udvidelsen er ikke ens');
 });
 
+test('server (gennemgang af 1bc67db0): et trin med en count, der ikke er et helt tal fra 1 til 200, afviser HELE batchen, foer noget sendes', { timeout: 60000 }, async () => {
+  // count i browser_console_logs ender i JavaScript, som udvidelsen koerer i siden; stiTjek afviser den, ogsaa naar den staar i en batch.
+  // (En streng som count afvises allerede af batchens egen typetjek, «"count" must be a number»; her er det tal, skemaet lader gennem, men som
+  // ikke er et helt tal fra 1 til 200.)
+  for (const c of [1.5, 0, 1000]) {
+    extA.nulstil();
+    const daarlig = await A.kald('browser_batch', batch([['browser_get_page_content', {}], ['browser_console_logs', { count: c }]]));
+    assert.equal(daarlig.isError, true, `count ${c}: ${txt(daarlig)}`);
+    assert.match(txt(daarlig), /count must be a whole number from 1 to 200/, `count ${c}`);
+    assert.deepEqual(extA.metoder(), [], `count ${c}: et trin naaede udvidelsen, selv om batchen blev afvist`);
+  }
+  extA.nulstil();
+  const streng = await A.kald('browser_batch', batch([['browser_console_logs', { count: '1);alert(1);//' }]]));
+  assert.equal(streng.isError, true, txt(streng));
+  assert.deepEqual(extA.metoder(), []);
+  // Positiv kontrol: et helt tal i intervallet koerer
+  extA.nulstil();
+  extA.handlers.console_logs = () => ({ logs: [] });
+  const fint = await A.kald('browser_batch', batch([['browser_console_logs', { count: 200 }]]));
+  assert.equal(fint.isError, undefined, txt(fint));
+  assert.deepEqual(extA.metoder(), ['console_logs']);
+  assert.equal(extA.sendt[0].params.count, 200);
+});
+
 test('vaerktoejsdefinitionen: browser_batch fortaeller, at den stopper ved foerste fejl, hvad der er udelukket, lofterne og at den kraever 1.35', () => {
   const d = TOOLS.find((t) => t.name === 'browser_batch');
   assert.ok(d, 'browser_batch findes ikke i tools.js');
@@ -1640,4 +1664,12 @@ test('npm-pakken: batch.js er med i files, og MCPB-bygget kopierer den', () => {
   // 3/12-2026: byg-mcpb.sh kopierer alle serverens moduler med en glob (mcp-server/*.js) i stedet for en fast liste.
   // Kun en cp-linje taeller; test/byg-mcpb.test.mjs foelger desuden hele import-kaeden fra index.js.
   assert.match(readFileSync(join(rod, 'scripts/byg-mcpb.sh'), 'utf8'), /^\s*cp\s.*mcp-server\/(?:batch|\*)\.js/m);
+});
+
+test('byggSvar: a refused tab id did nothing - «ran» does not count the step', async () => {
+  const nej = { content: [{ type: 'text', text: 'Error: Tab 5 does not belong to this session (t)' }], isError: true };
+  const { r } = await koer(mk(['browser_switch_tab', { tab_id: 5 }], ['browser_click', { selector: 'b' }]), { 1: nej, 2: ok() });
+  const tekst = txt(byggSvar(r, 2));
+  assert.match(tekst, /^No steps ran\.$/m);
+  assert.doesNotMatch(tekst, /do not resend/);
 });

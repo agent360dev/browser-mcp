@@ -33,7 +33,9 @@ export const UDVIDELSENS_GRUNDE = new Set(['stop', 'max-duration', 'size-cap', '
 // skipped_frames: de billeder, max_fps ville have givet, men som tempo-reglen sprang over (en tung side, maalt 2/12: ned til ca. ét hvert 4-5 s).
 const STATS_TAL = ['frames', 'keyframes', 'heartbeats', 'dropped_frames', 'skipped_frames', 'capture_timeouts', 'paused_for_user_s',
   'seconds_without_frames', 'fps_reached', 'tab_id', 'width', 'height', 'first_frame_after_s'];
-const STATS_VENTER = new Set(['covered', 'dialog', 'paused-for-user']);
+const STATS_VENTER = new Set(['covered', 'dialog', 'paused-for-user', 'locked-for-secret', 'tab-not-visible']);
+// 10.17: tal, der kun giver mening for videoen. En optagelse som enkeltbilleder melder dem ikke, heller ikke som 0.
+const KUN_VIDEO = new Set(['frames', 'keyframes', 'heartbeats', 'skipped_frames', 'capture_timeouts', 'fps_reached', 'width', 'height']);
 
 export class OptagelsesFejl extends Error {
   constructor(error, note) { super(note); this.svar = { ok: false, error, note }; }
@@ -105,6 +107,27 @@ export function tjekStykke(buf, foerste, naesteSeq) {
   return { hoved, fragmenter: seq - naesteSeq, varighed };
 }
 
+/**
+ * 10.17: er `buf` et helt JPEG-billede (begynder med SOI, slutter med EOI og har en billedramme)? Giver { bredde, hoejde }, ellers null.
+ * Stoerrelsen laeses af billedet selv: Chrome skifter den midt i en optagelse, naar fanen faar et andet maal (maalt med browser_emulate).
+ */
+export function jpegMaal(buf) {
+  const n = buf.length;
+  if (n < 12 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[n - 2] !== 0xff || buf[n - 1] !== 0xd9) return null;
+  for (let i = 2; i + 9 < n;) {
+    if (buf[i] !== 0xff) return null;
+    const m = buf[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      const hoejde = buf.readUInt16BE(i + 5);
+      const bredde = buf.readUInt16BE(i + 7);
+      return bredde && hoejde ? { bredde, hoejde } : null;
+    }
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
 // 3/12-2026: Chromes fane-id er et 32-bit heltal og kan vaere over 1e9 (maalt i e2e: 1.045.107.908-2.065.927.641). Med det faelles
 // loft paa 1e9 forsvandt tab_id af status, saa svaret ikke sagde, hvilken fane der blev optaget. Kun fane-id'et faar 32-bit-loftet.
 const STATS_LOFT = { tab_id: 2 ** 31 };
@@ -125,7 +148,7 @@ function rensStats(s, gammel) {
  * aabningen og flytningen). `naarSlut(reg, grund)` faar besked, naar SERVEREN afslutter (disk, loft, data): saa skal udvidelsen stoppe.
  */
 export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BYTES, diskGulv = DISK_GULV, diskTjekMs = DISK_TJEK_MS,
-  koeMaks = KOE_MAKS, naarSlut = null, nu = Date.now } = {}) {
+  koeMaks = KOE_MAKS, naarSlut = null, kvitter = null, nu = Date.now } = {}) {
   const alle = new Map();   // id -> optagelse
   let senest = null;        // den sidste optagelse (ogsaa efter den er slut), til status og stop
 
@@ -190,6 +213,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     if (ledig !== null && ledig < diskGulv) {
       throw new OptagelsesFejl('disk-full', `Only ${gb(ledig)} GB is free where the file would go, and a recording needs at least ${gb(diskGulv)} GB. Nothing was recorded.`);
     }
+    tjekSti(sti);   // before any folder is made: a refused path leaves nothing behind
     lavMapper(dirname(sti), rodReel);
     tjekSti(sti);   // igen efter mapperne: en mappe kan vaere byttet ud med et link imens
     const skrivSti = overwrite ? join(dirname(sti), `.bmcp-recording-${randomBytes(6).toString('hex')}.part`) : sti;
@@ -225,6 +249,147 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     reg.timer = setInterval(() => tjekDisk(reg), diskTjekMs);
     reg.timer.unref?.();
     return reg;
+  }
+
+  /**
+   * 10.17 (mode: "frames"): `sti` er en mappe, der er tom eller ikke findes. Den faar 000001.jpg, 000002.jpg ... og frames.jsonl med én
+   * linje pr. billede: seq, file og Chromes egen metadata.timestamp. Alt oprettes med 'wx', saa intet nogensinde overskrives.
+   */
+  function aabnMappe({ sti, rodReel, tjekSti = () => {}, bane = null }) {
+    const koerer = aktiv();
+    if (koerer) {
+      throw new OptagelsesFejl('recording-running', `This server is already recording (to ${koerer.sti}). Stop it first: one recording at a time.`);
+    }
+    const ledig = ledigPlads(sti);
+    if (ledig !== null && ledig < diskGulv) {
+      throw new OptagelsesFejl('disk-full', `Only ${gb(ledig)} GB is free where the folder would go, and a recording needs at least ${gb(diskGulv)} GB. Nothing was recorded.`);
+    }
+    tjekSti(sti);
+    let fandtes = false;
+    try { fs.lstatSync(sti); fandtes = true; } catch { /* oprettes nedenfor */ }
+    lavMapper(sti, rodReel);
+    tjekSti(sti);
+    const listeSti = join(sti, 'frames.jsonl');
+    let mappe = null;
+    let fd = null;
+    let st = null;
+    const ryd = () => {
+      if (fd !== null) { try { fs.closeSync(fd); } catch { /* lukket */ } }
+      if (st) fjernHvisSamme(listeSti, st.dev, st.ino);
+      if (!fandtes) { try { fs.rmdirSync(sti); } catch { /* ikke tom, eller vaek */ } }
+    };
+    try {
+      mappe = fs.lstatSync(sti);
+      if (!mappe.isDirectory() || (rodReel && !inde(fs.realpathSync.native(sti), rodReel))) throw new Error('changed');
+    } catch {
+      throw new OptagelsesFejl('path-changed', 'The path changed while the folder was being made (it was swapped for a link or a file), so nothing was recorded. Choose a plain folder inside the working directory.');
+    }
+    if (fs.readdirSync(sti).length) {
+      throw new OptagelsesFejl('folder-not-empty', `${sti} is not empty, and nothing in it is replaced. Choose an empty folder or a new name. Nothing was recorded.`);
+    }
+    try {
+      fd = fs.openSync(listeSti, 'wx', 0o644);
+      st = fs.fstatSync(fd);
+    } catch (e) {
+      ryd();
+      throw new OptagelsesFejl('write-error', `The folder could not be written to (${e?.code || e?.message || e}). Nothing was recorded.`);
+    }
+    const id = 'rec-' + randomBytes(6).toString('hex');
+    const reg = { id, mode: 'frames', sti, listeSti, fd, dev: st.dev, ino: st.ino, mappeDev: mappe.dev, mappeIno: mappe.ino, fandtes, rodReel,
+      bane, conn: null, seq: 0, planlagt: 0, skrevet: 0, listeSkrevet: 0, koe: 0, kaede: Promise.resolve(), skrivefejl: null, billeder: 0,
+      foersteTid: null, sidsteTid: null, bredde: null, hoejde: null, skift: 0, stats: {}, grund: null, slutFra: null, startTid: nu(),
+      slutTid: null, lukket: false, gemt: null, tjekSti };
+    return registrer(reg);
+  }
+
+  function registrer(reg) {
+    reg.afsluttet = new Promise((ok) => { reg.naarLukket = ok; });
+    for (const [gammelId, gammel] of alle) if (gammel.lukket) alle.delete(gammelId);
+    alle.set(reg.id, reg);
+    senest = reg;
+    reg.timer = setInterval(() => tjekDisk(reg), diskTjekMs);
+    reg.timer.unref?.();
+    return reg;
+  }
+
+  // Er stien stadig den mappe, optagelsen begyndte i (samme enhed og inode, ikke et link, inde i arbejdsmappen)?
+  function sammeMappe(reg) {
+    try {
+      const l = fs.lstatSync(reg.sti);
+      return l.isDirectory() && l.dev === reg.mappeDev && l.ino === reg.mappeIno
+        && (!reg.rodReel || inde(fs.realpathSync.native(reg.sti), reg.rodReel));
+    } catch { return false; }
+  }
+
+  // Ét billede: foerst filen, saa dens linje i frames.jsonl, og foerst derefter kvitteringen, som udvidelsen giver videre til Chrome. En
+  // linje peger derfor altid paa en hel fil, ogsaa efter et brat stop. Fejler noget, fjernes billedet, og listen skaeres til sidste hele linje.
+  function skrivBillede(reg, data, timestamp, maal, seq) {
+    reg.koe += data.length;
+    reg.kaede = reg.kaede.then(async () => {
+      if (reg.skrivefejl || reg.lukket || reg.stopSkriv) return;
+      reg.iFlugt = true;
+      let fd = null;
+      let st = null;
+      const nr = reg.billeder + 1;
+      const navn = `${String(nr).padStart(6, '0')}.jpg`;
+      const sti = join(reg.sti, navn);
+      try {
+        if (!sammeMappe(reg)) throw new Error('the folder was moved or swapped');
+        fd = fs.openSync(sti, 'wx', 0o644);
+        st = fs.fstatSync(fd);
+        if (!sammeMappe(reg)) throw new Error('the folder was moved or swapped');
+        await skrivVed(fd, data, 0);
+        fs.closeSync(fd);
+        fd = null;
+        const linje = Buffer.from(JSON.stringify({ seq: nr, file: navn, timestamp }) + '\n');
+        await skrivVed(reg.fd, linje, reg.listeSkrevet);
+        reg.listeSkrevet += linje.length;
+        reg.skrevet += data.length + linje.length;
+        reg.billeder = nr;
+        if (typeof timestamp === 'number') { reg.foersteTid ??= timestamp; reg.sidsteTid = timestamp; }
+        if (reg.bredde !== null && (reg.bredde !== maal.bredde || reg.hoejde !== maal.hoejde)) reg.skift++;
+        reg.bredde = maal.bredde;
+        reg.hoejde = maal.hoejde;
+        if (kvitter && !reg.grund) { try { kvitter(reg, seq); } catch (e) { log(`recording ${reg.id}: ${e?.message || e}`); } }
+      } catch (e) {
+        reg.skrivefejl = e;
+        if (fd !== null) { try { fs.closeSync(fd); } catch { /* lukket */ } }
+        if (st) fjernHvisSamme(sti, st.dev, st.ino);
+        try { fs.ftruncateSync(reg.fd, reg.listeSkrevet); } catch (t) { log(`recording ${reg.id}: could not cut frames.jsonl back: ${t?.message || t}`); }
+        const fuld = e && (e.code === 'ENOSPC' || e.code === 'EDQUOT');
+        log(`recording ${reg.id}: write failed (${e?.code || e?.message || e})`);
+        slut(reg, fuld ? 'disk-full' : 'write-error');
+      } finally {
+        reg.iFlugt = false;
+        reg.koe -= data.length;
+      }
+    });
+  }
+
+  // Et billede fra udvidelsen (recording_data med `frame`). Seq og forbindelsen er tjekket af modtag.
+  function modtagBillede(reg, msg) {
+    const data = typeof msg.frame === 'string' && msg.frame.length <= Math.ceil((maksBytes + 4) / 3) * 4 + 4 ? Buffer.from(msg.frame, 'base64') : null;
+    const maal = data ? jpegMaal(data) : null;
+    const tid = msg.timestamp ?? null;
+    if (!maal || (tid !== null && (typeof tid !== 'number' || !Number.isFinite(tid)))) {
+      log(`recording ${reg.id}: a picture was not a whole JPEG with a time, ending it`);
+      slut(reg, 'invalid-data');
+      return false;
+    }
+    // Linjen i frames.jsonl tæller med i loftet (hoejst 100 bytes).
+    if (reg.planlagt + data.length + 100 > maksBytes) {
+      log(`recording ${reg.id}: the next picture would pass the size cap, ending it`);
+      slut(reg, 'size-cap');
+      return false;
+    }
+    if (reg.koe + data.length > koeMaks && reg.koe > 0) {
+      log(`recording ${reg.id}: more than ${Math.round(koeMaks / 1048576)} MB waits to be written, ending it`);
+      slut(reg, 'disk-too-slow');
+      return false;
+    }
+    reg.planlagt += data.length + 100;
+    skrivBillede(reg, data, tid, maal, msg.seq);
+    return true;
   }
 
   function tjekDisk(reg) {
@@ -308,6 +473,14 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     if (!reg.conn || reg.conn !== conn) { log(`recording_data for ${reg.id} from a connection its start was not sent to was dropped`); return false; }
     if (reg.grund) { log(`recording_data for ${reg.id} after it ended (${reg.grund}) was dropped`); return false; }
     if (!Number.isInteger(msg.seq) || msg.seq !== reg.seq + 1) { log(`recording_data for ${reg.id} with seq ${msg.seq} (expected ${reg.seq + 1}) was dropped`); return false; }
+    if (reg.mode === 'frames') {
+      reg.seq = msg.seq;
+      if (msg.stats) reg.stats = rensStats(msg.stats, reg.stats);
+      if (msg.data !== undefined && msg.data !== null) { slut(reg, 'invalid-data'); return false; }
+      if (msg.frame !== undefined && msg.frame !== null && !modtagBillede(reg, msg)) return false;
+      if (typeof msg.end === 'string') slut(reg, UDVIDELSENS_GRUNDE.has(msg.end) ? msg.end : 'ended', 'udvidelsen');
+      return true;
+    }
     let data = null;
     let del = null;
     if (msg.data !== undefined && msg.data !== null) {
@@ -352,6 +525,16 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
   }
 
   function lukFil(reg) {
+    if (reg.mode === 'frames') {
+      try { fs.closeSync(reg.fd); } catch { /* lukket */ }
+      if (reg.billeder > 0) { reg.gemt = reg.sti; return; }
+      // Intet billede: listen (kun den, vi selv oprettede) og mappen (kun hvis vi lavede den, og den er tom) fjernes igen.
+      if (sammeMappe(reg)) {
+        fjernHvisSamme(reg.listeSti, reg.dev, reg.ino);
+        if (!reg.fandtes) { try { fs.rmdirSync(reg.sti); } catch { /* ikke tom */ } }
+      }
+      return;
+    }
     if (reg.skrevet === 0 || !reg.flyttet) {
       // Intet billede naaede filen (eller den skjulte fil kunne ikke flyttes): ingen fil efterlades - kun den, vi selv oprettede.
       try { fs.closeSync(reg.fd); } catch { /* lukket */ }
@@ -408,7 +591,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
       clearInterval(reg.timer);
       const skaerOgLuk = () => {
         if (reg.lukket) return;
-        try { fs.ftruncateSync(reg.fd, reg.skrevet); } catch { /* lukket */ }
+        try { fs.ftruncateSync(reg.fd, reg.mode === 'frames' ? reg.listeSkrevet : reg.skrevet); } catch { /* lukket */ }
         luk(reg);
       };
       if (reg.iFlugt) reg.kaede.then(skaerOgLuk); else skaerOgLuk();
@@ -420,6 +603,7 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     if (!reg) return { ok: true, recording: false, note: 'No recording has been started by this server.' };
     const s = reg.stats;
     const erSlut = Boolean(reg.grund);
+    if (reg.mode === 'frames') return svarBilleder(reg, s, erSlut);
     const ud = {
       ok: true,
       recording: !erSlut,
@@ -436,8 +620,33 @@ export function lavOptagelser({ fs = nodeFs, log = () => {}, maksBytes = MAKS_BY
     return ud;
   }
 
+  // Svaret for en optagelse som enkeltbilleder. Tallene er serverens egne (det, der staar paa disken); kun tabte billeder, pauser og grunden
+  // til, at der intet kommer, er udvidelsens. Noten siger, hvad der mangler, og hvad der ikke kan taelles.
+  function svarBilleder(reg, s, erSlut) {
+    const ud = {
+      ok: true, recording: !erSlut, id: reg.id, mode: 'frames', path: reg.sti,
+      ...(erSlut ? { reason: reg.grund, saved: reg.lukket ? reg.gemt : null } : {}),
+      frames: reg.billeder,
+      dropped_frames: s.dropped_frames ?? 0,
+      duration_s: reg.foersteTid === null ? 0 : Math.round((reg.sidsteTid - reg.foersteTid) * 10) / 10,
+      elapsed_s: Math.round(((reg.slutTid || nu()) - reg.startTid) / 100) / 10,
+      bytes: reg.skrevet,
+      ...(reg.bredde ? { width: reg.bredde, height: reg.hoejde, size_changes: reg.skift } : {}),
+    };
+    for (const k of STATS_TAL) if (!KUN_VIDEO.has(k) && k !== 'dropped_frames' && s[k] !== undefined) ud[k] = s[k];
+    if (!erSlut && s.waiting) ud.waiting = s.waiting;
+    ud.note = [
+      s.waiting === 'tab-not-visible' && 'Chrome sends no pictures now: the tab is not the active tab in its window, or the window is minimized. Call browser_switch_tab.',
+      !reg.billeder && 'No picture has been saved' + (erSlut ? ', so no folder was left.' : ' yet.'),
+      ud.dropped_frames > 0 && `${ud.dropped_frames} pictures from Chrome were thrown away (a question, a dialog, a locked page or the end came in between).`,
+      reg.skift > 0 && 'The pictures do not all have the same size; width and height are those of the last one.',
+      'Chrome sends a picture only when the page is drawn again, and none while it waits for one to be saved; those it skips are not counted.',
+    ].filter(Boolean).join(' ');
+    return ud;
+  }
+
   return {
-    aabn, bind, modtag, slut, noter, forbindelseLukket, lukAlleNu, svar, aktiv,
+    aabn, aabnMappe, bind, modtag, slut, noter, forbindelseLukket, lukAlleNu, svar, aktiv,
     hent: (id) => alle.get(id) || null,
     senest: () => senest,
     _tjekDisk: tjekDisk,

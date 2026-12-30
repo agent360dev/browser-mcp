@@ -8,7 +8,7 @@
 
 **The problem in one line:** you ask Claude Code to look at something, and it comes back with a login page instead of your data.
 
-That happens because the tool it used opened a fresh browser that has never met your account. Browser MCP does not open a browser. It uses the one you are sitting in front of, with the session you already have.
+That happens because the tool it used opened a fresh browser that has never met your account. Browser MCP does not open a fresh one. It uses the one you are sitting in front of, with the session you already have.
 
 ## What it looks like
 
@@ -38,11 +38,11 @@ Restart Claude Code. Full walkthrough: [Install for Claude Code](/docs/install-c
 
 ## When it still asks you for something
 
-Some pages re-challenge even an authenticated session: a step-up 2FA prompt or a "choose an account" screen. The agent stops and asks you on your own screen, then carries on in the same tab. That is `browser_ask_user`, and it is covered in [Codex + 2FA](/use-cases/codex-2fa/) - the mechanism is identical whichever client you use. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent.
+Some pages re-challenge even an authenticated session: a step-up 2FA prompt or a "choose an account" screen. The agent stops and asks you on your own screen, then carries on in the same tab. A "choose an account" screen is `browser_ask_user`, and a 2FA code is `browser_fill_secret`, where you type the code in the extension's popup and the agent never sees it; that one is covered in [Codex + 2FA](/use-cases/codex-2fa/), and the mechanism is identical whichever client you use. A CAPTCHA it cannot clear, the agent asks you to solve. If its dialog covers the page, press Skip, solve the CAPTCHA in the tab, and tell the agent.
 
 ## Two things to know before you rely on it
 
-**The tab has to be in front.** Chrome does not deliver mouse and keyboard to a tab that is not the visible one in its window. Reading, clicking and filling a field by CSS selector work in a background tab; key presses, hover, double- and right-click, coordinate clicks and combobox typing need the tab in front. Since 1.29.2 the tools say so instead of reporting a success that did not happen, and the fix is `browser_switch_tab`.
+**The tab has to be in front.** Chrome does not deliver mouse and keyboard to a tab that is not the visible one in its window. Reading, clicking, filling a field by CSS selector and, from 1.38, choosing in a combobox work in a background tab; key presses, hover, double- and right-click and coordinate clicks need the tab in front. Since 1.29.2 the tools say so instead of reporting a success that did not happen, and the fix is `browser_switch_tab`.
 
 **This is not unique to us, and we are not going to pretend it is.** Playwright MCP ships a Chrome extension that also uses your logged-in browser, Chrome DevTools MCP can attach to a running Chrome, and Anthropic's own Claude in Chrome shares your browser session. If "use my real session" is all you need, several tools do it. [What is actually different](/learn/tools-that-lie/) is narrower than we used to claim.
 

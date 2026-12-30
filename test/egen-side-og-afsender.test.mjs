@@ -346,12 +346,17 @@ test('F8: mcp_command fra enhver anden afsender afvises, og intet udfoeres', asy
   for (const [hvem, afsender] of Object.entries(FREMMEDE)) {
     for (const [metode, params] of [['list_tabs', {}], ['get_cookies', { domain: 'example.com' }], ['navigate', { url: 'https://example.com/', new_tab: true }], ['execute_script', { code: '1' }]]) {
       const { u } = medFane();
+      // 1.37 (2.5b runde 3, R3): udvidelsen laeser sin gemte laas ved start og spoerger da Chrome, hvilke faner der findes (tabs.query).
+      // Det er udvidelsens eget arbejde, ikke kommandoens: proeven venter paa starten og maaler kun det, kommandoen selv naar.
+      await vent();
+      const STIER = ['tabs.create', 'tabs.update', 'cookies.getAll', 'debugger.attach', 'debugger.sendCommand', 'scripting.executeScript', 'tabs.query'];
+      const foerKald = Object.fromEntries(STIER.map((sti) => [sti, u.optager.antal(sti)]));
       const foer = u.hent('sessions').size;
       const svar = ren(await send(u, { type: 'mcp_command', method: metode, params }, afsender));
       await vent();
       assert.match(String(svar.__error), /refused/, `${hvem}: ${metode} blev ikke afvist: ${JSON.stringify(svar).slice(0, 160)}`);
-      for (const sti of ['tabs.create', 'tabs.update', 'cookies.getAll', 'debugger.attach', 'debugger.sendCommand', 'scripting.executeScript', 'tabs.query']) {
-        assert.equal(u.optager.antal(sti), 0, `${hvem}: ${metode} naaede ${sti}`);
+      for (const sti of STIER) {
+        assert.equal(u.optager.antal(sti) - foerKald[sti], 0, `${hvem}: ${metode} naaede ${sti}`);
       }
       assert.equal(u.hent('sessions').size, foer, `${hvem}: ${metode} roerte sessionerne`);
     }

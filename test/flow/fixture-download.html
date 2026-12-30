@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser MCP flow-fixture: download</title>
+<style>
+  body { font: 15px system-ui; margin: 24px; }
+</style>
+
+<h1 id="titel">Flow-fixture: download</h1>
+<p>One button that fetches a file the server sends with Content-Disposition: attachment, a link to a plain text file, a link to a PDF, and a link to a page.</p>
+<button id="hent" onclick="location.href='/hent/flow-fil.bin'">Hent filen</button>
+<a id="vis" href="/vis/tekst">En tekstfil, som Chrome viser selv</a>
+<a id="pdf" href="/pdf/flow.pdf">En PDF</a>
+<a id="side" href="/hent-side?igen">En almindelig side</a>

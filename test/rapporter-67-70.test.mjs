@@ -492,3 +492,46 @@ test('#67: teksterne om selector passer til filFeltNavn - ingen «null naar felt
   }
 });
 
+
+// b-F8: en almindelig dropzone (ingen filfelt, ingen filvaelger) gav no-file-input-found.
+function dropzone({ tagerImod }) {
+  const set = [];
+  const zone = {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    dispatchEvent(e) { set.push(e.type); if (tagerImod && (e.type === 'dragover' || e.type === 'drop')) e.defaultPrevented = true; return !e.defaultPrevented; },
+  };
+  const input = { files: [] };
+  class DataTransfer { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } }
+  class DragEvent { constructor(type, o) { Object.assign(this, o, { type, defaultPrevented: false }); } }
+  const u = indlaesUdvidelse({ svar: {
+    'debugger.attach': undefined,
+    'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'debugger.sendCommand': (_m, metode, p) => {
+      if (metode === 'Page.enable' || metode === 'Page.setInterceptFileChooserDialog') throw new Error('ingen filvaelger her');
+      if (metode === 'DOM.setFileInputFiles') { input.files = p.files.map((n) => ({ name: n })); return {}; }
+      if (metode === 'Runtime.evaluate' && p.returnByValue === false) return { result: { objectId: 'felt' } };
+      if (metode === 'Runtime.evaluate') return { result: { value: String(p.expression).includes('candidates') ? JSON.stringify({ found: false }) : '[]' } };
+      if (metode === 'Runtime.callFunctionOn') {
+        const f = new Function('document', 'DataTransfer', 'DragEvent', 'return (' + p.functionDeclaration + ')')({ querySelector: () => zone }, DataTransfer, DragEvent);
+        return { result: { value: f.apply(input, p.arguments.map((a) => a.value)) } };
+      }
+      return {};
+    },
+  } });
+  return { u, set };
+}
+
+test('drop_file: en dropzone uden filfelt faar et drop, og svaret siger, at det skal tjekkes', async () => {
+  const { u, set } = dropzone({ tagerImod: true });
+  const svar = await u.hent('dropFileOnTarget')(1, '#drop', ['/x/a.png']);
+  assert.deepEqual([svar.ok, svar.method, svar.unverified], [true, 'synthetic-drop', true], JSON.stringify(svar));
+  assert.deepEqual(set, ['dragenter', 'dragover', 'drop']);
+});
+
+test('drop_file: tager siden ikke imod et traek, sendes intet drop, og svaret siger det', async () => {
+  const { u, set } = dropzone({ tagerImod: false });
+  const svar = await u.hent('dropFileOnTarget')(1, '#drop', ['/x/a.png']);
+  assert.equal(svar.error, 'no-file-input-found', JSON.stringify(svar));
+  assert.match(svar.hint, /drag and drop.*not accepted/i);
+  assert.ok(!set.includes('drop'), set.join());
+});

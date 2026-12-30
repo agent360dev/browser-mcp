@@ -218,3 +218,41 @@ test('fill tegn for tegn: emoji, hudtone og ZWJ sendes som hele kodepunkter - in
     for (const n of ned) if (!/^[\x20-\x7e]$/.test(n.text)) assert.equal(n.code, undefined, `code for ${JSON.stringify(n.text)}`);
   }
 });
+
+// F6 (gennemgang 1.37): tom eller manglende tast gav ok:true, og «Entr»/«enter» blev forklaret med «fanen er i baggrunden».
+for (const [navn, p] of [['ingen key', {}], ['tom key', { key: '' }], ['Entr', { key: 'Entr' }], ['Banana', { key: 'Banana' }]]) {
+  test(`press_key: ${navn} afvises foer afsendelse med de gyldige navne`, async () => {
+    const { ned, op, svar } = await tryk(p);
+    assert.equal(ned, undefined, 'tasten blev sendt');
+    assert.equal(op, undefined);
+    assert.equal(svar.ok, false, JSON.stringify(svar));
+    assert.equal(svar.landed, false);
+    assert.match(String(svar.note), /Enter, Tab|Tab, Enter/, svar.note);
+    assert.doesNotMatch(String(svar.note), /background/, svar.note);
+  });
+}
+
+test('press_key: navne uanset store og smaa bogstaver sendes i den rigtige form', async () => {
+  for (const [ind, ud] of [['enter', 'Enter'], ['ESCAPE', 'Escape'], ['arrowdown', 'ArrowDown'], ['f5', 'F5'], ['space', ' ']]) {
+    const { ned } = await tryk({ key: ind });
+    assert.equal(ned?.key, ud, ind);
+  }
+});
+
+test('press_key: Insert and F1-F24 carry their key code down and up, and no native code (on a Mac 116 is Page Up)', async () => {
+  const koder = [['Insert', 45], ...Array.from({ length: 24 }, (_, i) => ['F' + (i + 1), 112 + i])];
+  for (const [key, vk] of koder) {
+    const { ned, op } = await tryk({ key });
+    assert.deepEqual([ned.key, ned.code, ned.windowsVirtualKeyCode, ned.nativeVirtualKeyCode], [key, key, vk, undefined], key);
+    assert.deepEqual([op.windowsVirtualKeyCode, op.nativeVirtualKeyCode], [vk, undefined], `${key} up`);
+  }
+  const { ned } = await tryk({ key: 'PageDown' });
+  assert.deepEqual([ned.windowsVirtualKeyCode, ned.nativeVirtualKeyCode], [34, 34], 'the other keys are unchanged');
+});
+
+test('press_key: tegn og de oevrige tastaturnavne sendes uaendret', async () => {
+  for (const key of ['a', 'A', 'æ', ',', ' ', '😀', 'Insert', 'Meta', 'F12', 'CapsLock', 'ContextMenu', 'MediaPlayPause']) {
+    const { ned } = await tryk({ key });
+    assert.equal(ned?.key, key, key);
+  }
+});

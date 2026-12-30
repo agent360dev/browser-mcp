@@ -813,11 +813,18 @@ test('tools.js: select_option-stoppet og click/double_clicks fragmentregel staar
   const kilde = readFileSync(join(ROD, 'mcp-server/tools.js'), 'utf8');
   const beskrivelse = (navn) => kilde.split(`name: 'browser_${navn}'`)[1].split('inputSchema')[0];
   const sel = beskrivelse('select_option');
-  assert.match(sel, /If the click on the trigger was sent, but neither its press is shown to have reached it nor its click landed, no option is clicked and the answer is ok:false with maybe_landed: true; a click that cannot be checked in the page is not sent, and the answer says so; if it opens a dialog, or the option is not found, the answer has trigger_clicked: true\./);
+  assert.match(sel, /After maybe_landed: true, read the page before selecting again\./);
+  // The rest is told by the answers, not by the short tool text.
+  const bg = readFileSync(join(ROD, 'extension/background.js'), 'utf8');
+  assert.match(bg, /Whether the click on the dropdown reached it cannot be told, so no option was clicked\./);
+  assert.match(bg, /'The click could not be checked in the page, so it was not sent: '/);
+  assert.match(bg, /'A dialog opened when the dropdown was clicked, so no option was looked for\.', trigger_clicked: true/);
+  assert.match(bg, /\{ trigger_clicked: true, note: 'The dropdown was clicked, but the option was not found; the list may still be open\.' \}/);
   assert.doesNotMatch(sel, /never clicked unless|only (?:when|if) the trigger click (?:itself )?landed/i);
   for (const navn of ['click', 'double_click']) {
     const b = beskrivelse(navn);
-    assert.match(b, /its own plain link with a real address \(a hash route with a path, such as #\/orders, counts; a fragment with no target on the page does not\) does not count, nor does a web component\\'s own button that covers it, nor a box with a checkbox, switch or radio role right next to a hidden field and the only one in the nearest label around it, a label of that field \(a box inside a closed shadow root cannot be seen and is not counted\), which counts as that field\)/, navn);
+    // The list of what counts as a different control is no longer in the tool text; the behaviour tests above hold it.
+    assert.match(b, /If something else would get the mouse, nothing is sent/, navn);
     assert.doesNotMatch(b, /every fragment|any fragment link|fragment links? (?:is|are) (?:always )?allowed|hash routes? (?:is|are) not (?:a )?real address|bare #\/ is a (?:hash )?route|#\/ alone (?:is|counts)/i, navn);
   }
 });
@@ -835,6 +842,32 @@ test('fill med tekstvaelger: kan vagten ikke armeres, sendes intet (R71)', async
   assert.equal(svar.ok, false, JSON.stringify(svar));
   assert.match(svar.error || '', /^The click could not be checked in the page, so it was not sent/);
   assert.ok(!b.side.some((h) => /^(pointerdown|mousedown|click):/.test(h)), String(b.side));
+});
+
+// 25/12: fill cleared window.__bmcpMaal after the lookup had put the click's target there, so the guard was never armed and no text selector could be
+// filled at all. The other models answer «armed» by themselves; this one runs the page's own expressions.
+test('fill with a text selector: the click is armed and sent, and the text replaces what the field held', async () => {
+  const d = lavKlikDom();
+  const felt = d.el('input', { id: 'mail', attrs: { type: 'text' }, rect: [20, 60, 300, 30] });
+  felt.value = 'old text';
+  d.label(felt, { id: 'lm', tekst: 'E-mail', rect: [20, 20, 300, 30] });
+  d.document.activeElement = d.body;
+  const b = browser(d, { efterHaendelse: (type) => { if (type === 'mousedown') d.document.activeElement = felt; } });
+  const send = b.u.ctx.chrome.debugger.sendCommand;
+  let alt = false;
+  const skriv = (t) => { const f = d.document.activeElement; f.value = alt ? t : f.value + t; alt = false; };
+  b.u.ctx.chrome.debugger.sendCommand = (m, metode, q) => {
+    if (metode === 'Input.insertText') { skriv(q.text); return Promise.resolve({}); }
+    if (metode === 'Input.dispatchKeyEvent') {
+      if (q.type !== 'keyUp') { if (q.commands?.includes('selectAll')) alt = true; else if (q.key === 'Backspace') skriv(''); else if (q.text) skriv(q.text); }
+      return Promise.resolve({});
+    }
+    return send(m, metode, q);
+  };
+  const svar = await b.koer('fill', { selector: 'text=E-mail', value: 'a@b.dk' });
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.equal(felt.value, 'a@b.dk', JSON.stringify(svar));
+  assert.ok(b.side.some((h) => /^click:/.test(h)), String(b.side));
 });
 
 test('select_option: kan valgets vagt ikke armeres efter udloeserklikket, siger noten at udloeseren ER klikket (R71)', async () => {

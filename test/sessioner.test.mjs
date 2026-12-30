@@ -207,6 +207,10 @@ function rejsGetSession() {
     // aegte afhaengighed, saa den injiceres her ligesom farvelisten - i stedet for at
     // gemme funktionen bag en attrap der ikke ville maale den rigtige adfaerd.
     "const pladsPrPid = new Map();",
+    // 1.36: getSession navngiver gruppen efter programmet (klientNavn/standardNavn og ordlisten).
+    kilde.match(/const KLIENT_NAVNE = \[[^\]]*\];/)[0],
+    udklip('klientNavn'),
+    udklip('standardNavn'),
     udklip('husketPlads'),
     udklip('getSession'),
     'return getSession;',
@@ -292,12 +296,13 @@ test('numrene bliver smaa og laesbare, ogsaa efter mange aabninger og lukninger'
 // "Claude 1" i samme farve. Nummeret var unikt; navnet var ikke.
 test('navn og farve foelger nummeret, ogsaa naar det bumpes ved gendannelse', () => {
   const i = kilde.indexOf('sessions.set(Number(port), {');
-  const blok = kilde.slice(i, i + 700);
+  const blok = kilde.slice(i, i + 900);   // 1.36: klient-linjen skubbede navnet forbi 700 tegn
   assert.ok(!/label: data\.label/.test(blok),
     'navnet maa ikke gendannes ordret - bumpes nummeret, skal navnet med');
   assert.ok(!/color: data\.color/.test(blok),
     'samme for farven: to fanegrupper i samme farve er lige saa forvirrende');
-  assert.match(blok, /label: `Claude \$\{nummer\}`/, 'navnet skal udledes af nummeret');
+  // 1.36: programmets ord foran nummeret («Codex 3»); lager fra foer 1.36 giver «Claude».
+  assert.match(blok, /label: `\$\{klientNavn\(data\.klient\)\} \$\{nummer\}`/, 'navnet skal udledes af nummeret');
   assert.match(blok, /color: SESSION_COLORS\[\(nummer - 1\)/, 'farven ogsaa');
 });
 

@@ -225,3 +225,110 @@ test('reserveløsningen maaler om den selv virkede - den gaetter ikke', async ()
   assert.match(efterFallback.slice(0, 2400), /efterAftryk !== foerKlik/,
     'efter reserveloesningen skal SIDENS reaktion paa KLIKKET maales, ikke vores egen dispatch');
 });
+
+// F2 (gennemgang 1.37): et klik, der skiftede side, kom i det nye dokument tilbage som «the guard was gone» og ok:false.
+function seleNytDokument({ urlEfter = 'https://example.com/a', loaderEfter = 'L2', grund = null } = {}) {
+  let efter = false;
+  const u = indlaesUdvidelse({ svar: {
+    'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'tabs.get': () => ({ id: 1, url: efter ? urlEfter : 'https://example.com/a', windowId: 1 }),
+    'tabs.query': [{ id: 1, url: 'https://example.com/a', windowId: 1, active: true }],
+    'debugger.sendCommand': medVagt((_maal, metode, p) => {
+      if (metode === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F', loaderId: efter ? loaderEfter : 'L1' } } };
+      if (metode === 'Input.dispatchMouseEvent' && p.type === 'mouseReleased' && grund) {
+        u.fyr('debugger.onEvent', { tabId: 1 }, 'Page.frameRequestedNavigation', { frameId: 'F', reason: grund, disposition: 'currentTab', url: urlEfter });
+      }
+      if (metode !== 'Runtime.evaluate') return {};
+      if (String(p?.expression || '').includes('foerAftryk')) {
+        efter = true;
+        return { result: { value: { landed: null, fallbackFired: false, unverified: true, fejl: 'the guard was gone' } } };
+      }
+      return { result: { value: null } };
+    }),
+    'scripting.executeScript': [{ result: { found: true, x: 10, y: 10, tag: 'A', text: 'Naeste', method: 'debugger' } }],
+  } });
+  return medSession(u);
+}
+const klik = (u) => u.hent('dispatch')(9876, 'click', { selector: '#noget' });
+
+test('click: siden skiftede adresse - klikket meldes ikke som fejl, og den nye adresse staar der', async () => {
+  const svar = await klik(seleNytDokument({ urlEfter: 'https://example.com/b' }));
+  assert.equal(svar.ok, true, JSON.stringify(svar));
+  assert.equal(svar.url, 'https://example.com/b', JSON.stringify(svar));
+  assert.notEqual(svar.maybe_landed, true, JSON.stringify(svar));
+});
+
+test('click: en side, der selv skifter adresse (meta refresh), mens klikket koerer, beviser ikke klikket', async () => {
+  const svar = await klik(seleNytDokument({ urlEfter: 'https://example.com/udloebet', grund: 'metaTagRefresh' }));
+  assert.equal(svar.ok, false, JSON.stringify(svar));
+  assert.equal(svar.maybe_landed, true, JSON.stringify(svar));
+});
+
+for (const grund of ['formSubmissionPost', 'anchorClick']) {
+  test(`click: nyt dokument paa samme adresse efter ${grund} er landet`, async () => {
+    const svar = await klik(seleNytDokument({ grund }));
+    assert.equal(svar.ok, true, JSON.stringify(svar));
+    assert.equal(svar.navigated, true, JSON.stringify(svar));
+  });
+}
+
+for (const grund of [null, 'reload', 'scriptInitiated']) {
+  test(`click: nyt dokument paa samme adresse (${grund}) er ikke bevis - uvist, og siger hvad der er maalt`, async () => {
+    const svar = await klik(seleNytDokument({ grund }));
+    assert.equal(svar.ok, false, JSON.stringify(svar));
+    assert.equal(svar.maybe_landed, true, JSON.stringify(svar));
+    assert.match(String(svar.note), /new document at the same address/, svar.note);
+  });
+}
+
+test('click: samme dokument og vagten vaek - uvist, uden at paastaa noget om navigation', async () => {
+  const svar = await klik(seleNytDokument({ loaderEfter: 'L1' }));
+  assert.equal(svar.ok, false, JSON.stringify(svar));
+  assert.equal(svar.maybe_landed, true, JSON.stringify(svar));
+  assert.doesNotMatch(String(svar.note), /did not navigate|new document/, svar.note);
+});
+
+// F1: andet tryk ramte den NAESTE side (en slet-knap), naar foerste tryk navigerede.
+function seleDobbelt(haendelse) {
+  const tryk = [];
+  const u = indlaesUdvidelse({ svar: {
+    'debugger.attach': undefined, 'debugger.getTargets': [{ tabId: 1, attached: true }],
+    'tabs.get': { id: 1, url: 'https://example.com/a', windowId: 1 },
+    'tabs.query': [{ id: 1, url: 'https://example.com/a', windowId: 1, active: true }],
+    'debugger.sendCommand': medVagt((_maal, metode, p) => {
+      if (metode === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F', loaderId: 'L1' } } };
+      if (metode === 'Input.dispatchMouseEvent' && p.type === 'mousePressed') tryk.push(p.clickCount);
+      if (metode === 'Input.dispatchMouseEvent' && p.type === 'mouseReleased' && p.clickCount === 1 && haendelse) {
+        u.fyr('debugger.onEvent', { tabId: 1 }, ...haendelse);
+      }
+      return {};
+    }),
+    'scripting.executeScript': [{ result: { found: true, x: 10, y: 10, tag: 'A', text: 'Aabn', method: 'debugger' } }],
+  } });
+  return { u: medSession(u), tryk };
+}
+
+for (const [navn, haendelse] of [
+  ['en bedt navigation', ['Page.frameRequestedNavigation', { frameId: 'F', reason: 'anchorClick', disposition: 'currentTab' }]],
+  ['et nyt dokument', ['Page.frameNavigated', { frame: { id: 'F', loaderId: 'L2' } }]],
+]) {
+  test(`double_click: efter ${navn} sendes andet tryk ikke`, async () => {
+    const { u, tryk } = seleDobbelt(haendelse);
+    const svar = await u.hent('dispatch')(9876, 'double_click', { selector: '#dl' });
+    assert.deepEqual(tryk, [1], JSON.stringify(svar));
+    assert.equal(svar.ok, false, JSON.stringify(svar));
+    assert.equal(svar.double_clicked, false, JSON.stringify(svar));
+    assert.match(String(svar.note), /second click was not sent/, svar.note);
+  });
+}
+
+test('double_click: en iframe eller en ny fane stopper ikke andet tryk', async () => {
+  for (const haendelse of [null,
+    ['Page.frameRequestedNavigation', { frameId: 'ANDEN', reason: 'scriptInitiated', disposition: 'currentTab' }],
+    ['Page.frameRequestedNavigation', { frameId: 'F', reason: 'anchorClick', disposition: 'newTab' }],
+    ['Page.frameNavigated', { frame: { id: 'ANDEN', parentId: 'F' } }]]) {
+    const { u, tryk } = seleDobbelt(haendelse);
+    await u.hent('dispatch')(9876, 'double_click', { selector: '#dl' });
+    assert.deepEqual(tryk, [1, 2], JSON.stringify(haendelse));
+  }
+});

@@ -1,0 +1,33 @@
+name: stable tests (10 repetitions)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: repetition ${{ matrix.repeat }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # Run all ten repetitions without competing for Mac runners. A cancelled
+      # or failed repetition cannot count as a successful stability check.
+      max-parallel: 1
+      matrix:
+        repeat: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install server dependencies
+        working-directory: mcp-server
+        run: npm ci --no-audit --no-fund
+      - name: Check both suites and their half-deadline budgets
+        working-directory: mcp-server
+        run: node --test --test-concurrency=2 ../test/dialog-1303.test.mjs ../test/skaermbillede-sti.test.mjs

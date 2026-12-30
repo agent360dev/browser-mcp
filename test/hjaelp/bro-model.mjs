@@ -16,13 +16,18 @@ import { test as nodeTest, after } from 'node:test';
 // 1.35 (#99): broens blok kalder tomgangMs fra vagt.js, som importeres UDEN FOR udsnittet. Uden den her kaster blokken
 // «ReferenceError: tomgangMs is not defined», og hver proeve der bruger modellen bliver roed. Det er den AEGTE funktion,
 // ikke en attrap - modellen skal opfoere sig som serveren.
-import { tomgangMs, beholdFaner, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+import { tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker } from '../../mcp-server/vagt.js';
+// 1.36.1 (8.3): advarslen om en gammel udvidelse (medForbindelsesNote) navngiver de vaerktoejer, der kraever en nyere, ud fra TOOLS - den
+// AEGTE liste fra tools.js, som kildeudsnittet ellers ikke ser (importen staar uden for udsnittet).
+import { TOOLS } from '../../mcp-server/tools.js';
 // 1.35 (#188, del 2a): broens blok bruger parringen (gaten i liveConnections, pairing-needed). Modellen faar den AEGTE parring, men med
 // en midlertidig noeglemappe: en proeve maa aldrig laese eller skrive Gustavs egen ~/.browser-mcp/pairing - og et flag, som hans egen
 // parring har sat, ville ellers afvise de gamle falske udvidelser i alle de proever, der ikke handler om parring.
 import { lavParring, lavLager } from '../../mcp-server/parring.js';
 // #133: broens blok bruger optagelserne (hilsenens evne, recording_data, en sokkel der lukker). Den AEGTE modul-fabrik; en proeve kan give sin egen.
 import { lavOptagelser } from '../../mcp-server/optagelse.js';
+// 1.37 (2.5c): and the downloads (download_data from a connection, a command bound to its connection, a socket that closes). The REAL factory as well.
+import { lavDownloads } from '../../mcp-server/download.js';
 import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
@@ -44,7 +49,7 @@ export function broKilde() {
  * `genforsoegMs` korter broens genforsoeg (5 x 1500 ms, plus 5 til hvis porten lige er aabnet) ned, saa en proeve af et
  * udtoemt budget ikke tager 15 s. Kun de 1500 ms aendres; alle andre frister er broens egne.
  */
-export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null } = {}) {
+export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, parringsMappe = null, optagelser = null, klient = null } = {}) {
   const log = [];
   const egenMappe = parringsMappe ? null : realpathSync.native(mkdtempSync(join(tmpdir(), 'bmcp-model-')));
   const parringen = lavParring({ lager: lavLager({ mappe: parringsMappe || join(egenMappe, '.browser-mcp'), log: (t) => log.push(`[MCP] ${t}\n`) }),
@@ -65,9 +70,15 @@ export function broModel(env = {}, { genforsoegMs = null, foersteValgMs = 0, par
     clearInterval: (t) => { timere.delete(t); clearInterval(t); },
     parring: parringen,
     optagelser: optagelser || lavOptagelser({ log: (t) => log.push(`[MCP] ${t}\n`) }),
+    downloads: lavDownloads({ log: (t) => log.push(`[MCP] ${t}\n`) }),
     console, Date, Promise, JSON, Map, Set, Number, String, Math, Error, Boolean, Array, Object, RegExp, Buffer,
     gracefulShutdown: () => { log.push('gracefulShutdown'); },
-    tomgangMs, beholdFaner, klientPid, beholdVirker,
+    tomgangMs, beholdFaner, beholdNavn, navnTilNoegle, klientPid, beholdVirker, TOOLS,
+    // 1.36 (fanenavne efter programmet, e7dfa780): broens blok kalder klientOrd(), som laeser mcpServer.getClientVersion().
+    // mcpServer oprettes UDEN FOR udsnittet (efter `// ── MCP Server`), saa uden den her kastede hver sendToExtension i modellen
+    // «mcpServer is not defined» (94 roede i hele suiten 8/12, f0e). En attrap som process: svarer som en server, hvis klient ikke
+    // har sagt sit navn endnu (null), med mindre proeven giver et ({ name, version }).
+    mcpServer: { getClientVersion: () => klient },
   };
   vm.createContext(ctx);
   vm.runInContext(broKilde(), ctx, { filename: 'index.js (broen)' });

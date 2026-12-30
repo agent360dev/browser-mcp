@@ -17,6 +17,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { paaSammeDag } from './hjaelp/samme-dag.mjs';
 
 
 // 27/9: prøver der KØRER udgivelses-scriptets shell, springes over paa Windows. Scriptet koerer kun
@@ -107,6 +108,20 @@ test('pakketjek: et gyldigt svar efterfulgt af crash afvises', () => {
   try {
     const r = koer(d);
     assert.notEqual(r.status, 0, 'en pakke der doede lige efter svaret blev godkendt');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('pakketjek: en pakke der doer paa notifications/initialized afvises', () => {
+  const d = pakke(`let n = 0, b = '';
+process.stdin.on('data', (c) => { b += c; let i; while ((i = b.indexOf('\\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1);
+  if (++n === 1) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, result: ${JSON.stringify(GYLDIGT)} }) + '\\n');
+  else if (l.includes('notifications/initialized')) process.exit(42); } });
+setInterval(() => {}, 1000);`);
+  try {
+    const r = spawnSync(process.execPath, [roegtest, d], { encoding: 'utf8', timeout: 40000,
+      env: { ...process.env, PAKKE_ROEGTEST_FRIST_MS: '15000', PAKKE_ROEGTEST_EFTERTID_MS: '10000' } });
+    assert.equal(r.status, 1, 'en pakke der doede paa notifications/initialized blev godkendt');
+    assert.match(r.stderr, /stoppede lige efter sit svar/);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -307,6 +322,28 @@ test('udgivelsen skriver CHANGELOG-overskriften om fra "not released yet" til da
   // merges gennem en PR; --ship doer hvis trin 1 stadig har noget at skrive (1g).
   assert.match(script(), /die "kandidaten er ikke forberedt/,
     'udgivelsen stopper ikke paa et uforberedt traee - saa gaar "not released yet" ud igen');
+});
+
+// 1.38: README sagde "latest release v1.38.0 (2026-12-26)", mens CHANGELOG sagde "not released yet". --prepare roerte ikke datoen, fordi
+// versionen allerede passede, saa README ville gaa paa npm med en dato, hvor intet blev udgivet. Trinnet koeres her selv med en fast dato.
+test('README-datoen foelger udgivelsen, saa laenge CHANGELOG siger "not released yet", og staar fast bagefter', { skip: POSIX_SKRIPT }, () => {
+  const s = script(), trin = s.slice(s.indexOf('# 1d-1b.'), s.indexOf('# 1d-2.'));
+  const koer = (readme, changelog) => {
+    const d = mkdtempSync(join(tmpdir(), 'dato-'));
+    mkdirSync(join(d, 'mcp-server'));
+    for (const f of ['README.md', 'mcp-server/README.md']) writeFileSync(join(d, f), readme);
+    writeFileSync(join(d, 'CHANGELOG.md'), changelog);
+    const r = spawnSync('bash', ['-c', `set -euo pipefail\nsay() { :; }; run() { "$@"; }; die() { exit 9; }; date() { echo 2030-01-02; }\nNEW_VERSION=1.38.0; SHIP=0; cd "$1"\n${trin}`, '_', d], { encoding: 'utf8' });
+    const ud = ['README.md', 'mcp-server/README.md'].map((f) => readFileSync(join(d, f), 'utf8'));
+    rmSync(d, { recursive: true, force: true });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(ud[0], ud[1]);
+    return ud[0];
+  };
+  const l = (v, dato) => `latest release v${v} (${dato})`;
+  assert.equal(koer(l('1.38.0', '2026-12-26'), '## 1.38.0 (not released yet)\n'), l('1.38.0', '2030-01-02'));
+  assert.equal(koer(l('1.38.0', '2026-12-30'), '## 1.38.0 (2026-12-30)\n'), l('1.38.0', '2026-12-30'), 'et forberedt trae staar fast');
+  assert.equal(koer(l('1.35.1', '2026-12-01'), '## 1.38.0 (2026-12-30)\n'), l('1.38.0', '2030-01-02'));
 });
 
 // MAALT samme runde: fejler koerslen EFTER butiks-uploaden men FOER npm, afviser butikken den samme version ved en
@@ -569,7 +606,7 @@ test('hver fil trin 1 skriver i, er forvaltet - og udgivelsen kraever dem rene',
 //
 // npm udleverer ikke et tokens udloeb, saa den eneste kilde er kommentaren i .env.
 // Det er skroebeligt, og derfor siger advarslen ogsaa hvor tallet kommer fra.
-test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_SKRIPT }, () => {
+test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_SKRIPT }, paaSammeDag(() => {
   const fn = script().slice(script().indexOf('dage_til_udloeb()'));
   const krop = fn.slice(0, fn.indexOf('\n}') + 2);
   assert.ok(krop.includes('expires'), 'funktionen leder ikke efter udloebs-datoen');
@@ -595,7 +632,7 @@ test('pre-flight regner dage til npm-noeglens udloeb ud af .env', { skip: POSIX_
   assert.equal(koer(`# token - expires ${om(-3)}\nNPM_TOKEN=x\n`), '-3', 'en udloebet noegle gav ikke et negativt tal');
   assert.equal(koer('NPM_TOKEN=x\n'), 'ukendt', 'uden dato skal svaret vaere uvist, ikke et gaet');
   assert.equal(koer(null), 'ukendt', 'uden .env skal svaret vaere uvist');
-});
+}));
 
 test('pre-flight siger fra naar noeglen er ved at udloebe', () => {
   const kode = script().split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
@@ -991,7 +1028,7 @@ test('--prepare committer selv sit output - og en genkoersel committer intet nyt
     const r1 = koerPrepareBlok(d);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
     assert.doesNotMatch(r1.stdout, /EFTER-BLOKKEN/, 'prepare fortsatte efter sin afslutning');
-    assert.equal(git('log', '-1', '--format=%s').trim(), 'release: forbered v1.30.1', 'prepare committede ikke sit output');
+    assert.equal(git('log', '-1', '--format=%s').trim(), 'release: prepare v1.30.1', 'prepare committede ikke sit output');
     assert.equal(git('status', '--porcelain').trim(), '', 'prepare efterlod et beskidt traee');
     assert.match(git('show', '--name-only', '--format=', 'HEAD'), /docs\/sitemap\.xml/, 'sitemappet kom ikke med i samme commit');
     const foer = git('rev-parse', 'HEAD').trim();
@@ -1202,6 +1239,7 @@ test('sitets faste sider faar dagens dato naar filen er beskidt - ellers er prep
     const kald = () => execFileSync('python3', ['-c', `import os, subprocess
 REPO = ${JSON.stringify(d + '/')}
 TODAY = 'I-DAG'
+GIT_FRIST = 120
 __file__ = ${JSON.stringify(join(d, 'x.py'))}
 ${fn}
 print(_fast_dato('index.html'))`], { encoding: 'utf8' }).trim();
@@ -1225,12 +1263,13 @@ test('sitemap-datoen er den samme foer og efter prepares commit (Astra R3: commi
     const kald = () => execFileSync('python3', ['-c', `import os, subprocess, datetime
 REPO = ${JSON.stringify(d + '/')}
 TODAY = datetime.date.today().isoformat()
+GIT_FRIST = 120
 __file__ = ${JSON.stringify(join(d, 'x.py'))}
 ${fn}
 print(_fast_dato('index.html'))`], { encoding: 'utf8' }).trim();
     writeFileSync(join(d, 'index.html'), 'v1.30.1');
     const foerCommit = kald();
-    execFileSync('git', ['commit', '-q', '-am', 'release: forbered v1.30.1'], { cwd: d, env });
+    execFileSync('git', ['commit', '-q', '-am', 'release: prepare v1.30.1'], { cwd: d, env });
     const efterCommit = kald();
     assert.notEqual(foerCommit, '2020-01-01', 'den beskidte fil fik sin gamle dato');
     assert.equal(efterCommit, foerCommit, `sitemap-datoen skiftede over commit'en (${foerCommit} -> ${efterCommit}) - docs-gaten ville regenerere noget andet`);
