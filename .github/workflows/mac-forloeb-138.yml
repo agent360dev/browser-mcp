@@ -39,7 +39,8 @@ jobs:
           sed -i '' 's/export function startChromeTilsluttet(miljoe) {/export function startChromeTilsluttet(miljoe) { return true;/' mcp-server/chrome-start.js
           ! git diff --quiet -- mcp-server/chrome-start.js
           node test/flow/nye-138.mjs start > ../start-mut.log 2>&1 && exit 1; grep '^NYE-138 start: 3 af 4' ../start-mut.log
-          sed -i '' 's/saved: true, replaced/saved: true, lek: Buffer.from(vaerdi).toString(), replaced/' mcp-server/index.js
+          # The server overwrites the value once it is saved, so a leak is only real when the copy is taken before that.
+          sed -i '' -e 's/^    const { laengde, sidste4 } = noeglering.tegnInfo(vaerdi);$/& const lek = Buffer.from(vaerdi).toString();/' -e 's/saved: true, replaced/saved: true, lek, replaced/' mcp-server/index.js
           ! git diff --quiet -- mcp-server/index.js
           node scripts/flow-isoleret.mjs --koer test/flow/nye-138.mjs noegle > ../noegle-mut.log 2>&1 && exit 1; grep '^NYE-138 noegle: 7 af 8' ../noegle-mut.log; grep '^FEJL 9.5: værdien står ikke i svaret' ../noegle-mut.log | cut -c1-60
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
