@@ -25,6 +25,8 @@ for (const [name, guard] of mutants) {
       const files = ['tal-mac-genstart.test.mjs', 'tal-godkendelse.test.mjs'].filter(file => existsSync(new URL(file, import.meta.url)));
       for (const file of files) copyFileSync(new URL(file, import.meta.url), join(root, 'test', file));
       copyExtensionCheck(root);
+      mkdirSync(join(root, 'test/hjaelp'), { recursive: true });
+      copyFileSync(new URL('./hjaelp/samme-dag.mjs', import.meta.url), join(root, 'test/hjaelp/samme-dag.mjs'));   // the restart test imports it
       copyFileSync(new URL('./kopier-1014.mjs', import.meta.url), join(root, 'test/kopier-1014.mjs'));   // 10.14's tests import it
       const env = { ...process.env };
       delete env.NODE_TEST_CONTEXT;
@@ -34,6 +36,8 @@ for (const [name, guard] of mutants) {
       assert.ifError(result.error);
       assert.equal(result.status, 1, `mutant survived:\n${result.stdout}${result.stderr}`);
       assert.match(result.stdout, /only waiting runs from this PR and repository may be approved/);
+      // The other file must have run too. One that cannot load is also red, and its check would be missing without anyone seeing it.
+      if (files.includes('tal-mac-genstart.test.mjs')) assert.match(result.stdout, /^\s*(?:ok \d+ - |✔ )tal: alle seks groenne/m, `the restart check did not run:\n${result.stdout}${result.stderr}`);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 }
