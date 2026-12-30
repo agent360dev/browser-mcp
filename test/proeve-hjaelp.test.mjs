@@ -44,12 +44,12 @@ function windows({ optaget, kode = 'EBUSY', ...valg }) {
   return { mod, kald, pauser };
 }
 
-test('clean-up: a folder the test made itself is tried again, with a pause, and only as long as agreed', () => {
-  for (const kode of ['EBUSY', 'EPERM', 'ENOTEMPTY']) for (const under of ['', '/case-1']) {
+test('clean-up: the folder the test made itself is tried again, with a pause, and only as long as agreed', () => {
+  for (const kode of ['EBUSY', 'EPERM', 'ENOTEMPTY']) {
     const { mod, kald, pauser } = windows({ optaget: 3, kode });
     const mappe = mod.mkdtempSync('/tmp/m/x-'), valg = { recursive: true, force: true };
-    mod.rmSync(mappe + under, valg);
-    assert.deepEqual(kald, Array(4).fill([mappe + under, valg]), kode);
+    mod.rmSync(mappe, valg);
+    assert.deepEqual(kald, Array(4).fill([mappe, valg]), kode);
     assert.deepEqual(pauser, [250, 250, 250]);
   }
   const { mod, kald } = windows({ optaget: 99, gange: 5 });
@@ -65,10 +65,10 @@ test('clean-up: Windows has a short and a full name for the same folder, and bot
   assert.equal(kald.length, 2);
 });
 
-test('clean-up: a shared path such as the port lock, another error and the server\'s own code get no second try', () => {
+test('clean-up: a file inside the folder, a shared path such as the port lock, another error and the server\'s own code get no second try', () => {
   const server = () => `Error\n    at mod.rmSync (${new URL('./hjaelp/ryd-paa-windows.mjs', import.meta.url)}:26:1)\n    at stop (${new URL('../mcp-server/optagelse.js', import.meta.url)}:5:1)\n    at ${import.meta.url}:5:1`;
   const egen = '/tmp/m/x-Ab12Cd';
-  for (const [kode, sti, valg] of [['EPERM', '/tmp/m/bmcp-ledigt-spaend-laas'], ['EBUSY', '/tmp/m'], ['EBUSY', `${egen}/../y`], ['EBUSY', `${egen}2`], ['ENOENT', egen], ['EBUSY', egen, { stak: server }]]) {
+  for (const [kode, sti, valg] of [['EPERM', '/tmp/m/bmcp-ledigt-spaend-laas'], ['EBUSY', '/tmp/m'], ['EBUSY', `${egen}/pairing/key.json`], ['EBUSY', `${egen}/../y`], ['EBUSY', `${egen}2`], ['ENOENT', egen], ['EBUSY', egen, { stak: server }]]) {
     const { mod, kald } = windows({ optaget: 1, kode, ...valg });
     assert.equal(mod.mkdtempSync('/tmp/m/x-'), egen);
     assert.throws(() => mod.rmSync(sti), new RegExp(kode), sti);
