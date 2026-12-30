@@ -449,6 +449,7 @@ test('en laast udvidelse fra foer 1.31 kan ikke genkendes: naeste kald profile-d
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'G' });
     g.luk();
+    assert.ok(await hilst(m, 0));   // the server must have seen it go: on a busy machine the next call could still reach it
     const h = await installation(p, 'H', { instance: undefined, profile: undefined, version: '1.30.2' });
     assert.ok(await hilst(m, 1));
     const t0 = Date.now();
@@ -587,6 +588,7 @@ test('R115 Astra 1: to kald, der venter samtidig, da den laaste installation for
       assert.ok(await hilst(m, 1));
       assert.deepEqual((await kald(m)).ok, { fra: 'A' });
       a.luk();
+      assert.ok(await hilst(m, 0));
       const b = await installation(p, 'B', { instance: I2, profile: 'arbejde' });
       assert.ok(await hilst(m, 1));
       const [r1, r2] = await Promise.all([kald(m), kald(m)]);
@@ -777,6 +779,7 @@ test('R117 Astra 1: laast udvidelse fra foer 1.31 forsvinder, to samtidige kald 
     assert.ok(await hilst(m, 1));
     assert.deepEqual((await kald(m)).ok, { fra: 'G' });
     g.luk();
+    assert.ok(await hilst(m, 0));
     const b = await installation(p, 'B', { instance: I2, profile: 'hjem' });
     assert.ok(await hilst(m, 1));
     const [r1, r2] = await Promise.all([kald(m), kald(m)]);
