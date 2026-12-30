@@ -48,16 +48,22 @@ async function klikKnap(c, ord) {
 }
 const syn = (p, id) => p.evaluer(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e)return null;const r=e.getBoundingClientRect();return JSON.stringify({set:r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden',href:e.href||'',tekst:e.innerText.trim(),y:Math.round(r.y),x:Math.round(r.x)})})()`).then((t) => JSON.parse(t));
 
-/** Prøven kører med et tomt HOME, og et HOME uden nøglering får `security` til at vente på et vindue. Her får den sin egen, som en rigtig Mac-konto har. */
-function egenNoeglering() {
-  const hjem = process.env.HOME || '', fil = join(hjem, 'Library', 'Keychains', 'login.keychain-db'), stop = (t) => { console.error(`egen nøglering: ${t}`); process.exit(2); };
+/** Prøven kører med et tomt HOME, og et HOME uden nøglering får `security` til at vente på et vindue. Her får den sin egen, som en rigtig Mac-konto har.
+ * Den må ikke hedde «login»: på macOS 26.7 afviste systemet den nøglering, det selv lige havde lavet med det navn (exit 51). Om den virker, afgøres af et punkt, der skrives og læses igen. */
+function egenNoeglering(security = '/usr/bin/security') {
+  const hjem = process.env.HOME || '', stop = (t) => { console.error(`egen nøglering: ${t}`); process.exit(2); };
   if (!hjem || hjem === userInfo().homedir) stop('HOME er brugerens eget');
-  mkdirSync(dirname(fil), { recursive: true }); mkdirSync(join(hjem, 'Library', 'Preferences'), { recursive: true });
-  for (const a of [['create-keychain', '-p', 'proeve', fil], ['default-keychain', '-s', fil], ['list-keychains', '-s', fil], ['set-keychain-settings', fil], ['unlock-keychain', '-p', 'proeve', fil]]) {
-    const r = spawnSync('/usr/bin/security', a, { encoding: 'utf8', timeout: 20000 }); if (r.status !== 0) stop(`${a[0]}: exit ${r.status} ${r.stderr}`);
+  mkdirSync(join(hjem, 'Library', 'Keychains'), { recursive: true }); mkdirSync(join(hjem, 'Library', 'Preferences'), { recursive: true });
+  const koer = (...a) => spawnSync(security, a, { encoding: 'utf8', timeout: 20000 });
+  for (const [navn, laasOp] of [['proeve', true], ['proeve-uden-oplaasning', false]]) {   // en ny nøglering er åben fra start, så anden vej springer oplåsningen over
+    const fil = join(hjem, 'Library', 'Keychains', navn + '.keychain-db'), P = ['-s', 'nye138-klar', '-a', 'proeve'], fejl = [];
+    for (const a of [['create-keychain', '-p', 'proeve', fil], ...(laasOp ? [['unlock-keychain', '-p', 'proeve', fil]] : []), ['set-keychain-settings', fil], ['list-keychains', '-s', fil], ['default-keychain', '-s', fil],
+      ['add-generic-password', ...P, '-w', 'virker']]) { const r = koer(...a); if (r.status !== 0) { fejl.push(`${a[0]}: exit ${r.status} ${String(r.stderr).trim()}`); break; } }
+    const std = koer('default-keychain'), laest = fejl.length ? null : koer('find-generic-password', ...P, '-w');
+    if (!fejl.length && String(std.stdout).includes(fil) && laest.status === 0 && laest.stdout.trim() === 'virker') { console.log(`egen nøglering: klar (${navn})`); return; }
+    console.error(`egen nøglering: ${navn} virker ikke · ${fejl.join(' · ') || `standard ${std.stdout}${std.stderr} · læst exit ${laest.status} ${laest.stderr}`}`);
   }
-  const std = spawnSync('/usr/bin/security', ['default-keychain'], { encoding: 'utf8', timeout: 20000 }); if (!String(std.stdout).includes(fil)) stop(`standard er ${std.stdout}${std.stderr}`);
-  console.log('egen nøglering: klar');
+  stop('ingen af de to veje virker');
 }
 const SAGER = {
   async popup() {
